@@ -821,6 +821,7 @@ impl CheckedProject {
             .any(|r| matches!(r, Res::ReadWindow { .. } | Res::WriteWindow { .. }));
         let packed = !self.packed_lists.owners.is_empty();
         let task_list=self.types.iter().any(|ty|matches!(ty,Type::List(inner) if **inner==Type::Task));
+        let tcp_await=self.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if matches!(name.as_str(),"Net.TcpAwaitReady"|"Net.MonotonicMs"|"Net.TryTcpOpenStart"|"Net.TryTcpOpenFinish"|"Net.TryTcpSendWindow"|"Net.TryTcpRecvInto")));
         let tcp_window = self.resolutions.iter().any(|r|
             matches!(r, Res::Builtin { name } if name == "Net.TcpSendWindow"));
         let secure_random = self.resolutions.iter().any(|r|
@@ -829,8 +830,8 @@ impl CheckedProject {
             matches!(r, Res::Builtin { name } if name.starts_with("Ptr.") || name.starts_with("Lib.")));
         self.imported_packages().chain(simd.then_some(SimdOp::MODULE))
             .chain((windows || packed || tcp_window).then_some("Bytes"))
-            .chain((packed||task_list).then_some("List")).chain(tcp_window.then_some("Net"))
-            .chain((self.uses_typed_tasks()||task_list).then_some("Task"))
+            .chain((packed||task_list).then_some("List")).chain((tcp_window||tcp_await).then_some("Net"))
+            .chain((self.uses_typed_tasks()||task_list||self.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if name=="Net.TcpAwaitReady"))).then_some("Task"))
             .chain(self.functions.values().any(|f| f.is_extern)
                 .then_some(crate::ffi::FFI_CAPABILITY))
             .chain(native_ptr.then_some(crate::ffi::NATIVE_POINTER_CAPABILITY))
@@ -7784,6 +7785,9 @@ impl Checker {
             "Net.TcpPoll" | "Net.UdpPoll" => simple(
                 self, args, &[Type::Bytes, Type::Int(IntTy::I64), Type::Int(IntTy::I32), Type::Int(IntTy::I32)],
                 Type::Int(IntTy::I32)),
+            "Net.MonotonicMs"=>simple(self,args,&[],Type::Int(IntTy::I64)),
+            "Net.TcpAwaitReady"=>simple(self,args,&[Type::Int(IntTy::I64),Type::Int(IntTy::I32),Type::Int(IntTy::I64),Type::Cancellation],Type::AsyncTask(Box::new(Type::Int(IntTy::I32)))),
+            "Net.ReadyRead"|"Net.ReadyWrite"|"Net.ReadyHangup"|"Net.ReadyError"|"Net.ReadyTimeout"|"Net.ReadyClosed"|"Net.ReadyFailure"=>simple(self,args,&[],Type::Int(IntTy::I32)),
             "Net.TryTcpOpen" | "Net.TryTcpOpenStart" => simple(
                 self, args, &[Type::Str, Type::Int(IntTy::I32)], Type::Int(IntTy::I64)),
             "Net.TryTcpOpenFinish" | "Net.TryTcpShutdownWrite" => simple(self, args, &[Type::Int(IntTy::I64)], Type::Int(IntTy::I32)),

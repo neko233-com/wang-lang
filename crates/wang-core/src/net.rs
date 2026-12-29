@@ -61,15 +61,125 @@ fn recv_datagram(socket: &UdpSocket, dst: &mut [u8]) -> std::io::Result<usize> {
 
 pub enum NetHandle {
     TcpListener(TcpListener),
-    TcpStream(TcpStream),
-    TcpPending { stream: TcpStream, deadline: std::time::Instant, failed: bool },
+    TcpStream(std::sync::Arc<TcpStream>),
+    TcpPending { stream: std::sync::Arc<TcpStream>, deadline: std::time::Instant, failed: bool },
     Udp(UdpSocket),
     WsListener(TcpListener),
     Ws(Box<WebSocket<MaybeTlsStream<TcpStream>>>),
 }
 
+#[cfg(any(unix,windows))]
+#[derive(Debug)]
+pub(crate) struct SocketWait {
+    pub(crate) task:u64,
+    status:std::sync::atomic::AtomicI32,
+    retired:std::sync::atomic::AtomicBool,
+}
+#[cfg(any(unix,windows))]
+impl SocketWait {
+    pub(crate) const PENDING:i32=i32::MIN;
+    pub(crate) const CLOSED:i32=-1;
+    pub(crate) const ERROR:i32=-2;
+    pub(crate) fn new(task:u64)->Self{Self{task,status:std::sync::atomic::AtomicI32::new(Self::PENDING),retired:std::sync::atomic::AtomicBool::new(false)}}
+    pub(crate) fn retired(&self)->bool{self.retired.load(std::sync::atomic::Ordering::Acquire)}
+    pub(crate) fn mark_retired(&self){self.retired.store(true,std::sync::atomic::Ordering::Release);}
+    pub(crate) fn status(&self)->i32{self.status.load(std::sync::atomic::Ordering::Acquire)}
+    pub(crate) fn claim(&self,status:i32)->i32{
+        self.status.compare_exchange(Self::PENDING,status,std::sync::atomic::Ordering::AcqRel,std::sync::atomic::Ordering::Acquire).map_or_else(|existing|existing,|_|status)
+    }
+    pub(crate) fn retire(&self,status:i32){
+        if self.status.compare_exchange(Self::PENDING,status,std::sync::atomic::Ordering::AcqRel,std::sync::atomic::Ordering::Acquire).is_ok(){
+            crate::hybrid::bytecode::retire_socket_readiness(self.task);
+        }
+    }
+}
+
+#[cfg(any(unix,windows))]
+#[derive(Default)]
+pub(crate) struct SocketDomain {
+    slots:std::sync::Mutex<HashMap<i64,std::sync::Arc<SocketCell>>>,
+}
+#[cfg(any(unix,windows))]
+struct SocketCell{
+    stream:std::sync::Arc<TcpStream>,
+    state:std::sync::Mutex<SocketState>,
+}
+#[cfg(any(unix,windows))]
+struct SocketState{
+    live:bool,nonblocking:bool,pending:Option<std::time::Instant>,failed:bool,shutdown:bool,
+    waiter:std::sync::Weak<SocketWait>,waiter_interest:i32,
+}
+#[cfg(any(unix,windows))]
+impl SocketDomain{
+    fn insert(&self,id:i64,stream:std::sync::Arc<TcpStream>,pending:Option<std::time::Instant>){
+        let entry=SocketCell{stream,state:std::sync::Mutex::new(SocketState{live:true,nonblocking:pending.is_some(),pending,failed:false,shutdown:false,waiter:std::sync::Weak::new(),waiter_interest:0})};
+        self.slots.lock().unwrap().insert(id,std::sync::Arc::new(entry));
+    }
+    fn get(&self,id:i64)->Option<std::sync::Arc<SocketCell>>{self.slots.lock().unwrap().get(&id).cloned()}
+    fn close(&self,id:i64){
+        let entry=self.slots.lock().unwrap().remove(&id);
+        if let Some(entry)=entry{
+            let wait={let mut state=entry.state.lock().unwrap();state.live=false;state.waiter.upgrade()};
+            if let Some(wait)=wait{wait.retire(SocketWait::CLOSED);}
+        }
+    }
+    fn close_all(&self){
+        let entries=std::mem::take(&mut *self.slots.lock().unwrap());
+        for (_,entry) in entries{let wait={let mut state=entry.state.lock().unwrap();state.live=false;state.waiter.upgrade()};if let Some(wait)=wait{wait.retire(SocketWait::CLOSED);}}
+    }
+    fn nonblocking(&self,id:i64,enabled:bool)->Result<(),String>{
+        let cell=self.get(id).ok_or("invalid TCP socket")?;
+        let mut state=cell.state.lock().unwrap();
+        if !state.live||state.pending.is_some(){return Err("invalid TCP socket".into());}
+        if !enabled&&state.waiter.upgrade().is_some_and(|w|!w.retired()){return Err("socket readiness registration is active".into());}
+        cell.stream.set_nonblocking(enabled).map_err(|e|e.to_string())?;
+        state.nonblocking=enabled;Ok(())
+    }
+    fn finish(&self,id:i64,failed:bool){
+        if let Some(cell)=self.get(id){let mut state=cell.state.lock().unwrap();state.failed=failed;if !failed{state.pending=None;state.nonblocking=true;}}
+    }
+    fn shutdown_write(&self,id:i64)->i32{
+        let Some(cell)=self.get(id)else{return -2;};
+        let mut state=cell.state.lock().unwrap();
+        if !state.live||state.pending.is_some()||state.failed{return -2;}
+        if state.shutdown{return 1;}
+        if cell.stream.shutdown(std::net::Shutdown::Write).is_err(){return -2;}
+        state.shutdown=true;1
+    }
+    pub(crate) fn readiness_socket(&self,id:i64,interest:i32,lease:&std::sync::Arc<SocketWait>)->Result<(TcpStream,Option<std::time::Instant>),&'static str>{
+        if !(1..=3).contains(&interest){return Err("InvalidInterest");}
+        let cell=self.get(id).ok_or("InvalidOrBlockingSocket")?;
+        let mut state=cell.state.lock().unwrap();
+        if !state.live||!state.nonblocking||state.failed||state.pending.is_some()&&interest!=2{return Err("InvalidOrBlockingSocket");}
+        if state.waiter.upgrade().is_some_and(|w|!w.retired()){return Err("DuplicateWait");}
+        let socket=cell.stream.try_clone().map_err(|_|"IoError")?;
+        state.waiter=std::sync::Arc::downgrade(lease);state.waiter_interest=interest;
+        Ok((socket,state.pending))
+    }
+    pub(crate) fn send(&self,id:i64,data:&[u8])->Result<i32,String>{
+        let cell=self.get(id).ok_or("invalid TCP socket")?;let state=cell.state.lock().unwrap();
+        if !state.live||!state.nonblocking||state.pending.is_some()||state.failed||state.shutdown{return Err("invalid or blocking TCP socket".into());}
+        if state.waiter_interest&2!=0&&state.waiter.upgrade().is_some_and(|w|!w.retired()){return Err("write readiness registration active".into());}
+        if data.is_empty(){return Ok(0);}
+        let mut stream=cell.stream.as_ref();match stream.write(&data[..data.len().min(i32::MAX as usize)]){
+            Ok(n)=>Ok(n as i32),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock=>Ok(-1),Err(e)=>Err(e.to_string())
+        }
+    }
+    pub(crate) fn recv(&self,id:i64,data:&mut[u8])->Result<i32,String>{
+        let cell=self.get(id).ok_or("invalid TCP socket")?;let state=cell.state.lock().unwrap();
+        if !state.live||!state.nonblocking||state.pending.is_some()||state.failed{return Err("invalid or blocking TCP socket".into());}
+        if state.waiter_interest&1!=0&&state.waiter.upgrade().is_some_and(|w|!w.retired()){return Err("read readiness registration active".into());}
+        let mut stream=cell.stream.as_ref();match stream.read(data){
+            Ok(n)=>Ok(n as i32),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock=>Ok(-1),Err(e)=>Err(e.to_string())
+        }
+    }
+}
+
 pub struct NetRegistry {
     next: i64,
+    generation:i64,
+    #[cfg(any(unix,windows))]
+    socket_domain:std::sync::Arc<SocketDomain>,
     handles: HashMap<i64, NetHandle>,
     nonblocking: std::collections::HashSet<i64>,
     write_shutdown: std::collections::HashSet<i64>,
@@ -81,6 +191,8 @@ impl Default for NetRegistry {
 }
 
 impl NetRegistry {
+    #[cfg(any(unix,windows))]
+    pub(crate) fn socket_domain(&self)->std::sync::Arc<SocketDomain>{self.socket_domain.clone()}
     pub(crate) fn file_stream(&self, id: i64) -> Option<&TcpStream> {
         match self.handles.get(&id) {
             Some(NetHandle::TcpStream(stream)) => Some(stream),
@@ -88,8 +200,12 @@ impl NetRegistry {
         }
     }
     pub fn new() -> Self {
+        static NEXT_REGISTRY:std::sync::atomic::AtomicI64=std::sync::atomic::AtomicI64::new(1);
+        let generation=NEXT_REGISTRY.fetch_update(std::sync::atomic::Ordering::Relaxed,std::sync::atomic::Ordering::Relaxed,|n|(n<=i32::MAX as i64).then_some(n+1)).unwrap_or(0);
         Self {
-            next: 1,
+            next: 1, generation,
+            #[cfg(any(unix,windows))]
+            socket_domain:std::sync::Arc::new(SocketDomain::default()),
             handles: HashMap::new(),
             nonblocking: Default::default(),
             write_shutdown: Default::default(),
@@ -98,8 +214,15 @@ impl NetRegistry {
     }
 
     fn insert(&mut self, handle: NetHandle) -> i64 {
-        let id = self.next;
+        if self.generation==0||self.next>u32::MAX as i64{return -2;}
+        let id = (self.generation<<32)|self.next;
         self.next += 1;
+        #[cfg(any(unix,windows))]
+        match &handle{
+            NetHandle::TcpStream(stream)=>self.socket_domain.insert(id,stream.clone(),None),
+            NetHandle::TcpPending{stream,deadline,..}=>self.socket_domain.insert(id,stream.clone(),Some(*deadline)),
+            _=>{}
+        }
         self.handles.insert(id, handle);
         id
     }
@@ -108,6 +231,8 @@ impl NetRegistry {
     /// a concurrent in-flight OS operation has already drained.
     pub fn try_close(&mut self,id:i64)->Result<bool,&'static str>{
         let handle=self.handles.remove(&id).ok_or("InvalidHandle")?;
+        #[cfg(any(unix,windows))]
+        self.socket_domain.close(id);
         self.nonblocking.remove(&id);
         self.write_shutdown.remove(&id);
         self.udp_ipv4.remove(&id);
@@ -123,7 +248,12 @@ impl NetRegistry {
     pub(crate) fn tcp_nonblocking(&mut self, id: i64, enabled: bool) -> Result<(), String> {
         match self.handles.get(&id) {
             Some(NetHandle::TcpListener(listener)) => listener.set_nonblocking(enabled),
-            Some(NetHandle::TcpStream(stream)) => stream.set_nonblocking(enabled),
+            Some(NetHandle::TcpStream(stream)) => {
+                #[cfg(any(unix,windows))]
+                {self.socket_domain.nonblocking(id,enabled).map_err(std::io::Error::other)}
+                #[cfg(not(any(unix,windows)))]
+                {stream.set_nonblocking(enabled)}
+            },
             _ => return Err(format!("expected a TCP handle, got {id}")),
         }.map_err(|e|e.to_string())?;
         if enabled { self.nonblocking.insert(id); } else { self.nonblocking.remove(&id); }
@@ -132,7 +262,7 @@ impl NetRegistry {
 
     pub(crate) fn try_tcp_listen(&mut self,address:&str)->Result<i64,&'static str> {
         let address = parse_checked_ipv4_bind_literal(address).ok_or("InvalidAddress")?;
-        if self.next <= 0 || self.next == i64::MAX { return Err("IoError"); }
+        if self.generation==0 || self.next <= 0 || self.next > u32::MAX as i64 { return Err("IoError"); }
         self.handles.try_reserve(1).map_err(|_| "IoError")?;
         let socket = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, Some(socket2::Protocol::TCP)).map_err(checked_socket_bind_kind)?;
         #[cfg(unix)]
@@ -173,7 +303,7 @@ impl NetRegistry {
                 if self.nonblocking.contains(&id) {
                     stream.set_nonblocking(false).map_err(|e|e.to_string())?;
                 }
-                Ok(self.insert(NetHandle::TcpStream(stream)))
+                Ok(self.insert(NetHandle::TcpStream(std::sync::Arc::new(stream))))
             }
             Some(_) => Err(format!("handle {} is not a TCP listener", id)),
             None => Err(format!("unknown network handle {}", id)),
@@ -194,7 +324,7 @@ impl NetRegistry {
         let stream = TcpStream::connect_timeout(&address.into(), Duration::from_millis(timeout_ms as u64))
             .map_err(|e| format!("connect {addr}: {e}"))?;
         let _ = stream.set_nodelay(true);
-        Ok(self.insert(NetHandle::TcpStream(stream)))
+        Ok(self.insert(NetHandle::TcpStream(std::sync::Arc::new(stream))))
     }
 
     /// Start a literal IPv4 connect without waiting for handshake completion.
@@ -218,7 +348,7 @@ impl NetRegistry {
             if !pending { return -2; }
         }
         let stream: TcpStream = socket.into();
-        self.insert(NetHandle::TcpPending { stream, deadline, failed: false })
+        self.insert(NetHandle::TcpPending { stream:std::sync::Arc::new(stream), deadline, failed: false })
     }
     #[cfg(not(any(unix, windows)))]
     pub(crate) fn tcp_open_start(&mut self, _addr: &str, _timeout: i32) -> i64 { -2 }
@@ -230,7 +360,7 @@ impl NetRegistry {
         if matches!(handle, NetHandle::TcpStream(_)) { return 1; }
         let NetHandle::TcpPending { stream, deadline, failed } = handle else { return -2; };
         if *failed { return -2; }
-        if std::time::Instant::now() >= *deadline { *failed = true; return -2; }
+        if std::time::Instant::now() >= *deadline { *failed = true; self.socket_domain.finish(id,true); return -2; }
         #[cfg(unix)]
         let status = {
             use std::os::fd::AsRawFd;
@@ -244,12 +374,12 @@ impl NetRegistry {
             let mut fd = WSAPOLLFD { fd: stream.as_raw_socket() as usize, events: POLLOUT, revents: 0 };
             unsafe { WSAPoll(&mut fd, 1, 0) }
         };
-        if std::time::Instant::now() >= *deadline { *failed = true; return -2; }
+        if std::time::Instant::now() >= *deadline { *failed = true; self.socket_domain.finish(id,true); return -2; }
         if status == 0 { return 0; }
         #[cfg(unix)]
         if status < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted { return 0; }
         if status < 0 || !matches!(stream.take_error(), Ok(None)) || stream.peer_addr().is_err() {
-            *failed = true; return -2;
+            *failed = true; self.socket_domain.finish(id,true); return -2;
         }
         let _ = stream.set_nodelay(true);
         // Move without duplicating the underlying connection. The placeholder
@@ -258,6 +388,7 @@ impl NetRegistry {
         let NetHandle::TcpPending { stream, .. } = old else { unreachable!() };
         self.handles.insert(id, NetHandle::TcpStream(stream));
         self.nonblocking.insert(id);
+        self.socket_domain.finish(id,false);
         1
     }
     #[cfg(not(any(unix, windows)))]
@@ -268,6 +399,9 @@ impl NetRegistry {
     pub(crate) fn tcp_shutdown_write(&mut self, id: i64) -> i32 {
         let Some(NetHandle::TcpStream(stream)) = self.handles.get(&id) else { return -2; };
         if self.write_shutdown.contains(&id) { return 1; }
+        #[cfg(any(unix,windows))]
+        if self.socket_domain.shutdown_write(id)!=1{return -2;}
+        #[cfg(not(any(unix,windows)))]
         if stream.shutdown(std::net::Shutdown::Write).is_err() { return -2; }
         self.write_shutdown.insert(id);
         1
@@ -398,7 +532,7 @@ impl NetRegistry {
     pub fn tcp_connect(&mut self, addr: &str) -> Result<i64, String> {
         let stream = TcpStream::connect(addr).map_err(|e| format!("connect {}: {}", addr, e))?;
         let _ = stream.set_nodelay(true);
-        Ok(self.insert(NetHandle::TcpStream(stream)))
+        Ok(self.insert(NetHandle::TcpStream(std::sync::Arc::new(stream))))
     }
 
     pub fn tcp_send(&mut self, id: i64, data: &str) -> Result<i32, String> {
@@ -408,8 +542,11 @@ impl NetRegistry {
     /// Byte-exact send. Protocol clients (Postgres, MySQL, Kafka) frame their
     /// own bytes and cannot go through `&str`.
     pub fn tcp_send_bytes(&mut self, id: i64, data: &[u8]) -> Result<i32, String> {
+        #[cfg(any(unix,windows))]
+        if self.nonblocking.contains(&id){return self.socket_domain.send(id,data);}
         match self.handles.get_mut(&id) {
             Some(NetHandle::TcpStream(stream)) => {
+                let mut stream=stream.as_ref();
                 if data.is_empty() { return Ok(0); }
                 if self.write_shutdown.contains(&id) { return Err(format!("send direction closed on handle {id}")); }
                 if self.nonblocking.contains(&id) {
@@ -439,8 +576,11 @@ impl NetRegistry {
     /// `Vec<u8>` or string is allocated. Returns the number of bytes read;
     /// 0 means the peer closed the connection cleanly.
     pub fn tcp_recv_into(&mut self, id: i64, dst: &mut [u8]) -> Result<i32, String> {
+        #[cfg(any(unix,windows))]
+        if self.nonblocking.contains(&id){return self.socket_domain.recv(id,dst);}
         match self.handles.get_mut(&id) {
             Some(NetHandle::TcpStream(stream)) => {
+                let mut stream=stream.as_ref();
                 match stream.read(dst) {
                     Ok(n)=>Ok(n as i32),
                     Err(e) if self.nonblocking.contains(&id) && e.kind()==std::io::ErrorKind::WouldBlock => Ok(-1),
@@ -454,8 +594,15 @@ impl NetRegistry {
 
     /// Byte-exact receive. Unlike `tcp_recv`, invalid UTF-8 is preserved.
     pub fn tcp_recv_bytes(&mut self, id: i64, max: i32) -> Result<Vec<u8>, String> {
+        #[cfg(any(unix,windows))]
+        if self.nonblocking.contains(&id){
+            let mut buf=vec![0u8;max.clamp(1,16*1024*1024) as usize];
+            let count=self.socket_domain.recv(id,&mut buf)?;
+            if count<0{return Err("nonblocking receive would wait".into());}buf.truncate(count as usize);return Ok(buf);
+        }
         match self.handles.get_mut(&id) {
             Some(NetHandle::TcpStream(stream)) => {
+                let mut stream=stream.as_ref();
                 let mut buf = vec![0u8; max.clamp(1, 16 * 1024 * 1024) as usize];
                 let n = stream
                     .read(&mut buf)
@@ -470,7 +617,7 @@ impl NetRegistry {
 
     pub(crate) fn try_udp_bind(&mut self,address:&str)->Result<i64,&'static str> {
         let address = parse_checked_ipv4_bind_literal(address).ok_or("InvalidAddress")?;
-        if self.next <= 0 || self.next == i64::MAX { return Err("IoError"); }
+        if self.generation==0 || self.next <= 0 || self.next > u32::MAX as i64 { return Err("IoError"); }
         self.handles.try_reserve(1).map_err(|_| "IoError")?;
         self.udp_ipv4.try_reserve(1).map_err(|_| "IoError")?;
         let socket = UdpSocket::bind(address).map_err(checked_socket_bind_kind)?;
@@ -710,6 +857,8 @@ impl NetRegistry {
 
 impl Drop for NetRegistry {
     fn drop(&mut self) {
+        #[cfg(any(unix,windows))]
+        self.socket_domain.close_all();
         self.handles.clear();
     }
 }

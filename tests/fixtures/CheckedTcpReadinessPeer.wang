@@ -1,0 +1,55 @@
+// The integration harness substitutes the independent peer's literal port.
+fn Connect(addr:string)->int64{
+    const id=Net.TryTcpOpenStart(addr,3000);
+    Assert(id>0);
+    const end=Net.MonotonicMs()+3000;
+    var status=Net.TryTcpOpenFinish(id);
+    while(status==0 && Net.MonotonicMs()<end){Time.SleepMs(1);status=Net.TryTcpOpenFinish(id);}
+    AssertEq(status,1);
+    return id;
+}
+fn SendOne(id:int64){
+    const data=Bytes.New(1);
+    data[0]=65;
+    const end=Net.MonotonicMs()+3000;
+    var n=Net.TryTcpSendWindow(id,data,0,1);
+    while(n == -1 && Net.MonotonicMs()<end){Time.SleepMs(1);n=Net.TryTcpSendWindow(id,data,0,1);}
+    AssertEq(n,1);
+}
+async fn Observe(socket:int64,deadline:int64,token:CancellationToken,started:Channel<int64>,done:Channel<int64>){
+    const task=Net.TcpAwaitReady(socket,Net.ReadyRead(),deadline,token);
+    Assert(started.TrySend(1));
+    const result=await task;
+    const status=match(result){TaskOutcome.Ready(value)=>value,TaskOutcome.Cancelled()=>-3,TaskOutcome.Failed()=>-4};
+    Assert(status>0 && status%2==Net.ReadyRead());
+    const data=Bytes.New(1);
+    AssertEq(Net.TryTcpRecvInto(socket,data,0,1),1);
+    AssertEq(data[0],90);
+    Assert(done.TrySend(1));
+}
+pub fn RunPeer(count:int32)->int64{
+    const addr="127.0.0.1:__PEER_PORT__";
+    const sockets:List<int64> = List.New();
+    const active:List<Task> = List.New();
+    const started:Channel<int64> = Channel.Create(count);
+    const done:Channel<int64> = Channel.Create(count);
+    const token=Cancel.Token();
+    const control=Connect(addr);
+    for i in 0..count{
+        const socket=Connect(addr);
+        sockets.Push(socket);
+        SendOne(socket);
+        active.Push(Observe(socket,Net.MonotonicMs()+10000,token,started,done));
+    }
+    const barrierDeadline=Net.MonotonicMs()+3000;
+    while(started.Len()<count && Net.MonotonicMs()<barrierDeadline){Time.SleepMs(1);}
+    AssertEq(started.Len(),count);
+    SendOne(control);
+    for i in 0..count{Assert(active.Get(i).Join());}
+    AssertEq(done.Len(),count);
+    for i in 0..count{Assert(Result.IsOk(Net.TryClose(sockets.Get(i))));}
+    Assert(Result.IsOk(Net.TryClose(control)));
+    active.Clear();
+    started.Close();done.Close();
+    return count as int64;
+}

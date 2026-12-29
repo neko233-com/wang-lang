@@ -193,6 +193,11 @@ use crate::wanglib::ArchiveTarget;
 type NetRegistryArc = Arc<Mutex<crate::net::NetRegistry>>;
 #[cfg(target_arch = "wasm32")]
 type NetRegistryArc = ();
+#[cfg(any(unix,windows))]
+type SocketDomainArc=Arc<crate::net::SocketDomain>;
+#[cfg(not(any(unix,windows)))]
+type SocketDomainArc=();
+
 
 // ------------------------- 错误类型 -------------------------
 
@@ -1649,9 +1654,8 @@ fn wbc_host_call_values(
         let Some(net) = net else {
             return Err(VmError::Native("WBC network registry is not installed".into()));
         };
-        let mut registry = net.lock().map_err(|_| {
-            VmError::Native("WBC network registry lock poisoned".into())
-        })?;
+        if crate::hybrid::bytecode::in_coroutine_worker(){return Err(VmError::Native("E_TCP_AWAIT: legacy network dispatch cannot enter cooperative worker".into()));}
+        let mut registry=net.lock().map_err(|_|VmError::Native("WBC network registry lock poisoned".into()))?;
         // Bool registers use the WBC integer lane; recover this exact checked
         // parameter before dispatch, not arbitrary integer-to-bool coercions.
         let mut normalized;
@@ -2973,6 +2977,7 @@ pub struct HybridHost<'a> {
     reload_slot: Option<WbcReloadSlot>,
     /// 网络/WS 句柄注册表，与 WBC 宿主同代存活。
     net: Option<NetRegistryArc>,
+    socket_domain:Option<SocketDomainArc>,
     /// 当前执行库，用于 `Http.Serve` 等需要回调受检函数的宿主调用。
     lib: Option<&'a LoadedLib>,
 }
@@ -3048,8 +3053,13 @@ impl<'a> HybridHost<'a> {
     }
 
     pub(crate) fn with_net(mut self, net: Option<NetRegistryArc>) -> Self {
+        #[cfg(any(unix,windows))]
+        {self.socket_domain=net.as_ref().and_then(|n|n.lock().ok().map(|r|r.socket_domain()));}
         self.net = net;
         self
+    }
+    fn with_net_domain(mut self,net:Option<NetRegistryArc>,domain:Option<SocketDomainArc>)->Self{
+        self.net=net;self.socket_domain=domain;self
     }
 
     pub(crate) fn with_reload_slot(mut self, slot: Option<WbcReloadSlot>) -> Self {
@@ -3078,6 +3088,7 @@ impl<'a> HybridHost<'a> {
             host_args: None,
             reload_slot: None,
             net: None,
+            socket_domain:None,
             lib: None,
         }
     }
@@ -3448,6 +3459,7 @@ impl HybridHost<'_> {
         let host_args = self.host_args.clone();
         let natives = self.natives.clone();
         let net = self.net.clone();
+        let domain=self.socket_domain.clone();
         let unit = unit.clone();
         let method_codes = method_codes.clone();
         let Some(&local) = method_codes.get(&MethodHandle(method as u32)) else {
@@ -3506,6 +3518,7 @@ impl HybridHost<'_> {
             let resume_host_args = host_args.clone();
             let resume_natives = natives.clone();
             let resume_net = net.clone();
+            let resume_domain=domain.clone();
             let resume_task_root=task_root.clone();
             #[cfg(not(target_arch = "wasm32"))]
             let resume_fs_grants = fs_grants.clone();
@@ -3560,7 +3573,7 @@ impl HybridHost<'_> {
                 random,
             )
             .with_host_args(resume_host_args.clone())
-            .with_net(resume_net.clone());
+            .with_net_domain(resume_net.clone(),resume_domain.clone());
             let result = crate::hybrid::bytecode::run_worker_method_from(
                 &resume_unit,
                 local as usize,
@@ -3618,7 +3631,7 @@ impl HybridHost<'_> {
                     GameRandom::default(),
                 )
                 .with_host_args(host_args.clone())
-                .with_net(net.clone());
+                .with_net_domain(net.clone(),domain.clone());
                 let result = crate::hybrid::bytecode::run_worker_method(
                     &unit,
                     local as usize,
@@ -4331,6 +4344,59 @@ impl VmHost for HybridHost<'_> {
         if let Some(op)=crate::ir::packed_wbc::Op::decode(builtin){return self.packed_builtin(op,args);}
         if using_resource::is_builtin(builtin){return self.using_builtin(builtin,args);}
         if task_list::is_builtin(builtin){return self.task_list_builtin(builtin,args);}
+        if super::bytecode::in_coroutine_worker(){
+            if builtin==BUILTIN_BYTES_NEW&&!matches!(args,[BcValue::I64(n)] if (0..=1_048_576).contains(n)){return Err(VmError::Native("E_WBC_COROUTINE_FUEL: byte buffer exceeds bounded step admission".into()));}
+            if builtin==BUILTIN_BYTES_FROM_STRING&&!matches!(args,[BcValue::Ref(h)] if matches!(self.handles.resolve(*h),Some(HostValue::Str(s)) if s.len()<=1_048_576)){return Err(VmError::Native("E_WBC_COROUTINE_FUEL: byte conversion exceeds bounded step admission".into()));}
+        }
+
+        use super::bytecode::{BUILTIN_NET_MONOTONIC_MS,BUILTIN_NET_TCP_AWAIT_READY,BUILTIN_NET_TCP_OPEN_START,BUILTIN_NET_TCP_OPEN_FINISH,BUILTIN_NET_TCP_SEND_WINDOW,BUILTIN_NET_TCP_RECV_INTO};
+        if (BUILTIN_NET_MONOTONIC_MS..=BUILTIN_NET_TCP_RECV_INTO).contains(&builtin) {
+            #[cfg(any(unix,windows))]
+            {
+                let bad=||VmError::Native("E_TCP_AWAIT: invalid exact network arguments".into());
+                if builtin==BUILTIN_NET_MONOTONIC_MS {if !args.is_empty(){return Err(bad());}return Ok(BcValue::I64(super::bytecode::monotonic_ms()));}
+                let net=self.net.as_ref().ok_or_else(||VmError::Native("WBC network registry unavailable".into()))?;
+                let domain=self.socket_domain.as_ref().ok_or_else(||VmError::Native("WBC socket domain unavailable".into()))?;
+                if builtin==BUILTIN_NET_TCP_AWAIT_READY {
+                    let [BcValue::I64(id),BcValue::I32(interest),BcValue::I64(deadline),token@BcValue::Ref(_)]=args else{return Err(bad());};
+                    let value=super::bytecode::create_socket_readiness(domain,*id,*interest,*deadline,*token)?;
+                    self.stamp_task_list_provenance(value)?;
+                    return Ok(value);
+                }
+                let cooperative=super::bytecode::in_coroutine_worker();
+                return match (builtin,args) {
+                    (BUILTIN_NET_TCP_OPEN_START,[BcValue::Ref(h),BcValue::I32(ms)])=>{
+                        if cooperative{return Err(VmError::Native("E_TCP_AWAIT: connect admission belongs to the coordinator".into()));}
+                        let Some(HostValue::Str(addr))=self.handles.resolve(*h)else{return Err(bad());};
+                        Ok(BcValue::I64(net.lock().map_err(|_|bad())?.tcp_open_start(addr,*ms)))
+                    }
+                    (BUILTIN_NET_TCP_OPEN_FINISH,[BcValue::I64(id)])=>{
+                        if cooperative{return Err(VmError::Native("E_TCP_AWAIT: connect completion belongs to the coordinator".into()));}
+                        Ok(BcValue::I32(net.lock().map_err(|_|bad())?.tcp_open_finish(*id)))
+                    }
+                    (BUILTIN_NET_TCP_SEND_WINDOW|BUILTIN_NET_TCP_RECV_INTO,[BcValue::I64(id),BcValue::Ref(h),BcValue::I64(offset),BcValue::I64(count)])=>{
+                        let Some(HostValue::Bytes(owner))=self.handles.resolve(*h)else{return Err(bad());};
+                        let (Ok(offset),Ok(count))=(usize::try_from(*offset),usize::try_from(*count))else{return Ok(BcValue::I32(-2));};
+                        if count>i32::MAX as usize||(cooperative&&count>1_048_576){return Ok(BcValue::I32(-2));}
+                        let Some(end)=offset.checked_add(count)else{return Ok(BcValue::I32(-2));};
+                        let outcome=if builtin==BUILTIN_NET_TCP_RECV_INTO {
+                            let Ok(mut bytes)=owner.try_borrow_mut()else{return Ok(BcValue::I32(-2));};
+                            let Some(window)=bytes.get_mut(offset..end)else{return Ok(BcValue::I32(-2));};
+                            if cooperative{domain.recv(*id,window)}else{net.lock().map_err(|_|bad())?.tcp_recv_into(*id,window)}
+                        }else{
+                            let Ok(bytes)=owner.try_borrow()else{return Ok(BcValue::I32(-2));};
+                            let Some(window)=bytes.get(offset..end)else{return Ok(BcValue::I32(-2));};
+                            if cooperative{domain.send(*id,window)}else{net.lock().map_err(|_|bad())?.tcp_send_bytes(*id,window)}
+                        };
+                        Ok(BcValue::I32(match outcome {Ok(0) if builtin==BUILTIN_NET_TCP_SEND_WINDOW&&count!=0=>-2,Ok(n)=>n,Err(_)=>-2}))
+                    }
+                    _=>Err(bad())
+                };
+            }
+            #[cfg(not(any(unix,windows)))]
+            {return Err(VmError::Native("E_TCP_AWAIT: OS readiness unsupported".into()));}
+        }
+
         if matches!(builtin,BUILTIN_OWNER_BIND|BUILTIN_OWNER_RELEASE)&&args.first().is_some_and(|v|self.is_task_list(*v)){
             self.task_list_resolve(*args.first().unwrap())?;
             for &value in &args[1..]{self.reject_using_escape(value)?;}

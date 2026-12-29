@@ -883,6 +883,13 @@ pub const BUILTIN_TASK_LIST_POP:u32=875;
 pub const BUILTIN_TASK_LIST_REMOVE:u32=876;
 pub const BUILTIN_TASK_LIST_CLEAR:u32=877;
 const _:()=assert!(BUILTIN_TASK_LIST_NEW==BUILTIN_USING_LISTENER_ACCEPT+1&&BUILTIN_TASK_LIST_CLEAR==877);
+pub const BUILTIN_NET_MONOTONIC_MS:u32=878;
+pub const BUILTIN_NET_TCP_AWAIT_READY:u32=879;
+pub const BUILTIN_NET_TCP_OPEN_START:u32=880;
+pub const BUILTIN_NET_TCP_OPEN_FINISH:u32=881;
+pub const BUILTIN_NET_TCP_SEND_WINDOW:u32=882;
+pub const BUILTIN_NET_TCP_RECV_INTO:u32=883;
+const _:()=assert!(BUILTIN_NET_MONOTONIC_MS==BUILTIN_TASK_LIST_CLEAR+1&&BUILTIN_NET_TCP_RECV_INTO==883);
 pub const BUILTIN_FS_READ_BYTE_RANGE: u32 = 652;
 // Append-only ordinary conditional Maps. Each family uses key_tag * 5 + value_tag.
 pub const BUILTIN_MAP_ADD_IF_ABSENT_BASE: u32 = 653;
@@ -1248,6 +1255,11 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_USING_ACQUIRE_LISTENER|BUILTIN_USING_LISTENER_ADDR=>BuiltinSig{params:R1,ret:R},
         BUILTIN_USING_LISTENER_NONBLOCKING=>BuiltinSig{params:&[R,I64],ret:I64},
         BUILTIN_USING_LISTENER_ACCEPT=>BuiltinSig{params:R1,ret:I64},
+        BUILTIN_NET_MONOTONIC_MS=>BuiltinSig{params:R0,ret:I64},
+        BUILTIN_NET_TCP_AWAIT_READY=>BuiltinSig{params:&[I64,I32,I64,R],ret:R},
+        BUILTIN_NET_TCP_OPEN_START=>BuiltinSig{params:&[R,I32],ret:I64},
+        BUILTIN_NET_TCP_OPEN_FINISH=>BuiltinSig{params:&[I64],ret:I32},
+        BUILTIN_NET_TCP_SEND_WINDOW|BUILTIN_NET_TCP_RECV_INTO=>BuiltinSig{params:&[I64,R,I64,I64],ret:I32},
         BUILTIN_TASK_LIST_NEW=>BuiltinSig{params:R0,ret:R},
         BUILTIN_TASK_LIST_LEN=>BuiltinSig{params:R1,ret:I32},
         BUILTIN_TASK_LIST_PUSH=>BuiltinSig{params:R2,ret:I64},
@@ -3544,6 +3556,8 @@ mod coroutine;
 use coroutine::WbcTaskTable;
 
 struct WbcTask {
+    #[cfg(any(unix,windows))]
+    socket_wait:Option<Arc<crate::net::SocketWait>>,
     task_list_provenance:Option<Arc<TaskListProvenance>>,
     outcome_kind: Option<TaskOutcomeKind>,
     detached: bool,
@@ -3743,6 +3757,12 @@ fn finalize_wbc_tasks(table: &mut WbcTaskTable, start: u64) {
         let parent = {
             let task = table.get_mut(&id).expect("task present");
             task.state = outcome;
+            #[cfg(any(unix,windows))]
+            if let Some(lease)=task.socket_wait.take(){
+                lease.claim(crate::net::SocketWait::ERROR);
+                coroutine::remove_socket_now(id);
+                lease.mark_retired();
+            }
             task.resumer = None;
             task.suspended = None;
             task.resuming = false;
@@ -3866,6 +3886,8 @@ fn create_wbc_task(
         table.insert(
             id,
             WbcTask {
+                    #[cfg(any(unix,windows))]
+                    socket_wait:None,
                     task_list_provenance:None,
                     outcome_kind,
                 detached, retire_on_terminal: false,
@@ -3902,6 +3924,8 @@ fn create_wbc_task(
     table.insert(
         id,
         WbcTask {
+                    #[cfg(any(unix,windows))]
+                    socket_wait:None,
                     task_list_provenance:None,
                     outcome_kind,
             detached, retire_on_terminal: false,
@@ -3963,6 +3987,8 @@ where
             table.insert(
                 id,
                 WbcTask {
+                    #[cfg(any(unix,windows))]
+                    socket_wait:None,
                     task_list_provenance:None,
                     outcome_kind,
                     detached, retire_on_terminal: false,
@@ -4001,6 +4027,8 @@ where
         table.insert(
             id,
             WbcTask {
+                    #[cfg(any(unix,windows))]
+                    socket_wait:None,
                     task_list_provenance:None,
                     outcome_kind,
                 detached, retire_on_terminal: false,
@@ -4178,6 +4206,8 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> Result<u64,VmError> {
         table.insert(
             id,
             WbcTask {
+                    #[cfg(any(unix,windows))]
+                    socket_wait:None,
                     task_list_provenance:None,
                     outcome_kind: Some(TaskOutcomeKind::Unit),
                 detached, retire_on_terminal: false,
@@ -4215,6 +4245,8 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> Result<u64,VmError> {
         table.insert(
             id,
             WbcTask {
+                    #[cfg(any(unix,windows))]
+                    socket_wait:None,
                     task_list_provenance:None,
                     outcome_kind: Some(TaskOutcomeKind::Unit),
                 detached, retire_on_terminal: false,
@@ -4253,6 +4285,56 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> Result<u64,VmError> {
     Ok(resource::publish(handle))
 }
 
+#[cfg(any(unix,windows))]
+pub(crate) fn retire_socket_readiness(id:u64){coroutine::retire_socket(id);}
+#[cfg(any(unix,windows))]
+pub(super) fn monotonic_ms()->i64{
+    static START:OnceLock<std::time::Instant>=OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_millis().min(i64::MAX as u128) as i64
+}
+#[cfg(any(unix,windows))]
+pub(super) fn create_socket_readiness(domain:&Arc<crate::net::SocketDomain>,socket:i64,interest:i32,deadline:i64,token:Value)->Result<Value,VmError>{
+    use crate::net::SocketWait;
+    let token_id=wbc_cancel_id(token)?;
+    let token_pin=resource::borrow(token).ok_or_else(||VmError::Native("E_TCP_AWAIT: expired cancellation token".into()))?;
+    if !wbc_cancel_table().lock().unwrap().contains_key(&token_id){return Err(VmError::Native("E_TCP_AWAIT: invalid cancellation token".into()));}
+    let now=monotonic_ms();
+    if !(1..=3).contains(&interest)||deadline<0||deadline>now.saturating_add(60_000){return Err(VmError::Native("E_TCP_AWAIT: invalid interest or monotonic deadline".into()));}
+    let id=next_task_id()?;
+    let lease=Arc::new(SocketWait::new(id));
+    let (socket,connect_deadline)=domain.readiness_socket(socket,interest,&lease).map_err(|why|VmError::Native(format!("E_TCP_AWAIT: {why}")))?;
+    let deadline_at=std::time::Instant::now()+std::time::Duration::from_millis(deadline.saturating_sub(now).max(0) as u64);
+    let deadline_at=connect_deadline.map_or(deadline_at,|d|d.min(deadline_at));
+    {
+        let mut table=wbc_task_table().lock().unwrap();
+        if !table.timer_capacity()||!coroutine::ensure_service(){
+            lease.mark_retired();
+            return Err(VmError::Native("E_TCP_AWAIT: readiness capacity unavailable".into()));
+        }
+        let parent=wbc_attach_parent(&mut table,wbc_current_task_id());
+        table.insert(id,WbcTask{
+            socket_wait:Some(lease.clone()),task_list_provenance:None,outcome_kind:Some(TaskOutcomeKind::Int32),
+            detached:false,retire_on_terminal:false,captures:vec![token_pin],result_pin:None,method:u64::MAX,args:vec![],token:Some(expect_ref_opt(token)?),parent,children:0,
+            child_cancelled:false,child_failed:false,body_done:false,body_error:false,body_cancelled_before_run:false,started:true,state:WbcTaskState::Pending,
+            cancel_requested:false,result:None,thrown:None,deadline_at:Some(deadline_at),deadline_failure:0,spawned:true,resumer:None,suspended:None,resuming:false,resumable:false,drop_inputs:None
+        });
+    }
+    if !coroutine::register_socket(id,socket,lease.clone(),interest) {
+        lease.mark_retired();
+        let status=lease.claim(SocketWait::ERROR);
+        complete_socket_readiness(id,status);
+    }
+    Ok(Value::Ref(resource::publish(WBC_TASK_HANDLE_BASE|id)))
+}
+#[cfg(any(unix,windows))]
+fn complete_socket_readiness(id:u64,status:i32){
+    let mut table=wbc_task_table().lock().unwrap();
+    refresh_wbc_deadline(&mut table,id);
+    if table.get(&id).is_some_and(|task|task.socket_wait.is_some()&&!task.body_done){
+        store_wbc_task_body(&mut table,id,Ok(Value::I32(status)));
+    }
+}
+
 fn refresh_wbc_deadline(table: &mut WbcTaskTable, id: u64) {
     let reached = table.get(&id).is_some_and(|task| {
         task.state == WbcTaskState::Pending
@@ -4267,7 +4349,11 @@ fn refresh_wbc_deadline(table: &mut WbcTaskTable, id: u64) {
     if let Some(task) = table.get_mut(&id) {
         task.body_done = true;
         task.body_error = false;
-        task.result = Some(Value::I64(0));
+        #[cfg(any(unix,windows))]
+        let socket=task.socket_wait.is_some();
+        #[cfg(not(any(unix,windows)))]
+        let socket=false;
+        task.result = Some(if socket{Value::I32(0)}else{Value::I64(0)});
     }
     finalize_wbc_tasks(table, id);
 }

@@ -5,6 +5,15 @@ use std::collections::{BTreeSet, VecDeque};
 use std::ops::{Deref, DerefMut};
 use std::time::Instant;
 
+#[cfg(any(unix,windows))]
+#[path="readiness.rs"]
+mod readiness;
+#[cfg(any(unix,windows))]
+pub(super) fn register_socket(id:u64,socket:std::net::TcpStream,lease:Arc<crate::net::SocketWait>,interest:i32)->bool{readiness::register(id,socket,lease,interest)}
+#[cfg(any(unix,windows))]
+pub(super) fn retire_socket(id:u64){readiness::retire(id);}
+#[cfg(any(unix,windows))]
+pub(super) fn remove_socket_now(id:u64){readiness::remove_now(id);}
 const WORKERS: usize = 4;
 type Job = Box<dyn FnOnce() + Send>;
 struct Queue { jobs: VecDeque<Job>, closed: bool }
@@ -186,10 +195,17 @@ pub(super) fn signal() {
     let mut epoch = epoch.lock().unwrap();
     *epoch = epoch.wrapping_add(1);
     wake.notify_one();
+    drop(epoch);
+    #[cfg(any(unix,windows))]
+    readiness::wake();
 }
 pub(super) fn ensure_service() -> bool {
     static SERVICE: OnceLock<bool> = OnceLock::new();
-    *SERVICE.get_or_init(|| std::thread::Builder::new().name("wang-wbc-events".into()).spawn(service).is_ok())
+    *SERVICE.get_or_init(|| {
+        #[cfg(any(unix,windows))]
+        readiness::prepare();
+        std::thread::Builder::new().name("wang-wbc-events".into()).spawn(service).is_ok()
+    })
 }
 fn service() {
     let (epoch, wake) = event();
@@ -240,6 +256,17 @@ fn service() {
             }
         }
         let guard = epoch.lock().unwrap();
+        #[cfg(any(unix,windows))]
+        {
+            let timeout=if *guard!=observed{Some(std::time::Duration::ZERO)}else{deadline.map(|d|d.saturating_duration_since(Instant::now()))};
+            drop(guard);
+            if let Some(events)=readiness::wait(timeout){
+                for (id,status) in events{complete_socket_readiness(id,status);}
+                continue;
+            }
+        }
+        #[cfg(any(unix,windows))]
+        let guard = epoch.lock().unwrap();
         if *guard != observed { continue; }
         if let Some(deadline) = deadline {
             let _wait = wake.wait_timeout(guard,deadline.saturating_duration_since(Instant::now())).unwrap();
@@ -247,6 +274,15 @@ fn service() {
             let _wait = wake.wait(guard).unwrap();
         }
     }
+}
+#[cfg(test)]
+static ACTIVE_WORKERS:std::sync::atomic::AtomicUsize=std::sync::atomic::AtomicUsize::new(0);
+#[cfg(test)]
+static PEAK_WORKERS:std::sync::atomic::AtomicUsize=std::sync::atomic::AtomicUsize::new(0);
+#[cfg(test)]
+fn worker_ids()->&'static Mutex<std::collections::HashSet<std::thread::ThreadId>>{
+    static IDS:OnceLock<Mutex<std::collections::HashSet<std::thread::ThreadId>>>=OnceLock::new();
+    IDS.get_or_init(||Mutex::new(Default::default()))
 }
 thread_local! { static FUEL: Cell<Option<usize>> = const { Cell::new(None) }; }
 pub(super) fn active() -> bool { FUEL.with(|f| f.get().is_some()) }
@@ -266,7 +302,10 @@ fn permitted_builtin(id:u32)->bool {
         | BUILTIN_OWNER_BIND..=BUILTIN_OWNER_END_TEMPS
         | BUILTIN_OWNERSHIP_REF..=BUILTIN_OWNERSHIP_F64
         | BUILTIN_REF_EQUALS | BUILTIN_STRING_COMPARE | BUILTIN_STRING_EQUALS | BUILTIN_STRING_LEN
-        | BUILTIN_TASK_LIST_NEW..=BUILTIN_TASK_LIST_CLEAR)
+        | BUILTIN_TASK_LIST_NEW..=BUILTIN_TASK_LIST_CLEAR
+        | BUILTIN_NET_MONOTONIC_MS | BUILTIN_NET_TCP_AWAIT_READY | BUILTIN_NET_TCP_SEND_WINDOW | BUILTIN_NET_TCP_RECV_INTO
+        | BUILTIN_BYTES_NEW | BUILTIN_BYTES_FROM_STRING | BUILTIN_BYTES_LEN | BUILTIN_BYTES_AS_STRING
+        | BUILTIN_BYTES_GET | BUILTIN_BYTES_SET)
 }
 fn permitted_instruction(ins:Instruction)->bool {
     match ins.op {
@@ -309,6 +348,12 @@ pub(super) fn step(ins:Instruction)->Result<(),VmError>{
 }
 pub(super) fn execute(id:u64, pooled:bool, runner: impl FnOnce()->WbcStepOutcome) {
     FUEL.with(|f| f.set(pooled.then_some(STEP_FUEL)));
+    #[cfg(test)]
+    if pooled{
+        worker_ids().lock().unwrap().insert(std::thread::current().id());
+        let active=ACTIVE_WORKERS.fetch_add(1,Ordering::SeqCst)+1;
+        PEAK_WORKERS.fetch_max(active,Ordering::SeqCst);
+    }
     let _transfer = resource::TransferScope::enter();
     WBC_CURRENT_TASK.with(|slot| slot.set(Some(id)));
     let outcome = if wbc_current_task_cancelled() {
@@ -324,7 +369,12 @@ pub(super) fn execute(id:u64, pooled:bool, runner: impl FnOnce()->WbcStepOutcome
     wbc_task_condvar().notify_all();
     WBC_CURRENT_TASK.with(|slot| slot.set(None));
     FUEL.with(|f| f.set(None));
+    #[cfg(test)]
+    if pooled{ACTIVE_WORKERS.fetch_sub(1,Ordering::SeqCst);}
 }
+#[cfg(all(test,any(unix,windows)))]
+#[path="coroutine_readiness_tests.rs"]
+mod readiness_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

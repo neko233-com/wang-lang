@@ -4930,6 +4930,21 @@ impl Lower<'_> {
                     for arg in call_args { regs.push(self.expr(arg)?); }
                     return self.emit_builtin_result(dst, kind, builtin, regs, Kind::InlineSum, expr.span);
                 }
+                if let Some(value)=match name.as_str(){"Net.ReadyRead"=>Some(1),"Net.ReadyWrite"=>Some(2),"Net.ReadyHangup"=>Some(4),"Net.ReadyError"=>Some(8),"Net.ReadyTimeout"=>Some(0),"Net.ReadyClosed"=>Some(-1),"Net.ReadyFailure"=>Some(-2),_=>None}{
+                    if !call_args.is_empty(){return None;}self.emit(Op::Const(dst,value))?;return Some(dst);
+                }
+                if let Some((builtin,ret))=match name.as_str(){
+                    "Net.MonotonicMs"=>Some((crate::hybrid::bytecode::BUILTIN_NET_MONOTONIC_MS,Kind::Integer(Integer::Signed(IntTy::I64)))),
+                    "Net.TcpAwaitReady"=>Some((crate::hybrid::bytecode::BUILTIN_NET_TCP_AWAIT_READY,Kind::Ref)),
+                    "Net.TryTcpOpenStart"=>Some((crate::hybrid::bytecode::BUILTIN_NET_TCP_OPEN_START,Kind::Integer(Integer::Signed(IntTy::I64)))),
+                    "Net.TryTcpOpenFinish"=>Some((crate::hybrid::bytecode::BUILTIN_NET_TCP_OPEN_FINISH,Kind::Integer(Integer::Signed(IntTy::I32)))),
+                    "Net.TryTcpSendWindow"=>Some((crate::hybrid::bytecode::BUILTIN_NET_TCP_SEND_WINDOW,Kind::Integer(Integer::Signed(IntTy::I32)))),
+                    "Net.TryTcpRecvInto"=>Some((crate::hybrid::bytecode::BUILTIN_NET_TCP_RECV_INTO,Kind::Integer(Integer::Signed(IntTy::I32)))),
+                    _=>None
+                }{
+                    let regs=call_args.iter().map(|arg|self.expr(arg)).collect::<Option<Vec<_>>>()?;
+                    return self.emit_builtin_result(dst,kind,builtin,regs,ret,expr.span);
+                }
                 // Native-only readiness has no WBC opcode or erased
                 // generic host-call fallback. Unsupported lowering fails closed.
                 if matches!(name.as_str(), "Net.TcpReadyCreate" | "Net.TcpReadySet" | "Net.TcpReadyWait" | "Net.TcpReadyClose") {
