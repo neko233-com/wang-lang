@@ -26,6 +26,28 @@ struct GridPoint {
 
 反例（设计禁止）：`class Player { class Stats {} }`、`fn main() { class Local {} }`。应提取顶层类型，并保留其模块名义身份；不能用反射字符串或私有编译器扩展模拟内部类。
 
+### 1.1 模块身份、类型命名空间与语义搜索（2026-12-30）
+
+Wang 源码没有 Java / C# 等 `package` / namespace 声明，文件模块就是此处的名义类型边界；`wang.toml`、依赖 key、Git origin/subdir/version/commit 和 lock 仍是项目构建/发行及来源归属元数据，不是在源码类型之前再拼一个包名。一个文件可有多个相关顶层类型，但同一模块的 `class` / `struct` / `interface` / `enum` 共用一个精确、区分大小写的类型声明命名空间，不得重复。跨文件模块同名类型是正常组合；通过明确 import PascalCase qualifier 访问，不能按首个匹配、文件缓存顺序、同布局、大小写折叠或全局短名唯一性猜测类型。跨模块可见性仍由相应规则检查，不因限定名绕过 private。
+
+实际形态（两个独立模块文件各有 `pub class Cell { Value:int32; }`）：
+
+```wang
+import "West.wang" as West;
+import "East.wang" as East;
+fn main() {
+    const west = new West.Cell { Value: 1 };
+    const east = new East.Cell { Value: 2 };
+    AssertEq(west.Value + east.Value, 3);
+}
+```
+
+`West.Cell` 与 `East.Cell` 是不同声明；不允许把前者作为后者直接返回、赋值或通过反射/擦除伪造身份。同一文件 `class Cell {...} struct Cell {...}` 属冲突，另一个文件的 `Cell` 不冲突。Java 式 `package Cells;` 不是 Wang 语法，不应该因 IDE 补全或 Agent 习惯而添加。普通标识符拼写规则和工具清单不因本条增加关键字。
+
+- 人和 Agent 用已检查的 `wang symbols PATH --json`、`wang layout PATH --type <qualified-name> --json`、`wang stable-symbols PATH --json`、精确 file/UTF-8 offset 的 `wang refactor context/find-usages/rename/rename-patch` 等（具体支持范围见[Agent CLI](agent-cli.md)）。`wang-symbols/1` 提供 module id→file 和每个声明的 qualified_name / symbol_id / type_id / byte span；这类 `m1::Cell` 是本次 checked graph 的键，不是跨构建持久 ID。显式 `[package].stable_id` 和 `@WangSymbol` 的 `wsym1:` 来源包括 namespace/version/锁定 Git origin+commit、module relative path、声明 kind、显式 ID 与 owner；显示名、源码缓存编号、偏移或布局不直接构成该身份。名称和位置用于查找、报告和核验快照，不能代替稳定身份；不要向没有受检显式 ID 的声明伪造持久 ID，跨版本/来源/文件变化需按真实规则重新查询。
+- 语义查找目标：按短名列出所有精确候选，提供模块/文件/声明种类/公开性/来源身份与原始 UTF-8 byte span，排序确定、限额与遗漏计数显式；同名歧义不擅自挑一个。重复类型诊断目标为稳定 code，后声明的精确位置 + 先声明位置/类型，顺序与 checker 收集阶段无关，避免重复级联。类型不匹配必须显示区别实际声明者；重构先生成带 snapshot 的 checked plan，精确检查目标/引用/同模块跨种类冲突与导入遮蔽后才允许受授权变更，过期/不完整/歧义拒绝。大工程按 [PLAN §2.4.1a](../PLAN.md) 的持久增量模块索引演进，不把当前局部函数/查询当作任意跨包-泛型-方法的完成品。
+- **实际现状（Mac arm64，`CWANG=0` compiler `616b2be56a96a984b0030d12a108f9f30ce8451371cd9a71d641bc66603c0e2b`）**：同模块 class/struct、class/enum、interface/class、interface/enum、class/class 五组拒绝，`package Cells;` 语法拒绝；两个模块的 `Cell` 严格检查通过、源 VM exit0，跨模块错误返回拒绝，`wang symbols` 返回不同 m1/m2 类型与符号键。同一显式 package stable namespace + 两文件同 `@WangSymbol(id="cell")` 得到不同 `wsym1:`，同一 package ID、不同模块路径。此候选重复类型诊断仍 code:null 且 class/enum 存在两条重复诊断/指向较早声明，跨模块 mismatch 文本仍显示同名 `Cell`；精确双位置、诊断码及人/Agent 搜索改进须独立实际证明，不因拒绝已存在而标为完成。
+
 ## 2. 命名、可见性与源文件
 
 | 对象 | 约定 | 示例 |

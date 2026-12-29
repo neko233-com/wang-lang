@@ -27,6 +27,22 @@ ADK-wang 需要高逻辑并发，默认长期语义必须真正可挂起而非�
 
 完整签收必须能从精确提交复现正例、边界、拒绝与恢复；涉及 VM、WBC、native 的功能须逐端核对，平台限定另注。每个稳定阶段先按影响范围增量编译/定向验证再正常推 main，保留可复用缓存，清理该阶段的临时文件与本次测试进程；功能收齐后才冻结候选、批量跑完整回归。优先本机及 Kiri Linux x64，不依赖 GitHub Actions 预算。历史 Foshan 13/25、历史加权百分比、旧 Linux 计数仅属当时的现场，不混入当前主线分母。下方复选框含跨领域工作项，彼此重叠，不能以勾选比例作为形式契约完成率。
 
+### 0.2 v1.0.11 补丁候选 · 当前已识别问题台账（2026-12-30，未冻结）
+
+这是用户要求先修当前可复现/可预见问题、完成基础系统与验证再发正式补丁的工作清单。状态以精确后端/候选为准，不以已推源码、link-only 或旧收据冒充本候选通过；不改变 §0.1 的正式 21 P0 分母。
+
+| 问题 | 当前状态 / 下一项退出条件 |
+|---|---|
+| WBC 停驻图 128 限制、隐式 range 临时、scratch 寄存器与 ABI 边界 | 定向修复公开 `f305f310`（parked graph 按 owned memory）、`932c21da`（相离 range register reuse）、`f5cff3f3`（typed scratch window packing）、`3008ef7a`（builtin-only exemption 与窗口末端校验）；`09316ec9` scoped completion owner。真实局部证据不外推通用 WBC2 或所有协程；冻结候选复验 hit/limit/overflow、拒绝和清理。 |
+| WBC scalar InlineSum 词法 owner 旧归档 | 定向修复已公开 `683798a7`，该组 compiler616b2be5 实际 main VM/WBC/native2/2、旧归档1/1；冻结候选相邻旧格式拒绝及资源回收，不增加 legacy 双语义。 |
+| AOT/WBC class 子对象及 Rc destructor | `207e584a` 精确有界 fresh child scope、直接一个 owned 字段等 Mac source/WBC/native4/4；当前通用 borrow/relay、提前 return、嵌套顶层 fresh tree、多 owned field synthetic source4/4、WBC/native 0/4；`Rc.New(new Holder{child:w.Upgrade()})` source1/1、WBC/native0/1（WBC 最终计数错误，native 最后一强引用缺 typed destructor）。待真实 checked lease/escape、typed destructor 与 exactly-once LIFO 清理；isolated C 证明不是 Wang AOT 签收。 |
+| TLS raw facade 安全/语义 | `8925c54a` 私有状态与实际 Mac stock TLS 定向6/6 已公开；VM/WBC raw11 typed parity 及当前冻结官方协议相邻拒绝仍待。保留同一 trust/name/无 replay、无 hosted fallback。 |
+| PascalCase canonical module 与类型命名空间/诊断/工具 | `516a1a65` 规范已公开，普通 PascalCase import/alias 实测；canonical 内置 registry / `package:<Canonical>` policy / legacy 同 canonical identity / TimerWheel 与 API routing 源在统一候选待验。模块同名已有拒绝与 qualified type proof，但稳定双位置诊断、人/Agent 精确 checked search/rename、capability allow/deny 一致和 stdlib/scaffold/tools canonical 仍须当前证据，禁止 casefold/遮蔽 native intrinsic/锁身份换轨。 |
+| TimerWheel 编译器内置 | 独立 wheel 外部源码 `cf049b62`、调用方 alias `9b8be91`，Mac source VM/WBC/native各8/8；compiler-embedded canonical `TimerWheel` 尚待当前统一编译后无依赖 import、8 受影响用例、catalog、API EN/ZH/Agent guide 查验。不把外部源码已验当内置实际，也不声称后台 reactor。 |
+| 冻结发布与 provider/SDK | 统一版本1.0.11、明确源/编译器/内置 provider/产物 hash 和所有受影响 gates；CWANG=0 官方路径、Mac/Win/Linux 实际/guest/link-only 区分、拒绝/错误/恢复、无偷跑1、无 user SDK/CC。正式 release、安装/更新资产及文档按已有授权/流程；`5a6da936` 后 hosted release/site workflow 为显式手动，不为此自动消耗 Actions。未冻结或已知红项不能当可发布。 |
+
+**阶段隔离**：当前补丁先关闭上述实际问题及此次发现的相邻缺陷，WBC2 wide/sparse、大规模持久 DAG/cache/资源写入等第一等长期设计继续按 §2.4.1a 真实分阶段推进，不伪装成本补丁已经实现。语言及其内置/脚手架/语义工具通过并正式发布之后，才分批按新编译器和 exact lock 迁移旧下游 Git 仓库。不要真的生成 GB/TB 数据，不启动百万工作线程，不以新产品功能清单掩盖当前 Bug。
+
 ## 1. P0 · 语言语义与运行时（必须闭合）
 
 ### 1.1 WBC 全语言 lowering 与差分
@@ -142,6 +158,7 @@ ADK-wang 需要高逻辑并发，默认长期语义必须真正可挂起而非�
 - [x] `e3706a40`：`wang package-graph --why-package` 按精确相对包根解释本地已检查导入图；最短路径最多 64 跳，声明入边 0–64 与遗漏计数，不运行/改写/联网，同名不猜测。实际 Mac CLI 1/1（双父依赖、同名隔离、限额/拒绝）及环/不可达/歧义投影单测 1/1；非增量全仓索引（[Agent CLI](docs/agent-cli.md)）。
 - [x] `8f6386cc`：`wang explain` 新增 17 个确切私库、包版本、缓存、依赖解释、语法迁移、批量重构拒绝码，注册表 363 项有序唯一快照；不可变绑定修复建议用 `const`。实际 CLI 4/4、内部注册表 4/4；不是全部诊断覆盖（[Agent CLI](docs/agent-cli.md)）。
 - [ ] 稳定诊断码/结构化 JSON/源码位置贯穿所有入口；trap/native 位置可移植（`7d7f4a07` 的持续回归）。
+- [ ] 模块级名义类型与人/Agent 精确查找（2026-12-30 用户要求）：无源码 package/Java namespace，顶层 class/struct/interface/enum 同一模块共用精确类型声明名字，跨模块同名显式 PascalCase qualifier，禁止全工程全局唯一与静默 casefold。现有同模块五种碰撞拒绝但 code:null/位置依收集阶段（class+enum 可重复诊断），跨模块 mismatch 同名文本；现有不同 module 类型键与显式 provenance stable-symbols 受证（[语言规范实际探测](docs/style-guide.md)）。验收：稳定诊断后+先位置与同模块跨种类碰撞，跨模块同名合法/错误转换拒绝并可读限定身份；按精确 module/种类/声明位置和来源查找、确定性候选/歧义拒绝、snapshot checked 重构计划及局部/跨模块冲突；持久增量索引与范围见 §2.4.1a。先完成 Wang 自身标准库/脚手架/CLI/规范与正式候选验证及补丁发布，**发布后**按新版本与精确来源锁迁移既有外部 Git 仓库，不以批量下游迁移替代语言验收。
 - [ ] 持久化按模块语义索引、真正增量检查/生成/缓存与源码读取量/命中率证据；不全量重查冒充增量。
 - [ ] 重构（应用补丁/跨包/方法/泛型/动态引用）、补全、跳转、调试、覆盖、LSP 与 Rider/IntelliJ、VS Code、OpenIDEA、TS API 同步验证。
 - [ ] OpenIDEA 插件收录与原生 Wasm：完成签名 `.oiplugin`、插件 Release、`l0ng-ai/openidea-plugins` 注册表 PR 与真实 OpenIDEA 宿主安装验证；OpenIDEA 插件 WebAssembly 由 Wang 直接编译（需 `wasm32-wasip2`/WIT component-model 后端与 SDK 绑定，当前 `[blocked]`，见 `docs/openidea-marketplace.md`）。
