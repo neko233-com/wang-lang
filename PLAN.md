@@ -63,7 +63,7 @@
 ### 1.5 所有权、借用、视图与热更
 
 - [x] `712df933`：受检直接 `var bytes` 仅允许已证明独占本地所有者或同类形参重借，禁止逃逸/重绑/别名重叠/任务捕获；正例实际 strict VM/WBC/native，相关 core 28/28。`6b260480` 退役持久 SoA wrap 别名，改为作用域原缓冲区操作，无整块复制；34 内置包显式 strict import 全过，Soa/SoaFloat/Hit2D VM/native 各 33/33，实际 CLI WBC、错误窗口及布局通过。receiver 字段独占借用、SIMD/记录返回等仍不在该窄证明内（[所有权模型](docs/ownership-model.md)、[SoA 迁移](docs/soa.md)）。
-- [ ] `sync.Once` 当前为一次性认领（enter 立即标记、done 非初始化完成）；通用安全初始化完成/失败/重试、等待者发布协议须另设计和实证，不把认领当完成。
+- [x] `sync.Once` 改为一次性初始化终态发布：唯一 begin 租约、complete/fail release 发布、acquire 查询/有界等待、外实例/重复拒绝；旧认领语义迁移至明确的 OnceClaim/once_claim。Mac strict + VM/native/WBC 各 4/4（3 个屏障门控竞争者、2 个成功/失败观察者、超时及租约拒绝），既有迁移用例 VM 1/1；不含自动异常清理/重试/进程崩溃恢复或同候选跨平台全签收（[Sync](docs/sync.md)）。
 - [ ] 补齐借用/所有权剩余边界：复杂别名与逃逸、泛型/擦除视图、跨 ABI 布局、致命 trap 前后清理、Arena/Weak/Arc 长期内存曲线。
 - [ ] 开发期热更：在途帧安全换代、旧代回收、迁移钩子与状态保留；发布期继续使用签名、epoch、防回滚和原子提交。
 - [ ] 持久身份与迁移：公开持久 `SymbolId`、`SchemaId`/`FieldId` 及跨版本/跨进程迁移边界；禁止把加载序号、内存偏移或 DisplayName 当持久身份。
@@ -118,7 +118,7 @@
 
 - [x] `00bd2dcf`：`wang refactor context-batch` 按输入顺序收集 1–16 个不同普通函数，共享一个源码快照 pin、预算总上限 32768 字节（每项至少 128），各自限制调用点；重复、无效、过期快照或越限则整批拒绝，不写/执行源码。macOS CLI 定向测试 4/4 通过（2 个新批量 + 2 个既有精确上下文测试）；每项仍重新检查，不宣称实现共享增量缓存、泛型、方法或跨包查询（[Agent CLI](docs/agent-cli.md)）。
 - [x] `a559bdc4`：双语 API HTML/JSON 自动生成，该次 1,045 个标准库公开声明索引（25 个有双语语义说明、1,020 个仅结构化条目；未覆盖宿主与外部库）；以 `semanticMetadata` 判断是否仍需阅读实际源码/测试。仓库生成物，不宣称网站已部署（[生成器](docs/api/README.md)）。
-- [x] `75096e01` 后续最新双语 HTML/JSON 1,213 个标准库公开声明索引；284 有双语说明（258 行为 + 26 内部状态/句柄警告）、929 结构化，所有中英稳定锚点与确定性 Preview/Check 通过，退役 SoA wrap 不再列出。不宣称网站部署或全部语义文档完成（[生成器](docs/api/README.md)）。
+- [x] `75096e01` 后续最新双语 HTML/JSON 1,223 个标准库公开声明索引；294 有双语说明（266 行为 + 28 内部状态/句柄警告）、929 结构化，所有中英稳定锚点与确定性 Preview/Check 通过，退役 SoA wrap 不再列出。不宣称网站部署或全部语义文档完成（[生成器](docs/api/README.md)）。
 - [x] 核心 34 个 Agent 内置包已更新真实编译器索引，外部 85 个独立仓库（46 官方目录、39 补充）均有公开 skill 发行证据；本机 84 个核对、1 个 JSON 精确远程 docs-only 发行，不改分歧本机源码。Agent skill 覆盖不是库生产验收（[skill 策略及收据](docs/library-agent-skills.md)）。
 - [x] `e3706a40`：`wang package-graph --why-package` 按精确相对包根解释本地已检查导入图；最短路径最多 64 跳，声明入边 0–64 与遗漏计数，不运行/改写/联网，同名不猜测。实际 Mac CLI 1/1（双父依赖、同名隔离、限额/拒绝）及环/不可达/歧义投影单测 1/1；非增量全仓索引（[Agent CLI](docs/agent-cli.md)）。
 - [x] `8f6386cc`：`wang explain` 新增 17 个确切私库、包版本、缓存、依赖解释、语法迁移、批量重构拒绝码，注册表 363 项有序唯一快照；不可变绑定修复建议用 `const`。实际 CLI 4/4、内部注册表 4/4；不是全部诊断覆盖（[Agent CLI](docs/agent-cli.md)）。

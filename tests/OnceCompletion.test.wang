@@ -1,0 +1,134 @@
+import sync;
+
+fn reconstruct(state: int64, completion: int64) -> sync.Once {
+    return new sync.Once { state_handle: state, completion_handle: completion };
+}
+
+@Test
+fn CompletionLifecycle() {
+    const once = sync.once();
+    const other = sync.once();
+    Assert(once.status() == "Pending");
+    Assert(once.wait(0) == "Timeout");
+    Assert(once.wait(-1) == "InvalidTimeout");
+    Assert(once.wait(60001) == "InvalidTimeout");
+    Assert(!once.complete(0));
+    const token = once.begin();
+    Assert(token > 0);
+    Assert(once.status() == "Initializing");
+    Assert(!once.is_completed());
+    Assert(once.wait(10) == "Timeout");
+    AssertEq(once.begin(), 0);
+    const foreign = other.begin();
+    Assert(foreign > 0);
+    Assert(foreign != token);
+    Assert(!once.complete(foreign));
+    Assert(!once.fail(foreign));
+    Assert(once.complete(token));
+    Assert(once.is_completed());
+    Assert(once.wait(0) == "Completed");
+    Assert(once.wait(10) == "Completed");
+    Assert(!once.complete(token));
+    Assert(!once.fail(token));
+    AssertEq(once.begin(), 0);
+    Assert(other.fail(foreign));
+    Assert(!other.is_completed());
+    Assert(other.status() == "Failed");
+    Assert(other.wait(10) == "Failed");
+    Assert(!other.complete(foreign));
+    Assert(!other.fail(foreign));
+    AssertEq(other.begin(), 0);
+}
+
+fn contenders(state: int64, completion: int64, gate: int64, results: Channel<int64>) {
+    if (Json.AsI64(Json.Get(Sys.SyncBarrierWait(gate, 3000), "value")) != 0) {
+        results.TrySend(-11);
+        return;
+    }
+    const once = reconstruct(state, completion);
+    const token = once.begin();
+    if (token > 0) {
+        if (once.complete(token)) { results.TrySend(1); }
+        else { results.TrySend(-10); }
+    } else {
+        results.TrySend(0);
+    }
+}
+
+fn observer(state: int64, completion: int64, value: int64, results: Channel<int64>) {
+    const once = reconstruct(state, completion);
+    if (once.wait(3000) == "Completed") {
+        const seen = Json.AsI64(Json.Get(Sys.SyncAtomI64Load(value, "relaxed"), "value"));
+        results.TrySend(seen);
+    } else {
+        results.TrySend(-1);
+    }
+}
+
+@Test
+fn ContentionAndVisibility() {
+    const once = sync.once();
+    const gate = sync.barrier(3);
+    const results: Channel<int64> = Channel.Create(3);
+    const a = Task.Launch(contenders, once.state_handle, once.completion_handle, gate.handle, results);
+    const b = Task.Launch(contenders, once.state_handle, once.completion_handle, gate.handle, results);
+    const c = Task.Launch(contenders, once.state_handle, once.completion_handle, gate.handle, results);
+    Assert(a.Join()); Assert(b.Join()); Assert(c.Join());
+    AssertEq(results.Len(), 3);
+    var wins: int64 = 0;
+    var i: int32 = 0;
+    while (i < 3) {
+        const result = results.ReceiveOr(-1);
+        Assert(result >= 0 && result <= 1);
+        wins += result;
+        i += 1;
+    }
+    AssertEq(wins, 1);
+    Assert(once.wait(0) == "Completed");
+
+    const delayed = sync.once();
+    const published = sync.atomic_i64(0);
+    const observations: Channel<int64> = Channel.Create(2);
+    const token = delayed.begin();
+    const first = Task.Launch(observer, delayed.state_handle, delayed.completion_handle, published.handle, observations);
+    const second = Task.Launch(observer, delayed.state_handle, delayed.completion_handle, published.handle, observations);
+    Assert(delayed.wait(5) == "Timeout");
+    published.store(9876, "relaxed");
+    Assert(delayed.complete(token));
+    Assert(first.Join()); Assert(second.Join());
+    AssertEq(observations.Len(), 2);
+    AssertEq(observations.ReceiveOr(-1), 9876);
+    AssertEq(observations.ReceiveOr(-1), 9876);
+}
+
+fn failed_observer(state: int64, completion: int64, results: Channel<int64>) {
+    const once = reconstruct(state, completion);
+    if (once.wait(3000) == "Failed" && !once.is_completed()) { results.TrySend(1); }
+    else { results.TrySend(-1); }
+}
+
+@Test
+fn TerminalFailureWakesObservers() {
+    const once = sync.once();
+    const token = once.begin();
+    const results: Channel<int64> = Channel.Create(2);
+    const first = Task.Launch(failed_observer, once.state_handle, once.completion_handle, results);
+    const second = Task.Launch(failed_observer, once.state_handle, once.completion_handle, results);
+    Assert(once.wait(5) == "Timeout");
+    Assert(once.fail(token));
+    Assert(first.Join()); Assert(second.Join());
+    AssertEq(results.Len(), 2);
+    AssertEq(results.ReceiveOr(-1), 1);
+    AssertEq(results.ReceiveOr(-1), 1);
+    Assert(once.status() == "Failed");
+    AssertEq(once.begin(), 0);
+}
+
+@Test
+fn ExplicitClaimOnly() {
+    const claim = sync.once_claim();
+    Assert(!claim.is_claimed());
+    Assert(claim.try_claim());
+    Assert(claim.is_claimed());
+    Assert(!claim.try_claim());
+}

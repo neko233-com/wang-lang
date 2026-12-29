@@ -122,23 +122,90 @@ pub fn condvar() -> CondVar {
 
 // ---- Once -------------------------------------------------------------------
 
-pub class Once {
-    handle: int64;
+pub class OnceClaim {
+    readonly handle: int64;
 
-    // Returns true on the very first call: the caller must run the one-time
-    // init body. Subsequent callers get false and MUST skip the body.
-    pub fn enter() -> bool {
+    pub fn try_claim() -> bool {
         return Json.AsBool(expect_ok(Sys.SyncOnceEnter(self.handle)));
     }
 
-    pub fn done() -> bool {
+    pub fn is_claimed() -> bool {
         return Json.AsBool(expect_ok(Sys.SyncOnceDone(self.handle)));
     }
 }
 
-pub fn once() -> Once {
+pub fn once_claim() -> OnceClaim {
     const h: int64 = Json.AsI64(expect_ok(Sys.SyncOnceNew()));
-    return new Once { handle: h };
+    return new OnceClaim { handle: h };
+}
+
+// One-shot completion publication. Only the winning begin lease may finish;
+// failure is terminal, so no stale lease may reinitialise the same Once.
+pub class Once {
+    readonly state_handle: int64;
+    readonly completion_handle: int64;
+
+    fn read_state() -> int64 {
+        return Json.AsI64(expect_ok(Sys.SyncAtomI64Load(self.state_handle, "acquire")));
+    }
+
+    pub fn begin() -> int64 {
+        if (Json.AsBool(expect_ok(Sys.SyncAtomI64Cas(self.state_handle, 0, 1, "acq_rel")))) {
+            return self.state_handle;
+        }
+        return 0;
+    }
+
+    fn finish(lease: int64, terminal: int64) -> bool {
+        if (lease <= 0 || lease != self.state_handle) { return false; }
+        if (!Json.AsBool(expect_ok(Sys.SyncAtomI64Cas(self.state_handle, 1, terminal, "release")))) {
+            return false;
+        }
+        expect_ok(Sys.SyncWgDone(self.completion_handle));
+        return true;
+    }
+
+    pub fn complete(lease: int64) -> bool {
+        return self.finish(lease, 2);
+    }
+
+    pub fn fail(lease: int64) -> bool {
+        return self.finish(lease, 3);
+    }
+
+    pub fn status() -> string {
+        const state = self.read_state();
+        if (state == 0) { return "Pending"; }
+        if (state == 1) { return "Initializing"; }
+        if (state == 2) { return "Completed"; }
+        if (state == 3) { return "Failed"; }
+        return "InvalidState";
+    }
+
+    pub fn is_completed() -> bool {
+        return self.read_state() == 2;
+    }
+
+    // Wait at most one bounded host wait. Recheck the acquire-loaded terminal
+    // state even on timeout to account for publication racing the wake.
+    pub fn wait(timeout_ms: int64) -> string {
+        if (timeout_ms < 0 || timeout_ms > 60000) { return "InvalidTimeout"; }
+        const initial = self.status();
+        if (initial != "Pending" && initial != "Initializing") { return initial; }
+        if (timeout_ms > 0) {
+            expect_ok(Sys.SyncWgWait(self.completion_handle, timeout_ms));
+        }
+        const observed = self.status();
+        if (observed == "Pending" || observed == "Initializing") { return "Timeout"; }
+        return observed;
+    }
+}
+
+pub fn once() -> Once {
+    const state = Json.AsI64(expect_ok(Sys.SyncAtomI64New(0)));
+    const completion = Json.AsI64(expect_ok(Sys.SyncWgNew()));
+    expect_ok(Sys.SyncWgAdd(completion, 1));
+    return new Once { state_handle: state, completion_handle: completion };
 }
 
 // ---- WaitGroup --------------------------------------------------------------

@@ -42,7 +42,7 @@
 - `Semaphore.acquire(timeout_ms)` / `release(n)`：计数许可；超时尚未拿到返回 `false`。
 - `CondVar.wait(mutex, timeout_ms)` MUST 原子释放互斥锁并在唤醒/超时后重取；被信号
   唤醒返回 `true`，超时返回 `false`；`signal` / `broadcast` 唤醒等待者。
-- `Once.enter()` 仅首个调用方返回 `true`（调用方执行初始化体）；`done()` 报告是否完成。
+- `Once.begin()` 仅唯一调用方取得正租约；`complete(lease)` / `fail(lease)` 匹配活动租约且只能提交一次终态；Completed release/acquire 发布、Failed 不代表成功。`wait(timeout_ms)` 0..60000ms 限时返回 Completed/Failed/Timeout/InvalidTimeout；不支持自动异常清理/重置/重试。旧 claim-only 行为使用 `once_claim().try_claim()/is_claimed()`，不表示完成。
 - `WaitGroup.add(delta)` / `done()` / `wait(timeout_ms)`：计数归零放行；超时返回 `false`。
 - `Barrier.wait(timeout_ms)`：第 `parties` 个到达者放行，返回 `0`；超时返回 `-1`。
 

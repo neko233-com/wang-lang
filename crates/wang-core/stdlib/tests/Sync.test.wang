@@ -74,9 +74,12 @@ fn mutex_counter_matches_single_threaded() {
 @Test
 fn once_runs_body_only_first_time() {
     const once = sync.once();
-    Assert(once.enter() == true);
-    Assert(once.done() == true);
-    Assert(once.enter() == false);
+    const lease = once.begin();
+    Assert(lease > 0);
+    Assert(!once.is_completed());
+    AssertEq(once.begin(), 0);
+    Assert(once.complete(lease));
+    Assert(once.is_completed());
 }
 
 // ---- Semaphore --------------------------------------------------------------

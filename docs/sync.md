@@ -93,17 +93,35 @@ cv.broadcast()                      // void
 `wait` MUST 原子地释放传入的互斥锁并在唤醒/超时后重新取得；返回 `true` 表示被
 信号唤醒，`false` 表示超时。调用方须先持有锁。`signal` 只通知一个已登记的等待者，`broadcast` 通知当前全部等待者。没有等待者时不积累信号。调用方仍应在锁内循环检查业务条件。回归：`tests/SyncNotify.test.wang`，另覆盖 AtomicI64 跨符号边界时的 64 位返回值。
 
-### 2.5 `Once`
+### 2.5 `Once` / `OnceClaim`
 
 ```wang
 const once = sync.once();
-once.enter()  // bool：仅首个调用方返回 true（须执行一次性初始化体）；其后返回 false
-once.done()   // bool：认领标志是否已设置（不是初始化完成）
+const lease = once.begin();         // int64：只有认领成功者取得正租约，其他为 0
+if (lease > 0) {
+    // 初始化支持的共享数据；可恢复错误必须走 fail(lease) 分支
+    Assert(once.complete(lease));   // bool：成功发布终态
+}
+const outcome = once.wait(1000);   // Completed / Failed / Timeout / InvalidTimeout
 ```
 
-**当前实际语义必须区别认领与完成。** `enter()` 在宿主 CAS/锁中立即把标志置为 true，然后首个调用者才执行初始化体；`done()` 查看同一标志，而不是等待、验证或发布初始化体随后发生的写入。其他调用者不会自动等待初始化完成。需要安全发布时另用已验证的同步协议；不可用 `done()` 推断初始化完成。通用真正 Once 完成/失败/重试语义另验。
+`Once` 初始 Pending，成功认领进入 Initializing，匹配的活动租约仅能提交一次 Completed 或 Failed（终态）；不支持重置、重试或自动异常处理。其他实例、无效及重复租约一律拒绝。初始化完成前，即使已认领，`is_completed()` 仍为 false；仅 Completed 表示成功。实际初始化写入必须先于 `complete` 的 release 状态转换；状态/等待通过 acquire 观察终态。保证仅适用于语言已允许的共享状态，例如宿主原子槽；不借此跨线程传递可变语言对象或绕过所有权规则。失败不是成功发布。
 
-This is a one-time claim flag, not a completed-initialization barrier. The winning call marks the flag before application initialization runs, other callers do not wait for completion, and `done()` reads that claim. A separate synchronization/publication protocol is required. Do not use it as a concurrent initialization-completion guarantee.
+`wait(timeout_ms)` 接受 0..60000ms，0 只查询；无终态返回 Timeout，失败返回 Failed，非法预算返回 InvalidTimeout。等待最多使用一次既有 WaitGroup 限时等待，然后再次 acquire 检查状态，允许超时边界上的完成竞争。宿主固定 worker 与调度限制仍适用，不保证实时截止或 M:N 停驻。内部状态损坏可返回 InvalidState。调用者须在每条可恢复初始化错误路径显式 fail；owner 崩溃或未提交时，其他观察者限时失败，不会假装完成。进程内租约不是安全令牌；只能从同一可信的 once 实例传输其成对只读句柄到工作者，不可伪造、修改或跨进程使用。
+
+旧高层 `Once.enter()/done()` 已退役。只需要唯一认领者，不需要等待或发布初始化完成时，迁移为：
+
+```wang
+const claim = sync.once_claim();
+claim.try_claim();      // bool：仅首位调用方 true
+claim.is_claimed();     // bool：仅认领标志，不代表初始化完成
+```
+
+底层旧 `Sys.SyncOnceNew/Enter/Done` 宿主原语保持认领语义，并不改 ABI。
+
+实际受影响检查：`tests/OnceCompletion.test.wang` macOS strict check 通过，源码 VM / WBC / native 各 4/4。三个屏障同步的竞争者仅一位赢得租约，两名等待者观察到成功发布后的共享原子值，两名失败等待者明确失败；无效、外实例及重复租约被拒绝，初始化中等待超时。迁移旧测试 VM 1/1。本批未证明 Windows/Linux 同版本生命周期或自动异常清理。
+
+The completion-aware Once has explicit begin, complete, fail, status, is_completed and bounded wait. Only the matching winning process-local lease can publish a terminal state. Completed is acquire-observed success after release publication of supported shared writes; Failed is terminal and never success. The owner must explicitly fail recoverable initialization errors. There is no automatic exception, reset, retry, crash recovery or permission boundary. Use OnceClaim/once_claim for the old claim-only behavior; its is_claimed never means initialization completed.
 
 
 ### 2.6 `WaitGroup`

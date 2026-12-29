@@ -2257,28 +2257,6 @@
       }
     },
     {
-      "id": "sync::Once",
-      "en": {
-        "summary": "One-time claim flag, not an initialization-completion barrier.",
-        "details": "enter atomically claims the flag before the caller runs its body. Other callers do not wait for completion; done reports the claim. Arrange separate publication if data must be seen safely."
-      },
-      "zh-CN": {
-        "summary": "一次性认领标志，不是初始化完成屏障。",
-        "details": "enter 在调用者执行初始化体之前立即认领；其他调用者不等待完成；done 仅查看认领标志，需另行保证数据安全发布。"
-      }
-    },
-    {
-      "id": "sync::Once.handle",
-      "en": {
-        "summary": "Internal Once runtime handle.",
-        "details": "Process-local registry token. Do not fabricate, modify, persist, or transfer it across processes; use the constructor and checked operations."
-      },
-      "zh-CN": {
-        "summary": "内部 Once 运行时句柄。",
-        "details": "进程内注册表标记。不要伪造、修改、持久化或跨进程传输；使用构造函数和受检操作。"
-      }
-    },
-    {
       "id": "sync::RwLock",
       "en": {
         "summary": "Reader/writer lock with waiting-writer admission priority.",
@@ -2466,28 +2444,6 @@
       }
     },
     {
-      "id": "sync::Once.enter()",
-      "en": {
-        "summary": "Try to claim the once flag.",
-        "details": "Exactly one first caller gets true, marks the claim immediately, and must run its own body. Others get false without waiting for that body."
-      },
-      "zh-CN": {
-        "summary": "尝试认领一次性标志。",
-        "details": "只有首个调用者 true，立即设置认领标志，须自己执行初始化；其他调用者 false，不等待初始化结束。"
-      }
-    },
-    {
-      "id": "sync::Once.done()",
-      "en": {
-        "summary": "Check whether once has been claimed.",
-        "details": "The name is historical: it does not prove initialization completed or establish publication of the caller's later writes. Use separate synchronization for completion."
-      },
-      "zh-CN": {
-        "summary": "查看一次性标志是否已认领。",
-        "details": "名称为历史约定，不证明初始化完成，也不会发布认领者之后的写入；完成需要独立同步。"
-      }
-    },
-    {
       "id": "sync::WaitGroup.add(int64)",
       "en": {
         "summary": "Adjust this group's work count.",
@@ -2672,17 +2628,6 @@
       "zh-CN": {
         "summary": "创建未锁定的不可重入互斥锁。",
         "details": "使用限时获取，仅成功后释放；进程内宿主句柄。"
-      }
-    },
-    {
-      "id": "sync::once()",
-      "en": {
-        "summary": "Create an initially unclaimed once flag.",
-        "details": "A successful enter claims the flag before initialization runs; no completion waiting mechanism is provided."
-      },
-      "zh-CN": {
-        "summary": "创建初始未认领的一次性标志。",
-        "details": "成功 enter 在初始化前认领；不提供等待完成机制。"
       }
     },
     {
@@ -3123,6 +3068,171 @@
       "zh-CN": {
         "summary": "使用规范无符号 varint长度前缀写入完整载荷。",
         "details": "调用同一受检窗口写入器，源偏移 0 且使用全长；返回头加载荷总数，目标非法则 0 且不修改。"
+      }
+    },
+    {
+      "id": "sync::OnceClaim",
+      "en": {
+        "summary": "One-time claim flag without completion publication.",
+        "details": "Create with once_claim(). A successful try_claim sets the flag before the caller runs its body. Use once() when other callers must observe completed initialization."
+      },
+      "zh-CN": {
+        "summary": "仅认领、不发布完成的一次性标志。",
+        "details": "使用 once_claim() 创建。try_claim 成功时在初始化体之前置位；需要其他调用者观察初始化完成时使用 once()。"
+      }
+    },
+    {
+      "id": "sync::OnceClaim.handle",
+      "en": {
+        "summary": "Internal claim handle.",
+        "details": "Process-local registry token. Do not fabricate, mutate, persist or transfer across processes."
+      },
+      "zh-CN": {
+        "summary": "内部认领句柄。",
+        "details": "进程内注册表标记，不可伪造、修改、持久化或跨进程传输。"
+      }
+    },
+    {
+      "id": "sync::OnceClaim.try_claim()",
+      "en": {
+        "summary": "Attempt a one-time claim.",
+        "details": "Exactly one caller gets true; other callers get false immediately without waiting for initialization."
+      },
+      "zh-CN": {
+        "summary": "尝试一次性认领。",
+        "details": "仅一名调用者得到 true，其他调用者立即得到 false，不等待初始化。"
+      }
+    },
+    {
+      "id": "sync::OnceClaim.is_claimed()",
+      "en": {
+        "summary": "Observe the claim flag.",
+        "details": "Does not imply completion or publication of caller writes made after the winning claim."
+      },
+      "zh-CN": {
+        "summary": "观察认领标志。",
+        "details": "不代表初始化完成，也不发布认领成功之后的写入。"
+      }
+    },
+    {
+      "id": "sync::once_claim()",
+      "en": {
+        "summary": "Create an unclaimed one-shot flag.",
+        "details": "This replaces legacy once().enter()/done() for code needing only one winner, not completion."
+      },
+      "zh-CN": {
+        "summary": "创建未认领的一次性标志。",
+        "details": "仅需要唯一认领者时，用它替换旧的 once().enter()/done()；不保证初始化完成。"
+      }
+    },
+    {
+      "id": "sync::Once",
+      "en": {
+        "summary": "One-shot initialization completion and failure state.",
+        "details": "Use once() to create, begin() to claim, and complete(lease) or fail(lease) explicitly. Completed publishes prior writes; failed is terminal and never succeeds. No automatic exception cleanup or retry."
+      },
+      "zh-CN": {
+        "summary": "一次性初始化完成与失败状态。",
+        "details": "用 once() 创建，begin() 认领，并显式调用 complete(lease) 或 fail(lease)。Completed 发布此前写入；Failed 是终态且不会成功。不自动处理异常或重试。"
+      }
+    },
+    {
+      "id": "sync::Once.state_handle",
+      "en": {
+        "summary": "Internal atomic state handle.",
+        "details": "Only pass the exact constructor-provided handle as a process-local scalar between trusted workers. Do not fabricate, mutate, persist or mix with another instance."
+      },
+      "zh-CN": {
+        "summary": "内部原子状态句柄。",
+        "details": "仅在可信工作者之间传递构造函数提供的进程内标量句柄；不得伪造、直接修改、持久化或与其他实例混用。"
+      }
+    },
+    {
+      "id": "sync::Once.completion_handle",
+      "en": {
+        "summary": "Internal completion latch handle.",
+        "details": "Only pass with the matching state_handle issued by once(). Do not mutate the latch directly; it is released exactly once."
+      },
+      "zh-CN": {
+        "summary": "内部完成锁存句柄。",
+        "details": "仅与 once() 提供的配对 state_handle 一起传递。不得直接修改锁存器，它仅释放一次。"
+      }
+    },
+    {
+      "id": "sync::Once.begin()",
+      "en": {
+        "summary": "Claim initialization ownership.",
+        "details": "Exactly one caller gets a positive process-local lease, all other calls return 0. The lease is not a security token; only its owner should finish."
+      },
+      "zh-CN": {
+        "summary": "认领初始化所有权。",
+        "details": "仅一名调用者取得正的进程内租约，其余返回 0。租约不是安全令牌，只有持有者应提交终态。"
+      }
+    },
+    {
+      "id": "sync::Once.complete(int64)",
+      "en": {
+        "summary": "Publish successful initialization.",
+        "details": "Returns true only for the matching active lease. Release transition publishes prior writes and releases waiters; later, foreign or invalid leases return false."
+      },
+      "zh-CN": {
+        "summary": "发布初始化成功。",
+        "details": "仅匹配的活动租约返回 true。Release 状态转换发布此前写入并放行等待者；重复、其他实例或无效租约返回 false。"
+      }
+    },
+    {
+      "id": "sync::Once.fail(int64)",
+      "en": {
+        "summary": "Publish terminal initialization failure.",
+        "details": "Matching active lease transitions to Failed once, wakes all waiters, and cannot be retried. Call explicitly on every recoverable initializer failure path."
+      },
+      "zh-CN": {
+        "summary": "发布初始化终止失败。",
+        "details": "匹配的活动租约一次性进入 Failed 并唤醒所有等待者，不可重试。初始化可恢复失败路径须显式调用。"
+      }
+    },
+    {
+      "id": "sync::Once.status()",
+      "en": {
+        "summary": "Acquire-observe the current lifecycle state.",
+        "details": "Returns Pending, Initializing, Completed, or Failed. Completed is the success visibility boundary; InvalidState indicates corrupted internal state."
+      },
+      "zh-CN": {
+        "summary": "以 Acquire 观察当前生命周期。",
+        "details": "返回 Pending、Initializing、Completed 或 Failed；仅 Completed 是成功发布可见性边界；InvalidState 表示内部状态损坏。"
+      }
+    },
+    {
+      "id": "sync::Once.is_completed()",
+      "en": {
+        "summary": "Observe successful publication.",
+        "details": "Acquire-load returns true only after complete; false includes pending, initializing, and failed."
+      },
+      "zh-CN": {
+        "summary": "观察成功发布状态。",
+        "details": "Acquire 读取仅在 complete 后返回 true；未认领、初始化中或失败均返回 false。"
+      }
+    },
+    {
+      "id": "sync::Once.wait(int64)",
+      "en": {
+        "summary": "Wait for terminal outcome with a bounded host wait.",
+        "details": "Budget 0..60000 ms; 0 polls. Returns Completed, Failed, Timeout, or InvalidTimeout; terminal outcome is acquire-observed, including a race at the timeout boundary. InvalidState means corruption."
+      },
+      "zh-CN": {
+        "summary": "有界宿主等待终态。",
+        "details": "预算 0..60000ms，0 只查询。返回 Completed、Failed、Timeout 或 InvalidTimeout；以 Acquire 观察终态，包含超时边界竞争。InvalidState 表示状态损坏。"
+      }
+    },
+    {
+      "id": "sync::once()",
+      "en": {
+        "summary": "Create a pending completion-aware Once.",
+        "details": "Only the matching begin lease may complete or fail. Process-local; not a distributed or resettable initializer."
+      },
+      "zh-CN": {
+        "summary": "创建待初始化的完成感知 Once。",
+        "details": "仅匹配的 begin 租约能提交成功或失败。进程内使用；不支持分布式或重置初始化。"
       }
     }
   ]
