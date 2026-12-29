@@ -3,17 +3,17 @@
   "verified_at_utc": "2026-12-29T02:59:55+00:00",
   "scope_note": "Repository agent documentation publication only; not runtime tests or catalog expansion. Core built-in skills, GUI/style, proxy and OpenSpine are separate owner tracks. Non-package tools are excluded. Historical mirror remains read-only.",
   "summary": {
-    "catalog_total": 52,
-    "catalog_published": 52,
+    "catalog_total": 53,
+    "catalog_published": 53,
     "supplemental_total": 40,
     "supplemental_published": 40,
-    "identified_total": 92,
-    "published_total": 92,
+    "identified_total": 93,
+    "published_total": 93,
     "historical_published": 1,
     "deferred_total": 0,
-    "local_checked_total": 91,
+    "local_checked_total": 92,
     "remote_only_total": 1,
-    "reviewed_manual_total": 6
+    "reviewed_manual_total": 7
   },
   "repositories": [
     {
@@ -38,10 +38,10 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "25c05dbcd13fc2968448bccf597727439e5928c6",
+      "verified_remote_head": "26167c7142495df13d5249263e92d5785613f09e",
       "status": "published",
       "source_revision": "381609fec934305ae151c9325acec0daf19e6703",
-      "skill_commit": "25c05dbcd13fc2968448bccf597727439e5928c6",
+      "skill_commit": "26167c7142495df13d5249263e92d5785613f09e",
       "skill_path": ".agents/skills/wang-mysql/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
@@ -54,8 +54,8 @@
           "skill_path": "tls/.agents/skills/wang-mysql-tls/SKILL.md",
           "agent_path": "tls/AGENTS.md",
           "source_revision": "794936c61e7c1a569bf3a226e9af54ad4202200d",
-          "skill_commit": "a11a5a326a926a32ce6bd67149a8a148a592f90e",
-          "verification": "Actual independent Go synthetic verified TLS1.3 caching_sha2_password fast/full/same-plugin switch21/21 native Linux x64, no pretrust credential or fallback/replay; prior actual TLS-only MariaDB native-password separately recorded. No live Oracle MySQL.",
+          "skill_commit": "5d0b68364a73de0b42710dc9fff21bd8fcbad02d",
+          "verification": "Actual independent Go synthetic verified TLS1.3 caching_sha2_password fast/full/same-plugin switch21/21 native Linux x64, no pretrust credential or fallback/replay; prior actual TLS-only MariaDB native-password separately recorded. No live Oracle MySQL. Current bundled provider actual stock0 (stock_native_verification), old archive1 historical.",
           "reproducibility": "exact --reachable source, one child alias install resolves both same-source rows, raw native core 96b4a7a7 or later",
           "historical_cold_verification": {
             "source_revision": "af0be60a5d17c67b7bbae1f50db364ef97c73a4f",
@@ -82,6 +82,25 @@
             "inventory_sha256": "1da844f7e655caf3cbd4badd827ebf497474945a6ed9b9672002baf011839101",
             "cold_graph_lock_sha256": "eea3ec06c24f89ee6eec5cb86b8ab0ecbf417a9a66943c9dcc37334634729a57",
             "deterministic_check": true
+          },
+          "stock_native_verification": {
+            "source_revision": "25c05dbcd13fc2968448bccf597727439e5928c6",
+            "receipt_commit": "5d0b68364a73de0b42710dc9fff21bd8fcbad02d",
+            "compiler_sha256": "afc6a807544132929773d7fa833d85f7eeda60d5c6c9f2a47e264657f1d12e8b",
+            "cold_lock_sha256": "c9c02fb195484b33a6356baa21feddacc94b3679b457d88cdcd45d8f22087437",
+            "sha2_synthetic": {
+              "strict": "7/321/48",
+              "actual": 21,
+              "elf_sha256": "dd9a076e24a5fbdf1707688795e9ea3f2a335bdadb0db5b6026a8441758a72c9"
+            },
+            "live_mariadb": {
+              "strict": "6/230/39",
+              "fresh_sessions": 10,
+              "elf_sha256": "fc7c6864176509059280e2227644e6a26ec199dfab845233789d732edc53c12c",
+              "scope": "ARM64 cached MariaDB11.8.10 and Linux amd64 guest on AArch64 Kiri, own private loopback network-none, TLS1.3 exact trust/auth/plaintext refusal and independent typed committed row; no user DB/Oracle/physical speed/TLS pool/wider platforms"
+            },
+            "git_only_clean_path": true,
+            "external_archive": false
           }
         },
         {
@@ -90,14 +109,22 @@
           "skill_path": "pool/.agents/skills/wang-mysql-pool/SKILL.md",
           "agent_path": "pool/AGENTS.md",
           "source_revision": "381609fec934305ae151c9325acec0daf19e6703",
-          "skill_commit": "87c8eaa1f95dae621eb6b81d0709dc2acca56bce",
+          "skill_commit": "5d0b68364a73de0b42710dc9fff21bd8fcbad02d",
           "verification": "Actual stock CWANG=0 Linux amd64 guest client (empty PATH build ELF 6ec25cbf), disposable cached ARM64 MariaDB11.8.10, one committed exact typed row and zero residual sessions, private owner lease/reset/recovery; WBC existing auth mock Channel red not accepted. Cold two-row graph strict5/243/42 and static link only, no DB rerun.",
           "cold_lock_sha256": "27dce8bce2b109832722e4d788904363cb119474a3f2acae640b4949add18348",
           "elf_sha256": "d356a175fb8209c20694cd3a9f5cf0a4b39dbeefbf3fbc68c232cc0a079ef1e7",
-          "compiler_sha256": "f53016a392856729590194a02263f88c58ca3fbe30e0b8d2163335134beb3e18"
+          "compiler_sha256": "f53016a392856729590194a02263f88c58ca3fbe30e0b8d2163335134beb3e18",
+          "channel_followup": {
+            "compiler_sha256": "5ec2fda24322fcf56de649e09d028f6e7f15494f4e92c37be44335e6d8d969b8",
+            "strict_wbc_auth": [
+              1,
+              2
+            ],
+            "scope": "historical f530 auth mock red now corrected current exact WBC, no hosted fallback, no DB rerun"
+          }
         }
       ],
-      "verification_scope": "Root modern auth focused2/2 each plus adjacent native TLS1/1 and bounded3/3 each; current synthetic actual native21/21 exact cold strict7/313/48, previous live MariaDB historical, no live Oracle. New bounded reset/pool strict VM/WBC affected admission and reset, actual stock0 Linux amd64 target client real cached ARM64 MariaDB11.8 private loopback, no physical x64 throughput or TLS pool; historical auth mock WBC Channel receiver red tracked.",
+      "verification_scope": "Root modern auth focused2/2 each plus adjacent native TLS1/1 and bounded3/3 each; current synthetic actual native21/21 exact cold strict7/313/48, previous live MariaDB historical, no live Oracle. New bounded reset/pool strict VM/WBC affected admission and reset, actual stock0 Linux amd64 target client real cached ARM64 MariaDB11.8 private loopback, no physical x64 throughput or TLS pool; historical auth mock WBC Channel receiver red tracked. Official bundled CWANG0 TLS verified current root/member25c05db, Git-only offline same v3 source, independent SHA2 synthetic21/21 plus separate actual TLS-only cached MariaDB11.8.10 ten sessions/typed row/negative trust and auth. Prior WBC Channel auth error fixed strict WBC1+2 on5ec2fda.",
       "api_reference": {
         "docs_commit": "7e8934a2dcec8c1518b3e8f33667a551f01a59e9",
         "entries": 143,
@@ -106,7 +133,7 @@
         "inventory_sha256": "8ad299a353cc68107c3ff3c6a31d4389eab749a4f5d091470d1990546d5f25dc",
         "deterministic_check": true
       },
-      "cwang_policy_verified_remote_head": "25c05dbcd13fc2968448bccf597727439e5928c6"
+      "cwang_policy_verified_remote_head": "26167c7142495df13d5249263e92d5785613f09e"
     },
     {
       "repository": "neko233-com/wang-cache",
@@ -201,10 +228,10 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "a5c714b06694c347fd5a00608eb8edf3cd8aa349",
+      "verified_remote_head": "829f46f1b628a3f976b281854d820d2c60271bf7",
       "status": "published",
       "source_revision": "ba26c5c73d012407d95d88689b22c99431dbe0b2",
-      "skill_commit": "a5c714b06694c347fd5a00608eb8edf3cd8aa349",
+      "skill_commit": "829f46f1b628a3f976b281854d820d2c60271bf7",
       "skill_path": ".agents/skills/wang-pg/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
@@ -214,7 +241,7 @@
           "package": "wang-pg-tls",
           "subdir": "tls",
           "source_revision": "ef4873e77145f69e919c840cae8a10c28cedc971",
-          "skill_commit": "e72a0c9d1e74105c83f55185e0ca22a3afd9b183",
+          "skill_commit": "829f46f1b628a3f976b281854d820d2c60271bf7",
           "skill_path": "tls/.agents/skills/wang-pg-tls/SKILL.md",
           "agent_path": "tls/AGENTS.md",
           "reproducibility": "explicit exact same-source root+child application v3 lock; cold new gate pending",
@@ -222,7 +249,12 @@
           "historical_shared_source_verification": "Actual local-source native Linux x64 TLS1.3-only PG16.16, SSLRequest S/N/X fail closed before startup, SCRAM, wrong CA/name/password, 10 fresh, independently verified typed row; no VM/WBC/other target.",
           "cold_lock_sha256": "0aa5ae8d754fb6244cff876eea30186e09b6adc4be171f394b0597bb2653d47d",
           "elf_sha256": "18b5832c881cd7d666f4a002e7cba490cdeb9fb0912dc47caeb705ca5384d4ed",
-          "compiler_sha256": "b0f1664c7dc80e63d75d9bc056843f7ec85a7c25c75868f59c0381fcb2a8baed"
+          "compiler_sha256": "b0f1664c7dc80e63d75d9bc056843f7ec85a7c25c75868f59c0381fcb2a8baed",
+          "current_shared_transport_stock0": {
+            "receipt_commit": "829f46f1b628a3f976b281854d820d2c60271bf7",
+            "pool_source": "0549ad294472b391ab8e5a87fac5a2ba15b963ea",
+            "scope": "Shared TLS transport actual through pool-tls graph; distinct direct standalone script migration policy/syntax checks only, not rerun. Historical standalone actual retained."
+          }
         },
         {
           "package": "wang-pg-pool",
@@ -252,17 +284,28 @@
           "package": "wang-pg-pool-tls",
           "subdir": "pool-tls",
           "source_revision": "ba26c5c73d012407d95d88689b22c99431dbe0b2",
-          "skill_commit": "7ce2e25acad08643b6c7f6aaba943ea808bb1f88",
+          "skill_commit": "829f46f1b628a3f976b281854d820d2c60271bf7",
           "skill_path": "pool-tls/.agents/skills/wang-pg-pool-tls/SKILL.md",
           "agent_path": "pool-tls/AGENTS.md",
           "verification": "Actual disposable PG16.16 mandatory verified TLS1.3 native Linux x64 target in Kiri, strict8/258/41, wrong CA/name/password and N/X no startup, independent DER snapshot, two PIDs/same PID reset/active rollback/foreign/stale/unknown close/idle, one row and zero residual independently observed. Cold four-row same snapshot strict/native link separate. No other platform/remote claim.",
           "cold_lock_sha256": "6cfd4f1e4f63bc8bf4565fdb8707eed3b3e1b4e7e407e9b37bea78419338997c",
           "compiler_sha256": "2dcb5f22773f6d4a134db167619eaa9b3b5f58f4fabc22b122f50b03136f3882",
           "actual_elf_sha256": "9f99318c6ed76c65ffe1b36dea9446b34f08d375b51302a0c37126d583e2308d",
-          "cold_link_elf_sha256": "d4cd59e525cc0f7be8541f0f7e95f3fe85188b9e1348a13df1915ebb225678ea"
+          "cold_link_elf_sha256": "d4cd59e525cc0f7be8541f0f7e95f3fe85188b9e1348a13df1915ebb225678ea",
+          "stock_native_verification": {
+            "source_revision": "0549ad294472b391ab8e5a87fac5a2ba15b963ea",
+            "receipt_commit": "829f46f1b628a3f976b281854d820d2c60271bf7",
+            "cold_lock_sha256": "a012b257ca7ab7fc3b3a8db7c85727bd0c3ed90872beb60a165ffe5c0babcbb3",
+            "compiler_sha256": "afc6a807544132929773d7fa833d85f7eeda60d5c6c9f2a47e264657f1d12e8b",
+            "elf_sha256": "ff578993bba51d8e39ad97c306ce3d685fbbac35e5ac4dee3f3bdf9590604177",
+            "strict": "8/258/41",
+            "scope": "Actual cached TLS-only PostgreSQL16.16 ARM64 and Linux amd64 guest AArch64 Kiri, private network-none loopback, N/X no startup, wrong CA/name/password/plaintext rejection, verified TLS1.3, two-slot reset/rollback/stale/cross-owner/unknown close, one row/zero residual psql and cleanup. No direct standalone suite rerun, other targets/performance/production claim.",
+            "git_only_clean_path": true,
+            "external_archive": false
+          }
         }
       ],
-      "verification_scope": "Previous root actual typed temporal/UUID PG16.16 VM/native intact. Shared private single-owner local and verified TLS pool engine extracted, local adjacent actual Mac VM/native and native Linux x64 guest TLS1.3 actual disposable PG16.16, independent same-backend reset/two slots/rollback/unknown/commit/no residual. Exact new four-row cold strict/native link separate; no external production.",
+      "verification_scope": "Previous root actual typed temporal/UUID PG16.16 VM/native intact. Shared private single-owner local and verified TLS pool engine extracted, local adjacent actual Mac VM/native and native Linux x64 guest TLS1.3 actual disposable PG16.16, independent same-backend reset/two slots/rollback/unknown/commit/no residual. Exact new four-row cold strict/native link separate; no external production. Current official bundled stock0 PG TLS pool/shared transport actual cached PG16.16, exact four-row lock and Git-only offline stock0 native. Direct distinct standalone TLS script migrated, policy/syntax checked only, historical actual separate.",
       "api_reference": {
         "docs_commit": "291b101a521784736530b0794e13271048ebd9ad",
         "entries": 125,
@@ -272,7 +315,7 @@
         "deterministic_check": true
       },
       "entropy_guidance": "Explicit desktop Crypto.SecureRandomBytes Result usage and protocol format documentation only; current runtime sources unchanged, no new network/auth proof.",
-      "cwang_policy_verified_remote_head": "0549ad294472b391ab8e5a87fac5a2ba15b963ea"
+      "cwang_policy_verified_remote_head": "829f46f1b628a3f976b281854d820d2c60271bf7"
     },
     {
       "repository": "neko233-com/wang-kafka",
@@ -612,14 +655,14 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "f3c118293dca00d7353b7d5dc23171f884836dc9",
+      "verified_remote_head": "ec71d94a6124113854c2646d536e2de3993eab62",
       "status": "published",
       "source_revision": "a96a184984584ff4c66c4bf2104f325b2c02ffa5",
-      "skill_commit": "f3c118293dca00d7353b7d5dc23171f884836dc9",
+      "skill_commit": "ec71d94a6124113854c2646d536e2de3993eab62",
       "skill_path": ".agents/skills/wang-mongo/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
-      "verification_scope": "Shared bounded Mongo SCRAM engine, trusted local actual historical Mongo7.0.50 CRUD and current adjacent synthetic9/9+admission2/2 each transitional hosted Mac. Actual explicit CWANG=0 stock Linux amd64 target guest on AArch64 Kiri pure peer2/2; optional TLS current transitional CWANG=1 native guest actual mandatory TLS1.3 real disposable Mongo7 + independent trust negatives and one exact committed row. Stock0 TLS currently rejected; final compiler-shipped provider pending. Exact four-row cold strict/native link separate, no production.",
+      "verification_scope": "Shared bounded Mongo SCRAM engine, trusted local actual historical Mongo7.0.50 CRUD and current adjacent synthetic9/9+admission2/2 each transitional hosted Mac. Actual explicit CWANG=0 stock Linux amd64 target guest on AArch64 Kiri pure peer2/2; optional TLS current transitional CWANG=1 native guest actual mandatory TLS1.3 real disposable Mongo7 + independent trust negatives and one exact committed row. Stock0 TLS currently rejected; final compiler-shipped provider pending. Exact four-row cold strict/native link separate, no production. Current official bundled stock0 native TLS actual cached Mongo7.0.50 and independent trust refusals, exact 4-row public graph no external archive.",
       "subpackage_skills": [
         {
           "package": "wang-mongo-scram",
@@ -639,17 +682,29 @@
           "package": "wang-mongo-scram-tls",
           "subdir": "scram-tls",
           "source_revision": "a96a184984584ff4c66c4bf2104f325b2c02ffa5",
-          "skill_commit": "f3c118293dca00d7353b7d5dc23171f884836dc9",
+          "skill_commit": "ec71d94a6124113854c2646d536e2de3993eab62",
           "skill_path": "scram-tls/.agents/skills/wang-mongo-scram-tls/SKILL.md",
           "agent_path": "scram-tls/AGENTS.md",
-          "verification": "Current transitional explicit CWANG=1 mandatory verified native TLS1.3 actual disposable Mongo7.0.50 ARM64 matching Kiri daemon, amd64 guest; Go two ClientHello trust failures no handshake/plaintext, actual wrong auth/name and typed CRUD; independent TLS mongosh exact one row/no residue. Explicit CWANG=0 external archive rejected before output; final official bundled provider pending. Cold strict8/234/30 and native link separate.",
+          "verification": "Current transitional explicit CWANG=1 mandatory verified native TLS1.3 actual disposable Mongo7.0.50 ARM64 matching Kiri daemon, amd64 guest; Go two ClientHello trust failures no handshake/plaintext, actual wrong auth/name and typed CRUD; independent TLS mongosh exact one row/no residue. Explicit CWANG=0 external archive rejected before output; final official bundled provider pending. Cold strict8/234/30 and native link separate. Current official bundled stock0 actual receipt (stock_native_verification), old archive1 historical.",
           "cold_lock_sha256": "cf4ce2ced28d88db100cb4846f3446946f6bc291bb4ea5c889a7ed7f449901c4",
           "compiler_sha256": "00463a9a0f02204f36873916923f59156105b8ca357412517121f124ed9d32a3",
           "elf_sha256": "09457743ee2111708b15db6b4beb98d4e2244596c083ce3657c4b882cbdf8d48",
-          "cold_link_elf_sha256": "445dfb94a49dde0d79b86c788862859483c26196a6153514207d75448ce120d2"
+          "cold_link_elf_sha256": "445dfb94a49dde0d79b86c788862859483c26196a6153514207d75448ce120d2",
+          "stock_native_verification": {
+            "source_revision": "f3c118293dca00d7353b7d5dc23171f884836dc9",
+            "crypto_pin": "19bcc762daa36fda8e96c394311f5e5e4b82dc1f",
+            "receipt_commit": "ec71d94a6124113854c2646d536e2de3993eab62",
+            "cold_lock_sha256": "ccef685ea2c0e9b2b502ae0b7b83a3d5641db41de308da939ec4dbbcbd1eb32d",
+            "compiler_sha256": "afc6a807544132929773d7fa833d85f7eeda60d5c6c9f2a47e264657f1d12e8b",
+            "elf_sha256": "bc4908e3932d46b0409c0e7e37561f7b9f1b35380dc3e61d03299fab195d05ca",
+            "strict": "8/234/30",
+            "scope": "Actual cached ARM64 Mongo7.0.50 TLS-only private loopback + Linux amd64 guest on AArch64 Kiri, independent wrong CA/name TLS peer2, actual typed CRUD and independent exact one-row mongosh, no user DB/production/physical x64 throughput/other platforms",
+            "git_only_clean_path": true,
+            "external_archive": false
+          }
         }
       ],
-      "cwang_policy_verified_remote_head": "f3c118293dca00d7353b7d5dc23171f884836dc9"
+      "cwang_policy_verified_remote_head": "ec71d94a6124113854c2646d536e2de3993eab62"
     },
     {
       "repository": "neko233-com/wang-crypto",
@@ -947,6 +1002,79 @@
       "updated_skill_only": true,
       "cold_installed_receipt": "exact grpc633e4e0+bytes44e15f7 v3 lock d078ed1f67dbaed527ae94adb638bb348740a83a9ac87b3b732513b32bf1e17d, installed nested list/VM/native1/1 and ordinary peer3/3 each; receipt 0f02cd5, source unchanged",
       "cwang_policy_verified_remote_head": "d8413a4daa8d250ca84771c5b4196de1cd6a985d"
+    },
+    {
+      "repository": "neko233-com/wang-pc-installer",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "0ad4c2c2e086f665bd146814b1b5422366b04b9e",
+      "status": "published",
+      "source_revision": "922d638647533e0baa2ac96aa297a2954d64e647",
+      "skill_commit": "922d638647533e0baa2ac96aa297a2954d64e647",
+      "skill_path": ".agents/skills/wang-pc-installer/SKILL.md",
+      "agent_path": "AGENTS.md",
+      "docs_only": false,
+      "review_class": "reviewed-manual",
+      "source_test_inventory": 8,
+      "verification_scope": "Bounded manifest and ownership dry-run root, strict VM/WBC8/8, CLI VM19/19 and stock Linux amd64 guest20/20, Mac scalable proof, no actual apply/rollback/install lifecycle. Child actual scoped proof below.",
+      "api_reference": {
+        "entries": 25,
+        "curated_bilingual": 25,
+        "structural_only": 0
+      },
+      "subpackage_skills": [
+        {
+          "package": "wang-pc-installer-msi",
+          "subdir": "msi",
+          "skill_path": "msi/.agents/skills/wang-pc-installer-msi/SKILL.md",
+          "agent_path": "msi/AGENTS.md",
+          "source_revision": "aa742873cfa3d5f37a99d3650b1b7c58ad3de1a4",
+          "skill_commit": "aa742873cfa3d5f37a99d3650b1b7c58ad3de1a4",
+          "verification": "Pure typed per-user x64 MSI plan and actual deterministic CAB. Historical initial source4323b7a strict VM/WBC4/4, independent Python+libarchive2/2 and stock0 Linux amd64 guest byte identity (AArch64 Kiri); exact latest envelope/Vital affected2/2 each VM/WBC, Python510B hash f05984ca. Actual Windows built-in COM maintainer-only 20KiB database + exact117B CAB readback source be0c7a8, no complete MSI/native Wang database generation or lifecycle.",
+          "historical_cold_source": "4323b7a35444f1b272ed49db5f5ceb4bcfe18ba8",
+          "cold_lock_sha256": "80647eabc00b2145efddc7d8f03c1a363780b16d3269b9750662a33e6e371633",
+          "api_reference": {
+            "entries": 21,
+            "curated_bilingual": 21,
+            "structural_only": 0,
+            "deterministic_check": true
+          }
+        },
+        {
+          "package": "wang-pc-installer-dmg",
+          "subdir": "dmg",
+          "skill_path": "dmg/.agents/skills/wang-pc-installer-dmg/SKILL.md",
+          "agent_path": "dmg/AGENTS.md",
+          "source_revision": "51c5926536a4fc7f9c372e51721c4022c7d7c678",
+          "skill_commit": "51c5926536a4fc7f9c372e51721c4022c7d7c678",
+          "verification": "Actual stock Mac arm64 native genuine uncompressed read-only UDIF/APM image, hdiutil verification and owned readonly mount exact bytes/modes then detach, no app execution or installation, HFS source authored by OS fixture not pure HFS writer.",
+          "api_reference": {
+            "entries": 7,
+            "curated_bilingual": 5,
+            "structural_only": 2
+          }
+        },
+        {
+          "package": "wang-pc-installer-trust",
+          "subdir": "trust",
+          "skill_path": "trust/.agents/skills/wang-pc-installer-trust/SKILL.md",
+          "agent_path": "trust/AGENTS.md",
+          "source_revision": "922d638647533e0baa2ac96aa297a2954d64e647",
+          "skill_commit": "0ad4c2c2e086f665bd146814b1b5422366b04b9e",
+          "verification": "Explicit publisher policy + Ed25519 signature verification, actual VM/WBC2/2 and stock Linux amd64 guest development native strict5/134/28, exact ELF e5c1aeca, negative mutations. No apply/install/other platforms.",
+          "api_reference": {
+            "entries": 6,
+            "curated_bilingual": 6,
+            "structural_only": 0,
+            "inventory_sha256": "d0e5af2e25430ef542c9a3664d1fadbe14c3f746d6bd7667994cd70a22317986",
+            "deterministic_check": true
+          },
+          "cold_lock_sha256": "c5f21498b29189edc1eabe40b3c7ec8562887feb0ed14c5ef94be3b0a9c110dd",
+          "cold_verification": "Fresh exact root+trust, strict5/134/28, actual offline VM valid+negative, clean HOME Git-only custody, stock0 native cross-link cold ELF166b7e43 (distinct from direct actual e5c1aeca), no repeated native execution."
+        }
+      ],
+      "cwang_policy_verified_remote_head": "0ad4c2c2e086f665bd146814b1b5422366b04b9e"
     },
     {
       "repository": "neko233-com/wang-av",
@@ -1703,6 +1831,6 @@
       "cwang_policy_verified_remote_head": "0f23474d98ff04fc8fd9cb816e41c561a74a8e7b"
     }
   ],
-  "updated_at_utc": "2026-12-29T09:55:10.132684+00:00",
+  "updated_at_utc": "2026-12-29T11:02:59.928993+00:00",
   "cwang_policy_receipt": "docs/library-cwang-policy-receipts.json"
 }

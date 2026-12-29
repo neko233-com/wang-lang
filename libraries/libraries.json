@@ -377,7 +377,7 @@
       "status": "partial",
       "aot": "partial",
       "tests": 18,
-      "description": "Root bounded local native-password and typed DML/SELECT raw BLOB/DECIMAL/int/UTF8; optional native TLS1.3 mandatory SSLRequest live MariaDB11 and caching_sha2_password fast/full authenticated synthetic MySQL peer; no live Oracle/remote/other platforms; optional stock0 single-owner bounded pool with checked reset, actual disposable MariaDB11",
+      "description": "Root bounded local native-password and typed DML/SELECT raw BLOB/DECIMAL/int/UTF8; optional official bundled stock0 Linux amd64 native TLS1.3 mandatory SSLRequest live MariaDB11 and caching_sha2_password fast/full authenticated synthetic MySQL peer; no live Oracle/remote/other platforms; optional stock0 single-owner bounded pool with checked reset, actual disposable MariaDB11",
       "published_main": "381609fec934305ae151c9325acec0daf19e6703",
       "local_only": false
     },
@@ -422,7 +422,7 @@
       "status": "partial",
       "aot": "partial",
       "tests": 24,
-      "description": "Bounded PostgreSQL SCRAM and exact typed binary queries; optional mandatory verified TLS1.3 transport and shared local/secure single-owner pools, actual disposable PG16.16 scoped",
+      "description": "Bounded PostgreSQL SCRAM and exact typed binary queries; optional mandatory verified TLS1.3 transport and shared local/secure single-owner pools, actual disposable PG16.16 scoped; optional TLS pool/shared TLS transport actual official bundled stock0 Linux amd64",
       "published_main": "ba26c5c73d012407d95d88689b22c99431dbe0b2"
     },
     {
@@ -674,7 +674,7 @@
       "status": "partial",
       "aot": "partial",
       "tests": 5,
-      "description": "Legacy BSON/OP_MSG and optional shared recoverable bounded SCRAM-SHA256 standalone CRUD trusted local or mandatory verified native TLS1.3, actual disposable Mongo7 and pure stock Linux fixture; no general production driver",
+      "description": "Legacy BSON/OP_MSG and optional shared recoverable bounded SCRAM-SHA256 standalone CRUD trusted local or mandatory verified official bundled stock0 Linux amd64 native TLS1.3, actual disposable Mongo7 and pure stock Linux fixture; no general production driver",
       "published_main": "a96a184984584ff4c66c4bf2104f325b2c02ffa5"
     },
     {
@@ -946,6 +946,18 @@
       "aot": "partial",
       "tests": 8,
       "description": "Read-only Flink monitoring, explicit SQL Gateway v2 lifecycle, bounded exact scalar changelog schema, optional verified native HTTPS synthetic; no real cluster/SQL execution"
+    },
+    {
+      "name": "wang-pc-installer",
+      "path": "libraries/wang-pc-installer",
+      "remote": "https://github.com/neko233-com/wang-pc-installer.git",
+      "tag": null,
+      "published_main": "922d638647533e0baa2ac96aa297a2954d64e647",
+      "local_only": false,
+      "status": "partial",
+      "aot": "partial",
+      "tests": 8,
+      "description": "Bounded Windows/macOS signed installer manifest/dry-run plan and read-only CLI; optional MSI typed plan/real CAB, Mac UDIF read-only image native verified, Ed25519 publisher proof; no complete MSI or install lifecycle"
     }
   ]
 }

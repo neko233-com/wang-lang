@@ -50,17 +50,17 @@ not include dirty source files or move historical tags.
 
 The [machine-readable publication receipt](library-agent-skill-receipts.json)
 records the exact reviewed source, skill-only commit and verified public main
-head for 92 identified external package repositories. 52/52 catalog libraries
-and 40/40 supplemental repositories are published (92 total, including one
+head for 93 identified external package repositories. 53/53 catalog libraries
+and 40/40 supplemental repositories are published (93 total, including one
 historical frozen mirror). The JSON skill was published remotely from exact
 public source by approved additive two-file commit; the divergent local
-checkout was deliberately untouched. Local audit checks 91 repositories (including six immutable manually reviewed skills) and
+checkout was deliberately untouched. Local audit checks 92 repositories (including seven immutable manually reviewed skills) and
 records one remote-only publication pending local source reconciliation.
 These counts are agent documentation coverage, not runtime production
 acceptance. Core built-ins, GUI/style, gateway and OpenSpine are separate owner
 tracks.
 
-For a multi-package repository, maintain an additional scoped skill and `AGENTS.md` in each distinct package. Verified `wang-http/https`, `wang-ai/https`, `wang-clickhouse/https` and `wang-mysql/tls` child skills are recorded under their parent repository receipts, not counted as additional repositories or runtime catalog rows. Their root and child use an exact application v3 snapshot per repository. AI and ClickHouse children additionally pin exact external HTTP/HTTPS snapshots; MySQL tls uses an explicit trusted raw TLS native archive and actual cold same-snapshot TLS-only MariaDB proof.
+For a multi-package repository, maintain an additional scoped skill and `AGENTS.md` in each distinct package. Verified `wang-http/https`, `wang-ai/https`, `wang-clickhouse/https` and `wang-mysql/tls` child skills are recorded under their parent repository receipts, not counted as additional repositories or runtime catalog rows. Their root and child use an exact application v3 snapshot per repository. AI and ClickHouse children additionally pin exact external HTTP/HTTPS snapshots; MySQL TLS now has an actual compiler-bundled stock0 native cold same-snapshot TLS-only MariaDB proof, earlier archive1 receipt historical.
 
 The additional `wang-jobs/redis` scoped child skill is published (five scoped child skills total); exact Redis root dependency, live local ACL and now verified cold mixed explicit root/member install (resolver cc71171a) are recorded separately. This does not increase the repository or runtime catalog counts.
 
@@ -82,4 +82,4 @@ Prior stage 15 scoped child skill/AGENTS pairs: additional optional wang-pg/pool
 
 Prior **18** scoped child skill/AGENTS pairs: add verified native PG pool-tls (shared lease engine with local pool), pure crypto SCRAM RFC7677, and local Mongo SCRAM-SHA256 actual disposable standalone CRUD. All exact public source and cold locks are in machine receipts; 52 official +40 supplemental =92 repository skills unchanged. Child scopes not new repositories/catalog rows or production signoff.
 
-Current **21** scoped child skill/AGENTS pairs include verified Mongo TLS, Spark Connect scalar subset and MySQL bounded stock0 pool. Repository skills remain92 (52 official+40 supplemental). Separate [official stock CWANG0 policy](library-cwang-policy.md): final v2 exact public AGENTS audit92/92 repositories,113 root/member files (original v2 mass audit112 plus new pool),0 pending; six remote-only preserve local user files. No runtime completion implication.
+Prior **21** scoped child skill/AGENTS pairs included Mongo TLS, Spark Connect scalar subset and MySQL bounded stock0 pool. Current **24** scoped pairs add installer MSI/DMG/trust child scopes, one new official installer repository (53+40=93), not three new repository rows. Separate [official stock CWANG0 policy](library-cwang-policy.md): current verified93/93 repositories,117 root/member files (original v2 mass audit92/112, then MySQL pool +1 and installer root/three children +4),0 pending; six remote-only preserve local user files. No runtime completion implication.

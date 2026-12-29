@@ -1,27 +1,48 @@
 {
   "schema": "wang-library-cwang-policy-receipts/2",
   "verified_at_utc": "2026-12-29T09:55:10.132684+00:00",
-  "scope_note": "Managed AGENTS documentation only, no runtime, platform, or final stock-provider acceptance. All 52 catalog +40 supplemental public repository main refs audited; core/GUI/OpenSpine/proxy/BlackEngine/VBuilder are separate owner tracks. Exact v1 historical publications upgraded to v2 without changing unrelated content. Current external archive1 is transitional only; final official TLS/H2/H3/QUIC/GUI all stock0 using shipped target providers.",
+  "scope_note": "Managed AGENTS documentation only, no runtime, platform, or final stock-provider acceptance. All 52 catalog +40 supplemental public repository main refs audited; core/GUI/OpenSpine/proxy/BlackEngine/VBuilder are separate owner tracks. Exact v1 historical publications upgraded to v2 without changing unrelated content. Current external archive1 is transitional only; final official TLS/H2/H3/QUIC/GUI all stock0 using shipped target providers. Historical mass v2 rollout was 92 repos/112 files. Current increment adds MySQL pool and installer root/three scoped children born v2, 93/117. Git allowed for acquisition/source custody, not external compiler toolchain.",
   "canonical_policy_sha256_lf": {
     "root_or_pure_member": "d31a7456408daeeb64b7cfe1ae8be9b6960b55b1ad20578cff938ea6e84d8ca2",
     "external_native_member": "31d108890e4722a2fb65fd4cbbe91c1f16ddf5cc757f9c16032b7f6582ba3423",
     "historical_mirror": "1248892c1b18d97f552f40dda8e1973e189dc14a94d199255eb56dc96aac3e17"
   },
   "summary": {
-    "repositories": 92,
-    "catalog": 52,
+    "repositories": 93,
+    "catalog": 53,
     "supplemental": 40,
-    "verified_public": 92,
-    "root_agents": 92,
-    "scoped_child_agents": 21,
-    "total_agents": 113,
-    "local_publications": 86,
+    "verified_public": 93,
+    "root_agents": 93,
+    "scoped_child_agents": 24,
+    "total_agents": 117,
+    "local_publications": 87,
     "remote_only_publications": 6,
     "pending": 0,
     "historical_v1_publications": 92,
     "formal_owned_repositories": 4
   },
   "repositories": [
+    {
+      "repository": "neko233-com/wang-pc-installer",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "0ad4c2c2e086f665bd146814b1b5422366b04b9e",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md",
+        "dmg/AGENTS.md",
+        "msi/AGENTS.md",
+        "trust/AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "v2_policy_publication_head": "cb3653704d43c15dfbd3b08244ef902e03239963",
+      "born_v2": true,
+      "latest_recheck_utc": "2026-12-29T11:02:00.272376+00:00",
+      "latest_audit_mode": "remote-only read-only (owner source work preserved; initial publication local; no remote writes)"
+    },
     {
       "repository": "neko233-com/hrouter-wang",
       "scope": "supplemental",
@@ -942,7 +963,7 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "f3c118293dca00d7353b7d5dc23171f884836dc9",
+      "verified_remote_head": "ec71d94a6124113854c2646d536e2de3993eab62",
       "status": "verified-public",
       "agent_paths": [
         "AGENTS.md",
@@ -954,7 +975,8 @@
       "publication_mode": "local",
       "historical_v1_head": "9653d51a804f4c5dcebc079afb720de3eb88b445",
       "v2_policy_publication_head": "a80d193c609909ca61eadafb1ee0c70bb875eb74",
-      "pre_v1_public_head": "c5646744aed41856138f7e43d5c23aeecf3d7db4"
+      "pre_v1_public_head": "c5646744aed41856138f7e43d5c23aeecf3d7db4",
+      "latest_recheck_utc": "2026-12-29T10:54:26.281718+00:00"
     },
     {
       "repository": "neko233-com/wang-msgpack",
@@ -978,7 +1000,7 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "25c05dbcd13fc2968448bccf597727439e5928c6",
+      "verified_remote_head": "26167c7142495df13d5249263e92d5785613f09e",
       "status": "verified-public",
       "agent_paths": [
         "AGENTS.md",
@@ -991,7 +1013,7 @@
       "historical_v1_head": "af8b8739956565083b91aadfa1672fd4049cc972",
       "v2_policy_publication_head": "4b41166fd69991bc67e34b5398cf4529180de5b3",
       "pre_v1_public_head": "7e8934a2dcec8c1518b3e8f33667a551f01a59e9",
-      "latest_recheck_utc": "2026-12-29T10:13:40.165325+00:00",
+      "latest_recheck_utc": "2026-12-29T10:51:17.523121+00:00",
       "new_v2_member": "pool/AGENTS.md born in source 381609fec934305ae151c9325acec0daf19e6703"
     },
     {
@@ -1154,7 +1176,7 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "0549ad294472b391ab8e5a87fac5a2ba15b963ea",
+      "verified_remote_head": "829f46f1b628a3f976b281854d820d2c60271bf7",
       "status": "verified-public",
       "agent_paths": [
         "AGENTS.md",
@@ -1167,7 +1189,8 @@
       "publication_mode": "local",
       "historical_v1_head": "0245edace1313d6a95a7c0f4dc4026d2b9d9b71e",
       "v2_policy_publication_head": "0549ad294472b391ab8e5a87fac5a2ba15b963ea",
-      "pre_v1_public_head": "a5c714b06694c347fd5a00608eb8edf3cd8aa349"
+      "pre_v1_public_head": "a5c714b06694c347fd5a00608eb8edf3cd8aa349",
+      "latest_recheck_utc": "2026-12-29T11:01:24.472925+00:00"
     },
     {
       "repository": "neko233-com/wang-pool",

@@ -9,7 +9,9 @@ dialogs (such as a selectable system file picker) are allowed alongside an
 independent self-drawn fallback; no user-installed third-party GUI libraries. Users must not have to install or configure an
 external C toolchain, native archive, dynamic library or system SDK merely
 to use an official supported feature. Do not silently fall back to hosted
-compilation. A user explicitly supplying their own foreign C ABI/dynamic
+compilation. External Git is allowed for package acquisition and exact
+source custody; the restriction is external compiler/linker/SDK/native
+provider dependencies, not Git. A user explicitly supplying their own foreign C ABI/dynamic
 library/external provider may select `CWANG=1` only for that separate scope.
 
 The **policy is not runtime acceptance**. Until the stock provider is
@@ -23,7 +25,7 @@ user's C environment.
 
 ## Exact repository publication
 
-Final v2 audit: **92/92 public Wang library repositories**, 52 catalog +40
+Historical final v2 mass audit: **92/92 public Wang library repositories**, 52 catalog +40
 supplemental, **112 AGENTS.md files** (92 roots +20 scoped member packages),
 0 pending. 86 local normal publications; six exact remote-only docs
 publications for `wang-lz4`, `wang-gltf`, `wang-aseprite`, `wang-gpu`,
@@ -33,11 +35,9 @@ The final read-only audit checked every exact v2 managed marker and current
 public main commit, including formal-owned roots; each v1 publication remains
 historical and was migrated only where the prior managed bytes matched.
 No runtime or dependency files were changed in the mass policy rollout.
-A subsequent scoped MySQL pool package added one new v2 AGENTS: current
-verified count is **113** files (92 roots +21 scoped members), still 92 repositories
-and zero pending. The original mass audit count remains historical.
+A subsequent scoped MySQL pool package added one v2 AGENTS (113 files, 92 repositories); the new official `wang-pc-installer` root and MSI/DMG/trust children add four v2 AGENTS (born v2, no v1 history). Current incremental verified count **93/93 repositories, 117 AGENTS.md files** (93 roots +24 scoped members), 53 catalog +40 supplemental, 87 local normal publications +6 remote-only, zero pending. The original mass audit count remains historical.
 
-See [machine receipts](library-cwang-policy-receipts.json) for all 92 exact
+See [machine receipts](library-cwang-policy-receipts.json) for all 93 exact
 public main refs, member paths, managed block hashes, v1/v2 publication refs
 and remote-only boundaries. This count excludes separate core, GUI,
 OpenSpine, proxy, BlackEngine/VBuilder owner tracks; it is not a count of

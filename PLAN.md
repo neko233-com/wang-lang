@@ -5,7 +5,7 @@
 ## 0. 审核结论
 
 1. **契约“已签收”是限定范围，不等于全语言完成。** 基础契约已完成的是受证子集；`wang capabilities` 中的 signed 不能外推到通用泛型、完整借用、通用异步、全部 AOT 内建或任意反射/动态入口。
-2. **原计划范围过宽。** 原生代码保护（D07）、大型工程打包（D08）、52 个外部库、BlackEngine/编辑器、OTel/网站/编辑器插件等不是语言语义必要项，移到独立产品/生态轨道，不阻塞语言核心。
+2. **原计划范围过宽。** 原生代码保护（D07）、大型工程打包（D08）、53 个外部库、BlackEngine/编辑器、OTel/网站/编辑器插件等不是语言语义必要项，移到独立产品/生态轨道，不阻塞语言核心。
 3. **Linux 链接口径已变更，必须更正。** `bd2822e5` 后：musl 目标与纯 glibc 程序保持 `-static`；glibc 目标在链接插件宿主（appended host）或程序引用 `wang_ptr_resolve` / `wang_ffi_resolve`（`dlopen` 路径）时改为动态链接，避免静态 glibc 再加载第二份 libc 导致 SIGSEGV。不能再写“Linux 永远 `-static`”。
 4. **目录与验证分开记录。** 2026-12-27 历史内置包 34 项均为 implemented，该次逐包 VM / native / WBC 各 350 项通过，见[审计表](docs/builtin-package-audit.md)。当前 35 项注册（另有 d9bab37d 可选 partial tlsraw，非此前全量证据）。外部库作为独立仓库验收。
 5. **最近已落地的新能力不在旧计划中：** 原生 trap 位置可移植（`7d7f4a07`）、有界桌面文件操作/深路径/并行 HTTP 包导入/`wang-fetch`/Zlib 与 JsonWire 数字处理（`2dc64018`）、Linux glibc dlopen 链接修正（`bd2822e5`）。锁的原子发布及冲突守卫已在 `afd2521e` 落地；私有 Git 鉴权、manifest/锁校验的完整拒绝与回滚仍单独验收。
@@ -134,7 +134,7 @@
 - [x] `a559bdc4`：双语 API HTML/JSON 自动生成，该次 1,045 个标准库公开声明索引（25 个有双语语义说明、1,020 个仅结构化条目；未覆盖宿主与外部库）；以 `semanticMetadata` 判断是否仍需阅读实际源码/测试。仓库生成物，不宣称网站已部署（[生成器](docs/api/README.md)）。
 - [x] 1.0.10 (7866ae4d)：独立限 8 MiB 原始字节 no-replace 原子发布（AOT83/WBC796，严格 string+bytes、固定 WBC 权限/载体检查）；Mac source VM/WBC/native 实际完整二进制、空、NUL/非 UTF8、冲突/并发唯一赢家、过限先拒、权限/跳转拒绝，实际 CLI2/2 + WBC forged1/1。Win64/Linux x64 native 链接验证，实际目标机执行另行；不保证断电目录持久性、VM 恶意祖先并发变更（[FS](docs/fs.md)）。
 - [x] 1.0.10 最新双语 HTML/JSON 1,274 个已注册标准库结构声明索引；874 有双语说明（690 行为 + 184 内部状态/句柄警告）、400 结构化；新增私有持有文件2、os全12、server全23（ceb6cbd0，35行为+2内部警告），本阶段全部67 baseenc 与14 binary_float（48 行为+33内部警告，b0f1664c 精确生成）：严格原始字节编码/流限额及错误位置、IEEE 端序/half 舍入与 recoverable 窗口；前阶段全部74 PNG/PNG_Compressed/zlib/checksum 及原始二进制排他发布1项，前阶段全部50 cli（ANSI/OSC8、显示宽度与内部状态）；更早全部48 UTF8及4个 held binary reader，全部英语/中文1272锚点与确定性 Preview/Check 通过；之前 FS/IO/JSON wire 155 项保留。退役 SoA wrap 不再列出，外部库独立[参考生成器](docs/api/external.md)，不宣称网站部署或全部语义完成（[内置生成器](docs/api/README.md)）。
-- [x] 核心 35 个已注册 Agent 内置包已更新真实编译器索引（34 历史 implemented + 1 可选 partial tlsraw），外部 92 个独立仓库（52 官方目录、40 补充）均有公开 skill 发行证据；本机 91 个核对（其中 6 个手写技能精确审阅）、1 个 JSON 精确远程 docs-only 发行，不改分歧本机源码。Agent skill 覆盖不是库生产验收（[skill 策略及收据](docs/library-agent-skills.md)）。
+- [x] 核心 35 个已注册 Agent 内置包已更新真实编译器索引（34 历史 implemented + 1 可选 partial tlsraw），外部 93 个独立仓库（53 官方目录、40 补充）均有公开 skill 发行证据；本机 92 个核对（其中 7 个手写技能精确审阅）、1 个 JSON 精确远程 docs-only 发行，不改分歧本机源码。Agent skill 覆盖不是库生产验收（[skill 策略及收据](docs/library-agent-skills.md)）。
 - [x] `e3706a40`：`wang package-graph --why-package` 按精确相对包根解释本地已检查导入图；最短路径最多 64 跳，声明入边 0–64 与遗漏计数，不运行/改写/联网，同名不猜测。实际 Mac CLI 1/1（双父依赖、同名隔离、限额/拒绝）及环/不可达/歧义投影单测 1/1；非增量全仓索引（[Agent CLI](docs/agent-cli.md)）。
 - [x] `8f6386cc`：`wang explain` 新增 17 个确切私库、包版本、缓存、依赖解释、语法迁移、批量重构拒绝码，注册表 363 项有序唯一快照；不可变绑定修复建议用 `const`。实际 CLI 4/4、内部注册表 4/4；不是全部诊断覆盖（[Agent CLI](docs/agent-cli.md)）。
 - [ ] 稳定诊断码/结构化 JSON/源码位置贯穿所有入口；trap/native 位置可移植（`7d7f4a07` 的持续回归）。
@@ -203,10 +203,11 @@
 - **D07 原生代码保护**（混淆/加密/受保护会话/生产信任存储与客户端闭环）：安全与发行轨道；当前仅局部 API/夹具证据，不为语言核心阻塞。
 - **D08 大型游戏工程**（百 GB/TB 目标、资源分片、分区增量发布）：规模性能轨道；沿用 KB/MB 与虚拟偏移验证边界。
 - **WBC native slab / 热点 native 化 / 额外 JIT**：性能可选轨道；不进入语言正确性或下载型热更包。
-- **52 个外部官方库**（目录标记 19 implemented / 33 partial，以 `libraries/libraries.json` 为准；见[后端生态生产计划](docs/backend-ecosystem-plan.md)）与 F04 之外的服务生态：独立仓库逐库验收；不把库清单当语言核心完成度。
+- **53 个外部官方库**（目录标记 19 implemented / 34 partial，以 `libraries/libraries.json` 为准；见[后端生态生产计划](docs/backend-ecosystem-plan.md)）与 F04 之外的服务生态：独立仓库逐库验收；不把库清单当语言核心完成度。
 - **新增独立生态轨道（P1，首阶段 6/6 已公开，生产未签收）**：wang-kcp（可靠 UDP 游戏传输）、wang-spark / wang-hdfs / wang-s3 / wang-flink / wang-doris（数据处理、存储与分析连接），分别按真实协议、资源限额、取消/重试/安全和独立服务互操作验证；不将名称/仓库创建、mock 或本机语法检查当作生产完成，不改变语言 21 P0 分母。高价值功能优先源代码+有界真实夹具，长期吞吐/分布式故障与平台验收另列。
 - **proxysss-wang**：`b3bdd663` / `3061ccd4` 固定 loopback 双侧 H2C / TLS1.3 ALPN H2 网关，Linux x64 静态 Kiri/Go 实跑；单 TCP 每侧、多流、96 KiB 方向队列、256 KiB 双向、trailers、取消后同连接存活；拒绝非法转发字段及错误证书/名称/ALPN，无重放。限定 4 双向会话；未签收公网、持续饱和、优雅 drain 或 H3。
 - **BlackEngine / BlackEngine-Editor / wang-gui / OpenSpine / 应用模板**：独立项目；语言发布不等待引擎功能；不再维护独立 BlackEngine-Hub。GUI 已有 Mac 独立 Dev/Release 构建、失败重建保留、原生截图与安全退出；`wang-gui e969db2` 在 NEKO233 实测 Windows NTFS owner DACL、私有 Job、原生 headless inspector action、独立失败候选/进程清理。Windows 当前兼容编译器完整 Dev/Release 构建及真正窗口输入仍另验，不能代替语言平台全量门禁。
+- [x] **限定 Apple arm64 GUI stock0 Metal 离屏**（`cee7e757`）：GUI Sys 811–814，编译器 `0e5cca784e06c41dea1f259b2ca2af40bf61fbf2220c4f8d932457198c9f61b9`、独立 provider asset `de99d4b3`；CWANG=0 空 PATH/新 HOME/无外部工具或网络实际 native GPU RGBA `d899dea30337bc611d1092c62833d274946ce17348b97884e28d57ec2ce6491d`，可执行 `e3b2eeb7e00e74962ceb69fa2f84d7aa832c0c15b393d5398064dbcd0417deca`。限定 CLI2/2（VM/WBC 显式 Unsupported、伪造能力/ID/carrier 拒绝，普通非 GUI 基础不加载 Metal）；实际窗口/输入/贴图/完整 GUI 与安全组合仍另验，不算全平台验收。见 [GUI stock0 证据](docs/gui-stock-surface.md)。
 - **Wasm 实验后端、物理设备商店签名、真实 OTel collector、网站/编辑器插件/ci 格式治理**：按产品需要单列。
 
 ## 4. 建议执行顺序

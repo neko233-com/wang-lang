@@ -99,7 +99,8 @@
       "Use DecimalParameter(value,precision,scale) for exact fixed-scale text and BytesParameter(bytes) for raw BLOB; QueryPreparedTyped exposes PreparedValue.Kind and raw Data, exact Decimal Text and NULL distinctly. Legacy QueryPrepared uses exact DECIMAL strings and lowercase hex for bytes, not UTF8. Run integration/RunPreparedTypes.sh only against its disposable MariaDB.",
       "For verified TLS1.3 use the separate tls child (tls/README.md and tls/.agents/skills/wang-mysql-tls/SKILL.md), one exact same-repository application v3 root+child lock. ConnectTlsNative requires independently trusted endpoint/name/DER CA and mandatory SSLRequest, no auth before verified upgrade. The root transport interface is a trusted adapter seam, not encryption by itself. Shared tlsraw transport replacement verified actual TLS-only MariaDB11.8 local source; new exact cold same-snapshot proof also passed.",
       "Optional tls child ConnectTlsCachingSha2 uses mandatory verified TLS1.3 SSLRequest then fast/full caching_sha2_password and at most one same-plugin switch; no credential response before trust, no RSA/fallback/replay. Actual independent synthetic protocol native Linux x64 21/21 and exact cold root+child strict graph; live Oracle MySQL unavailable, prior MariaDB native-password live proof separate.",
-      "Optional pool child: exact same-source root/member v3 application lock; opaque single-owner lease with unique CSPRNG32B seed, capacity1–64, no waiting/replay/raw session escape. Root ResetForReuse requires exact idle COM_RESET_CONNECTION, original schema and fixed utf8mb4 collation under one deadline; otherwise close. Actual explicit CWANG=0 in-tree stock Linux amd64 target private disposable MariaDB11.8 and cold offline root/member proof; no TLS pool or multi-thread claim."
+      "Optional pool child: exact same-source root/member v3 application lock; opaque single-owner lease with unique CSPRNG32B seed, capacity1–64, no waiting/replay/raw session escape. Root ResetForReuse requires exact idle COM_RESET_CONNECTION, original schema and fixed utf8mb4 collation under one deadline; otherwise close. Actual explicit CWANG=0 in-tree stock Linux amd64 target private disposable MariaDB11.8 and cold offline root/member proof; no TLS pool or multi-thread claim.",
+      "Current official bundled stock0 TLS child actual: exact same-source root/member25c05db fresh Git-only offline lock c9c02fb1, compiler afc6a807, no external archive or user C toolchain. Independent SHA2 synthetic21/21 plus separate actual disposable TLS-only MariaDB11.8.10 ten sessions and typed row, no live Oracle, TLS pool, other platform or physical throughput claim. Prior external archive receipts historical; corrected stock0 WBC auth mocks1+2 actual on5ec2fda."
     ],
     "boundaries": [
       "Modern caching_sha2_password TLS-only synthetic interoperability proof, not live Oracle MySQL; previous actual MariaDB local proof separate, no arbitrary production acceptance.",
@@ -224,7 +225,7 @@
       "Use TimestampMicrosecondsParameter and TimestampWithTimeZoneMicrosecondsParameter for distinct finite naive/UTC signed int64 micros since PostgreSQL2000 epoch, range [-211813488000000000,9223371331200000000). UUID exact canonical text or raw16 snapshot, typed null separate. Inspect BinaryCell.TimestampMicrosecondsSince2000, Kind, UUID Text/Data. Actual isolated PG16.16 VM/native plus independent psql exact rows; RunTemporalSession.sh only own disposable Kiri. New types not rerun on optional TLS.",
       "Optional pool child (pool/.agents/skills/wang-pg-pool/SKILL.md) single-owner bounded local SCRAM pool 1–64 with immutable private generation lease, caller unique32B identity/fresh nonce, no raw Session or wait/replay. Release only known idle after exact DISCARD ALL or hard-close; explicit Sweep/Close. Actual disposable PG16.16 Mac VM/native plus independent psql zero residual connections; exact public cold root+pool v3 lock and offline installed tests. Same lease engine now shared with the verified TLS child; no multi-thread/remote claim.",
       "On verified desktop Wang core777b493d generate explicit fresh SCRAM nonce with Crypto.SecureRandomBytes(24) Result then Crypto.HexEncode (48 ASCII hex); pool identity independent32 bytes/64 hex. Stop on entropy failure before dispatch; no seeded UUID/Random or logging.",
-      "Optional pool-tls member (pool-tls/.agents/skills/wang-pg-pool-tls/SKILL.md) exact root/pool/tls/pool-tls four-row same-source v3 lock; private DER snapshot and mandatory verified TLS1.3 SCRAM, returns opaque Pool, no raw Session/engine/cast. Actual disposable PostgreSQL16.16 Kiri native x64 guest two slots/reset/rollback/unknown close and independent SQL/no residual; cold strict/native link separately. No fallback, other-platform or live remote claim. TrustedPoolEngine/Connector is explicit trusted integration seam, stable auth policy and fresh unaliased Session, not security sandbox."
+      "Optional pool-tls member (pool-tls/.agents/skills/wang-pg-pool-tls/SKILL.md) exact root/pool/tls/pool-tls four-row same-source v3 lock; private DER snapshot and mandatory verified TLS1.3 SCRAM, returns opaque Pool, no raw Session/engine/cast. Actual disposable PostgreSQL16.16 Kiri native x64 guest two slots/reset/rollback/unknown close and independent SQL/no residual; cold strict/native link separately. No fallback, other-platform or live remote claim. TrustedPoolEngine/Connector is explicit trusted integration seam, stable auth policy and fresh unaliased Session, not security sandbox. Current official bundled stock0 actual installed four-row graph0549ad2 lock a012b257 unchanged Git-only offline, compiler afc6a807/static ELF ff578993, private TLS-only PG16.16. No external TLS/unwind archive or user C toolchain; independent direct tls script migrated but direct standalone suite not rerun, old archive1 historical."
     ],
     "boundaries": [
       "Root local trust/SCRAM subset; optional tls child verified native Linux x64 TLS1.3 SSLRequest, no remote external service or other platform guarantee; no SASLprep.",
@@ -647,7 +648,7 @@
       "Set*/Push* return void and mutate owner; no chaining. Nested insertion and owned Find/GetDoc/GetArray snapshot only at ownership boundary.",
       "Check command result and close connection on protocol failure; use synthetic local OP_MSG fixtures.",
       "Prefer optional scram child (scram/.agents/skills/wang-mongo-scram/SKILL.md) OpenLocalScram, recoverable operation-only Ping/InsertOne/FindOne/Count/DeleteOne/Close, strict BSON/OP_MSG, explicit unknown/no replay, exact shared crypto SCRAM member. Actual isolated Mongo7.0.50 ARM64 cached DB on matching aarch64 Kiri and Mac VM/native, independent mongosh exact two rows; synthetic peer9/9 each. Trusted loopback only; no TLS.",
-      "Optional scram-tls member (scram-tls/.agents/skills/wang-mongo-scram-tls/SKILL.md) reuses one bounded private transport/engine; exact mandatory verified TLS1.3 before hello/SCRAM and no fallback; current transitional explicit CWANG=1 external reviewed archive native Linux amd64 guest only; final official TLS requires compiler-shipped stock CWANG=0, not yet verified. Actual disposable TLS-only Mongo7.0.50 ARM64 Kiri + independent Go trust refusal2 and TLS mongosh exact one record; four-row cold strict/native link separate. Pure local explicit Linux stock CWANG=0 actual independent Python fragment/wrong proof2/2 no archive; unset Mac transitional hosted, not stock0."
+      "Optional scram-tls member (scram-tls/.agents/skills/wang-mongo-scram-tls/SKILL.md) reuses one bounded private transport/engine; exact mandatory verified TLS1.3 before hello/SCRAM and no fallback; current official compiler-shipped stock CWANG=0 native Linux amd64 guest actual, no user archive/toolchain; prior archive1 receipt historical. Actual disposable TLS-only Mongo7.0.50 ARM64 Kiri + independent Go trust refusal2 and TLS mongosh exact one record; current exact published f3c1182 plus crypto19bcc762 four-row lock ccef685e unchanged Git-only offline, compiler afc6a807, actual installed native. Pure local explicit Linux stock CWANG=0 actual independent Python fragment/wrong proof2/2 no archive; unset Mac transitional hosted, not stock0."
     ],
     "boundaries": [
       "Root legacy plaintext/panic-capable permissive BSON is not production default; optional strict SCRAM subset supports trusted loopback or separate mandatory verified TLS1.3 native adapter only. No live external, cursor/multithread/HA or general BSON driver production claim."
@@ -1735,6 +1736,27 @@
     "manual_review": {
       "source_revision": "6756500f59b76df3aa8deb219072e679fd021da6",
       "skill_revision": "0f23474d98ff04fc8fd9cb816e41c561a74a8e7b"
+    }
+  },
+  "wang-pc-installer": {
+    "description": "Bounded Windows/macOS installer manifest, ownership-aware dry-run and optional MSI/CAB, DMG and trusted Ed25519 children.",
+    "api": [
+      "BuildUserManifest",
+      "ParseCanonicalManifest",
+      "PlanInstaller",
+      "PlanJson",
+      "PrepareEd25519Transcript"
+    ],
+    "workflow": [
+      "Use exact reviewed repository-local manual skill for root dry-run, child source/pins and actual proof boundaries."
+    ],
+    "boundaries": [
+      "No production or install/repair/uninstall acceptance; child MSI authoring plan/CAB and actual OS maintainer feasibility are not Wang-generated executable MSI."
+    ],
+    "manual_review": {
+      "source_revision": "922d638647533e0baa2ac96aa297a2954d64e647",
+      "skill_revision": "922d638647533e0baa2ac96aa297a2954d64e647",
+      "package_name": "wang-pc-installer"
     }
   }
 }
