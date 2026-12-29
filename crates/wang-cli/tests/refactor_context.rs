@@ -109,3 +109,70 @@ for args in [["--max-source-bytes", "1"], ["--max-source-bytes", "32769"], ["--m
         assert_eq!(bad["diagnostics"][0]["code"], "E_REFACTOR_LIMIT");
     }
 }
+
+fn batch(fixture: &Fixture, sites: &[&str], extra: &[&str], status: i32) -> Value {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_wang"));
+    command.current_dir(&fixture.0).args(["refactor", "context-batch", "."]);
+    for site in sites { command.args(["--site", site]); }
+    let output = command.args(extra).output().unwrap();
+    assert_eq!(output.status.code(), Some(status), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(text.lines().count(), 1);
+    serde_json::from_str(&text).unwrap()
+}
+
+#[test]
+fn batch_shares_snapshot_and_budget_in_input_order_without_writes() {
+    let fixture = Fixture::new();
+    let doc = batch(&fixture, &["Other.wang:3", "Logic.wang:3"],
+        &["--max-source-bytes", "256", "--max-usages", "0"], 0);
+    assert_eq!(doc["format"], "wang-refactor-context-batch/1");
+    assert_eq!(doc["ok"], true);
+    let report = &doc["report"];
+    let symbols = report["symbols"].as_array().unwrap();
+    assert_eq!(symbols.len(), 2);
+    assert_eq!(symbols[0]["declaration"]["site"]["path"], "Other.wang");
+    assert_eq!(symbols[1]["declaration"]["site"]["path"], "Logic.wang");
+    assert_ne!(symbols[0]["snapshot_symbol_id"], symbols[1]["snapshot_symbol_id"]);
+    let mut count = 0;
+    for symbol in symbols {
+        assert_eq!(symbol["snapshot_sha256"], report["snapshot_sha256"]);
+        assert_eq!(symbol["max_source_bytes"], 128);
+        assert!(symbol["usages"].as_array().unwrap().is_empty());
+        count += check_excerpt(&fixture, &symbol["declaration"]);
+    }
+    assert_eq!(report["source_bytes"], count);
+    assert!(count <= 256);
+    let snapshot = report["snapshot_sha256"].as_str().unwrap();
+    assert_eq!(batch(&fixture, &["Other.wang:3", "Logic.wang:3"],
+        &["--max-source-bytes", "256", "--max-usages", "0", "--expect-snapshot", snapshot], 0), doc);
+    for (path, text) in FILES { assert_eq!(fs::read(fixture.0.join(path)).unwrap(), text.as_bytes()); }
+}
+
+#[test]
+fn batch_refuses_all_on_duplicates_invalid_late_selection_stale_or_budget() {
+    let fixture = Fixture::new();
+    let initial = batch(&fixture, &["Logic.wang:3"], &[], 0);
+    let snapshot = initial["report"]["snapshot_sha256"].as_str().unwrap();
+    let call = format!("Main.wang:{}", MAIN.find("logic.Score").unwrap() + "logic.".len());
+    let cases: [(&[&str], &[&str], &str, Value); 5] = [
+        (&["Logic.wang:3", "Logic.wang:03"], &[], "E_REFACTOR_INPUT", 1.into()),
+        (&["Logic.wang:3", &call], &[], "E_REFACTOR_DUPLICATE_SYMBOL", 1.into()),
+        (&["Logic.wang:3", "Other.wang:1000000"], &[], "E_REFACTOR_SITE", 1.into()),
+        (&["Other.wang:3", "Logic.wang:3"], &["--max-source-bytes", "255"], "E_REFACTOR_LIMIT", Value::Null),
+        (&["Logic.wang:3", "bad"], &[], "E_REFACTOR_INPUT", 1.into()),
+    ];
+    for (sites, extra, code, index) in cases {
+        let doc = batch(&fixture, sites, extra, 1);
+        assert_eq!(doc["ok"], false);
+        assert!(doc["report"].is_null());
+        assert_eq!(doc["failure_index"], index);
+        assert_eq!(doc["diagnostics"][0]["code"], code);
+    }
+    fs::write(fixture.0.join("Other.wang"), format!("{OTHER}// changed\n")).unwrap();
+    let stale = batch(&fixture, &["Logic.wang:3"], &["--expect-snapshot", snapshot], 1);
+    assert!(stale["report"].is_null());
+    assert_eq!(stale["failure_index"], 0);
+    assert_eq!(stale["diagnostics"][0]["code"], "E_REFACTOR_STALE");
+}

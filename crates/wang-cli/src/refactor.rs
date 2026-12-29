@@ -1,10 +1,10 @@
-use std::{io::{self, Write}, path::PathBuf};
+use std::{collections::BTreeSet, io::{self, Write}, path::{Path, PathBuf}};
 
 use clap::Subcommand;
 use serde_json::json;
 use wang_core::editor::refactor::{
     find_usages, plan_rename, plan_rename_with_symbol, rename_patch, rename_patch_multi,
-    rename_patch_with_plan, symbol_context, FORMAT, USAGES_FORMAT, CONTEXT_FORMAT,
+    rename_patch_with_plan, symbol_context, Refusal, ContextReport, FORMAT, USAGES_FORMAT, CONTEXT_FORMAT,
     DEFAULT_CONTEXT_USAGES, DEFAULT_CONTEXT_SOURCE_BYTES,
 };
 #[cfg(all(windows, target_arch = "x86_64", target_env = "msvc"))]
@@ -117,6 +117,23 @@ pub(crate) enum Command {
         #[arg(long, default_value_t = DEFAULT_CONTEXT_SOURCE_BYTES)]
         max_source_bytes: usize,
     },
+    /// Collect bounded context for several distinct checked ordinary functions at one snapshot.
+    ContextBatch {
+        /// Explicit package root containing wang.toml.
+        project: PathBuf,
+        /// Repeat FILE:UTF8_BYTE_OFFSET for each selected declaration or direct call (1..=16).
+        #[arg(long = "site", required = true)]
+        sites: Vec<String>,
+        /// Refuse if any checked input differs from this snapshot.
+        #[arg(long)]
+        expect_snapshot: Option<String>,
+        /// Maximum direct call excerpts per symbol (0..=64).
+        #[arg(long, default_value_t = DEFAULT_CONTEXT_USAGES)]
+        max_usages: usize,
+        /// Shared decoded source byte budget (128 per symbol minimum; 32768 maximum).
+        #[arg(long, default_value_t = DEFAULT_CONTEXT_SOURCE_BYTES)]
+        max_source_bytes: usize,
+    },
     /// Locate one checked free-function declaration and its direct calls before renaming.
     FindUsages {
         /// Explicit package root containing wang.toml.
@@ -131,6 +148,61 @@ pub(crate) enum Command {
         #[arg(long)]
         expect_snapshot: Option<String>,
     },
+}
+
+const BATCH_FORMAT: &str = "wang-refactor-context-batch/1";
+
+fn context_batch(
+    project: &Path, sites: &[String], expected: Option<&str>,
+    max_usages: usize, max_source_bytes: usize,
+) -> (serde_json::Value, i32) {
+    let reject = |failure_index: Option<usize>, error: Refusal| (
+        json!({ "format": BATCH_FORMAT, "ok": false, "report": null,
+                "failure_index": failure_index, "diagnostics": [error] }), 1
+    );
+    let limit = Refusal { code: "E_REFACTOR_LIMIT", message: "batch requires 1..=16 sites and 128..=32768 total source bytes, at least 128 per site, up to 64 callers per site" };
+    let input = Refusal { code: "E_REFACTOR_INPUT", message: "expected a distinct FILE:UTF8_BYTE_OFFSET selection" };
+    if sites.is_empty() || sites.len() > 16 || max_source_bytes > 32768
+        || max_source_bytes < 128 * sites.len() || max_usages > 64 {
+        return reject(None, limit);
+    }
+    // Parse every selector before opening a project. A colon is not a valid
+    // portable source path character in the checked refactor graph.
+    let mut parsed = Vec::new();
+    let mut seen = BTreeSet::new();
+    for (index, site) in sites.iter().enumerate() {
+        let Some((file, offset)) = site.rsplit_once(':') else { return reject(Some(index), input); };
+        if file.is_empty() || file.contains(':') || offset.is_empty()
+            || !offset.bytes().all(|b| b.is_ascii_digit()) {
+            return reject(Some(index), input);
+        }
+        let Ok(offset) = offset.parse::<usize>() else { return reject(Some(index), input); };
+        if !seen.insert((file, offset)) { return reject(Some(index), input); }
+        parsed.push((file, offset));
+    }
+    let mut reports: Vec<ContextReport> = Vec::with_capacity(parsed.len());
+    let mut symbol_ids = BTreeSet::new();
+    let mut pin = expected.map(str::to_owned);
+    let mut source_bytes = 0;
+    // Equal shares preserve room for every declaration, including the final
+    // one. Each report verifies its own checked inputs and the common pin.
+    let share = max_source_bytes / parsed.len();
+    for (index, (file, offset)) in parsed.into_iter().enumerate() {
+        let report = match symbol_context(project, file, offset, pin.as_deref(), max_usages, share) {
+            Ok(report) => report,
+            Err(error) => return reject(Some(index), error),
+        };
+        if !symbol_ids.insert(report.snapshot_symbol_id.clone()) {
+            return reject(Some(index), Refusal { code: "E_REFACTOR_DUPLICATE_SYMBOL", message: "selections resolve to the same checked function" });
+        }
+        if pin.is_none() { pin = Some(report.snapshot_sha256.clone()); }
+        source_bytes += report.source_bytes;
+        reports.push(report);
+    }
+    (json!({ "format": BATCH_FORMAT, "ok": true, "report": {
+        "snapshot_sha256": pin, "source_bytes": source_bytes,
+        "max_source_bytes": max_source_bytes, "symbols": reports
+    }, "failure_index": null, "diagnostics": [] }), 0)
 }
 
 pub(crate) fn run(command: Command) -> i32 {
@@ -234,6 +306,8 @@ pub(crate) fn run(command: Command) -> i32 {
                 Err(error) => (json!({ "format": CONTEXT_FORMAT, "ok": false, "report": null, "diagnostics": [error] }), 1),
             }
         }
+        Command::ContextBatch { project, sites, expect_snapshot, max_usages, max_source_bytes } =>
+            context_batch(&project, &sites, expect_snapshot.as_deref(), max_usages, max_source_bytes),
         Command::FindUsages { project, file, at_byte, expect_snapshot } => {
             match find_usages(&project, &file, at_byte, expect_snapshot.as_deref()) {
                 Ok(report) => (json!({ "format": USAGES_FORMAT, "ok": true, "report": report, "diagnostics": [] }), 0),

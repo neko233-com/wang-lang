@@ -15,6 +15,7 @@ Wang CLI 默认输出面向人类可读；给 Agent/CI 的操作使用单份带 
 | 单文档符号查询 | stdin + `wang editor --offset N [--rename NAME]` | UTF-16 偏移；只验证候选名，不写文件 |
 | 编辑器 LSP | `wang lsp`（stdio JSON-RPC） | 单文档全量同步：initialize/shutdown/exit、didOpen/didChange/didClose、发布解析器诊断、definition、references、rename（局部）、hover、documentSymbol、formatting；不跨文件，不写源码 |
 | 精确符号上下文 | `wang refactor context . --file Main.wang --at-byte 42` | `wang-refactor-context/1`；单次返回声明与受限直接调用源码、快照 ID、遗漏数量；不执行、不写入 |
+| 批量精确上下文 | `wang refactor context-batch . --site Main.wang:42 --site Logic.wang:3` | `wang-refactor-context-batch/1`；共同快照、共享源码预算、失败不返回部分结果 |
 | 语义重命名计划 | `wang refactor find-usages ...`、`rename ...`、`rename-patch ... --multi-file` | `wang-refactor-*/1`；先校验快照摘要，只读计划/补丁，不写源码 |
 | 测试发现/结果 | `wang test PATH --list --json`、`wang test PATH --result-json` | 机器可读测试清单与执行结果 |
 | 性能/分析 | `wang pprof PATH --json`、`wang analysis PATH --json` | `wang-pprof/1` / `wang-analysis/1`（解释器范围） |
@@ -39,3 +40,13 @@ Select a declaration or direct call by its UTF-8 byte offset. The one compact JS
 一次 CLI 查询获取已经检查的符号源码（不需要 Agent 逐个打开文件）。同一份不可变快照生成声明与调用点片段，返回文件哈希、原始字节区间及已省略调用数；超出范围或输入变动直接拒绝。只允许现有语义重构所证明的本地文件导入图：最多 64 个源码文件、合计 4 MiB（单文件 1 MiB），普通函数、最多 2,047 个经证明的直接调用。泛型、方法、动态引用、任意跨包图和持久化全工程索引不在此命令范围内；不把此快照身份冒充 `wsym1:` 持久 ID。
 
 **Remaining AI-native roadmap:** persistent module/symbol indexes with measured incremental invalidation; cross-package and method/generic semantic context; bounded batch diagnostics with verifiable edit previews; affected-test planning across hosts; debugger/coverage evidence tied to source snapshots; shared CLI/LSP contracts. These are separate milestones, not implied by this initial local context lane.
+
+### Batch checked context / 批量受检上下文
+
+```sh
+wang refactor context-batch . --site Main.wang:42 --site Logic.wang:3 --max-source-bytes 2048 --max-usages 4
+```
+
+Request 1–16 distinct ordinary functions by exact file and UTF-8 byte offset, in input order. The shared decoded source byte budget is divided equally among selections (at least 128 per selection, total at most 32768); the usage limit applies per symbol. Each selection rechecks the same pinned graph. An optional `--expect-snapshot` pins it from the start. A malformed selector, duplicate function, stale snapshot or unsupported symbol returns one refusal with `report:null` and a zero-based `failure_index` where applicable. No source is rewritten or executed. This reduces agent process round trips and bounds output; it is not a shared incremental compiler cache, method/generic context or cross-package graph.
+
+按输入顺序查询 1–16 个不同的普通函数，所有结果同一受检快照，均分源码字节预算。任一选择无效、重复符号、快照过期或超限则整批拒绝，不返回部分结果。调用点限额按符号计算。不执行、不改写源码；仍逐项重查，不宣称共享增量检查。
