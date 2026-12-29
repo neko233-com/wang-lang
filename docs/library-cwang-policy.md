@@ -3,8 +3,10 @@
 **Final requirement:** every first-party official Wang library and feature,
 including optional TLS, HTTP/2, HTTP/3 and QUIC, and official GUI controls,
 layout, styling and platform providers, must support stock `CWANG=0` using
-compiler-shipped verified target providers. GUI is self-drawn for consistent
-cross-platform behavior. Users must not have to install or configure an
+compiler-shipped verified target providers. GUI controls, layout and styling are self-drawn for consistent
+cross-platform behavior. Typed official compiler-bundled OS-native convenience
+dialogs (such as a selectable system file picker) are allowed alongside an
+independent self-drawn fallback; no user-installed third-party GUI libraries. Users must not have to install or configure an
 external C toolchain, native archive, dynamic library or system SDK merely
 to use an official supported feature. Do not silently fall back to hosted
 compilation. A user explicitly supplying their own foreign C ABI/dynamic
@@ -31,6 +33,9 @@ The final read-only audit checked every exact v2 managed marker and current
 public main commit, including formal-owned roots; each v1 publication remains
 historical and was migrated only where the prior managed bytes matched.
 No runtime or dependency files were changed in the mass policy rollout.
+A subsequent scoped MySQL pool package added one new v2 AGENTS: current
+verified count is **113** files (92 roots +21 scoped members), still 92 repositories
+and zero pending. The original mass audit count remains historical.
 
 See [machine receipts](library-cwang-policy-receipts.json) for all 92 exact
 public main refs, member paths, managed block hashes, v1/v2 publication refs

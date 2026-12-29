@@ -376,9 +376,9 @@
       "tag": null,
       "status": "partial",
       "aot": "partial",
-      "tests": 16,
-      "description": "Root bounded local native-password and typed DML/SELECT raw BLOB/DECIMAL/int/UTF8; optional native TLS1.3 mandatory SSLRequest live MariaDB11 and caching_sha2_password fast/full authenticated synthetic MySQL peer; no live Oracle/remote/other platforms",
-      "published_main": "794936c61e7c1a569bf3a226e9af54ad4202200d",
+      "tests": 18,
+      "description": "Root bounded local native-password and typed DML/SELECT raw BLOB/DECIMAL/int/UTF8; optional native TLS1.3 mandatory SSLRequest live MariaDB11 and caching_sha2_password fast/full authenticated synthetic MySQL peer; no live Oracle/remote/other platforms; optional stock0 single-owner bounded pool with checked reset, actual disposable MariaDB11",
+      "published_main": "381609fec934305ae151c9325acec0daf19e6703",
       "local_only": false
     },
     {

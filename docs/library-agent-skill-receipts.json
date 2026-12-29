@@ -38,10 +38,10 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "7e8934a2dcec8c1518b3e8f33667a551f01a59e9",
+      "verified_remote_head": "25c05dbcd13fc2968448bccf597727439e5928c6",
       "status": "published",
-      "source_revision": "794936c61e7c1a569bf3a226e9af54ad4202200d",
-      "skill_commit": "60937f7157632e47626fda345a50ae9cf26c22d3",
+      "source_revision": "381609fec934305ae151c9325acec0daf19e6703",
+      "skill_commit": "25c05dbcd13fc2968448bccf597727439e5928c6",
       "skill_path": ".agents/skills/wang-mysql/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
@@ -83,9 +83,21 @@
             "cold_graph_lock_sha256": "eea3ec06c24f89ee6eec5cb86b8ab0ecbf417a9a66943c9dcc37334634729a57",
             "deterministic_check": true
           }
+        },
+        {
+          "package": "wang-mysql-pool",
+          "subdir": "pool",
+          "skill_path": "pool/.agents/skills/wang-mysql-pool/SKILL.md",
+          "agent_path": "pool/AGENTS.md",
+          "source_revision": "381609fec934305ae151c9325acec0daf19e6703",
+          "skill_commit": "87c8eaa1f95dae621eb6b81d0709dc2acca56bce",
+          "verification": "Actual stock CWANG=0 Linux amd64 guest client (empty PATH build ELF 6ec25cbf), disposable cached ARM64 MariaDB11.8.10, one committed exact typed row and zero residual sessions, private owner lease/reset/recovery; WBC existing auth mock Channel red not accepted. Cold two-row graph strict5/243/42 and static link only, no DB rerun.",
+          "cold_lock_sha256": "27dce8bce2b109832722e4d788904363cb119474a3f2acae640b4949add18348",
+          "elf_sha256": "d356a175fb8209c20694cd3a9f5cf0a4b39dbeefbf3fbc68c232cc0a079ef1e7",
+          "compiler_sha256": "f53016a392856729590194a02263f88c58ca3fbe30e0b8d2163335134beb3e18"
         }
       ],
-      "verification_scope": "Root modern auth focused2/2 each plus adjacent native TLS1/1 and bounded3/3 each; current synthetic actual native21/21 exact cold strict7/313/48, previous live MariaDB historical, no live Oracle.",
+      "verification_scope": "Root modern auth focused2/2 each plus adjacent native TLS1/1 and bounded3/3 each; current synthetic actual native21/21 exact cold strict7/313/48, previous live MariaDB historical, no live Oracle. New bounded reset/pool strict VM/WBC affected admission and reset, actual stock0 Linux amd64 target client real cached ARM64 MariaDB11.8 private loopback, no physical x64 throughput or TLS pool; historical auth mock WBC Channel receiver red tracked.",
       "api_reference": {
         "docs_commit": "7e8934a2dcec8c1518b3e8f33667a551f01a59e9",
         "entries": 143,
@@ -94,7 +106,7 @@
         "inventory_sha256": "8ad299a353cc68107c3ff3c6a31d4389eab749a4f5d091470d1990546d5f25dc",
         "deterministic_check": true
       },
-      "cwang_policy_verified_remote_head": "4b41166fd69991bc67e34b5398cf4529180de5b3"
+      "cwang_policy_verified_remote_head": "25c05dbcd13fc2968448bccf597727439e5928c6"
     },
     {
       "repository": "neko233-com/wang-cache",

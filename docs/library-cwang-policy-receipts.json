@@ -13,8 +13,8 @@
     "supplemental": 40,
     "verified_public": 92,
     "root_agents": 92,
-    "scoped_child_agents": 20,
-    "total_agents": 112,
+    "scoped_child_agents": 21,
+    "total_agents": 113,
     "local_publications": 86,
     "remote_only_publications": 6,
     "pending": 0,
@@ -978,10 +978,11 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "4b41166fd69991bc67e34b5398cf4529180de5b3",
+      "verified_remote_head": "25c05dbcd13fc2968448bccf597727439e5928c6",
       "status": "verified-public",
       "agent_paths": [
         "AGENTS.md",
+        "pool/AGENTS.md",
         "tls/AGENTS.md"
       ],
       "policy_version": 2,
@@ -989,7 +990,9 @@
       "publication_mode": "local",
       "historical_v1_head": "af8b8739956565083b91aadfa1672fd4049cc972",
       "v2_policy_publication_head": "4b41166fd69991bc67e34b5398cf4529180de5b3",
-      "pre_v1_public_head": "7e8934a2dcec8c1518b3e8f33667a551f01a59e9"
+      "pre_v1_public_head": "7e8934a2dcec8c1518b3e8f33667a551f01a59e9",
+      "latest_recheck_utc": "2026-12-29T10:13:40.165325+00:00",
+      "new_v2_member": "pool/AGENTS.md born in source 381609fec934305ae151c9325acec0daf19e6703"
     },
     {
       "repository": "neko233-com/wang-nats",

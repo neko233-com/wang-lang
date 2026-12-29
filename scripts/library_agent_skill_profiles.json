@@ -88,7 +88,8 @@
       "AuthenticateNative",
       "CachingSha2PasswordResponse",
       "ValidCachingSha2Options",
-      "AuthenticateCachingSha2Tls"
+      "AuthenticateCachingSha2Tls",
+      "ResetForReuse"
     ],
     "workflow": [
       "Use trusted SQL templates and prepared parameters for untrusted values; keep SQL and parameter descriptors separate.",
@@ -97,7 +98,8 @@
       "Use QueryPrepared for trusted SELECT templates with bounded column/row caps, typed binds and exact JSON scalar row access; inspect UnknownOutcome and never retry automatically. Run integration/RunPreparedSelect.sh only against its own disposable MariaDB fixture.",
       "Use DecimalParameter(value,precision,scale) for exact fixed-scale text and BytesParameter(bytes) for raw BLOB; QueryPreparedTyped exposes PreparedValue.Kind and raw Data, exact Decimal Text and NULL distinctly. Legacy QueryPrepared uses exact DECIMAL strings and lowercase hex for bytes, not UTF8. Run integration/RunPreparedTypes.sh only against its disposable MariaDB.",
       "For verified TLS1.3 use the separate tls child (tls/README.md and tls/.agents/skills/wang-mysql-tls/SKILL.md), one exact same-repository application v3 root+child lock. ConnectTlsNative requires independently trusted endpoint/name/DER CA and mandatory SSLRequest, no auth before verified upgrade. The root transport interface is a trusted adapter seam, not encryption by itself. Shared tlsraw transport replacement verified actual TLS-only MariaDB11.8 local source; new exact cold same-snapshot proof also passed.",
-      "Optional tls child ConnectTlsCachingSha2 uses mandatory verified TLS1.3 SSLRequest then fast/full caching_sha2_password and at most one same-plugin switch; no credential response before trust, no RSA/fallback/replay. Actual independent synthetic protocol native Linux x64 21/21 and exact cold root+child strict graph; live Oracle MySQL unavailable, prior MariaDB native-password live proof separate."
+      "Optional tls child ConnectTlsCachingSha2 uses mandatory verified TLS1.3 SSLRequest then fast/full caching_sha2_password and at most one same-plugin switch; no credential response before trust, no RSA/fallback/replay. Actual independent synthetic protocol native Linux x64 21/21 and exact cold root+child strict graph; live Oracle MySQL unavailable, prior MariaDB native-password live proof separate.",
+      "Optional pool child: exact same-source root/member v3 application lock; opaque single-owner lease with unique CSPRNG32B seed, capacity1–64, no waiting/replay/raw session escape. Root ResetForReuse requires exact idle COM_RESET_CONNECTION, original schema and fixed utf8mb4 collation under one deadline; otherwise close. Actual explicit CWANG=0 in-tree stock Linux amd64 target private disposable MariaDB11.8 and cold offline root/member proof; no TLS pool or multi-thread claim."
     ],
     "boundaries": [
       "Modern caching_sha2_password TLS-only synthetic interoperability proof, not live Oracle MySQL; previous actual MariaDB local proof separate, no arbitrary production acceptance.",
