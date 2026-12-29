@@ -4,3 +4,6 @@ build-aot-apple-stock.py text eol=lf
 build-aot-linux-secure-stock.py text eol=lf
 
 build-aot-apple-secure-stock.py text eol=lf
+
+build-aot-apple-gui-stock.py text eol=lf
+build-aot-apple-gui-secure-stock.py text eol=lf

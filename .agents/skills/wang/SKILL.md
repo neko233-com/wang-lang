@@ -70,5 +70,15 @@ Regenerate/validate guide: `pwsh -NoProfile -File scripts/build-builtin-agent-in
   empty allowed; wrong signature is Ok(false), bad sizes are Error). Use only
   trusted pinned publisher keys and exact domain-separated signed bytes;
   valid signature alone is not installer or update authority. Actual desktop
-  VM/WBC and Linux musl stock0 native, Apple/Win native explicitly pending.
+  VM/WBC, Linux musl and physical Apple arm64 stock0 native, plus bounded Windows x64 Ed-only stock0 PE actual Wine guest compatibility (physical Win pending).
   See [Ed25519](../../../docs/ed25519.md).
+
+- Apple arm64 official stock0 profile selection: ordinary, GUI-only, secure-only
+  and combined GUI+secure are exact distinct assets, selected by reachable
+  typed dispatcher imports, never user archive/SDK nor fallback. The combined
+  profile accepts exactly four GUI + nine secure typed signatures and 270
+  ordinary globals; any ABI/source change invalidates the corresponding
+  release until regenerated. Actual mixed real Wang four startups verified
+  Ed25519 RFC/bounds, Metal 24×16 GPU readback/owner/caps and independent Go
+  TLS1.3 H1 32KiB/trust/recovery; combined H2/H3 runtime, visible UI/texture,
+  production and other target acceptance remain separate. See [exact receipt](../../../docs/cwang.md#official-combined-apple-arm64-gui--secure-stock0-provider).

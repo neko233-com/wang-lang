@@ -44,8 +44,12 @@ Only compiler-emitted exact typed `_wang_gui_surface_open`,
 imports select a separate profile; unknown dispatcher, raw provider or
 OS symbol fails. GUI template export map restricted to ordinary base
 symbols + exact typed GUI dispatcher set, not arbitrary provider exports.
-Combined secure protocol + GUI profile currently unavailable, explicit fail
-(no auto fallback). Ordinary libSystem-only runtime asset unchanged.
+The original GUI-only receipt had explicit mixed-profile refusal. The later
+[combined Apple GUI+secure stock0 profile](cwang.md#official-combined-apple-arm64-gui--secure-stock0-provider)
+is now verified on physical macOS with actual offscreen Metal, Ed25519 and
+fixed independent Go TLS H1 in the same Wang source application. Ordinary,
+GUI-only and secure-only runtime templates remain byte-identical; no fallback.
+Combined visible surface, texture and other protocol gates remain separate.
 
 Maintainer `scripts/build-aot-apple-gui-stock.py --maintainer` builds exact
 source closure + ARC provider using existing compiler runtime and Apple

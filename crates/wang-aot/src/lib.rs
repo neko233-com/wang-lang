@@ -10506,7 +10506,7 @@ fn require_msi_native_target(program:&CheckedProject,stock_win:bool)->Result<(),
 fn require_stock_official_provider(object:&[u8],stock_linux:bool,stock_apple:bool,stock_win:bool)->Result<(),AotError>{
     if msi_stock_abi::provider_imports(object).map_err(AotError::unsupported)?&&!stock_win{return Err(AotError::unsupported(MSI_NATIVE_UNSUPPORTED));}
     let gui=gui_stock_abi::provider_imports(object).map_err(AotError::unsupported)?;
-    if gui{if !stock_apple{return Err(AotError::unsupported(GUI_NATIVE_UNSUPPORTED));}if elf_stock::official_provider_imports(object).map_err(AotError::unsupported)?{return Err(AotError::unsupported("combined GUI and secure stock provider is not bundled; no fallback"));}if let Some(e)=linker::APPLE_GUI_STOCK_VALIDATION_ERROR{return Err(AotError::unsupported(format!("CWANG=0 GUI provider asset invalid: {e}")));}}
+    if gui{if !stock_apple{return Err(AotError::unsupported(GUI_NATIVE_UNSUPPORTED));}if elf_stock::official_provider_imports(object).map_err(AotError::unsupported)?{if let Some(e)=linker::APPLE_GUI_SECURE_STOCK_VALIDATION_ERROR{return Err(AotError::unsupported(format!("CWANG=0 combined GUI and secure provider asset invalid: {e}")));}return Ok(());}if let Some(e)=linker::APPLE_GUI_STOCK_VALIDATION_ERROR{return Err(AotError::unsupported(format!("CWANG=0 GUI provider asset invalid: {e}")));}}
 
     if stock_win && win_ed_stock::requested(object).map_err(AotError::unsupported)? {
         if msi_stock_abi::provider_imports(object).map_err(AotError::unsupported)? {return Err(AotError::unsupported("combined Windows MSI and Ed25519 provider is not bundled; no fallback"));}

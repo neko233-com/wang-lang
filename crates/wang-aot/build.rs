@@ -16,6 +16,8 @@ mod linux_stock_asset;
 mod apple_stock_asset;
 #[path = "build_support/apple_gui_stock_asset.rs"]
 mod apple_gui_stock_asset;
+#[path = "build_support/apple_gui_secure_stock_asset.rs"]
+mod apple_gui_secure_stock_asset;
 #[path = "build_support/secure_stock_asset.rs"]
 mod secure_stock_asset;
 #[path = "build_support/win_ed_stock_asset.rs"]
@@ -86,6 +88,8 @@ fn main() {
     generated.push_str(&format!("pub const APPLE_SECURE_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",apple_secure_error.as_deref()));
     let win_ed_error=win_ed_stock_asset::validate(&package).err();
     generated.push_str(&format!("pub const WIN_ED_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",win_ed_error.as_deref()));
+    let apple_combined_error=apple_gui_secure_stock_asset::validate(&package).err();
+    generated.push_str(&format!("pub const APPLE_GUI_SECURE_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",apple_combined_error.as_deref()));
     fs::write(out.join("wang_aot_assets.rs"), generated)
         .expect("cannot write AOT asset manifest");
 

@@ -10,3 +10,5 @@ stock-*-NOTICES.txt -text
 stock-linux-secure-NOTICES.txt -text -diff
 
 stock-apple-secure-NOTICES.txt -text -diff
+
+stock-apple-gui-secure-NOTICES.txt -text -diff

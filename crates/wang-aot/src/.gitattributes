@@ -4,3 +4,6 @@
 *.inc text eol=lf
 *.S text eol=lf
 secure_stock_abi.txt text eol=lf
+
+GuiMetalProvider.m text eol=lf
+gui_stock_abi.txt text eol=lf

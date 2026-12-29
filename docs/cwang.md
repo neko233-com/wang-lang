@@ -270,7 +270,7 @@ Apple arm64 initial [typed stock0 Metal offscreen surface](gui-stock-surface.md)
 now has actual Wang native GPU readback, checked owner/generation/packet ABI,
 separate exact bundled GUI profile and clean environment execution proof.
 VM/WBC explicit Unsupported and physical/visible GUI, Windows/Linux, texture
-atlas, and combined GUI+secure profile remain separate acceptance gates.
+atlas and physical/visible GUI remain separate acceptance gates. The later combined GUI+secure profile is scoped below.
 
 
 ## Official Apple arm64 secure stock provider (verified experimental)
@@ -281,8 +281,9 @@ Mach-O profile and the Metal GUI profile remain separate. Reachable exact
 compiler-emitted symbol imports select the profile deterministically;
 unknown dispatcher names and raw private provider symbols are rejected.
 Only ordinary runtime exports plus the canonical typed secure ABI are
-admitted from the secure asset. Mixed GUI+secure requests explicitly refuse
-before output; a combined reviewed provider is a separate gate. No user
+admitted from the secure asset. In this original separate-profile receipt,
+mixed GUI+secure requests explicitly refused before output; a later reviewed
+combined provider now has its own scoped gate below. No user
 archive, external FFI, tool download, external process/linker/SDK or hosted
 fallback is used. The existing bounded sparse 4MiB-per-user-section writer
 internally validates and regenerates the ad-hoc CodeDirectory; secure and
@@ -340,7 +341,7 @@ Mac fixture changes only paths inside owned working directory and Bash3
 empty-array trap cleanup. Initial H3 missing script, then lexical `/tmp`
 path and old Bash cleanup failed as fixture issues; exact artifacts unchanged,
 only affected H3 final rerun. No independent H3 interoperability, new
-throughput claim, combined GUI+secure profile, physical Windows provider,
+throughput claim, then-unavailable mixed GUI+secure profile, physical Windows provider,
 production release parity or comprehensive all-platform signoff claimed.
 
 
@@ -353,3 +354,79 @@ Linux/Apple secure providers and Windows MSI stay separate. Final stock0/unset
 clean build uses no external tool or network; mixed MSI/Ed, Windows TLS/H2/H3
 and explicit1 Ed are rejected before output. Physical Windows remains pending;
 this is not full stock0 or signed release qualification.
+
+## Official combined Apple arm64 GUI + secure stock0 provider
+
+The fourth Apple profile is selected only when reachable compiler-emitted
+imports include both exact GUI and exact secure dispatcher sets. Ordinary,
+GUI-only and secure-only select their original byte-identical release
+templates (`2a63b578`, `de99d4b3`, `940b81ab`); no silent selection or
+fallback. Combined symbol authority is ordinary exported definitions + four
+GUI and nine secure typed physical signatures. Unknown/forged/private
+symbols fail, and any ABI/source change invalidates the combined release
+until regenerated. The compiler asset build validator verifies the exact
+source union, both ABI fingerprints, exact concatenated notices, import
+declaration and actual exact defined symbol set; the bounded Mach-O writer
+checks the final embedded asset digest, profile, global export set, W^X,
+original signature and internally regenerates final page hashes.
+
+[Exact maintainer release metadata](../crates/wang-aot/assets/runtime-arm64-macos-gui-secure.release.json):
+asset SHA256
+`4755a8ffb345b4e2ea77d3a6a759baa2fc7854c60079e5dc8bf3794b5c94045f`
+(4,324,208 bytes, smaller than the separate secure template with the explicit
+export list and stripped internal symbol table), 59 exact source inputs
+manifest `cf4deb3ed366b0d8d98aa66fffbdb52ef09ffbc27b10e60e5ca78b43316da9e1`,
+canonical combined sorted 13-signature ABI fingerprint
+`5e416b094a2471456410533202a99260e23053cfb72ae82d36901af97fb4eb9a`,
+exact 270 ordinary +13 typed 283 defined global names fingerprint
+`3eee29bbccf1ec9ea6dab8015bdea9bf0494326744259d3d10f7b84f904b4931`,
+same exact secure + GUI redistribution notices 1,855,517B SHA
+`611d7331305270eba8f3823f9818609eaa90c0035277aa5ba0bfcbc107c07b4c`.
+Both contributing canonical ABI table fingerprints and both release/source
+closures are also checked. The exact five OS-only direct imports are
+Foundation, Metal, libSystem, CoreFoundation and libobjc. This is a
+maintainer-only locked offline Rust/Apple clang+SDK build, repeat-link
+byte-identical, canonical path remap, no proprietary SDK stub redistribution
+or user C compiler, SDK, Rust toolchain, archive, dynamic user dependency,
+codesign process or network acquisition. Exact cross-host hash-tracked GUI
+Objective-C/ABI/renderer inputs pinned LF; no root-wide renormalization.
+Maximum section/relocation scope remains the existing bounded PIE writer.
+
+Initial isolated link passed signatures/imports but verifier rejected extra
+mature internal H2/H3 global names. Corrected maintainer explicit export list
+passed, no raw globals admitted. Actual isolated synthetic mixed typed Ed
+RFC/invalid/bounds and offscreen 24×16 Metal readback in the same process
+signed image `9b8a978ab165da0027052c1c83bd1a3d13647d651ba00aa1a313f7c2bafb5d12`.
+Adjacent genuine prior Wang H1 object linked to the same asset with isolated
+maintainer writer then independent Go TLS smoke passed; neither is counted
+as ordinary compiler selection until the following actual integrated gate.
+
+**Integrated physical Mac stock0:** final exact compiler
+`7d2766141bcb6353d5dfadce1af2f548d116951f08c81c26c629f91aa5345831`,
+focused AOT1/1 (deterministic ordinary/secure/mixed, exact signature and
+notice, profile/unknown/raw symbol denial). Independent clean native build
+sandbox refused network, arbitrary external exec and original user caches;
+fresh HOME, poisoned tool/CC/archives, zero guard invocations or sampled
+children; four cases passed (mixed signed executable; Linux and Windows
+mixed GUI explicitly unsupported before output; arbitrary Ptr.Resolve
+refused before output). Same native Apple artifact signed PIE/W^X/NX and
+five exact OS imports, 6,289,136 bytes / 1,524 signed page hashes verified
+independently and `codesign --verify --strict` only after build.
+Exact mixed Wang source-file SHA
+`02f926b8761e6719ac064e27494aec21f57b397a9a5676ed92aa3eb2105b1482`,
+source strict 6 modules/87 functions/4 structs/ownership0; composed from
+the exact existing native GUI pixel/owner/cap fixture and Ed25519 tests at
+core `495e8e7f` and fixed H1 gateway source at proxy `49303547` (rename
+the two original mains, call Ed+GUI before gateway, report fixture success
+to stderr so unchanged ready protocol remains stdout). Actual Mach-O SHA
+`1c04f640438d36d671a42a4c1fc4034921bee09aa3f6e19031a30331c9c68cc0`.
+Four independent real Wang startup processes each passed both exact RFC8032
+vectors, wrong/key/message/tamper/length bounds, real offscreen Metal RGBA8
+pixel/owner/generation/frame mutation/cap/stale behavior exact digest
+`d899dea30337bc611d1092c62833d274946ce17348b97884e28d57ec2ce6491d`,
+then independent Go TLS1.3 SNI/ALPN/trust, 32KiB binary duplex, wrong CA
+and name refused before application bytes, exact two authorized origin
+requests and recovery. Local synthetic fixture only, all owned key scratch
+removed. No visible UI, texture atlas, public service, installer update or
+activation, independent H3 interoperability, combined H2/H3 native runtime
+qualification, Windows GUI/provider or production/all-platform claim.
