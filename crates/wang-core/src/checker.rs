@@ -8185,12 +8185,14 @@ impl Checker {
                     if valid{Type::InlineSum(InlineSum::Result(SumPayload::OwnedBytes,SumPayload::OwnedStr))}else{Type::Error}
                 }
             }
-            "Sys.GuiSurfaceOpen" | "Sys.GuiSubmitFrame" | "Sys.GuiReadback" | "Sys.GuiSurfaceClose" => {
+            "Sys.GuiSurfaceOpen" | "Sys.GuiSubmitFrame" | "Sys.GuiReadback" | "Sys.GuiSurfaceClose" | "Sys.GuiTextureUpload" | "Sys.GuiTextureClose" => {
                 let i32ty=Type::Int(IntTy::I32);let i64ty=Type::Int(IntTy::I64);
                 let (expected,payload)=match name {
                     "Sys.GuiSurfaceOpen"=>(vec![i32ty;4],SumPayload::Signed(SumWidth::W64)),
                     "Sys.GuiSubmitFrame"=>(vec![i64ty,Type::Bytes],SumPayload::Bool),
                     "Sys.GuiReadback"=>(vec![i64ty;2],SumPayload::OwnedBytes),
+                    "Sys.GuiTextureUpload"=>(vec![i64ty,i32ty.clone(),i32ty,Type::Bytes],SumPayload::Signed(SumWidth::W64)),
+                    "Sys.GuiTextureClose"=>(vec![i64ty;2],SumPayload::Bool),
                     _=>(vec![i64ty],SumPayload::Bool),
                 };
                 if args.len()!=expected.len(){simple(self,args,&expected,Type::Error)}else{

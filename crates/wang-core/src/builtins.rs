@@ -7583,8 +7583,8 @@ fn sys_call_native_values(
                 Ok(sys_ok(JsonValue::String(hex)))
             }
             // VM provider not installed: explicit typed Unsupported, never raw FFI.
-            "Sys.GuiSurfaceOpen" => Ok(fs_reader_i64_value(Err("Unsupported"))),
-            "Sys.GuiSubmitFrame" | "Sys.GuiSurfaceClose" => Ok(fs_reader_bool_value(Err("Unsupported"))),
+            "Sys.GuiSurfaceOpen" | "Sys.GuiTextureUpload" => Ok(fs_reader_i64_value(Err("Unsupported"))),
+            "Sys.GuiSubmitFrame" | "Sys.GuiSurfaceClose" | "Sys.GuiTextureClose" => Ok(fs_reader_bool_value(Err("Unsupported"))),
             "Sys.GuiReadback" | "Sys.MsiAuthoringDatabase" => Ok(fs_range_value(Err("Unsupported"))),
             "Sys.FsOpenByteReader" => {
                 let result = (|| -> Result<i64, SysErr> {
@@ -8331,8 +8331,8 @@ fn sys_call_wasm<H: Host>(
 ) -> R<Value> {
     let arg_str = |i: usize| -> R<String> { as_str(&arg(args, i, module, span)?, module, span) };
     match op {
-        "Sys.GuiSurfaceOpen" => Ok(fs_reader_i64_value(Err("Unsupported"))),
-        "Sys.GuiSubmitFrame" | "Sys.GuiSurfaceClose" => Ok(fs_reader_bool_value(Err("Unsupported"))),
+        "Sys.GuiSurfaceOpen" | "Sys.GuiTextureUpload" => Ok(fs_reader_i64_value(Err("Unsupported"))),
+        "Sys.GuiSubmitFrame" | "Sys.GuiSurfaceClose" | "Sys.GuiTextureClose" => Ok(fs_reader_bool_value(Err("Unsupported"))),
         "Sys.GuiReadback" | "Sys.MsiAuthoringDatabase" => Ok(fs_range_value(Err("Unsupported"))),
         "Sys.FsOpenByteReader" | "Sys.FsByteReaderSize" | "Sys.FsOpenNewByteWriter" | "Sys.FsAppendByteWriter" => Ok(fs_reader_i64_value(Err("Unsupported"))),
         "Sys.FsAbortByteWriter" => Ok(fs_reader_bool_value(Err("Unsupported"))),

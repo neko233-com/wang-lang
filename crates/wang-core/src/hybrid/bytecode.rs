@@ -848,6 +848,8 @@ pub const BUILTIN_USING_ERROR:u32=818;
 pub const BUILTIN_USING_RELEASE:u32=819;
 pub const BUILTIN_USING_READER_SIZE:u32=820;
 pub const BUILTIN_USING_READER_RANGE:u32=821;
+pub const BUILTIN_GUI_TEXTURE_UPLOAD: u32 = 822;
+pub const BUILTIN_GUI_TEXTURE_CLOSE: u32 = 823;
 pub const BUILTIN_FS_READ_BYTE_RANGE: u32 = 652;
 // Append-only ordinary conditional Maps. Each family uses key_tag * 5 + value_tag.
 pub const BUILTIN_MAP_ADD_IF_ABSENT_BASE: u32 = 653;
@@ -1221,6 +1223,8 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_GUI_READBACK => BuiltinSig { params:&[I64,I64],ret:R },
         BUILTIN_MSI_AUTHORING_DATABASE => BuiltinSig {params:R2,ret:R},
         BUILTIN_GUI_SURFACE_CLOSE => BuiltinSig { params:&[I64],ret:R },
+        BUILTIN_GUI_TEXTURE_UPLOAD => BuiltinSig { params:&[I64,I32,I32,R],ret:R },
+        BUILTIN_GUI_TEXTURE_CLOSE => BuiltinSig { params:&[I64,I64],ret:R },
         BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC => BuiltinSig { params: R2, ret: R },
         BUILTIN_FS_OPEN_NEW_BYTE_WRITER => BuiltinSig { params: &[R,I64], ret:R },
         BUILTIN_FS_APPEND_BYTE_WRITER => BuiltinSig { params: &[I64,I64,R], ret:R },

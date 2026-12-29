@@ -2,3 +2,5 @@ wang_gui_surface_open 4 i64 i64
 wang_gui_submit_frame 2 i64 i64
 wang_gui_readback 2 i64 i64
 wang_gui_surface_close 1 i64 i64
+wang_gui_texture_upload 4 i64 i64
+wang_gui_texture_close 2 i64 i64

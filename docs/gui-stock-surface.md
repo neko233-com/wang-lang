@@ -91,3 +91,59 @@ No Linux/Windows/other Apple hardware, actual window/input/IME/clipboard,
 image/texture atlas, display/refresh rates, full OpenSpine or installed GUI
 acceptance claim. Future official GUI migration uses this typed provider,
 removing raw legacy Ptr paths as those capabilities become verified.
+
+## Actual v2 immutable texture follow-up
+
+The initial v1 surface API/bytes are retained. `Sys.GuiTextureUpload(surface:
+int64,width:int32,height:int32,rgba:bytes)->Result<int64,string>` and
+`Sys.GuiTextureClose(surface:int64,texture:int64)->Result<bool,string>`
+now actual typed Apple arm64 stock0. IDs822/823 append-only, prior lexical
+reader816–821 untouched; VM/WBC explicit Unsupported, strict carriers/Sys
+capability, no fallback. Upload source owned copy, exact straight top-left
+RGBA8 length, per resource ≤2,097,152 pixels/8MiB, max16 textures per surface,
+32MiB logical per-surface / 64MiB aggregate process texture bytes checked
+before allocation. Actual provider generation/owner/parent checked, close
+retires exact handle (including all children on parent close), no raw path,
+OS widget/SDK dependency or pointer. Prior successfully completed framebuffer
+remains independent of later texture close. Invalid mixed foreign/stale
+resources reject whole frame before any GPU command.
+
+`GuiSubmitFrame` admits exact WGDL/v1 or [v2](https://github.com/neko233-com/wang-gui/blob/5b7ef5e224f224d157bd3d6e689634d22bb07b38/drawlist/TextureProviderV2.md)
+(96B records≤4096, ≤393248 packet bytes), Q8 XY, Q16 UV, nearest and
+premultiplied-linear reconstruction on the original straight RGBA data
+(no transparent-edge RGB bleed), tint and opacity once, clip and painter
+order. v3 sampled glass remains unsupported in this native provider.
+
+Dedicated GUI profile `offscreen-metal/2`, exact six GUI declarations,
+asset SHA `e5dbae77a069b129406498004e2effc96fb5664278cc2f00bf8594dd5e6204ee`.
+Combined GUI+secure profile `wang-gui-secure-stock-v2`, exact 285 global
+exports =270 ordinary +15 typed (6 GUI/9 secure), asset SHA
+`f1dfce880a77fe0678c8139db10253efc08422010bcd7d5d6b10e0727c580a9e`.
+Maintainer offline exact repeat links and both ABI/source/notices checked;
+ordinary and secure-only assets unchanged, combined secure source/lock and
+notice unchanged, newly rebuilt secure archive hash recorded in its receipt
+(not claimed byte-identical prior archive). No private build path strings.
+
+Actual `CWANG=0 cargo test -p wang-cli --test stock_gui_surface --test using_resources -j1`
+stock GUI4/4 and Reader lexical cleanup1/1 including 515 named numeric WBC
+builtin IDs unique excluding explicit interval LIMIT markers, prior lease
+markers816–821 retained, texture822/823. Actual VM/WBC explicit unsupported
+and malformed/forged IDs, declared Sys and static type rejects; native v1
+and plain artifact profile; actual texture v2 isolated and combined same
+GPU pixels with RFC8032 verified Ed25519 in same combined executable.
+
+Final compiler SHA256 `454d33da279383ff1a10bf77bdf90ec0e17f8f60696655c9139491e3f5e98a4e`.
+Actual native 32×16 `TextureProbe.wang` fresh HOME, PATH empty, sandbox deny
+network/child-process-exec except exact compiler/executable. Genuine 2×2
+straight RGBA uploaded, nearest red/green/blue alpha, linear transparent
+RGB suppression 11/22/113, tint/opacity72/16/24, UV flip/clip/overlay exact;
+seven malformed/foreign mixed frames preserve full previous framebuffer,
+owned upload mutation no change, stale resources/parent close, max16 and
+v1 clear preserved. Actual full GPU RGBA SHA256
+`fb962b5621ac0250a6245a45392b527df0c9ab8e27d88f038c9cfc8d540d11f5`,
+actual signed executable SHA256
+`57ec8582f21fce8ed9216753161f6848caee3558ed450ea2fa3f228226c0820e`.
+Isolated maintainer actual wrong-owner thread and complete first prototype
+also passed. Native other backend/window/input/IME/visible app, v3 glass,
+larger staged atlas generations and combined H1/H2/H3 repeat receipts remain
+separate; native v2 is not full GUI/OpenSpine production acceptance.

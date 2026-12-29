@@ -226,3 +226,15 @@
 ## 5. 历史记录
 
 旧 W 批次、历史加权百分比、7/25 与 Foshan 13/25 快照和旧平台计数只保留在 [EVIDENCE.md](EVIDENCE.md) 与历史验证文档，不再作为当前计划口径。
+
+- [x] macOS arm64 stock0 typed Metal WGDL/v2 immutable RGBA texture scoped
+  provider: `GuiTextureUpload/Close` WBC822/823 append-only, Reader816–821
+  untouched, 515 named numeric builtin IDs unique (exclude interval LIMIT),
+  VM/WBC explicit Unsupported; exact v1 retained, actual 32×16 nearest/
+  premult-linear UV/tint/clip/order, mixed stale/foreign frames preserve prior
+  actual GPU pixels, resource close/cap. Scoped CLI GUI4/4 + lexical Reader1/1,
+  clean HOME/PATH empty/deny network/child exec actual native RGBA
+  `fb962b5621ac0250a6245a45392b527df0c9ab8e27d88f038c9cfc8d540d11f5`.
+  GUI e5dbae77 + combined f1dfce88 exact 285 exports, actual combined Ed25519+
+  v2 GPU, ordinary/secure-only unchanged. [Receipt](docs/gui-stock-surface.md#actual-v2-immutable-texture-follow-up).
+  No general visible GUI, Windows/Linux GPU, sampled v3 or engine signoff.

@@ -8339,13 +8339,15 @@ fn map_method(
             let entry=self.hosted_import("wang_msi_authoring_database",&[types::I64;2],&[types::I64])?;
             return self.call_runtime(builder,entry,&values).ok_or_else(||"invalid MSI provider result".into());
         }
-        if matches!(name,"Sys.GuiSurfaceOpen"|"Sys.GuiSubmitFrame"|"Sys.GuiReadback"|"Sys.GuiSurfaceClose") {
+        if matches!(name,"Sys.GuiSurfaceOpen"|"Sys.GuiSubmitFrame"|"Sys.GuiReadback"|"Sys.GuiSurfaceClose"|"Sys.GuiTextureUpload"|"Sys.GuiTextureClose") {
             if !self.stock_no_external_ffi||!targets::is_stock_apple(self.module.isa().triple()){return Err(GUI_NATIVE_UNSUPPORTED.into());}
             let i32ty=Type::Int(wang_core::types::IntTy::I32);let i64ty=Type::Int(wang_core::types::IntTy::I64);
             let (symbol,expected)=match name{
                 "Sys.GuiSurfaceOpen"=>("wang_gui_surface_open",vec![i32ty;4]),
                 "Sys.GuiSubmitFrame"=>("wang_gui_submit_frame",vec![i64ty,Type::Bytes]),
                 "Sys.GuiReadback"=>("wang_gui_readback",vec![i64ty;2]),
+                "Sys.GuiTextureUpload"=>("wang_gui_texture_upload",vec![i64ty,i32ty.clone(),i32ty,Type::Bytes]),
+                "Sys.GuiTextureClose"=>("wang_gui_texture_close",vec![i64ty;2]),
                 _=>("wang_gui_surface_close",vec![i64ty]),
             };
             if args.len()!=expected.len(){return Err("invalid GUI provider arity".into());}
@@ -10487,7 +10489,7 @@ impl LinkRequirement {
 
 const GUI_NATIVE_UNSUPPORTED:&str="Sys.Gui typed native surface provider is currently available only for CWANG=0 Apple arm64 Metal offscreen; no fallback";
 fn require_gui_native_target(program:&CheckedProject,stock_apple:bool)->Result<(),AotError>{
-    if !stock_apple&&program.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if matches!(name.as_str(),"Sys.GuiSurfaceOpen"|"Sys.GuiSubmitFrame"|"Sys.GuiReadback"|"Sys.GuiSurfaceClose"))){return Err(AotError::unsupported(GUI_NATIVE_UNSUPPORTED));}Ok(())
+    if !stock_apple&&program.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if matches!(name.as_str(),"Sys.GuiSurfaceOpen"|"Sys.GuiSubmitFrame"|"Sys.GuiReadback"|"Sys.GuiSurfaceClose"|"Sys.GuiTextureUpload"|"Sys.GuiTextureClose"))){return Err(AotError::unsupported(GUI_NATIVE_UNSUPPORTED));}Ok(())
 }
 const ED25519_NATIVE_UNSUPPORTED:&str="Crypto.VerifyEd25519 native compiler-owned provider is currently available only for CWANG=0 x86_64 Linux musl, Apple arm64 or ordinary Windows x64 MSVC Ed-only profile; no fallback";
 // Checked source admission precedes any hosted output directory, even

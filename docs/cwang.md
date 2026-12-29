@@ -430,3 +430,10 @@ requests and recovery. Local synthetic fixture only, all owned key scratch
 removed. No visible UI, texture atlas, public service, installer update or
 activation, independent H3 interoperability, combined H2/H3 native runtime
 qualification, Windows GUI/provider or production/all-platform claim.
+
+Actual Apple typed GPU texture v2 follow-up: [native receipt](gui-stock-surface.md#actual-v2-immutable-texture-follow-up),
+explicit texture upload/close, generation/custody, Q8/Q16 UV, nearest and
+premultiplied-linear actual tiny texture readback, exact regenerated GUI and
+combined secure profile (285 exports) plus Reader WBC IDs retained. Ordinary
+and secure-only assets unchanged; actual combined RFC8032+GPU v2 same
+process. No full window/IME/material v3/OpenSpine or all platforms claim.

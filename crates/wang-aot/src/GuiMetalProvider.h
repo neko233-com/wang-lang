@@ -9,4 +9,6 @@ int32_t wg_gui_submit(int64_t handle,const uint8_t *packet,size_t length);
 int32_t wg_gui_readback_length(int64_t handle,size_t cap,size_t *length);
 int32_t wg_gui_readback(int64_t handle,uint8_t *out,size_t cap,size_t *written);
 int32_t wg_gui_close(int64_t handle);
+int32_t wg_gui_texture_upload(int64_t surface,int32_t width,int32_t height,const uint8_t *rgba,size_t length,int64_t *out);
+int32_t wg_gui_texture_close(int64_t surface,int64_t texture);
 #endif
