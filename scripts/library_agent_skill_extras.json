@@ -197,5 +197,10 @@
     "name": "wang-yaml",
     "path": "libraries/wang-yaml",
     "remote": "https://github.com/neko233-com/wang-yaml.git"
+  },
+  {
+    "name": "hrouter-wang",
+    "path": "libraries/hrouter-wang",
+    "remote": "https://github.com/neko233-com/hrouter-wang.git"
   }
 ]

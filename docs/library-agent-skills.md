@@ -50,11 +50,11 @@ not include dirty source files or move historical tags.
 
 The [machine-readable publication receipt](library-agent-skill-receipts.json)
 records the exact reviewed source, skill-only commit and verified public main
-head for 85 identified external package repositories. 46/46 catalog libraries
-and 39/39 supplemental repositories are published (85 total, including one
+head for 86 identified external package repositories. 46/46 catalog libraries
+and 40/40 supplemental repositories are published (86 total, including one
 historical frozen mirror). The JSON skill was published remotely from exact
 public source by approved additive two-file commit; the divergent local
-checkout was deliberately untouched. Local audit checks 84 repositories and
+checkout was deliberately untouched. Local audit checks 85 repositories and
 records one remote-only publication pending local source reconciliation.
 These counts are agent documentation coverage, not runtime production
 acceptance. Core built-ins, GUI/style, gateway and OpenSpine are separate owner
@@ -63,3 +63,5 @@ tracks.
 For a multi-package repository, maintain an additional scoped skill and `AGENTS.md` in each distinct package. Verified `wang-http/https`, `wang-ai/https`, `wang-clickhouse/https` and `wang-mysql/tls` child skills are recorded under their parent repository receipts, not counted as additional repositories or runtime catalog rows. Their root and child use an exact application v3 snapshot per repository. AI and ClickHouse children additionally pin exact external HTTP/HTTPS snapshots; MySQL tls uses an explicit trusted raw TLS native archive and actual cold same-snapshot TLS-only MariaDB proof.
 
 The additional `wang-jobs/redis` scoped child skill is published (five scoped child skills total); exact Redis root dependency, live local ACL and now verified cold mixed explicit root/member install (resolver cc71171a) are recorded separately. This does not increase the repository or runtime catalog counts.
+
+The additional `hrouter-wang` public package was discovered under a non-wang-* directory name, and its verified indexed-router source and scoped repo skill are recorded as one supplemental repository, not a new official runtime catalog row.

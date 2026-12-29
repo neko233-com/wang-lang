@@ -5,13 +5,13 @@
   "summary": {
     "catalog_total": 46,
     "catalog_published": 46,
-    "supplemental_total": 39,
-    "supplemental_published": 39,
-    "identified_total": 85,
-    "published_total": 85,
+    "supplemental_total": 40,
+    "supplemental_published": 40,
+    "identified_total": 86,
+    "published_total": 86,
     "historical_published": 1,
     "deferred_total": 0,
-    "local_checked_total": 84,
+    "local_checked_total": 85,
     "remote_only_total": 1
   },
   "repositories": [
@@ -1194,7 +1194,20 @@
       "skill_path": ".agents/skills/wang-yaml/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true
+    },
+    {
+      "repository": "neko233-com/hrouter-wang",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "3d88b18bde7a9503ef76335ed6a76ae177939aa1",
+      "status": "published",
+      "source_revision": "41f6ed50ecf96d6bf31a7ea9eb04f8741eb49d9f",
+      "skill_commit": "3d88b18bde7a9503ef76335ed6a76ae177939aa1",
+      "skill_path": ".agents/skills/hrouter-wang/SKILL.md",
+      "agent_path": "AGENTS.md",
+      "docs_only": true
     }
   ],
-  "updated_at_utc": "2026-12-29T06:27:41+00:00"
+  "updated_at_utc": "2026-12-29T06:34:16+00:00"
 }

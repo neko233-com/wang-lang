@@ -1498,5 +1498,32 @@
     "boundaries": [
       "No arbitrary object tags or full YAML conformance; parser alone does not authorize configuration."
     ]
+  },
+  "hrouter-wang": {
+    "description": "Use the checked exact-path and precompiled dynamic HTTP router with opaque shared registry, group middleware, and sorted method misses.",
+    "api": [
+      "New",
+      "Group",
+      "Use",
+      "Handle",
+      "GET",
+      "POST",
+      "PUT",
+      "DELETE",
+      "NoRoute",
+      "Lookup",
+      "Param",
+      "RouteCount"
+    ],
+    "workflow": [
+      "Construct the public Router interface with New or Group; register before serving with Use/Handle (check bool) and Lookup by exact method/raw root-relative target. Use RouteCount, never inspect or mutate concrete fields.",
+      "Literal paths use method+path index; dynamic rank matching preserves static > parameter > wildcard and returns detached captures and middleware chain. Run the returned ordered handler IDs in caller dispatcher and stop on middleware rejection.",
+      "Misses return sorted unique Allowed methods; no automatic HEAD/OPTIONS. Params are raw exact percent-escaped strings; do not decode and redispatch after authorization.",
+      "Use WANG_GATE_COMPILER=wang python3 -B integration/CheckOpaqueRegistry.py for external interface boundary. Resource helpers have existing wjson dependency; retain reviewed exact lock rather than updating by default."
+    ],
+    "boundaries": [
+      "Bounded single-owner startup registration: 16384 routes,128 methods,8KiB pattern/16KiB target,128 segments,64 middleware per route,512-byte handler; no concurrent mutation contract.",
+      "No network listener, middleware execution, TLS/auth or radix/throughput claim; dynamic fallback scans compiled candidates. Operation-only interface is a checked API boundary, not arbitrary reflection/unsafe sandbox. Resource dependency cold acquisition not verified."
+    ]
   }
 }
