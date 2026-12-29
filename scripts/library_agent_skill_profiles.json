@@ -162,7 +162,7 @@
       "Pass bound SQL and parameter list separately to a real driver; no value interpolation for untrusted data.",
       "Typed CRUD uses complete exact column BindingType schema and TypedValue factories; TypeInt16/32/64, Boolean, Text, Bytes, Decimal precision/scale and explicit NullValue. Check Ok, typed order, detached Data; never interpolate values or trust arbitrary user SQL. Input schema must agree with actual database columns.",
       "PG/MySQL codecs have independent exact source wire-byte fixture WANG_GATE_COMPILER=wang python3 -B integration/CheckDriverShape.py using existing reviewed driver checkouts; no DB execution.",
-      "Optional same-repo postgresql/mysql children accept typed CRUD inputs only and call the exact bounded driver; install child/root same immutable v3 snapshot plus reviewed driver pin. Cold ordinary application synthetic protocols passed; live DB execution pending; use child skills."
+      "Optional same-repo postgresql/mysql children accept typed CRUD inputs only and call the exact bounded driver; install child/root same immutable v3 snapshot plus reviewed driver pin. Cold ordinary application synthetic protocols passed; live DB execution pending; use child skills. Wang 6d03c20e now fixes direct exact installed test entry; fresh public nested list3/VM3/native3 each also pass offline. Use RunInstalledAdapterTest.sh <reviewed source pin>."
     ],
     "boundaries": [
       "Root has no executing adapter or DB dependency; optional postgresql/mysql children implement bounded typed CRUD, actual synthetic protocol only, live DB/transaction acceptance pending. Legacy literal CRUD only trusted values. Typed plan max128 params,64KiB each raw bytes/text,512KiB budget; no implicit numeric/text coercion, DDL introspection, arbitrary SQL, SQLite wire or production platform claim."
@@ -291,20 +291,28 @@
     ]
   },
   "wang-prometheus": {
-    "description": "Maintain deterministic single-owner metrics and render Prometheus scrape responses.",
+    "description": "Maintain bounded indexed single-owner metric families/series and exact Prometheus exposition.",
     "api": [
       "NewRegistry",
+      "NewBoundedRegistry",
       "CounterAdd",
+      "CounterInc",
       "GaugeSet",
       "HistogramObserve",
+      "FamilyCount",
+      "SeriesCount",
+      "MetadataBytes",
+      "RenderBounded",
       "Render",
       "HandleScrape"
     ],
     "workflow": [
-      "Choose stable family names/help/labels; histogram boundaries must be consistent and ordered. Check mutation bool and render only after accepted updates."
+      "Choose stable family names/help/labels, consistent finite histogram boundaries; check mutation bool. NewRegistry defaults256 families/4096 series/4MiB logical metadata/8MiB output. NewBoundedRegistry explicit positive capped config; check Ok. Never use unbounded user IDs as labels.",
+      "Use opaque Registry operations; no internal Items/direct class construction; existing series update at cap. FamilyCount/SeriesCount/MetadataBytes are logical admission state, not heap/RSS.",
+      "Prefer RenderBounded result; Render empty on refusal is not success. HandleScrape returns503 no partial output. WANG_GATE_COMPILER=wang python3 -B integration/CheckOpaqueRegistry.py verifies normal checked external boundary."
     ],
     "boundaries": [
-      "No collector deployment or distributed storage; Render/HandleScrape are exposition, not automatic server setup."
+      "No real Prometheus service, remote write/TLS/distributed storage or thread/performance/platform guarantee; one owner before/through scrape. Pure response helper only validates bounded request line, not full HTTP. Interface is not reflection/unsafe sandbox."
     ]
   },
   "wang-bytemsg233": {

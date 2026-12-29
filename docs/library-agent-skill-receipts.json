@@ -88,10 +88,10 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "5fbb415025dee36309e14006ac0d18e5bce14aa4",
+      "verified_remote_head": "078d3ac43a5a6dc19cab18f654f7c148c6229eb9",
       "status": "published",
-      "source_revision": "03d54f88ac603a0bb6edad89678f979fb0161ffa",
-      "skill_commit": "5fbb415025dee36309e14006ac0d18e5bce14aa4",
+      "source_revision": "c26a6979e0023e5f48cf8dd2aab44a5c104558b3",
+      "skill_commit": "078d3ac43a5a6dc19cab18f654f7c148c6229eb9",
       "skill_path": ".agents/skills/wang-orm/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
@@ -103,8 +103,8 @@
           "skill_path": "postgresql/.agents/skills/wang-orm-postgresql/SKILL.md",
           "agent_path": "postgresql/AGENTS.md",
           "source_revision": "9d2da5374b0fdc409d0eb9b0e285247a8ea58494",
-          "skill_commit": "03d54f88ac603a0bb6edad89678f979fb0161ffa",
-          "verification": "strict exact source and actual synthetic bounded driver protocol VM/native3/3 each; true cold same-source immutable application v3 then ordinary installed VM/native3/3 with Git disabled, lock unchanged; direct installed wang test E_GIT_PACKAGE_SCOPE, real live DB pending",
+          "skill_commit": "c26a6979e0023e5f48cf8dd2aab44a5c104558b3",
+          "verification": "strict exact source and actual synthetic bounded driver protocol VM/native3/3 each; true cold same-source immutable application v3 then ordinary installed VM/native3/3 with Git disabled, lock unchanged; direct installed wang test E_GIT_PACKAGE_SCOPE, real live DB pending; historical installed test-runner refusal resolved by Wang 6d03c20e, fresh public exact installed nested list3/VM3/native3 each passed Git disabled and identical lock (no live DB)",
           "driver_source": "wang-pg 01ce1b73e797532e48ce15353433acaa2a960e63",
           "cold_lock_sha256": "3f2b2b81138a892d69d8c0418ccee5980aeb32bfd5cd1e5a0ce095537c23dd8f"
         },
@@ -114,8 +114,8 @@
           "skill_path": "mysql/.agents/skills/wang-orm-mysql/SKILL.md",
           "agent_path": "mysql/AGENTS.md",
           "source_revision": "9d2da5374b0fdc409d0eb9b0e285247a8ea58494",
-          "skill_commit": "03d54f88ac603a0bb6edad89678f979fb0161ffa",
-          "verification": "strict exact source and actual synthetic bounded driver protocol VM/native3/3 each; true cold same-source immutable application v3 then ordinary installed VM/native3/3 with Git disabled, lock unchanged; direct installed wang test E_GIT_PACKAGE_SCOPE, real live DB pending",
+          "skill_commit": "c26a6979e0023e5f48cf8dd2aab44a5c104558b3",
+          "verification": "strict exact source and actual synthetic bounded driver protocol VM/native3/3 each; true cold same-source immutable application v3 then ordinary installed VM/native3/3 with Git disabled, lock unchanged; direct installed wang test E_GIT_PACKAGE_SCOPE, real live DB pending; historical installed test-runner refusal resolved by Wang 6d03c20e, fresh public exact installed nested list3/VM3/native3 each passed Git disabled and identical lock (no live DB)",
           "driver_source": "wang-mysql 524e6747a36e1c392fc0066e123ed58b98345938",
           "cold_lock_sha256": "89b658117103c5e7998848cfe92b53df7dae496a5790bb9a46b3563b6f3f9aea"
         }
@@ -204,13 +204,14 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "340fc6cde7275b18d9ae00f78339f62f4b5e9dcf",
+      "verified_remote_head": "50da8bd0163106c6dc67b8b5697076938c6d1cf6",
       "status": "published",
-      "source_revision": "27e482daa4705d0eaa61a720664349b91b4e49a2",
-      "skill_commit": "340fc6cde7275b18d9ae00f78339f62f4b5e9dcf",
+      "source_revision": "d1c8231de3a7b60f9d5f6751db11f16bc7211369",
+      "skill_commit": "50da8bd0163106c6dc67b8b5697076938c6d1cf6",
       "skill_path": ".agents/skills/wang-prometheus/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "updated_skill_only": true
     },
     {
       "repository": "neko233-com/wang-bytemsg233",
@@ -1234,5 +1235,5 @@
       "docs_only": true
     }
   ],
-  "updated_at_utc": "2026-12-29T06:52:54+00:00"
+  "updated_at_utc": "2026-12-29T07:02:27+00:00"
 }

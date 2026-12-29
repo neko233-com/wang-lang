@@ -488,9 +488,9 @@
       "local_only": false,
       "status": "implemented",
       "aot": "partial",
-      "tests": 11,
-      "description": "Prometheus owned registry, deterministic families/histograms and scrape response; offline scrape-response test, no distributed collection",
-      "published_main": "27e482daa4705d0eaa61a720664349b91b4e49a2"
+      "tests": 15,
+      "description": "Indexed bounded opaque single-owner Prometheus registry, atomic family/series/metadata admission and exact no-partial output/503 scrape response, existing updates at cap; no real collection service/distributed storage",
+      "published_main": "d1c8231de3a7b60f9d5f6751db11f16bc7211369"
     },
     {
       "name": "wang-bytemsg233",

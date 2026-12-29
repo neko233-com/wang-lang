@@ -67,3 +67,5 @@ The additional `wang-jobs/redis` scoped child skill is published (five scoped ch
 The additional `hrouter-wang` public package was discovered under a non-wang-* directory name, and its verified indexed-router source and scoped repo skill are recorded as one supplemental repository, not a new official runtime catalog row.
 
 Two additional scoped `wang-orm/postgresql` and `wang-orm/mysql` Agent skill/AGENTS pairs are publicly verified (seven scoped child skills total). Their same-repo root/child exact snapshots plus independently reviewed driver root each produced a cold three-package v3 lock and offline ordinary application synthetic driver proof; installed test-runner and real database acceptance remain separate. Repository count 86 and official runtime catalog count46 unchanged.
+
+The historical ORM installed test-runner scope blocker was resolved by Wang 6d03c20e; actual independent cold installed nested list/VM/native3/3 each child, offline unchanged locks and refreshed skills c26a697/078d3ac. Live DB remains pending; counts unchanged.
