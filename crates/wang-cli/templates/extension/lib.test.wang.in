@@ -1,7 +1,7 @@
-import "../src/lib.wang" as labels;
+import "../src/Lib.wang" as Labels;
 
 @Test
-fn wrap_text_as_a_method() {
+fn WrapTextAsAMethod() {
     AssertEq("Wang".Wrap("[", "]"), "[Wang]");
-    AssertEq("".Wrap("(", ")"), labels.wrap_text("", "(", ")"));
+    AssertEq("".Wrap("(", ")"), Labels.WrapText("", "(", ")"));
 }

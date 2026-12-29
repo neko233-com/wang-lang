@@ -2611,6 +2611,7 @@ version = "1.0.10"
 dependencies = [
  "clap",
  "flate2",
+ "libc",
  "object",
  "rustls",
  "serde",

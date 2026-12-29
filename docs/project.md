@@ -200,8 +200,12 @@ fn main() -> int {
 ```text
 wang new <path>                  # 默认最小工程（应用或 --lib 库包）
 wang new <path> --template plugin # 可运行热更插件工程
-wang new labels --template extension # Wang 语言扩展库（已写待验），见 language-extensions.md
+wang new Labels --template extension # Wang 语言扩展库，见 language-extensions.md
 ```
+
+新生成的源文件名和导入别名使用 PascalCase；`package.name` 仍为签名发行身份使用的独立小写 portable slug（最多 64 字节），不会用作隐式源模块声明；已有项目仍按其显式入口和路径读取，不在初始化时迁移。
+
+`wang init` 允许目录中已有不相关文件（如 `.git/`）；`wang new` 仍拒绝非空目标。两个命令在创建任何内容前检查整个模板的文件槽和普通目录；已有目标文件（含以前生成的小写名称）、符号链接、悬空链接和 Windows reparse point 均拒绝，不覆盖。创建使用独占新建；后续错误仅按本次记录的文件身份回收自己创建的文件、空目录，不递归删除用户内容。这是普通本地协作目录保护，不是对恶意并发改名的文件系统 sandbox。
 
 `plugin` 模板生成：
 
@@ -209,10 +213,10 @@ wang new labels --template extension # Wang 语言扩展库（已写待验），
 |---|---|
 | `wang.project.toml` | 工作区描述，`members = ["."]` |
 | `wang.toml` | 包清单，含 `[build]` before / after 钩子示例 |
-| `src/main.wang` | 入口，引用热更模块 |
-| `src/plugin.wang` | 热更模块：`hot var` + 导出函数 |
-| `tests/main.test.wang` | `@Test` 用例；测试文件后缀固定为 `*.test.wang` |
-| `scripts/before.wang` / `scripts/after.wang` | 生命周期钩子示例 |
+| `src/Main.wang` | 入口，引用热更模块 |
+| `src/Plugin.wang` | 热更模块：`hot var` + 导出函数 |
+| `tests/Main.test.wang` | `@Test` 用例；测试文件后缀固定为 `*.test.wang` |
+| `scripts/Before.wang` / `scripts/After.wang` | 生命周期钩子示例 |
 | `.gitignore` | 忽略 `build/` / `dist/` |
 
 生成后在工程目录直接可用：

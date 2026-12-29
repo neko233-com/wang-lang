@@ -331,7 +331,8 @@ impl Manifest {
         Ok((Self::parse(&path, &text)?, text))
     }
 
-    pub(crate) fn parse(path: &Path, text: &str) -> Result<Self, String> {
+    #[doc(hidden)]
+    pub fn parse(path: &Path, text: &str) -> Result<Self, String> {
         let manifest: Self = toml::from_str(text).map_err(|e| format!("invalid {}: {}", path.display(), e))?;
         for (name, dependency) in &manifest.dependencies { dependency.validate_source(name)?; }
         Ok(manifest)
@@ -903,7 +904,8 @@ enum LockSelector {
 /// Admission for a component path under refs/heads or refs/tags. Reject
 /// revision operators, filesystem traversal and empty/dot ref components
 /// without invoking Git. Explicit remote resolution still uses check-ref-format.
-fn valid_lock_ref_name(name: &str) -> bool {
+#[doc(hidden)]
+pub fn valid_lock_ref_name(name: &str) -> bool {
     !name.is_empty() && !name.ends_with('.') && !name.contains("..")
         && !name.contains("@{")
         && !name.bytes().any(|b| b <= b' ' || b == 0x7f || b"~^:?*[\\".contains(&b))

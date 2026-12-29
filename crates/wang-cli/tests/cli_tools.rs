@@ -436,7 +436,7 @@ entry = "main.wang"
 [dependencies]
 labels = { path = "labels" }
 "#).unwrap();
-    let lib = dir.join("labels/src/lib.wang");
+    let lib = dir.join("labels/src/Lib.wang");
     let source = fs::read_to_string(&lib).unwrap();
     fs::write(lib, format!("{source}\n@Extension\npub fn unused(x: string) -> string {{ return x; }}\n")).unwrap();
     fs::write(dir.join("main.wang"), r#"
@@ -449,7 +449,7 @@ fn main() {
 }
 "#).unwrap();
     let doc = compare_vm_archive_native(dir, b"[LXR]\nXLR\n");
-    assert_import(&doc["retention"], "lib.wang", Some("labels"), false);
+    assert_import(&doc["retention"], "Lib.wang", Some("labels"), false);
 }
 
 #[test]

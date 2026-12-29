@@ -368,26 +368,26 @@ created plugin at <path>
 
 生成内容：
 
-- 应用包：`wang.toml`、`src/main.wang`、`.gitignore`；
-- 库包：`wang.toml`（`entry = "src/lib.wang"`）、`src/lib.wang`、`.gitignore`；
-- `plugin` 模板：`wang.project.toml`、`wang.toml`、`src/main.wang`、`src/plugin.wang`、`tests/main.test.wang`、钩子脚本；生成后 `wang test` 与 `wang run` 直接可用。测试文件后缀固定为 `*.test.wang`。
+- 应用包：`wang.toml`、`src/Main.wang`、`.gitignore`；
+- 库包：`wang.toml`（`entry = "src/Lib.wang"`）、`src/Lib.wang`、`.gitignore`；
+- `plugin` 模板：`wang.project.toml`、`wang.toml`、`src/Main.wang`、`src/Plugin.wang`、`tests/Main.test.wang`、钩子脚本；生成后 `wang test` 与 `wang run` 直接可用。测试文件后缀固定为 `*.test.wang`。
 
 ### 7.2 `wang add NAME`
 
-写入一条依赖到 `wang.toml` 的 `[dependencies]`：
+在显式本地消费工程的 `wang.toml` 中结构化写入一条 `[dependencies]`。新 alias 必须是非保留 PascalCase 标识符；Git URL、tag 和路径保持原样，不做 case-fold 或远程解析。只允许 `--git` 或 `--path` 二选一，`--tag` 仅用于 Git。
 
 ```text
 # git + tag
-wang add utils --git https://github.com/neko233-com/utils --tag v0.2.0
+wang add Utils --git https://github.com/neko233-com/utils --tag v0.2.0
 
 # 本地路径
-wang add shared --path ../shared
+wang add Shared --path ../shared
 
 # 指定工程目录（默认当前目录）
-wang add utils --git https://github.com/neko233-com/utils --tag v0.2.0 --project ./mygame
+wang add Utils --git https://github.com/neko233-com/utils --tag v0.2.0 --project ./mygame
 ```
 
-预期输出：`added dependency \`<name>\``。
+已有完全相同声明时输出 `already present dependency`，不改写；同名不同声明及大小写碰撞则拒绝。保留现有 TOML 注释与其他值；验证新文档后使用同目录临时文件和原清单身份/字节检查一次发布。只更新清单，绝不自动下载或改写 `wang.lock`；后续明确执行 `wang get`。 这条普通 Git/本地依赖命令不提供签名离线模块激活授权；旧 V5 签名激活与 range/1 仍使用原精确 alias 规则，不会自动将 PascalCase alias 转写为旧签名身份。
 
 ### 7.3 `wang get [PATH]`
 

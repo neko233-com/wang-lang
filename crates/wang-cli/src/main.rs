@@ -40,6 +40,7 @@ mod private_symbol_build;
 mod native_test;
 mod package_graph;
 mod cache_info;
+mod project_write;
 #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
 mod module_trust;
 #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -3240,14 +3241,8 @@ fn cmd_new(path: &Path, lib: bool, template: Option<&str>) -> Result<(), String>
     }
 }
 
-/// `wang init`: same scaffold as `wang new`, but allowed in a directory that
-/// already holds files (a fresh `git init` leaves `.git` behind, which `new`
-/// treats as non-empty). Refuses only when a `wang.toml` is already present.
+/// `wang init` permits unrelated existing files, never overwrites a template slot.
 fn cmd_init(path: &Path, lib: bool, template: Option<&str>) -> Result<(), String> {
-    if path.join("wang.toml").exists() {
-        return Err(format!("{} already contains a wang.toml", path.display()));
-    }
-    std::fs::create_dir_all(path).map_err(|e| format!("cannot create {}: {}", path.display(), e))?;
     match template.unwrap_or("default") {
         "default" | "app" => scaffold_default(path, lib, true),
         "plugin" => scaffold_plugin(path, true),
@@ -3302,151 +3297,59 @@ fn cmd_targets(json: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn ensure_empty_target(path: &Path, allow_existing: bool) -> Result<(), String> {
-    if !allow_existing
-        && path.exists()
-        && path.read_dir().map(|mut d| d.next().is_some()).unwrap_or(false)
-    {
-        return Err(format!("{} already exists and is not empty", path.display()));
+// Package.name is the portable signed distribution coordinate, not a source
+// module name or import alias. New source files/aliases are PascalCase.
+fn scaffold_distribution_name(path: &Path) -> String {
+    let raw = path.file_name().and_then(|s| s.to_str()).unwrap_or("app");
+    let mut name = package_name(raw).to_ascii_lowercase();
+    if !name.as_bytes().first().is_some_and(u8::is_ascii_lowercase) {
+        name.insert_str(0, "app");
     }
-    Ok(())
+    name.truncate(64);
+    name
 }
 
 fn scaffold_default(path: &Path, lib: bool, allow_existing: bool) -> Result<(), String> {
-    ensure_empty_target(path, allow_existing)?;
-    std::fs::create_dir_all(path.join("src"))
-        .map_err(|e| format!("cannot create {}: {}", path.display(), e))?;
-    let name = path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("app")
-        .to_string();
-    let name = package_name(&name);
-    let entry = if lib { "src/lib.wang" } else { "src/main.wang" };
-    let manifest = format!(
-        "[package]\nname = \"{}\"\nversion = \"0.1.0\"\nentry = \"{}\"\n\n[dependencies]\n",
-        name, entry
-    );
-    std::fs::write(path.join("wang.toml"), manifest)
-        .map_err(|e| format!("cannot write wang.toml: {}", e))?;
+    let name = scaffold_distribution_name(path);
+    let entry = if lib { "src/Lib.wang" } else { "src/Main.wang" };
+    let manifest = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nentry = \"{entry}\"\n\n[dependencies]\n");
     let source = if lib {
-        "// Wang library package. Export items with `pub`.\npub fn answer() -> int32 {\n    return 42;\n}\n".to_string()
+        "// Wang library package. Export items with `pub`.\npub fn Answer() -> int32 {\n    return 42;\n}\n".to_string()
     } else {
-        format!(
-            "fn main() {{\n    Io.Println(\"hello from {}\");\n}}\n",
-            name
-        )
+        format!("fn main() {{\n    Io.Println(\"hello from {name}\");\n}}\n")
     };
-    std::fs::write(path.join(entry), source)
-        .map_err(|e| format!("cannot write {}: {}", entry, e))?;
-    std::fs::write(path.join(".gitignore"), "/build/\n/dist/\n")
-        .map_err(|e| format!("cannot write .gitignore: {}", e))?;
+    project_write::scaffold(path, &[( "wang.toml", &manifest), (entry, &source),
+        (".gitignore", "/build/\n/dist/\n")], allow_existing)?;
     println!("created {} at {}", if lib { "library" } else { "package" }, path.display());
     Ok(())
 }
 
-/// A source extension is a regular library, not a runtime plugin host.
 fn scaffold_extension(path: &Path, allow_existing: bool) -> Result<(), String> {
-    use std::io::Write as _;
-    ensure_empty_target(path, allow_existing)?;
-    let name = package_name(path.file_name().and_then(|s| s.to_str()).unwrap_or("extension"));
-    let manifest = format!(
-        "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nentry = \"src/lib.wang\"\n\n[dependencies]\n"
-    );
-    let files = [
-        ("src/lib.wang", include_str!("../templates/extension/lib.wang.in")),
-        ("tests/lib.test.wang", include_str!("../templates/extension/lib.test.wang.in")),
-        ("wang.toml", manifest.as_str()),
-    ];
-    for (rel, _) in files {
-        let dest = path.join(rel);
-        if dest.try_exists().map_err(|e| e.to_string())? {
-            return Err(format!("refusing to overwrite {}", dest.display()));
-        }
-    }
-    std::fs::create_dir_all(path).map_err(|e| e.to_string())?;
-    let root = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
-    for dir in ["src", "tests"] {
-        let dest = path.join(dir);
-        std::fs::create_dir_all(&dest)
-            .map_err(|e| format!("cannot create {}: {e}", dest.display()))?;
-        if std::fs::canonicalize(&dest).map_err(|e| e.to_string())? != root.join(dir) {
-            return Err(format!("extension directory redirected: {}", dest.display()));
-        }
-    }
-    for (rel, contents) in files {
-        let dest = path.join(rel);
-        std::fs::File::create_new(&dest).and_then(|mut file| file.write_all(contents.as_bytes()))
-            .map_err(|e| format!("cannot create {}: {e}", dest.display()))?;
-    }
+    let name = scaffold_distribution_name(path);
+    let manifest = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nentry = \"src/Lib.wang\"\n\n[dependencies]\n");
+    project_write::scaffold(path, &[
+        ("src/Lib.wang", include_str!("../templates/extension/lib.wang.in")),
+        ("tests/Lib.test.wang", include_str!("../templates/extension/lib.test.wang.in")),
+        ("wang.toml", &manifest),
+    ], allow_existing)?;
     println!("created language extension {name} at {}", path.display());
     Ok(())
 }
 
-/// Scaffold a runnable hot-reload plugin: workspace descriptor, package
-/// manifest with build hooks, entry, hot-swappable module, `*.test.wang`
-/// suite and lifecycle hook scripts.
 fn scaffold_plugin(path: &Path, allow_existing: bool) -> Result<(), String> {
-    ensure_empty_target(path, allow_existing)?;
-    for dir in ["src", "tests", "scripts"] {
-        std::fs::create_dir_all(path.join(dir))
-            .map_err(|_e| format!("cannot create {dir}: {}", path.display()))?;
-    }
-    let name = path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("plugin")
-        .to_string();
-    let name = package_name(&name);
-
-    std::fs::write(
-        path.join("wang.project.toml"),
-        "# Workspace descriptor: lists member packages inside this repository.\n[workspace]\nmembers = [\".\"]\n",
-    )
-    .map_err(|e| format!("cannot write wang.project.toml: {}", e))?;
-
-    std::fs::write(
-        path.join("wang.toml"),
-        format!(
-            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nentry = \"src/main.wang\"\ndescription = \"Wang plugin scaffold\"\n\n[build]\nbefore = \"scripts/before.wang\"\nafter = \"scripts/after.wang\"\n"
-        ),
-    )
-    .map_err(|e| format!("cannot write wang.toml: {}", e))?;
-
-    std::fs::write(
-        path.join("src").join("main.wang"),
-        format!(
-            "import \"plugin.wang\" as plugin;\n\nfn main() {{\n    Io.Println(\"plugin {name} ready: {{plugin.greeting()}}\");\n}}\n"
-        ),
-    )
-    .map_err(|e| format!("cannot write src/main.wang: {}", e))?;
-
-    std::fs::write(
-        path.join("src").join("plugin.wang"),
-        "// Hot-reloadable module: edit this file and reload the plugin to swap it in.\nhot var revision: int32 = 1;\n\npub fn greeting() -> string {\n    return \"hot-reloadable plugin (revision={revision})\";\n}\n",
-    )
-    .map_err(|e| format!("cannot write src/plugin.wang: {}", e))?;
-
-    std::fs::write(
-        path.join("tests").join("main.test.wang"),
-        "import \"../src/plugin.wang\" as plugin;\n\n@Test\nfn greeting_is_non_empty() {\n    assert(plugin.greeting() != \"\");\n}\n",
-    )
-    .map_err(|e| format!("cannot write tests/main.test.wang: {}", e))?;
-
-    std::fs::write(
-        path.join("scripts").join("before.wang"),
-        "fn main() {\n    Io.Println(\"[hook] before build\");\n}\n",
-    )
-    .map_err(|e| format!("cannot write scripts/before.wang: {}", e))?;
-
-    std::fs::write(
-        path.join("scripts").join("after.wang"),
-        "fn main() {\n    Io.Println(\"[hook] after build\");\n}\n",
-    )
-    .map_err(|e| format!("cannot write scripts/after.wang: {}", e))?;
-
-    std::fs::write(path.join(".gitignore"), "/build/\n/dist/\n")
-        .map_err(|e| format!("cannot write .gitignore: {}", e))?;
+    let name = scaffold_distribution_name(path);
+    let manifest = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nentry = \"src/Main.wang\"\ndescription = \"Wang plugin scaffold\"\n\n[build]\nbefore = \"scripts/Before.wang\"\nafter = \"scripts/After.wang\"\n");
+    let entry = format!("import \"Plugin.wang\" as Plugin;\n\nfn main() {{\n    Io.Println(\"plugin {name} ready: {{Plugin.Greeting()}}\");\n}}\n");
+    project_write::scaffold(path, &[
+        ("wang.project.toml", "# Workspace descriptor: lists member packages inside this repository.\n[workspace]\nmembers = [\".\"]\n"),
+        ("wang.toml", &manifest),
+        ("src/Main.wang", &entry),
+        ("src/Plugin.wang", "// Hot-reloadable module: edit this file and reload the plugin to swap it in.\nhot var revision: int32 = 1;\n\npub fn Greeting() -> string {\n    return \"hot-reloadable plugin (revision={revision})\";\n}\n"),
+        ("tests/Main.test.wang", "import \"../src/Plugin.wang\" as Plugin;\n\n@Test\nfn GreetingIsNonEmpty() {\n    Assert(Plugin.Greeting() != \"\");\n}\n"),
+        ("scripts/Before.wang", "fn main() {\n    Io.Println(\"[hook] before build\");\n}\n"),
+        ("scripts/After.wang", "fn main() {\n    Io.Println(\"[hook] after build\");\n}\n"),
+        (".gitignore", "/build/\n/dist/\n"),
+    ], allow_existing)?;
     println!("created plugin at {}", path.display());
     Ok(())
 }
@@ -3478,35 +3381,57 @@ fn cmd_add(
     tag: Option<String>,
     path: Option<String>,
 ) -> Result<(), String> {
-    let project = Project::discover(project_path)?;
-    let manifest_path = project.root.join("wang.toml");
-    let mut text = std::fs::read_to_string(&manifest_path)
-        .map_err(|e| format!("cannot read wang.toml: {}", e))?;
-    let line = if let Some(path) = path {
-        format!("{} = {{ path = \"{}\" }}\n", name, path)
-    } else {
-        let git = git.ok_or_else(|| "pass --git or --path".to_string())?;
-        match tag {
-            Some(tag) => format!("{} = {{ git = \"{}\", tag = \"{}\" }}\n", name, git, tag),
-            None => format!("{} = {{ git = \"{}\" }}\n", name, git),
-        }
-    };
-    if let Some(pos) = text.find("[dependencies]") {
-        let insert = text[pos..]
-            .find('\n')
-            .map(|offset| pos + offset + 1)
-            .unwrap_or(text.len());
-        text.insert_str(insert, &line);
-    } else {
-        if !text.ends_with('\n') {
-            text.push('\n');
-        }
-        text.push_str("\n[dependencies]\n");
-        text.push_str(&line);
+    use toml_edit::{DocumentMut, InlineTable, Item, Table, Value};
+    if name.len() > 128 || !name.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
+        || !name.bytes().all(|b| b.is_ascii_alphanumeric())
+        || wang_core::builtin_packages::names().any(|known| known.eq_ignore_ascii_case(name))
+        || wang_core::checker::is_builtin_namespace(name)
+    {
+        return Err("E_DEPENDENCY_ALIAS: use a non-reserved PascalCase consumer alias".into());
     }
-    std::fs::write(&manifest_path, text)
-        .map_err(|e| format!("cannot write wang.toml: {}", e))?;
-    println!("added dependency `{}`", name);
+    if git.is_some() == path.is_some() || (tag.is_some() && git.is_none()) {
+        return Err("E_DEPENDENCY_SELECTOR: pass exactly one --git or --path; --tag requires --git".into());
+    }
+    if git.iter().chain(path.iter()).chain(tag.iter()).any(|s| s.is_empty() || s.chars().any(char::is_control))
+        || tag.as_deref().is_some_and(|s| !manifest::valid_lock_ref_name(s)) {
+        return Err("E_DEPENDENCY_SELECTOR: invalid empty/control/invalid ref value".into());
+    }
+    let mut selector = InlineTable::new();
+    if let Some(path) = path { selector.insert("path", Value::from(path)); }
+    if let Some(git) = git { selector.insert("git", Value::from(git)); }
+    if let Some(tag) = tag { selector.insert("tag", Value::from(tag)); }
+    let declaration = Item::Value(Value::InlineTable(selector));
+    let changed = project_write::edit_manifest(project_path, |text| {
+        let manifest_path = Path::new("wang.toml");
+        let before = manifest::Manifest::parse(manifest_path, text)?;
+        let mut doc: DocumentMut = text.parse().map_err(|_| "E_DEPENDENCY_MANIFEST: invalid TOML".to_string())?;
+        let mut expected: toml::Value = toml::from_str(text).map_err(|_| "E_DEPENDENCY_MANIFEST: invalid TOML".to_string())?;
+        let candidate: toml::Value = toml::from_str::<toml::Value>(&format!("Entry = {declaration}"))
+            .map_err(|_| "invalid generated selector".to_string())?.get("Entry").cloned().ok_or("missing selector")?;
+        for existing in before.dependencies.keys() {
+            if existing.eq_ignore_ascii_case(name) {
+                if existing == name && expected.get("dependencies").and_then(|d| d.get(name)) == Some(&candidate) {
+                    return Ok(None);
+                }
+                return Err("E_DEPENDENCY_ALIAS: existing portable alias collision".into());
+            }
+        }
+        if !doc.as_table().contains_key("dependencies") {
+            doc["dependencies"] = Item::Table(Table::new());
+        }
+        doc["dependencies"].as_table_like_mut()
+            .ok_or("E_DEPENDENCY_MANIFEST: dependencies must be a table")?
+            .insert(name, declaration);
+        let table = expected.as_table_mut().ok_or("manifest root is not a table")?;
+        table.entry("dependencies".to_owned()).or_insert_with(|| toml::Value::Table(toml::map::Map::new()))
+            .as_table_mut().ok_or("dependencies must be a table")?.insert(name.into(), candidate);
+        let output = doc.to_string();
+        manifest::Manifest::parse(manifest_path, &output)?;
+        let after: toml::Value = toml::from_str(&output).map_err(|_| "invalid generated manifest".to_string())?;
+        if after != expected { return Err("E_DEPENDENCY_MANIFEST: edit changed unrelated semantics".into()); }
+        Ok(Some(output))
+    })?;
+    println!("{} dependency `{}`", if changed { "added" } else { "already present" }, name);
     Ok(())
 }
 

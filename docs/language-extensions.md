@@ -7,16 +7,16 @@
 在同一父目录下创建扩展包和使用它的项目：
 
 ```powershell
-wang new labels --template extension
-wang test labels
+wang new Labels --template extension
+wang test Labels
 wang new app
 ```
 
-已有目录可用 `wang init labels --template extension`；有同名模板文件时拒绝覆盖。模板的 `labels/src/lib.wang`：
+已有目录可用 `wang init Labels --template extension`；有同名模板文件时拒绝覆盖。模板的 `Labels/src/Lib.wang`：
 
 ```wang
 @Extension("Wrap")
-pub fn wrap_text(text: string, left: string, right: string) -> string {
+pub fn WrapText(text: string, left: string, right: string) -> string {
     return left + text + right;
 }
 ```
@@ -24,17 +24,17 @@ pub fn wrap_text(text: string, left: string, right: string) -> string {
 在 `app/wang.toml` 已有的 `[dependencies]` 表下加入一行，不要重复声明表：
 
 ```toml
-labels = { path = "../labels" }
+Labels = { path = "../Labels" }
 ```
 
 共享时也可使用普通 Git + tag 依赖。把 `app/src/main.wang` 替换为：
 
 ```wang
-import labels;
+import Labels;
 
 fn main() {
     Io.Println("Wang".Wrap("[", "]"));
-    Io.Println(labels.wrap_text("Wang", "[", "]"));
+    Io.Println(Labels.WrapText("Wang", "[", "]"));
 }
 ```
 
@@ -50,5 +50,5 @@ wang build-bin app --backend native --no-plugins -o build/app
 - 只写 `@Extension` 时使用函数名。带别名时，只有别名参与点调用；限定调用仍用原函数名。只允许一个合法标识符，不能是关键字。
 - 必须是有函数体、至少一个参数、公开、同步且非泛型的模块级函数。错误声明报 `E_EXTENSION_DECL`。
 - 插件仅对声明模块和直接导入它的文件可见。间接导入不生效；重复导入同一模块的不同别名不造成歧义。旧的无注解 UFCS 不改变行为。
-- 类型已有的方法优先，之后是本文件扩展，再是导入扩展。同级冲突报 `E_EXTENSION_AMBIGUOUS`，改用 `labels.wrap_text(...)` 等限定调用即可。
+- 类型已有的方法优先，之后是本文件扩展，再是导入扩展。同级冲突报 `E_EXTENSION_AMBIGUOUS`，改用 `Labels.WrapText(...)` 等限定调用即可。
 - 引用仍受普通模块策略约束，扩展不是沙箱。发布归档包含已加载模块源码；原生函数可达性按实际调用记录。不要把源码扩展与[运行中替换业务模块](hot-reload.md)混为一谈。
