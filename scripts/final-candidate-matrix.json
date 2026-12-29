@@ -1,0 +1,385 @@
+{
+  "format": "wang-final-candidate-matrix/1",
+  "domainSource": "docs/foundation.md",
+  "denominator": 21,
+  "classification": "Planning and current scoped evidence only; no frozen common-candidate domain signoff.",
+  "gates": [
+    {
+      "id": "windows-stable",
+      "status": "await-frozen-source-and-actual-host",
+      "platform": "windows-x64",
+      "env": {
+        "WANG_WBC_STDLIB_FULL": "1",
+        "CARGO_NET_OFFLINE": "true",
+        "CARGO_BUILD_JOBS": "1",
+        "RUST_TEST_THREADS": "1"
+      },
+      "command": [
+        "pwsh",
+        "-NoProfile",
+        "-File",
+        "scripts/verify-main.ps1",
+        "-Stable",
+        "-Jobs",
+        "2",
+        "-CargoJobs",
+        "1"
+      ],
+      "notes": "One existing stable run, not -Deep: Rust workspace incl full WBC stdlib through env, checked VM/native exact case identities, player/reload/C ABI/resumable fixtures. Do not rerun separate full Rust or WBC stdlib. Verify result.json exact commit/CLI SHA. Existing known source/compiler gaps and host availability must first be resolved."
+    },
+    {
+      "id": "wbc-root-parity",
+      "status": "implementation-gap",
+      "platform": "same-frozen-candidate",
+      "paths": [
+        "crates/wang-core/tests/wbc_builtin_suites.rs",
+        "crates/wang-cli/tests/wbc_examples_corpus.rs",
+        "crates/wang-cli/tests/cli_tools.rs"
+      ],
+      "notes": "Existing catalog/full stdlib covers annotated stdlib suites and exact focused WBC executable fixtures; examples corpus includes lowering-only coverage. Raw pointer suites deliberately refuse WBC. No present complete root @Test source/native/WBC differential runner; do not count lowering or VM fallback as strict WBC execution. Extend a checked test-discovery/runner path, retain explicit unsupported evidence."
+    },
+    {
+      "id": "linux-x64",
+      "status": "offline-runner-preflight-needed",
+      "platform": "linux-x64",
+      "paths": [
+        "scripts/verify-hosted-linux.ps1",
+        "scripts/verify-kiri.ps1"
+      ],
+      "notes": "Existing hosted script starts Kiri alpine and installs apk packages; do not invoke full final gate until cached x64 image/toolchain offline preflight, same frozen source and CLI SHA, bounded memory/CPU, network-none/no pulls, exact cleanup and structured result. Cached blackengine-kiri-linux image observed amd64; availability/toolchain not proved by image listing. Existing actual focused static Linux probes count only scoped evidence."
+    },
+    {
+      "id": "api-and-capabilities",
+      "status": "same-frozen-candidate",
+      "platform": "local",
+      "command": [
+        "pwsh",
+        "-NoProfile",
+        "-File",
+        "scripts/build-api-reference.ps1",
+        "-Preview",
+        "-Check"
+      ],
+      "paths": [
+        "scripts/check-capability-docs.ps1",
+        "scripts/build-builtin-agent-index.ps1"
+      ],
+      "notes": "Exact generated reference and capability inventory checks. 24 capability entries or structural/semantic doc counts are not the P0 denominator. No deployment or Actions."
+    }
+  ],
+  "domains": [
+    {
+      "id": "types",
+      "status": "implementation-gap",
+      "evidence": "Cross-module nominal identity and erased-object rejection; WBC duplicate Reader identity repaired in a5b0787e.",
+      "gap": "Remaining dynamic erasure/virtual-interface dispatch through arbitrary nested containers and migration identity; cannot infer from nominal fixtures.",
+      "paths": [
+        "crates/wang-core/tests/nominal_module_isolation.rs",
+        "crates/wang-core/tests/erased_type_identity.rs",
+        "crates/wang-core/tests/dynamic_reflection_identity.rs",
+        "crates/wang-cli/tests/cli_tools.rs",
+        "crates/wang-cli/tests/wbc_class_narrow_fields.rs"
+      ]
+    },
+    {
+      "id": "memory",
+      "status": "implementation-gap",
+      "evidence": "Strict ownership, weak rings, scoped byte owner and all 34 bare builtin imports; exclusive byte borrow 712df933 and SoA migration 6b260480.",
+      "gap": "General escaped/captured borrows, receiver-field exclusive reborrow, arena/weak/Arc release on all panic/cancel paths and long-lived cross-thread curves remain scoped.",
+      "paths": [
+        "crates/wang-core/tests/ownership_mode_boundary.rs",
+        "crates/wang-core/tests/exclusive_bytes_borrow.rs",
+        "crates/wang-core/tests/weak_class_ring_limit.rs",
+        "crates/wang-core/tests/thread_safe_class_captures.rs",
+        "crates/wang-core/tests/wbc_memory_lifecycle.rs",
+        "crates/wang-cli/tests/wbc_ownership.rs",
+        "crates/wang-cli/tests/cli_tools.rs"
+      ]
+    },
+    {
+      "id": "layout",
+      "status": "implementation-gap",
+      "evidence": "Wide local POD 5–8 scalars verified in 6df86d85, prior fixed stride/array and explicit generic records.",
+      "gap": "No general arbitrary value record/array/reference/public ABI signoff; nesting, alignment and non-Copy ownership beyond proven shapes require verifier/native evidence.",
+      "paths": [
+        "crates/wang-core/tests/wide_local_value_records.rs",
+        "crates/wang-core/tests/explicit_generic_value_records.rs",
+        "crates/wang-core/tests/fixed_pod_stride.rs",
+        "crates/wang-cli/tests/nested_value_layout.rs",
+        "crates/wang-cli/tests/packed_local_records.rs"
+      ]
+    },
+    {
+      "id": "ir",
+      "status": "implementation-gap",
+      "evidence": "Checked statement/constructor/match/store plans and bounded VM/native control-flow differential.",
+      "gap": "Not all source and WBC/native paths use common typed IR; exceptional edges/unwind, closures, broad generics/task paths and cleanup not unified.",
+      "paths": [
+        "crates/wang-core/tests/ir_flow_contract.rs",
+        "crates/wang-core/tests/executable_statement_flow.rs",
+        "crates/wang-core/tests/executable_store_plan.rs",
+        "crates/wang-core/tests/executable_match_plan.rs",
+        "crates/wang-cli/tests/scalar_register_vm.rs",
+        "crates/wang-cli/tests/fallible_checked_statements.rs",
+        "tests/IrFlowContract.test.wang"
+      ]
+    },
+    {
+      "id": "generics",
+      "status": "implementation-gap",
+      "evidence": "Private nominal instances, repeated/mutable fields, explicit generic POD and multi-interface bound stages.",
+      "gap": "General constraints, recursion/instantiation cache and all mixed ownership/layout shapes still explicitly unsupported.",
+      "paths": [
+        "crates/wang-core/tests/generic_rejection_contracts.rs",
+        "crates/wang-core/tests/generic_instance_privacy.rs",
+        "crates/wang-core/tests/explicit_generic_value_records.rs",
+        "crates/wang-core/tests/nominal_multi_bound.rs",
+        "crates/wang-cli/tests/wbc_generic_repeated.rs",
+        "crates/wang-cli/tests/wbc_generic_mutable.rs",
+        "crates/wang-cli/tests/wbc_generic_value_struct.rs",
+        "crates/wang-cli/tests/wbc_nominal_multi_bound.rs"
+      ]
+    },
+    {
+      "id": "nullability",
+      "status": "implementation-gap",
+      "evidence": "Definite initialization, scalar and selected owned Option storage/combination in VM/WBC/native.",
+      "gap": "Nested and general nominal/owned Option shapes, arbitrary closures and all storage/ABI contexts not covered; check initialization negative cases at final freeze.",
+      "paths": [
+        "crates/wang-core/tests/f2_definite_initialization.rs",
+        "crates/wang-core/tests/f2_wide_option.rs",
+        "crates/wang-cli/tests/wbc_option_owned.rs",
+        "crates/wang-cli/tests/wbc_owned_storage.rs",
+        "tests/NullabilityContract.test.wang",
+        "tests/OptionCombinators.test.wang",
+        "tests/OptionOwnedPayloads.test.wang"
+      ]
+    },
+    {
+      "id": "errors",
+      "status": "implementation-gap",
+      "evidence": "Scalar/float/owned dual Result, Entry/native diagnostics, recoverable Net and file error contracts.",
+      "gap": "General nested Result/Option and callback/exception cleanup across all backends; native panic/unwind/position parity not universally proven.",
+      "paths": [
+        "crates/wang-core/tests/errors_result_combinators.rs",
+        "crates/wang-core/tests/dual_owned_result.rs",
+        "crates/wang-core/tests/f2_wide_result.rs",
+        "crates/wang-core/tests/errors_trap_codes.rs",
+        "crates/wang-cli/tests/wbc_result_owned.rs",
+        "crates/wang-cli/tests/errors_native_location.rs",
+        "crates/wang-cli/tests/fallible_task_parity.rs",
+        "tests/NetTypedResult.test.wang"
+      ]
+    },
+    {
+      "id": "memory-order",
+      "status": "ready-for-domain-recheck",
+      "evidence": "Declared scalar atomic order, invalid combinations, publication/visibility, channels and checked thread captures have prior focused evidence.",
+      "gap": "Re-run in same frozen candidate on actual Windows x64 and Linux x64; verify cancellation and visibility, not extrapolate arbitrary shared mutation.",
+      "paths": [
+        "crates/wang-cli/tests/checked_atomic_order.rs",
+        "crates/wang-core/tests/concurrency_stability.rs",
+        "crates/wang-core/tests/thread_safe_class_captures.rs",
+        "crates/wang-core/tests/channel_ingress.rs",
+        "tests/CheckedAtomicOrders.test.wang",
+        "tests/ChannelCheckedIngress.test.wang"
+      ]
+    },
+    {
+      "id": "runtime",
+      "status": "implementation-gap",
+      "evidence": "Shared source stdlib, module pruning and artifact retention, incremental host capability stages.",
+      "gap": "Common strings/containers/tasks/errors runtime and module-specific native/VM/WBC parity still contain separate implementations; full WBC builtins and unsupported reports needed.",
+      "paths": [
+        "crates/wang-core/tests/module_policy_artifact.rs",
+        "crates/wang-cli/tests/native_module_trim.rs",
+        "crates/wang-cli/tests/package_pruning.rs",
+        "crates/wang-cli/tests/aot_direct_builtin_parity.rs",
+        "crates/wang-core/tests/wbc_builtin_suites.rs",
+        "crates/wang-cli/tests/wbc_examples_corpus.rs"
+      ]
+    },
+    {
+      "id": "reload",
+      "status": "implementation-gap",
+      "evidence": "Verified WBC schema identity and bounded hot-session/migration publication cases; prior player reload evidence.",
+      "gap": "General object/container graph, old frame/closure lifetime, layout conflict and atomic rollback across supported hosts and signed hot-update path.",
+      "paths": [
+        "crates/wang-core/tests/wbc_hot_schema.rs",
+        "crates/wang-core/tests/wbc_schema_identity.rs",
+        "crates/wang-core/tests/f4_hot_publication.rs",
+        "crates/wang-cli/tests/hot_session.rs",
+        "scripts/verify-windows-player.ps1",
+        "tests/embed-dotnet-hot-reload.ps1"
+      ]
+    },
+    {
+      "id": "numbers",
+      "status": "ready-for-domain-recheck",
+      "evidence": "Existing exact widths, NaN/negative zero, binary32 FMA/fold and scalar/SIMD reduction fixtures; earlier Win64 numeric gate historical.",
+      "gap": "Repeat identical goldens on frozen current VM/WBC/native and actual two host lanes. Check minimum signed, subnormals, NaN, −0, FMA and fixed reduction; no mixed unsignoff inference.",
+      "paths": [
+        "crates/wang-core/tests/numeric_failure_edges.rs",
+        "crates/wang-core/tests/checked_binary32_fma.rs",
+        "crates/wang-core/tests/float_remainder_bits.rs",
+        "crates/wang-core/tests/binary_float_policy.rs",
+        "crates/wang-core/tests/dyadic_float64_pow.rs",
+        "crates/wang-cli/tests/math_round.rs",
+        "crates/wang-cli/tests/scalar_float_order.rs",
+        "tests/CheckedWideIntegerLiterals.test.wang",
+        "tests/NumbersSimdSum.test.wang",
+        "tests/NumbersInt32SumWide.test.wang"
+      ]
+    },
+    {
+      "id": "abi",
+      "status": "implementation-gap",
+      "evidence": "Explicit FFI/type rejection, native symbol lookup and Win64 mixed FFI/cross-process record fixtures.",
+      "gap": "Broader ABI version/coercion/ownership, general value records, callbacks and actual runtime proof on both required hosts; no cross-link-as-execution.",
+      "paths": [
+        "crates/wang-core/tests/dll_signatures.rs",
+        "crates/wang-core/tests/capability_ffi_gate.rs",
+        "crates/wang-aot/tests/win64_mixed_ffi.rs",
+        "crates/wang-aot/tests/macos_symbol_lookup.rs",
+        "tests/embed-record-abi.ps1",
+        "scripts/verify-native-ffi.ps1"
+      ]
+    },
+    {
+      "id": "modules",
+      "status": "implementation-gap",
+      "evidence": "Pinned Git subpackages, paths, semver selection, local graph why, secure HTTPS fixture and pruning support.",
+      "gap": "General transitive/monorepo conflict and offline lock restoration on both hosts; private Windows ACL/enterprise Git and consumed-package artifact isolation pending.",
+      "paths": [
+        "crates/wang-core/tests/ambiguous_git_lock.rs",
+        "crates/wang-cli/tests/git_package_unix.rs",
+        "crates/wang-cli/tests/git_https_fixture.rs",
+        "crates/wang-cli/tests/git_version_selection.rs",
+        "crates/wang-cli/tests/package_graph_why.rs",
+        "crates/wang-cli/tests/internal_package_workspace.rs",
+        "crates/wang-cli/tests/portable_package_graph.rs",
+        "crates/wang-cli/tests/package_pruning.rs"
+      ]
+    },
+    {
+      "id": "strings",
+      "status": "ready-for-domain-recheck",
+      "evidence": "UTF-8 invalid offsets, embedded NUL and scalar/combining boundary cases have focused VM/native and source scanner evidence.",
+      "gap": "Repeat invalid UTF-8/combining/NUL/boundary parity in frozen candidate; do not assume grapheme segmentation or every host path from UTF-8 primitive proof.",
+      "paths": [
+        "crates/wang-core/tests/utf8_status.rs",
+        "crates/wang-core/tests/utf8_snapshot_window.rs",
+        "crates/wang-cli/tests/utf8_byte_offsets.rs",
+        "crates/wang-core/tests/wbc_builtin_suites.rs",
+        "crates/wang-core/stdlib/tests/Utf8.test.wang"
+      ]
+    },
+    {
+      "id": "containers",
+      "status": "implementation-gap",
+      "evidence": "Fixed Float32 column measurement, packed list growth/bounds and owned collection methods; scoped SoA no extra buffer copy.",
+      "gap": "Generic continuous storage/capacity, broad owned/nested containers, allocation/iterator/lifetime semantics; fixed column 4MB not general List proof.",
+      "paths": [
+        "crates/wang-core/tests/containers_generic_list_layout.rs",
+        "crates/wang-core/tests/containers_fixed_column_million.rs",
+        "crates/wang-core/tests/containers_packed_list_bounds.rs",
+        "crates/wang-cli/tests/wbc_list_mutations.rs",
+        "crates/wang-cli/tests/wbc_owned_map.rs",
+        "crates/wang-cli/tests/wbc_owned_set.rs",
+        "crates/wang-cli/tests/wbc_owned_queue.rs",
+        "crates/wang-cli/tests/wbc_owned_option_list.rs",
+        "tests/ContainersPackedList.test.wang"
+      ]
+    },
+    {
+      "id": "simd",
+      "status": "ready-for-domain-recheck",
+      "evidence": "Scalar tails, float raw/canonical bits, masks, extrema, stable reductions and layout probes historically verified.",
+      "gap": "Same-source goldens and lane/tail no-overrun on actual final native host platforms; no FFI/task or changed float environment extrapolation.",
+      "paths": [
+        "crates/wang-core/tests/simd_float32_canonical.rs",
+        "crates/wang-core/tests/simd_float32_raw_bits.rs",
+        "crates/wang-core/tests/simd_float32_tail_windows.rs",
+        "crates/wang-core/tests/simd_int32_tail_windows.rs",
+        "crates/wang-core/tests/simd_int32_extrema.rs",
+        "crates/wang-core/tests/simd_wide_int32_sum.rs",
+        "crates/wang-cli/tests/simd_compare_select.rs",
+        "tests/SimdInt32TailPackets.test.wang"
+      ]
+    },
+    {
+      "id": "views",
+      "status": "ready-for-domain-recheck",
+      "evidence": "Range/generation/alias/async negative fixtures and scoped var bytes owner boundary; SoA persistent alias intentionally removed.",
+      "gap": "Re-run exact negative/positive scope paths; separate general receiver-field/lifetime-bound shared view remains memory-domain gap, do not infer from checked scoped API.",
+      "paths": [
+        "crates/wang-core/tests/f2_scoped_window.rs",
+        "crates/wang-core/tests/exclusive_bytes_borrow.rs",
+        "crates/wang-core/tests/async_view_boundary.rs",
+        "crates/wang-core/tests/f2_soa_column_window.rs",
+        "crates/wang-cli/tests/wbc_view_generation.rs",
+        "crates/wang-cli/tests/scoped_index_traps.rs",
+        "tests/ExclusiveBytesBorrow.test.wang"
+      ]
+    },
+    {
+      "id": "determinism",
+      "status": "ready-for-domain-recheck",
+      "evidence": "Explicit 10k integer-frame replay, digest and first-difference probes plus deterministic clock.",
+      "gap": "Run same explicit seeds and compare per-frame/final digest on frozen VM/WBC/native; no broad game/network/floating task determinism promise.",
+      "paths": [
+        "crates/wang-core/tests/deterministic_frame_replay.rs",
+        "crates/wang-core/tests/deterministic_replay_summary.rs",
+        "crates/wang-core/tests/deterministic_host_clock.rs",
+        "crates/wang-cli/tests/wbc_examples_corpus.rs",
+        "scripts/verify-windows-particle-replay.ps1"
+      ]
+    },
+    {
+      "id": "tasks",
+      "status": "implementation-gap",
+      "evidence": "Checked captured wide scalar continuation and typed task outcomes, cancellation, nonblocking socket poll and terminal guards (2f9ec303 etc.).",
+      "gap": "General async state machine/captured nested owned values, structured parent tree/channel select/backpressure, worker parking and cancellation/unwind across all backends still not fully signed.",
+      "paths": [
+        "crates/wang-core/tests/task_executor_parity.rs",
+        "crates/wang-core/tests/wide_task_continuation.rs",
+        "crates/wang-core/tests/async_direct_continuation.rs",
+        "crates/wang-core/tests/async_result_contract.rs",
+        "crates/wang-cli/tests/wbc_resumable_frames.rs",
+        "crates/wang-cli/tests/typed_cold_join_all.rs",
+        "crates/wang-cli/tests/resumable_task_parity.rs",
+        "tests/AsyncWideScalarOutcome.test.wang"
+      ]
+    },
+    {
+      "id": "schema",
+      "status": "implementation-gap",
+      "evidence": "Stable FieldId/portable record/hot schema bounded proof and rollback cases.",
+      "gap": "General persisted SymbolId/SchemaId, cross-process/version migration, unknown field/rename/downgrade and rollback for nested owned graph across all hosts.",
+      "paths": [
+        "crates/wang-core/tests/f4_stable_field_ids.rs",
+        "crates/wang-core/tests/f4_portable_records.rs",
+        "crates/wang-core/tests/wbc_hot_schema.rs",
+        "crates/wang-core/tests/wbc_schema_identity.rs",
+        "crates/wang-core/tests/f4_hot_publication.rs",
+        "tests/embed-record-abi.ps1"
+      ]
+    },
+    {
+      "id": "capabilities",
+      "status": "ready-for-domain-recheck",
+      "evidence": "Checker and host admission gates, symlink/junction escape, grant/revoke and WBC dominance historical evidence; atomic no-replace publish 2-platform scoped.",
+      "gap": "Repeat checker + runtime deny, path escape and revoke on actual frozen hosts. Windows unknown/current and platform-specific path policy not inferred from PE cross-link.",
+      "paths": [
+        "crates/wang-core/tests/capability_gate.rs",
+        "crates/wang-core/tests/capability_host_admission.rs",
+        "crates/wang-core/tests/capability_junction_escape.rs",
+        "crates/wang-core/tests/capability_symlink_escape.rs",
+        "crates/wang-core/tests/fs_grants.rs",
+        "crates/wang-cli/tests/sandbox_fs.rs",
+        "crates/wang-cli/tests/wbc_sys_dominance.rs",
+        "tests/AtomicTextSave.test.wang"
+      ]
+    }
+  ]
+}
