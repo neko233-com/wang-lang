@@ -1,0 +1,577 @@
+{
+  "format": "wang-api-metadata/1",
+  "entries": [
+    {
+      "id": "wang-prometheus::interface:Registry",
+      "en": {
+        "summary": "Operation-only single-owner registry.",
+        "details": "Construct through NewRegistry or NewBoundedRegistry; no direct backing collections, reflection/unsafe not sandboxed."
+      },
+      "zh-CN": {
+        "summary": "单所有者仅操作注册表。",
+        "details": "通过NewRegistry或NewBoundedRegistry构造；无直接底层集合，反射及unsafe不属于沙箱。"
+      }
+    },
+    {
+      "id": "wang-prometheus::class:RegistryOpen",
+      "en": {
+        "summary": "Explicit bounded registry construction result.",
+        "details": "Check Ok before using Value; invalid limits return closed registry that refuses rendering and updates."
+      },
+      "zh-CN": {
+        "summary": "显式有界注册表构造结果。",
+        "details": "使用Value前检查Ok；无效限制返回拒绝渲染及更新的关闭注册表。"
+      }
+    },
+    {
+      "id": "wang-prometheus::class:RenderResult",
+      "en": {
+        "summary": "Exact bounded text exposition result.",
+        "details": "Success may be genuinely empty; failure returns empty Text and explicit Error, never partial exposition."
+      },
+      "zh-CN": {
+        "summary": "精确有界文本指标输出结果。",
+        "details": "成功可能确实为空；失败返回空Text和明确Error，不输出部分指标。"
+      }
+    },
+    {
+      "id": "wang-prometheus::function:NewRegistry",
+      "en": {
+        "summary": "Create registry with production-oriented default bounds.",
+        "details": "Default256 families,4096 series,4MiB logical metadata,8MiB exact UTF8 output; single owner, no background service."
+      },
+      "zh-CN": {
+        "summary": "创建含实用默认上限的注册表。",
+        "details": "默认256指标族、4096序列、4MiB逻辑元数据、8MiB精确UTF8输出；单所有者，无后台服务。"
+      }
+    },
+    {
+      "id": "wang-prometheus::function:NewBoundedRegistry",
+      "en": {
+        "summary": "Create registry with explicit positive limits.",
+        "details": "Hard caps4096 families,16384 series,16MiB metadata and output each; invalid config closes without mutations."
+      },
+      "zh-CN": {
+        "summary": "创建显式正数限制的注册表。",
+        "details": "硬上限4096指标族、16384序列、元数据及输出各16MiB；无效配置关闭且不修改。"
+      }
+    },
+    {
+      "id": "wang-prometheus::function:FamilyCount",
+      "en": {
+        "summary": "Count admitted metric families.",
+        "details": "Families have one kind/HELP/consistent histogram boundaries; not distinct series or process memory."
+      },
+      "zh-CN": {
+        "summary": "计算已准入指标族。",
+        "details": "指标族具有唯一类型、HELP及一致直方图边界；非独立序列或进程内存。"
+      }
+    },
+    {
+      "id": "wang-prometheus::function:SeriesCount",
+      "en": {
+        "summary": "Count admitted unique labelled time series.",
+        "details": "Exact sorted escaped label identity and name determine series; existing updates do not grow cardinality."
+      },
+      "zh-CN": {
+        "summary": "计算已准入唯一标签时序。",
+        "details": "精确排序转义标签身份与名称决定序列；已有更新不增加基数。"
+      }
+    },
+    {
+      "id": "wang-prometheus::function:MetadataBytes",
+      "en": {
+        "summary": "Report logical retained metadata usage.",
+        "details": "Conservative byte accounting for raw/cached labels, names, buckets and indexing; not process heap/RSS."
+      },
+      "zh-CN": {
+        "summary": "报告逻辑保留元数据使用量。",
+        "details": "保守统计原始缓存标签、名称、桶及索引字节；非进程堆或RSS。"
+      }
+    },
+    {
+      "id": "wang-prometheus::function:CounterAdd",
+      "en": {
+        "summary": "Add finite nonnegative counter delta.",
+        "details": "Reject nonfinite/negative/overflow, inconsistent family metadata and budget without mutation; snapshot labels."
+      },
+      "zh-CN": {
+        "summary": "增加有限非负计数器增量。",
+        "details": "拒绝非有限、负值、溢出、不一致指标族元数据及超预算，不修改；快照标签。"
+      }
+    },
+    {
+      "id": "wang-prometheus::function:CounterInc",
+      "en": {
+        "summary": "Add exactly one to counter.",
+        "details": "Same admission rules as CounterAdd; false means no mutation, not retry authorization."
+      },
+      "zh-CN": {
+        "summary": "计数器精确加一。",
+        "details": "与CounterAdd准入规则一致；false表示无修改，不代表重试授权。"
+      }
+    },
+    {
+      "id": "wang-prometheus::function:GaugeSet",
+      "en": {
+        "summary": "Set a gauge value.",
+        "details": "Supports NaN,+Inf,-Inf exposition spelling; rejects inconsistent metric identity, labels or budget without mutation."
+      },
+      "zh-CN": {
+        "summary": "设置仪表值。",
+        "details": "支持NaN、+Inf、-Inf输出拼写；拒绝不一致指标身份、标签及预算，不修改。"
+      }
+    },
+    {
+      "id": "wang-prometheus::function:HistogramObserve",
+      "en": {
+        "summary": "Observe one finite value against fixed buckets.",
+        "details": "Strictly increasing finite ≤64 buckets, consistent boundaries across family, cumulative counts and sum finite/overflow safe; generated-name collisions reject."
+      },
+      "zh-CN": {
+        "summary": "对固定桶观察一个有限值。",
+        "details": "≤64严格递增有限桶，指标族边界一致，累计数及和防溢出；生成名称冲突拒绝。"
+      }
+    },
+    {
+      "id": "wang-prometheus::function:RenderBounded",
+      "en": {
+        "summary": "Render deterministic exact bounded Prometheus0.0.4 text.",
+        "details": "Checks line-wise UTF8 output cap; no partial results; caller owns transport/auth/rate policy."
+      },
+      "zh-CN": {
+        "summary": "生成确定性精确有界Prometheus0.0.4文本。",
+        "details": "逐行检查UTF8输出上限；无部分结果；传输认证限速由调用方负责。"
+      }
+    },
+    {
+      "id": "wang-prometheus::function:Render",
+      "en": {
+        "summary": "Compatibility text renderer.",
+        "details": "Returns empty on refusal or successfully empty registry; use RenderBounded for explicit outcome."
+      },
+      "zh-CN": {
+        "summary": "兼容文本渲染器。",
+        "details": "拒绝或成功空注册表均返回空；显式结果用RenderBounded。"
+      }
+    },
+    {
+      "id": "wang-prometheus::function:HandleScrape",
+      "en": {
+        "summary": "Build pure HTTP response for metrics endpoint.",
+        "details": "GET/HEAD /metrics, exact text byte length, 503 no metrics body on refusal, request line≤16KiB; no full header parser/socket/auth."
+      },
+      "zh-CN": {
+        "summary": "构造纯HTTP指标响应。",
+        "details": "GET/HEAD /metrics、精确文本字节长度，拒绝则503无指标正文，请求行≤16KiB；非完整头部解析、套接字或认证。"
+      }
+    },
+    {
+      "id": "wang-orm::class:Column",
+      "en": {
+        "summary": "Trusted entity column metadata.",
+        "details": "Name, raw SQL type/default, primary-key/not-null flags; DDL metadata is not server introspection or untrusted input."
+      },
+      "zh-CN": {
+        "summary": "可信实体列元数据。",
+        "details": "名称、原始SQL类型默认项、主键非空标识；DDL元数据不是服务器内省或不可信输入。"
+      }
+    },
+    {
+      "id": "wang-orm::class:Entity",
+      "en": {
+        "summary": "Trusted table and ordered columns descriptor.",
+        "details": "Use NewEntity and AppendColumn; typed builders validate safe identifiers and explicit bindings rather than trust DDL inference."
+      },
+      "zh-CN": {
+        "summary": "可信表及有序列描述。",
+        "details": "使用NewEntity和AppendColumn；类型化构造器校验安全标识及显式绑定，不信任DDL推断。"
+      }
+    },
+    {
+      "id": "wang-orm::function:NewEntity",
+      "en": {
+        "summary": "Create empty trusted entity metadata.",
+        "details": "Initial ordered columns empty; no table/database creation or schema inspection."
+      },
+      "zh-CN": {
+        "summary": "创建空可信实体元数据。",
+        "details": "初始有序列为空；不创建数据库或表，也不检查模式。"
+      }
+    },
+    {
+      "id": "wang-orm::function:AddColumn",
+      "en": {
+        "summary": "Append metadata and return detached entity snapshot.",
+        "details": "Legacy helper mutates input then returns independent snapshot; prefer owner AppendColumn for allocation-free append."
+      },
+      "zh-CN": {
+        "summary": "追加元数据并返回独立实体快照。",
+        "details": "旧助手修改输入后返回独立快照；优先所有者AppendColumn避免快照分配。"
+      }
+    },
+    {
+      "id": "wang-orm::class:BoundStatement",
+      "en": {
+        "summary": "Safe SQL shape plus separate text parameters.",
+        "details": "Check Ok before use; pass Parameters to real binding driver, never substitute strings manually."
+      },
+      "zh-CN": {
+        "summary": "安全SQL形式及独立文本参数。",
+        "details": "使用前检查Ok；把Parameters交给实际绑定驱动，绝不手动替换字符串。"
+      }
+    },
+    {
+      "id": "wang-orm::function:BuildBoundInsert",
+      "en": {
+        "summary": "Build insert SQL and ordered text binds.",
+        "details": "Safe identifiers, dialect mysql/postgresql/sqlite exact, column order, no raw value interpolation; empty insert rejected."
+      },
+      "zh-CN": {
+        "summary": "构建插入SQL及有序文本绑定。",
+        "details": "安全标识及精确mysql/postgresql/sqlite方言，列顺序，无原始值插值；拒绝空插入。"
+      }
+    },
+    {
+      "id": "wang-orm::function:BuildBoundUpdate",
+      "en": {
+        "summary": "Build single-primary-key update descriptor.",
+        "details": "Metadata order, key bind last; rejects composite/missing key, primary-key mutation and empty update."
+      },
+      "zh-CN": {
+        "summary": "构建单主键更新描述。",
+        "details": "元数据顺序、主键最后绑定；拒绝复合缺失主键、主键修改和空更新。"
+      }
+    },
+    {
+      "id": "wang-orm::function:BuildBoundFindByPk",
+      "en": {
+        "summary": "Build selection by one declared primary key.",
+        "details": "Exact key parameter separate from SQL; composite/missing key invalid, no arbitrary WHERE."
+      },
+      "zh-CN": {
+        "summary": "按一个声明主键构建查询。",
+        "details": "精确主键参数与SQL分离；复合缺失主键无效，无任意WHERE。"
+      }
+    },
+    {
+      "id": "wang-orm::function:BuildBoundDelete",
+      "en": {
+        "summary": "Build deletion by one declared primary key.",
+        "details": "Safe dialect identifier quoting and one separate key bind; descriptor only, no execution."
+      },
+      "zh-CN": {
+        "summary": "按一个声明主键构建删除。",
+        "details": "安全方言标识引号及独立主键绑定；仅描述对象，无执行。"
+      }
+    },
+    {
+      "id": "wang-orm::class:BindingType",
+      "en": {
+        "summary": "Explicit typed column binding schema.",
+        "details": "Kind and precision/scale supplied explicitly; SQL type text not inferred. Complete exact map required by typed builders."
+      },
+      "zh-CN": {
+        "summary": "显式类型化列绑定模式。",
+        "details": "显式提供Kind及精度标度；不推断SQL类型文本；构造器要求完整精确映射。"
+      }
+    },
+    {
+      "id": "wang-orm::class:TypedValue",
+      "en": {
+        "summary": "Caller value descriptor before validation.",
+        "details": "Use typed constructors; builders enforce range, UTF8, fixed decimal and nullability; constructor alone not successful bind."
+      },
+      "zh-CN": {
+        "summary": "校验前调用方值描述。",
+        "details": "使用类型化构造器；构造器校验范围UTF8定点十进制及空值约束；创建不代表成功绑定。"
+      }
+    },
+    {
+      "id": "wang-orm::class:TypedParameter",
+      "en": {
+        "summary": "Validated ordered detached parameter.",
+        "details": "Column, Kind, IsNull, precision/scale and independent raw Data; pass to actual driver, not SQL string substitution."
+      },
+      "zh-CN": {
+        "summary": "已校验有序独立参数。",
+        "details": "列、Kind、IsNull、精度标度及独立原始Data；传给实际驱动，不替换SQL字符串。"
+      }
+    },
+    {
+      "id": "wang-orm::class:TypedStatement",
+      "en": {
+        "summary": "Typed SQL descriptor or rejection.",
+        "details": "Check Ok; failed plan empty SQL/parameters; root performs no database execution or transaction."
+      },
+      "zh-CN": {
+        "summary": "类型化SQL描述或拒绝。",
+        "details": "检查Ok；失败计划无SQL和参数；根包不执行数据库或事务。"
+      }
+    },
+    {
+      "id": "wang-orm::function:TypeInt16",
+      "en": {
+        "summary": "Declare signed int16 binding type.",
+        "details": "Paired Int16Value; range -32768..32767 validated during plan build."
+      },
+      "zh-CN": {
+        "summary": "声明有符号int16绑定类型。",
+        "details": "配合Int16Value；在计划构建时检查-32768..32767。"
+      }
+    },
+    {
+      "id": "wang-orm::function:TypeInt32",
+      "en": {
+        "summary": "Declare signed int32 binding type.",
+        "details": "Paired Int32Value, exact range checked before output allocation."
+      },
+      "zh-CN": {
+        "summary": "声明有符号int32绑定类型。",
+        "details": "配合Int32Value，输出分配前检查精确范围。"
+      }
+    },
+    {
+      "id": "wang-orm::function:TypeInt64",
+      "en": {
+        "summary": "Declare signed int64 binding type.",
+        "details": "Paired Int64Value, full signed width retained."
+      },
+      "zh-CN": {
+        "summary": "声明有符号int64绑定类型。",
+        "details": "配合Int64Value，保留完整有符号位宽。"
+      }
+    },
+    {
+      "id": "wang-orm::function:TypeBoolean",
+      "en": {
+        "summary": "Declare explicit boolean binding type.",
+        "details": "Use BooleanValue, not numeric/string coercion."
+      },
+      "zh-CN": {
+        "summary": "声明显式布尔绑定类型。",
+        "details": "使用BooleanValue，不进行数字字符串强制转换。"
+      }
+    },
+    {
+      "id": "wang-orm::function:TypeText",
+      "en": {
+        "summary": "Declare UTF8 text binding type.",
+        "details": "Valid non-NUL text up to64KiB checked on build; use bytes for NUL/nonUTF8."
+      },
+      "zh-CN": {
+        "summary": "声明UTF8文本绑定类型。",
+        "details": "构建时检查≤64KiB且无NUL的有效文本；NUL非UTF8使用字节类型。"
+      }
+    },
+    {
+      "id": "wang-orm::function:TypeBytes",
+      "en": {
+        "summary": "Declare raw bytes binding type.",
+        "details": "Use BytesValue, up to64KiB validated; empty bytes differ from null."
+      },
+      "zh-CN": {
+        "summary": "声明原始字节绑定类型。",
+        "details": "使用BytesValue，校验≤64KiB；空字节不同于null。"
+      }
+    },
+    {
+      "id": "wang-orm::function:TypeDecimal",
+      "en": {
+        "summary": "Declare fixed precision/scale decimal binding.",
+        "details": "Precision1..65, scale0..38 and ≤precision, checked during plan build; never infer schema from SQL text."
+      },
+      "zh-CN": {
+        "summary": "声明固定精度标度十进制绑定。",
+        "details": "精度1到65，标度0到38且≤精度，构建时检查；不从SQL文本推断模式。"
+      }
+    },
+    {
+      "id": "wang-orm::function:Int16Value",
+      "en": {
+        "summary": "Construct intended 16-bit signed value.",
+        "details": "Accepts int64 input; builder rejects outside signed int16 range, not silently narrow."
+      },
+      "zh-CN": {
+        "summary": "构造目标16位有符号值。",
+        "details": "接受int64输入；构建器拒绝超出有符号int16范围，不静默缩窄。"
+      }
+    },
+    {
+      "id": "wang-orm::function:Int32Value",
+      "en": {
+        "summary": "Construct intended 32-bit signed value.",
+        "details": "Accepts int64 input; builder validates signed int32 range without wrapping."
+      },
+      "zh-CN": {
+        "summary": "构造目标32位有符号值。",
+        "details": "接受int64输入；构建器校验有符号int32范围，不回绕。"
+      }
+    },
+    {
+      "id": "wang-orm::function:Int64Value",
+      "en": {
+        "summary": "Construct exact signed int64 value.",
+        "details": "Not text conversion or SQL interpolation; compatible binding schema required."
+      },
+      "zh-CN": {
+        "summary": "构造精确有符号int64值。",
+        "details": "非文本转换或SQL插值；需要兼容绑定模式。"
+      }
+    },
+    {
+      "id": "wang-orm::function:BooleanValue",
+      "en": {
+        "summary": "Construct distinct boolean value.",
+        "details": "No implicit integer or text coercion; matching binding schema checked on build."
+      },
+      "zh-CN": {
+        "summary": "构造独立布尔值。",
+        "details": "无隐式整数文本强制转换；构建时检查匹配模式。"
+      }
+    },
+    {
+      "id": "wang-orm::function:TextValue",
+      "en": {
+        "summary": "Construct text value for explicit binding.",
+        "details": "UTF8/no NUL and byte budget checked in builder; leading zeros/text preserved, empty not null."
+      },
+      "zh-CN": {
+        "summary": "构造显式绑定文本值。",
+        "details": "构建器校验UTF8无NUL及字节预算；保留前导零文本，空串非null。"
+      }
+    },
+    {
+      "id": "wang-orm::function:BytesValue",
+      "en": {
+        "summary": "Construct raw byte value descriptor.",
+        "details": "Detached byte snapshot under typed builder budget; raw NUL/nonUTF8 preserved, empty not null."
+      },
+      "zh-CN": {
+        "summary": "构造原始字节值描述。",
+        "details": "类型化构建器预算内独立字节快照；保留NUL非UTF8，空字节非null。"
+      }
+    },
+    {
+      "id": "wang-orm::function:DecimalValue",
+      "en": {
+        "summary": "Construct exact textual decimal value.",
+        "details": "Builder validates declared precision/fixed scale, rejects exponent/plus/leading zeros/negative zero; no float rounding."
+      },
+      "zh-CN": {
+        "summary": "构造精确文本十进制值。",
+        "details": "构建器检查声明精度固定标度，拒绝指数、加号、前导零、负零；无浮点舍入。"
+      }
+    },
+    {
+      "id": "wang-orm::function:NullValue",
+      "en": {
+        "summary": "Construct explicit SQL NULL value.",
+        "details": "Builder rejects primary-key or NotNull columns; distinct from zero/empty string/empty bytes."
+      },
+      "zh-CN": {
+        "summary": "构造显式SQL NULL值。",
+        "details": "构建器拒绝主键或NotNull列；区别于零空文本空字节。"
+      }
+    },
+    {
+      "id": "wang-orm::function:BuildTypedInsert",
+      "en": {
+        "summary": "Build exact typed insert descriptor.",
+        "details": "Complete explicit schema, only supplied columns in metadata order, omission remains database default/generated key; no execution."
+      },
+      "zh-CN": {
+        "summary": "构建精确类型化插入描述。",
+        "details": "完整显式模式，仅按元数据顺序处理提供列，省略仍为数据库默认生成键；无执行。"
+      }
+    },
+    {
+      "id": "wang-orm::function:BuildTypedUpdate",
+      "en": {
+        "summary": "Build typed update by one primary key.",
+        "details": "Values excluded from SQL, key last; rejects PK mutation and null key, max128 params,512KiB combined typed budget."
+      },
+      "zh-CN": {
+        "summary": "按单主键构建类型化更新。",
+        "details": "值不入SQL，主键最后；拒绝主键修改或空主键，最多128参数，类型化总预算512KiB。"
+      }
+    },
+    {
+      "id": "wang-orm::function:BuildTypedFindByPk",
+      "en": {
+        "summary": "Build typed lookup by exact primary key.",
+        "details": "Complete explicit schema, verified key type and nonnull, no composite key/arbitrary WHERE or query execution."
+      },
+      "zh-CN": {
+        "summary": "按精确主键构建类型化查询。",
+        "details": "完整显式模式、校验主键类型及非空；无复合主键任意WHERE或查询执行。"
+      }
+    },
+    {
+      "id": "wang-orm::function:BuildTypedDelete",
+      "en": {
+        "summary": "Build typed delete by exact primary key.",
+        "details": "One nonnull typed key with validated dialect/schema, only plan no operation/transaction."
+      },
+      "zh-CN": {
+        "summary": "按精确主键构建类型化删除。",
+        "details": "独立非空类型化主键及已校验方言模式，仅计划无操作或事务。"
+      }
+    },
+    {
+      "id": "wang-orm::class:Session",
+      "en": {
+        "summary": "Legacy offline SQL log.",
+        "details": "Not database connection/session/transaction; never use as live execute or bind driver."
+      },
+      "zh-CN": {
+        "summary": "旧离线SQL日志。",
+        "details": "非数据库连接会话事务；绝不能作为实时执行或绑定驱动。"
+      }
+    },
+    {
+      "id": "wang-orm::function:OpenSession",
+      "en": {
+        "summary": "Create offline SQL logging session.",
+        "details": "Dialect marker and empty tracked log, does not connect database."
+      },
+      "zh-CN": {
+        "summary": "创建离线SQL日志会话。",
+        "details": "方言标记及空日志，不连接数据库。"
+      }
+    },
+    {
+      "id": "wang-orm::function:Raw",
+      "en": {
+        "summary": "Append trusted SQL to offline log.",
+        "details": "Returns input SQL, no network or SQL execution; untrusted interpolated values unsafe for actual database."
+      },
+      "zh-CN": {
+        "summary": "追加可信SQL到离线日志。",
+        "details": "返回输入SQL，无网络及SQL执行；不可信插值用于实际数据库不安全。"
+      }
+    },
+    {
+      "id": "wang-orm::function:PlanAddOnly",
+      "en": {
+        "summary": "Plan trusted additive migration SQL.",
+        "details": "Offline table/column comparison; no server schema introspection, automatic DDL execution, drop or production migration guarantee."
+      },
+      "zh-CN": {
+        "summary": "规划可信增量迁移SQL。",
+        "details": "离线表列比较；无服务器模式内省、自动DDL执行、删除或生产迁移保证。"
+      }
+    },
+    {
+      "id": "wang-orm::function:ExecMigration",
+      "en": {
+        "summary": "Append migration statements to offline session log.",
+        "details": "No database, transaction, rollback or execution evidence; actual driver policy external."
+      },
+      "zh-CN": {
+        "summary": "追加迁移语句到离线会话日志。",
+        "details": "无数据库事务回滚或执行证据；实际驱动策略由外部负责。"
+      }
+    }
+  ]
+}

@@ -2629,6 +2629,743 @@
         "summary": "关闭自有订阅套接字。",
         "details": "清空待处理及活跃频道，重复关闭安全；非隐含退订送达确认。"
       }
+    },
+    {
+      "id": "wang-gui-dev::class:Control",
+      "en": {
+        "summary": "One published control rectangle.",
+        "details": "Stable caller ID and visible bounds; repeated IDs receive deterministic frame-local ordinal, not a global object identifier."
+      },
+      "zh-CN": {
+        "summary": "一个已发布控件矩形。",
+        "details": "调用方稳定ID及可见边界；重复ID使用帧内确定性序号，不是全局对象标识。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::class:Semantic",
+      "en": {
+        "summary": "Explicit control role and state metadata.",
+        "details": "Use exact ID and ordinal; label/states and CanActivate describe app admission, not OS accessibility or automatic mutation."
+      },
+      "zh-CN": {
+        "summary": "显式控件角色和状态元数据。",
+        "details": "使用精确ID及序号；标签、状态及CanActivate描述应用准入，不是系统无障碍树或自动修改。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::class:SemanticLink",
+      "en": {
+        "summary": "Explicit semantic parent relation.",
+        "details": "Child and parent exact ID/ordinal must belong to current frame; one parent, no cycles."
+      },
+      "zh-CN": {
+        "summary": "显式语义父节点关系。",
+        "details": "子父精确ID及序号必须属于当前帧；唯一父节点，无循环。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::class:SemanticCapability",
+      "en": {
+        "summary": "Opt-in typed mutation capability.",
+        "details": "Role and states checked; text limit1..256 bytes on textfield, toggle on checked/unchecked checkbox; focus/navigation only admitted roles."
+      },
+      "zh-CN": {
+        "summary": "选择启用的类型化修改能力。",
+        "details": "校验角色和状态；文本框限制1到256字节，复选框需有选中状态；焦点及导航仅限准入角色。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::class:SemanticNumeric",
+      "en": {
+        "summary": "Exact bounded integer slider metadata.",
+        "details": "Current value and step on lattice, range inside ±9007199254740990; disabled/readonly/busy/sensitive reject."
+      },
+      "zh-CN": {
+        "summary": "精确有界整数滑块元数据。",
+        "details": "当前值与步进在规则格点，范围内±9007199254740990；禁用、只读、忙或敏感状态拒绝。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::class:Request",
+      "en": {
+        "summary": "One app-directed protocol request.",
+        "details": "Ready false is no actionable request; true carries typed operation/ID/ordinal/coordinates or value, app validates its actual domain policy."
+      },
+      "zh-CN": {
+        "summary": "一个面向应用的协议请求。",
+        "details": "Ready为false时无可处理请求；true含类型化操作、ID、序号、坐标或值，应用校验实际领域策略。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::class:Session",
+      "en": {
+        "summary": "Single-owner local Dev session.",
+        "details": "Use Open and app-owned publication/dispatch; no protocol import or listener in Release. No arbitrary eval."
+      },
+      "zh-CN": {
+        "summary": "单所有者本地Dev会话。",
+        "details": "使用Open及应用自有发布和派发；Release不导入协议或开启监听；无任意求值。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::function:Open",
+      "en": {
+        "summary": "Open opt-in local authenticated Dev endpoint.",
+        "details": "Validated instance/token/loopback address; check IsOpen, keep secret out of logs and argv; no public network or release listener."
+      },
+      "zh-CN": {
+        "summary": "开启选择启用的本地认证Dev端点。",
+        "details": "校验实例、令牌、回环地址；检查IsOpen，秘密不进入日志及参数；无公网或Release监听。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::function:ReadWindowsPrivateToken",
+      "en": {
+        "summary": "Read only admitted private session token.",
+        "details": "Windows held private-token helper verifies custody; failed admission returns empty, do not downgrade to broad token read."
+      },
+      "zh-CN": {
+        "summary": "只读取准入的私有会话令牌。",
+        "details": "Windows持有私有令牌助手验证保管；失败返回空，不降级为宽松令牌读取。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::method:Session.IsOpen",
+      "en": {
+        "summary": "Check listener availability.",
+        "details": "Open listener descriptor positive; does not assert peer is connected or a frame published."
+      },
+      "zh-CN": {
+        "summary": "检查监听可用状态。",
+        "details": "监听描述符为正；不代表对端已连接或帧已发布。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::method:Session.Address",
+      "en": {
+        "summary": "Read actual listener address.",
+        "details": "Returns empty when not open; discover only within app-owned session."
+      },
+      "zh-CN": {
+        "summary": "读取实际监听地址。",
+        "details": "未打开时返回空；仅在应用自有会话中发现。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::method:Session.Frame",
+      "en": {
+        "summary": "Read semantic revision.",
+        "details": "Monotonic publication stamp, invalidated on mutation; not GPU frame counter."
+      },
+      "zh-CN": {
+        "summary": "读取语义版本。",
+        "details": "单调发布戳，修改使发布失效；非GPU帧计数。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::method:Session.Fingerprint",
+      "en": {
+        "summary": "Read semantic snapshot fingerprint.",
+        "details": "Bound to instance/revision/content; not proof of identical drawn pixels or external auth."
+      },
+      "zh-CN": {
+        "summary": "读取语义快照指纹。",
+        "details": "绑定实例、版本及内容；不证明绘制像素相同或外部认证。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::method:Session.CaptureCurrent",
+      "en": {
+        "summary": "Check pending verified capture is current.",
+        "details": "Requires active peer, deadline, capture opt-in, pending capture and exact published stamp; recheck after actual drawing."
+      },
+      "zh-CN": {
+        "summary": "检查待验证捕获仍是当前帧。",
+        "details": "要求活跃对端、截止时间、捕获选择启用、待捕获及精确发布戳；实际绘制后再查。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::method:Session.CaptureNameAvailable",
+      "en": {
+        "summary": "Admit a fresh capture basename.",
+        "details": "Current capture, safe .bmp name, case-insensitive no reuse, device names forbidden, ≤128 names and bounded dimensions; no arbitrary path."
+      },
+      "zh-CN": {
+        "summary": "接纳新的捕获基名。",
+        "details": "当前捕获、安全.bmp名、大小写不敏感不重复、拒绝设备名、≤128名及有界尺寸；无任意路径。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::method:Session.Close",
+      "en": {
+        "summary": "Close owned listener and peer.",
+        "details": "Clears token and invalidates frame; flush acknowledged close reply before closing if possible."
+      },
+      "zh-CN": {
+        "summary": "关闭自有监听及对端。",
+        "details": "清除令牌并使帧失效；如可行关闭前先完成确认回复刷新。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::method:Session.Flush",
+      "en": {
+        "summary": "Poll nonblocking queued response send.",
+        "details": "At most64KiB send window; true when no peer or queue finished/closed, not proof of remote receipt."
+      },
+      "zh-CN": {
+        "summary": "轮询非阻塞待发送回复。",
+        "details": "发送窗口最多64KiB；无对端或队列结束/关闭时true，不证明远端收取。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::method:Session.Poll",
+      "en": {
+        "summary": "Poll one bounded local protocol request.",
+        "details": "4KiB one-line request and 2s peer deadline; protocol handles read queries internally; app dispatch only Ready requests."
+      },
+      "zh-CN": {
+        "summary": "轮询一个有界本地协议请求。",
+        "details": "4KiB单行请求及2秒对端截止；协议内部处理只读查询；应用仅派发Ready请求。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::method:Session.Reply",
+      "en": {
+        "summary": "Queue app-owned operation outcome.",
+        "details": "Requires pending request, safe code and ≤65536-byte data; verified capture requires dedicated receipt instead."
+      },
+      "zh-CN": {
+        "summary": "排队应用自有操作结果。",
+        "details": "要求待处理请求、安全代码及≤65536字节数据；验证捕获需专用回执。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::method:Session.Publish",
+      "en": {
+        "summary": "Publish simple rectangle frame.",
+        "details": "No custom context or enriched metadata; accepted publication advances semantic revision."
+      },
+      "zh-CN": {
+        "summary": "发布简单矩形帧。",
+        "details": "无自定义上下文和丰富元数据；合法发布增加语义版本。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::method:Session.PublishContext",
+      "en": {
+        "summary": "Publish rectangles plus app context.",
+        "details": "Context bounded 4096 bytes; app must omit secrets, context participates in stamp. Always new valid publication."
+      },
+      "zh-CN": {
+        "summary": "发布矩形及应用上下文。",
+        "details": "上下文≤4096字节；应用不得放入秘密，上下文参与戳；合法发布更新版本。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::method:Session.PublishSemanticContext",
+      "en": {
+        "summary": "Publish semantic roles/states plus context.",
+        "details": "No parent links or extra typed mutation capabilities, all geometry/identity/metadata validated."
+      },
+      "zh-CN": {
+        "summary": "发布语义角色、状态及上下文。",
+        "details": "不含父链接或额外类型化修改能力；校验全部几何、身份及元数据。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::method:Session.PublishTreeContext",
+      "en": {
+        "summary": "Publish rectangle plus semantic tree.",
+        "details": "One parent per current-frame node, links exact ID/ordinal, cycle reject; no extra mutation capabilities."
+      },
+      "zh-CN": {
+        "summary": "发布矩形及语义树。",
+        "details": "当前帧节点唯一父关系，链接精确ID及序号，拒绝循环；无额外修改能力。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::method:Session.PublishActionContext",
+      "en": {
+        "summary": "Publish tree with opted typed actions.",
+        "details": "Requires exact role/state validation and explicit action capabilities, no numeric slider extensions or arbitrary eval."
+      },
+      "zh-CN": {
+        "summary": "发布选择启用类型化操作的树。",
+        "details": "要求精确角色状态校验及显式操作能力，无数值滑块扩展或任意求值。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::method:Session.PublishNumericContext",
+      "en": {
+        "summary": "Publish enriched frame including numeric controls.",
+        "details": "Validates all geometry/metadata/actions/ranges; valid publication advances stamp, invalid frame cannot be used."
+      },
+      "zh-CN": {
+        "summary": "发布含数值控件的丰富帧。",
+        "details": "校验几何、元数据、操作及范围；合法发布增加戳，无效帧不可使用。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::method:Session.PublishStableContext",
+      "en": {
+        "summary": "Publish context preserving identical frame stamp.",
+        "details": "Only exact previously valid unchanged contents preserve the stamp; mutation invalidates prior frame."
+      },
+      "zh-CN": {
+        "summary": "发布上下文并保留相同帧戳。",
+        "details": "只有先前有效且精确未变内容保留戳；修改使旧帧失效。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::method:Session.PublishStableSemanticContext",
+      "en": {
+        "summary": "Stable publication with semantic metadata.",
+        "details": "Roles, labels, states and context included in identity; changes produce new stamp."
+      },
+      "zh-CN": {
+        "summary": "稳定发布含语义元数据。",
+        "details": "角色、标签、状态和上下文均参与身份；变化产生新戳。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::method:Session.PublishStableTreeContext",
+      "en": {
+        "summary": "Stable publication with exact parent links.",
+        "details": "Tree structure included in identity and cycle validation; same valid contents preserve stamp."
+      },
+      "zh-CN": {
+        "summary": "稳定发布含精确父链接。",
+        "details": "树结构参与身份及循环校验；相同合法内容保留戳。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::method:Session.PublishStableActionContext",
+      "en": {
+        "summary": "Stable publication with typed actions.",
+        "details": "Changes to action admission invalidate old identity; same valid snapshot only preserves stamp."
+      },
+      "zh-CN": {
+        "summary": "稳定发布含类型化操作。",
+        "details": "操作准入变化使旧身份失效；仅相同合法快照保留戳。"
+      }
+    },
+    {
+      "id": "wang-gui::class:AssetBrowserControl",
+      "en": {
+        "summary": "Bounded page of stable GUID asset identities.",
+        "details": "Use constructor and operations; GUID distinct from attachment and view row; no disk scan/write."
+      },
+      "zh-CN": {
+        "summary": "稳定GUID资产身份有界页。",
+        "details": "使用构造器及操作；GUID区别于附件及视图行号；无磁盘扫描写入。"
+      }
+    },
+    {
+      "id": "wang-gui::function:asset_browser_count",
+      "en": {
+        "summary": "Count rows in exact current projection.",
+        "details": "Checks manifest/projection revisions; invalid/stale is not a new empty manifest."
+      },
+      "zh-CN": {
+        "summary": "计算精确当前投影行数。",
+        "details": "检查清单及投影版本；无效或过期不代表新空清单。"
+      }
+    },
+    {
+      "id": "wang-gui::function:asset_browser_row",
+      "en": {
+        "summary": "Resolve visible row to stable asset identity.",
+        "details": "Exact manifest/projection and bounded index; use GUID/semantic ID downstream, not ordinal."
+      },
+      "zh-CN": {
+        "summary": "把可见行解析为稳定资产身份。",
+        "details": "精确清单投影及有界序号；后续使用GUID语义ID而非序号。"
+      }
+    },
+    {
+      "id": "wang-gui::function:asset_browser_filter",
+      "en": {
+        "summary": "Publish new projection for path/GUID substring filter.",
+        "details": "Requires exact prior revisions and increasing projection revision; preserves selected GUID even hidden."
+      },
+      "zh-CN": {
+        "summary": "发布路径或GUID子串筛选新投影。",
+        "details": "要求精确先前版本及递增投影版本；隐藏时仍保留选中GUID。"
+      }
+    },
+    {
+      "id": "wang-gui::function:asset_browser_replace",
+      "en": {
+        "summary": "Replace complete validated page snapshot.",
+        "details": "Exact previous and increasing next revisions; invalid paths/duplicate IDs/stale leave old snapshot; same GUID preserves selection."
+      },
+      "zh-CN": {
+        "summary": "替换已校验完整页快照。",
+        "details": "精确先前及递增后续版本；错误路径、重复ID、过期保留旧快照；相同GUID保留选择。"
+      }
+    },
+    {
+      "id": "wang-gui::function:asset_browser_resolve",
+      "en": {
+        "summary": "Resolve exact GUID in current manifest.",
+        "details": "Returns canonical key and stable semantic ID independent of filter/reflow; check current revision."
+      },
+      "zh-CN": {
+        "summary": "解析当前清单的精确GUID。",
+        "details": "返回规范键及独立于筛选重排的稳定语义ID；检查当前版本。"
+      }
+    },
+    {
+      "id": "wang-gui::function:asset_browser_select",
+      "en": {
+        "summary": "Select by stable canonical GUID.",
+        "details": "Exact manifest revision; remains selected across projection filtering if GUID still exists."
+      },
+      "zh-CN": {
+        "summary": "按稳定规范GUID选择。",
+        "details": "精确清单版本；GUID仍存在时跨投影筛选保留选中。"
+      }
+    },
+    {
+      "id": "wang-gui::function:asset_browser_grid_register",
+      "en": {
+        "summary": "Register one admitted visible cell with stable identity.",
+        "details": "Uses current page and virtual-grid geometry; no registration of hidden/offscreen arbitrary row."
+      },
+      "zh-CN": {
+        "summary": "注册一个准入可见单元的稳定身份。",
+        "details": "使用当前页及虚拟网格几何；不注册隐藏或屏外任意行。"
+      }
+    },
+    {
+      "id": "wang-gui::function:asset_browser_refactor_guard",
+      "en": {
+        "summary": "Validate exact source GUID and old normalized path.",
+        "details": "Read-only manifest revision check; no filesystem mutation or held handle guarantee."
+      },
+      "zh-CN": {
+        "summary": "验证精确来源GUID及旧规范路径。",
+        "details": "只读清单版本检查；无文件修改或持有句柄保证。"
+      }
+    },
+    {
+      "id": "wang-gui::function:asset_browser_validate_rename",
+      "en": {
+        "summary": "Revalidate exact rename plan and attachment binding list.",
+        "details": "Empty return means current plan matches manifest/binding revisions and affected IDs; no file action."
+      },
+      "zh-CN": {
+        "summary": "重新校验精确改名计划及附件绑定列表。",
+        "details": "空返回表示计划匹配清单、绑定版本及受影响ID；无文件动作。"
+      }
+    },
+    {
+      "id": "wang-gui::function:asset_browser_preflight_rename",
+      "en": {
+        "summary": "Advisory source/target metadata preflight.",
+        "details": "Valid plan plus non-followed regular source and absent target; not atomic CAS or authority to rename."
+      },
+      "zh-CN": {
+        "summary": "咨询性来源目标元数据预检。",
+        "details": "合法计划加不跟随链接的普通来源和不存在目标；非原子CAS或改名授权。"
+      }
+    },
+    {
+      "id": "wang-gui::class:AssetDragControl",
+      "en": {
+        "summary": "Stable GUID drag proposal state.",
+        "details": "Reuse same owner router, explicit focus admission and monotonic session; never inject physical input or move files."
+      },
+      "zh-CN": {
+        "summary": "稳定GUID拖放建议状态。",
+        "details": "复用同一自有路由器、显式焦点准入及单调会话；不注入物理输入或移动文件。"
+      }
+    },
+    {
+      "id": "wang-gui::function:asset_drag_control",
+      "en": {
+        "summary": "Create independent drag reducer.",
+        "details": "No OS capture or payload until caller starts validated gesture."
+      },
+      "zh-CN": {
+        "summary": "创建独立拖放处理器。",
+        "details": "调用方开始验证手势前无系统捕获或载荷。"
+      }
+    },
+    {
+      "id": "wang-gui::function:asset_drag_begin",
+      "en": {
+        "summary": "Snapshot exact bounded drag source.",
+        "details": "1..128 unique GUIDs, anchor included, keys≤64KiB, threshold1..64; same owner router and admitted focus required."
+      },
+      "zh-CN": {
+        "summary": "快照精确有界拖放来源。",
+        "details": "1到128个唯一GUID，包含锚点，键≤64KiB，阈值1到64；要求同一自有路由器及准入焦点。"
+      }
+    },
+    {
+      "id": "wang-gui::function:asset_drag_move",
+      "en": {
+        "summary": "Advance captured gesture and threshold.",
+        "details": "Revalidate source context/manifest and actual router hit/focus; clear prior target as gesture moves."
+      },
+      "zh-CN": {
+        "summary": "推进捕获手势及阈值。",
+        "details": "重新校验来源上下文、清单、实际路由命中及焦点；移动时清空旧目标。"
+      }
+    },
+    {
+      "id": "wang-gui::function:asset_drag_hover",
+      "en": {
+        "summary": "Admit a stable target proposal.",
+        "details": "Exact current hovered route, distinct target ID, revision and explicit copy/move/link policy; invalid admission clears highlight."
+      },
+      "zh-CN": {
+        "summary": "接纳稳定目标建议。",
+        "details": "精确当前悬停路由、不同目标ID、版本及显式复制移动链接策略；非法准入清除高亮。"
+      }
+    },
+    {
+      "id": "wang-gui::function:asset_drag_release",
+      "en": {
+        "summary": "Release capture into pending proposal.",
+        "details": "Exact admitted route/target/kind/revision/operation and source/focus rechecked; no commit or file mutation."
+      },
+      "zh-CN": {
+        "summary": "释放捕获并进入待处理建议。",
+        "details": "重查精确准入路由、目标、类型、版本、操作、来源及焦点；无提交或修改文件。"
+      }
+    },
+    {
+      "id": "wang-gui::function:asset_drag_consume",
+      "en": {
+        "summary": "Consume one revalidated pending drop proposal.",
+        "details": "Exact current manifest/context/target revision and policy; one-use receipt, application owns actual operation."
+      },
+      "zh-CN": {
+        "summary": "消耗一次重新校验的待处理放置建议。",
+        "details": "精确当前清单、上下文、目标版本及策略；一次回执，由应用执行实际操作。"
+      }
+    },
+    {
+      "id": "wang-gui::function:asset_drag_cancel",
+      "en": {
+        "summary": "Cancel current scoped drag session.",
+        "details": "Releases matching capture and discards proposal; not a rollback of already committed app work."
+      },
+      "zh-CN": {
+        "summary": "取消当前范围拖放会话。",
+        "details": "释放匹配捕获并丢弃建议；不回滚应用已提交工作。"
+      }
+    },
+    {
+      "id": "wang-gui::class:CommandCatalogSnapshot",
+      "en": {
+        "summary": "Immutable bounded local command catalog.",
+        "details": "Exact context/revision, stable IDs, scoped chords; app owns operations, no global hotkeys or eval."
+      },
+      "zh-CN": {
+        "summary": "不可变有界本地命令目录。",
+        "details": "精确上下文版本、稳定ID及范围快捷键；应用拥有操作，无全局热键或求值。"
+      }
+    },
+    {
+      "id": "wang-gui::class:CommandControl",
+      "en": {
+        "summary": "One-shot local command receipt state.",
+        "details": "Monotonic session and catalog validation; no automatic business mutation."
+      },
+      "zh-CN": {
+        "summary": "一次性本地命令回执状态。",
+        "details": "单调会话和目录校验；不自动修改业务。"
+      }
+    },
+    {
+      "id": "wang-gui::class:CommandSpec",
+      "en": {
+        "summary": "Caller-owned command descriptor.",
+        "details": "ID, label, category, scope, chord and enabled flag copied into validated catalog."
+      },
+      "zh-CN": {
+        "summary": "调用方自有命令描述。",
+        "details": "ID、标签、分类、作用域、快捷键及启用状态复制进已校验目录。"
+      }
+    },
+    {
+      "id": "wang-gui::function:command_control",
+      "en": {
+        "summary": "Create independent command invocation reducer.",
+        "details": "No arbitrary action execution until caller consumes validated receipt and applies own policy."
+      },
+      "zh-CN": {
+        "summary": "创建独立命令调用处理器。",
+        "details": "调用方消耗已校验回执并应用自身策略前无任意执行。"
+      }
+    },
+    {
+      "id": "wang-gui::function:command_spec",
+      "en": {
+        "summary": "Construct local command input descriptor.",
+        "details": "No admission by construction alone; snapshot validates text, IDs, enabled/scope and chord rules."
+      },
+      "zh-CN": {
+        "summary": "构造本地命令输入描述。",
+        "details": "仅构造不代表准入；快照校验文本、ID、启用作用域和快捷键规则。"
+      }
+    },
+    {
+      "id": "wang-gui::function:command_normalize_chord",
+      "en": {
+        "summary": "Normalize one local keyboard chord.",
+        "details": "Explicit platform Primary alias; reject ambiguous/unsupported chord, no OS key interception."
+      },
+      "zh-CN": {
+        "summary": "规范化单个本地键盘组合。",
+        "details": "显式平台Primary别名；拒绝歧义或不支持组合，无系统按键拦截。"
+      }
+    },
+    {
+      "id": "wang-gui::function:command_lookup",
+      "en": {
+        "summary": "Resolve exact catalog command ID.",
+        "details": "Requires current context and both revisions; respects disabled and scope policy, no execution."
+      },
+      "zh-CN": {
+        "summary": "解析精确目录命令ID。",
+        "details": "要求当前上下文及两个版本；尊重禁用作用域策略，无执行。"
+      }
+    },
+    {
+      "id": "wang-gui::function:command_shortcut",
+      "en": {
+        "summary": "Resolve scoped local chord.",
+        "details": "Ordered active scopes, disabled shadow prevents fallback; no global registration or execution."
+      },
+      "zh-CN": {
+        "summary": "解析有范围本地快捷键。",
+        "details": "按活动作用域顺序，禁用遮蔽阻止后备匹配；无全局注册或执行。"
+      }
+    },
+    {
+      "id": "wang-gui::function:command_prepare_palette",
+      "en": {
+        "summary": "Prepare one palette selection by exact ID.",
+        "details": "Current catalog/context required, explicit admission; no direct operation, use one-shot consume."
+      },
+      "zh-CN": {
+        "summary": "按精确ID准备一次命令面板选择。",
+        "details": "要求当前目录上下文及显式准入；不直接执行，使用一次消费。"
+      }
+    },
+    {
+      "id": "wang-gui::function:command_cancel",
+      "en": {
+        "summary": "Cancel one local command session.",
+        "details": "Matches current session, discards pending invocation; not rollback of application work."
+      },
+      "zh-CN": {
+        "summary": "取消一个本地命令会话。",
+        "details": "匹配当前会话并丢弃待调用；不回滚应用工作。"
+      }
+    },
+    {
+      "id": "wang-gui::function:command_palette_row",
+      "en": {
+        "summary": "Draw and register one admitted palette row.",
+        "details": "Caller-provided colors and selected ID, disabled row remains visible but not actionable; stable command identity."
+      },
+      "zh-CN": {
+        "summary": "绘制注册一个准入命令面板行。",
+        "details": "调用方颜色及选中ID；禁用行可见但不可操作；稳定命令身份。"
+      }
+    },
+    {
+      "id": "wang-gui::class:NumericPropertyControl",
+      "en": {
+        "summary": "Mixed value edit transaction state.",
+        "details": "Begin from exact revision and selection, app consumes one receipt; no mutation on preview or cancel."
+      },
+      "zh-CN": {
+        "summary": "混合值编辑事务状态。",
+        "details": "从精确版本及选择开始，应用消费一次回执；预览或取消不修改。"
+      }
+    },
+    {
+      "id": "wang-gui::class:NumericPropertySnapshot",
+      "en": {
+        "summary": "Exact selected-property snapshot.",
+        "details": "Fixed-point integer domain, ordered IDs and originals, revision-based validation; no float ambiguity."
+      },
+      "zh-CN": {
+        "summary": "精确选中属性快照。",
+        "details": "定点整数域、有序ID及原值，基于版本校验；无浮点歧义。"
+      }
+    },
+    {
+      "id": "wang-gui::class:SelectionControl",
+      "en": {
+        "summary": "Sparse selected interval model.",
+        "details": "Up to2^30 logical entries and1024 configurable spans; stable caller anchor/focus and exact order revision, not ID database."
+      },
+      "zh-CN": {
+        "summary": "稀疏选中区间模型。",
+        "details": "最多2^30逻辑项及1024可配置区间；调用方稳定锚点焦点及精确顺序版本，非ID数据库。"
+      }
+    },
+    {
+      "id": "wang-gui::function:selection_all",
+      "en": {
+        "summary": "Select all logical positions sparsely.",
+        "details": "One half-open span rather than per-entry allocation; exact order revision required."
+      },
+      "zh-CN": {
+        "summary": "稀疏选择全部逻辑位置。",
+        "details": "单个半开区间而非逐项分配；要求精确顺序版本。"
+      }
+    },
+    {
+      "id": "wang-gui::function:selection_clear",
+      "en": {
+        "summary": "Clear exact current selection.",
+        "details": "Checks order revision; stale clear does not modify model."
+      },
+      "zh-CN": {
+        "summary": "清空精确当前选择。",
+        "details": "检查顺序版本；过期清空不修改模型。"
+      }
+    },
+    {
+      "id": "wang-gui::function:selection_contains",
+      "en": {
+        "summary": "Test one positional selection membership.",
+        "details": "Exact order revision, caller maps position to stable identity; no filesystem or hidden row resolution."
+      },
+      "zh-CN": {
+        "summary": "检查一个位置的选择成员关系。",
+        "details": "精确顺序版本，调用方把位置映射稳定身份；无文件系统或隐藏行解析。"
+      }
+    },
+    {
+      "id": "wang-gui::function:selection_page",
+      "en": {
+        "summary": "Read bounded selected index page.",
+        "details": "Limit≤128 with offset and continuation; selected IDs resolved by app, no billion-size materialization."
+      },
+      "zh-CN": {
+        "summary": "读取有界选中序号页。",
+        "details": "上限≤128，偏移及后续页；ID由应用解析，不物化十亿数据。"
+      }
+    },
+    {
+      "id": "wang-gui::function:selection_resize_prefix",
+      "en": {
+        "summary": "Resize preserving identical surviving ordered prefix.",
+        "details": "New items not silently selected; arbitrary reorder requires explicit identity remap and revision advance."
+      },
+      "zh-CN": {
+        "summary": "调整大小并保留相同存活有序前缀。",
+        "details": "新增项不自动选中；任意重排须显式身份映射及版本推进。"
+      }
     }
   ]
 }
