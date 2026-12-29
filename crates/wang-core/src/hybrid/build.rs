@@ -90,6 +90,7 @@ fn signature_type_ref(
         return Some(pair);
     }
     match ty {
+        Type::InlineSum(layout) if layout.has_nested()=>Some((TypeRef::NestedSum(layout.code()),AbiType::NestedSum(layout.code()))),
         Type::Fn(..)=>{let code=crate::ir::delegate::DelegateSig::from_type(ty)?.code();Some((TypeRef::Delegate(code),AbiType::Delegate(code)))},
         Type::ScopedCallable(_)|Type::OwnedCallable(_)=>{let code=crate::ir::scoped_callable::ScopedCallableSig::from_type(ty)?.code();Some((TypeRef::ScopedCallable(code),AbiType::ScopedCallable(code)))},
         Type::Struct(key) => {
@@ -171,7 +172,7 @@ fn field_type_ref(
 
 pub(crate) fn field_layout(ty: &TypeRef) -> FieldLayoutInput {
     match ty {
-        TypeRef::ScopedCallable(_) | TypeRef::Delegate(_) | TypeRef::Ref(_) | TypeRef::Array(_) | TypeRef::FixedArray(_, _) | TypeRef::Generic(_) => {
+        TypeRef::NestedSum(_) | TypeRef::ScopedCallable(_) | TypeRef::Delegate(_) | TypeRef::Ref(_) | TypeRef::Array(_) | TypeRef::FixedArray(_, _) | TypeRef::Generic(_) => {
             FieldLayoutInput { size: 8, align: 8, is_ref: true }
         }
         TypeRef::Bool | TypeRef::I8 | TypeRef::U8 => {
@@ -229,6 +230,8 @@ fn signature_of_kind(
         return None;
     }
     let _ = project;
+    let nested=std::iter::once(&f.ret).chain(f.params.iter().map(|(_,ty)|ty)).any(|ty|ty.direct_inline_sum().is_some_and(crate::types::InlineSum::has_nested));
+    let lane=|ty:&Type|{if nested {if let Some(layout)=ty.direct_inline_sum().filter(|layout|layout.private_scalar_sum_boundary()){return Some((TypeRef::NestedSum(layout.code()),AbiType::NestedSum(layout.code())));}} signature_type_ref(ty,type_handles)};
     let mut refs = Vec::with_capacity(f.params.len() + usize::from(receiver.is_some()));
     let mut abi_params = Vec::with_capacity(refs.capacity());
     if let Some(handle) = receiver {
@@ -236,14 +239,14 @@ fn signature_of_kind(
         abi_params.push(AbiType::Ref);
     }
     for (_, ty) in &f.params {
-        let (r, a) = signature_type_ref(ty, type_handles)?;
+        let (r, a) = lane(ty)?;
         refs.push(r);
         abi_params.push(a);
     }
     let (ret_ref, ret_abi) = if f.ret == Type::Void {
         (TypeRef::Void, AbiType::Void)
     } else {
-        signature_type_ref(&f.ret, type_handles)?
+        lane(&f.ret)?
     };
     Some((refs, ret_ref, AbiSignature::new(abi_params, ret_abi)))
 }

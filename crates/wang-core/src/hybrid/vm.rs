@@ -312,7 +312,7 @@ fn abi_type_to_reg(ty: AbiType) -> RegType {
             | AbiScalar::U32,
         ) => RegType::I32,
         AbiType::Scalar(_) => RegType::I64,
-        AbiType::Ref | AbiType::Delegate(_) | AbiType::ScopedCallable(_) | AbiType::PrivateWidePod(_) | AbiType::Aggregate { .. } => RegType::Ref,
+        AbiType::Ref | AbiType::Delegate(_) | AbiType::ScopedCallable(_) | AbiType::PrivateWidePod(_) | AbiType::NestedSum(_) | AbiType::Aggregate { .. } => RegType::Ref,
     }
 }
 
@@ -328,7 +328,7 @@ fn type_ref_to_reg(ty: &TypeRef) -> RegType {
         | TypeRef::U16
         | TypeRef::U32 => RegType::I32,
         TypeRef::I64 | TypeRef::U64 => RegType::I64,
-        TypeRef::ScopedCallable(_) | TypeRef::Delegate(_) | TypeRef::Ref(_) | TypeRef::Array(_) | TypeRef::FixedArray(_, _) | TypeRef::Generic(_) => {
+        TypeRef::NestedSum(_) | TypeRef::ScopedCallable(_) | TypeRef::Delegate(_) | TypeRef::Ref(_) | TypeRef::Array(_) | TypeRef::FixedArray(_, _) | TypeRef::Generic(_) => {
             RegType::Ref
         }
     }
@@ -359,6 +359,7 @@ pub struct LoadedSymbols {
     method_outcomes: HashMap<MethodHandle, TaskOutcomeKind>,
     method_owners: HashMap<MethodHandle, TypeHandle>,
     delegate_boundaries:HashMap<usize,(Vec<(usize,crate::ir::delegate::DelegateSig)>,Option<crate::ir::delegate::DelegateSig>)>,
+    nested_sum_boundaries:HashMap<usize,(Vec<(usize,InlineSum)>,Option<InlineSum>)>,
     scoped_callable_boundaries:HashMap<usize,Vec<(usize,crate::ir::scoped_callable::ScopedCallableSig)>>,
     owned_callable_results:HashMap<usize,crate::ir::scoped_callable::ScopedCallableSig>,
     wide_pod_boundaries:HashMap<usize,(Vec<(usize,TypeHandle,[u8;32])>,Option<(TypeHandle,[u8;32])>)>,
@@ -381,6 +382,7 @@ impl LoadedSymbols {
         let mut method_outcomes = HashMap::new();
         let mut method_owners = HashMap::new();
         let mut delegate_boundaries=HashMap::new();
+        let mut nested_sum_boundaries=HashMap::new();
         let mut scoped_callable_boundaries=HashMap::new();
         let mut owned_callable_results=HashMap::new();
         let mut wide_pod_boundaries=HashMap::new();
@@ -389,6 +391,11 @@ impl LoadedSymbols {
         let type_kinds: HashMap<TypeHandle, TypeKind> =
             image.types.iter().map(|t| (t.id, t.kind)).collect();
         for m in &image.methods {
+            if m.has_nested_sum_abi(){
+                let args=m.params.iter().enumerate().filter_map(|(i,t)|if let TypeRef::NestedSum(code)=t{InlineSum::from_code(*code).map(|layout|(i,layout))}else{None}).collect();
+                let ret=if let TypeRef::NestedSum(code)=m.ret{InlineSum::from_code(code)}else{None};
+                if let Some(code)=m.code{nested_sum_boundaries.insert(code.method as usize,(args,ret));}
+            }
             if m.has_private_wide_pod_abi(){
                 let args=m.abi.params.iter().enumerate().filter_map(|(i,a)|if let AbiType::PrivateWidePod(nominal)=a{wide_layouts.get(nominal).map(|hash|(i,*nominal,*hash))}else{None}).collect();
                 let ret=if let AbiType::PrivateWidePod(nominal)=m.abi.ret{wide_layouts.get(&nominal).map(|hash|(nominal,*hash))}else{None};
@@ -475,6 +482,7 @@ impl LoadedSymbols {
             method_outcomes,
             method_owners,
             delegate_boundaries,
+            nested_sum_boundaries,
             scoped_callable_boundaries,
             owned_callable_results,
             wide_pod_boundaries,
@@ -636,6 +644,7 @@ pub struct HostHandleTable {
     delegates:HashMap<(usize,u32),u64>,
     scoped_callables:HashMap<u64,ScopedCallableTag>,
     wide_pod_namespaces:HashMap<u64,Arc<()>>,
+    has_nested_sum_values:bool,
     collection_stamps:super::collection_erasure::Stamps,
     /// Test-only mock registry backing WBC `Mock.*` builtins.
     mocks: HashMap<String, HostValue>,
@@ -668,6 +677,7 @@ impl HostHandleTable {
     }
 
     fn insert_slot(&mut self, value: HostValue, ty: TypeHandle, pinned: bool) -> u64 {
+        self.has_nested_sum_values|=value.inline_layout().is_some_and(InlineSum::has_nested);
         self.live += 1;
         while let Some(index) = self.free.pop() {
             let slot = &mut self.slots[index as usize];
@@ -912,7 +922,7 @@ fn type_ref_words(ty: &TypeRef, symbols: &LoadedSymbols) -> Option<usize> {
         TypeRef::FixedArray(inner, count) => {
             type_ref_words(inner, symbols)? * (*count as usize)
         }
-        TypeRef::Void | TypeRef::ScopedCallable(_) | TypeRef::Delegate(_) | TypeRef::Generic(_) | TypeRef::Array(_) => return None,
+        TypeRef::Void | TypeRef::NestedSum(_) | TypeRef::ScopedCallable(_) | TypeRef::Delegate(_) | TypeRef::Generic(_) | TypeRef::Array(_) => return None,
     })
 }
 
@@ -2111,7 +2121,7 @@ impl LoadedLib {
                         lib.code.methods.len()
                     )));
                 }
-                if m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK){
+                if m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.has_nested_sum_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK){
                     let sig=MethodSig::new(m.abi.params.iter().copied().map(abi_type_to_reg).collect(),abi_type_to_reg(m.abi.ret));
                     if lib.code.methods[code.method as usize].sig!=sig{return Err(VmModuleError::BadImage("E_DELEGATE_ABI: method code signature does not match exact typed boundary".into()));}
                 }
@@ -3404,7 +3414,7 @@ impl HybridHost<'_> {
         resumable: bool,
         detached: bool,
     ) -> Option<u64> {
-        if self.handles.collection_stamps.crosses_boundary(&args,self.handles){return None;}
+        if self.handles.collection_stamps.crosses_boundary(&args,self.handles)||args.iter().any(|v|self.reject_nested_sum_escape(*v).is_err()){return None;}
         let symbols = self.symbols?.clone();
         let globals = self.globals.clone();
         let host_args = self.host_args.clone();
@@ -3415,7 +3425,7 @@ impl HybridHost<'_> {
         let Some(&local) = method_codes.get(&MethodHandle(method as u32)) else {
             return None;
         };
-        if symbols.delegate_boundaries.contains_key(&(local as usize))||symbols.scoped_callable_boundaries.contains_key(&(local as usize))||symbols.wide_pod_boundaries.contains_key(&(local as usize))||symbols.private_nominal_bounds.contains_key(&(local as usize)){return None;}
+        if symbols.delegate_boundaries.contains_key(&(local as usize))||symbols.scoped_callable_boundaries.contains_key(&(local as usize))||symbols.wide_pod_boundaries.contains_key(&(local as usize))||symbols.private_nominal_bounds.contains_key(&(local as usize))||symbols.nested_sum_boundaries.contains_key(&(local as usize)){return None;}
         let outcome_kind = if resumable {
             symbols.method_outcomes.get(&MethodHandle(method as u32)).copied()
         } else { Some(TaskOutcomeKind::Unit) };
@@ -3590,6 +3600,42 @@ impl HybridHost<'_> {
     }
 }
 
+impl HybridHost<'_> {
+    fn nested_sum_layout(&self,value:BcValue)->Option<InlineSum>{
+        let BcValue::Ref(h)=value else{return None;};
+        self.handles.resolve(h).and_then(HostValue::inline_layout)
+    }
+    fn reject_nested_sum_escape(&self,value:BcValue)->Result<(),VmError>{
+        if self.handles.has_nested_sum_values&&self.nested_sum_layout(value).is_some_and(InlineSum::has_nested){
+            return Err(VmError::Native("E_NESTED_SUM_BOUNDARY: nested scalar sum cannot cross erased or external storage".into()));
+        }
+        Ok(())
+    }
+    fn validate_nested_sum_args(&self,method:usize,args:&[BcValue])->Result<(),VmError>{
+        let expected=self.symbols.and_then(|s|s.nested_sum_boundaries.get(&method));
+        if expected.is_none()&&!self.handles.has_nested_sum_values{return Ok(());}
+        if let Some((params,_))=expected{
+            for &(slot,layout) in params{
+                if args.get(slot).and_then(|v|self.nested_sum_layout(*v))!=Some(layout){
+                    return Err(VmError::Native("E_NESTED_SUM_SIGNATURE: private argument has wrong exact sum shape".into()));
+                }
+            }
+        }
+        for (i,value) in args.iter().enumerate(){
+            if expected.is_none_or(|(params,_)|!params.iter().any(|(slot,_)|*slot==i)){
+                self.reject_nested_sum_escape(*value)?;
+            }
+        }
+        Ok(())
+    }
+    fn validate_nested_sum_return(&self,method:usize,value:BcValue)->Result<(),VmError>{
+        if let Some(layout)=self.symbols.and_then(|s|s.nested_sum_boundaries.get(&method)).and_then(|(_,ret)|*ret){
+            if self.nested_sum_layout(value)!=Some(layout){return Err(VmError::Native("E_NESTED_SUM_SIGNATURE: private return has wrong exact sum shape".into()));}
+            Ok(())
+        } else{self.reject_nested_sum_escape(value)}
+    }
+}
+
 impl VmHost for HybridHost<'_> {
     fn make_delegate(&mut self,method:MethodHandle)->Result<u64,VmError>{
         let lib=self.lib.ok_or_else(||VmError::Native("E_DELEGATE_TARGET: missing pinned library".into()))?;
@@ -3650,6 +3696,7 @@ impl VmHost for HybridHost<'_> {
         }
     }
     fn reject_private_wide_throw(&mut self,value:BcValue)->Result<(),VmError>{
+        self.reject_nested_sum_escape(value)?;
         if matches!(value,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(&h)){return Err(VmError::Native("E_WIDE_POD_ESCAPE: private wide record cannot throw through erased ABI".into()));}
         Ok(())
     }
@@ -3698,6 +3745,7 @@ impl VmHost for HybridHost<'_> {
     }
     fn reject_scoped_callable_suspend(&mut self)->Result<(),VmError>{if !self.handles.scoped_callables.is_empty()||self.handles.owner_frames.iter().any(|frame|!frame.wide_pod_records.is_empty()){return Err(VmError::Native("E_SCOPED_CALLABLE_ESCAPE: borrowed callable cannot cross suspension".into()));}Ok(())}
     fn reject_callable_escape_args(&mut self,args:&[BcValue])->Result<(),VmError>{
+        if self.handles.has_nested_sum_values{for value in args{self.reject_nested_sum_escape(*value)?;}}
         if self.handles.scoped_callables.is_empty(){return Ok(());}
         for value in args{self.reject_scoped_callable_escape(*value)?;}
         Ok(())
@@ -3706,6 +3754,7 @@ impl VmHost for HybridHost<'_> {
         if matches!(value,BcValue::Ref(h) if self.handles.scoped_callables.contains_key(&h)){return Err(VmError::Native("E_SCOPED_CALLABLE_ESCAPE: borrowed callable cannot return or escape its creator frame".into()));}Ok(())
     }
     fn validate_delegate_args(&mut self,method:usize,args:&[BcValue])->Result<(),VmError>{
+        self.validate_nested_sum_args(method,args)?;
         let scoped=self.symbols.and_then(|s|s.scoped_callable_boundaries.get(&method)).cloned().unwrap_or_default();
         for &(i,sig) in &scoped{
             let Some(BcValue::Ref(handle))=args.get(i) else{return Err(VmError::Native("E_SCOPED_CALLABLE_SIGNATURE: expected typed scoped argument".into()));};
@@ -3723,6 +3772,7 @@ impl VmHost for HybridHost<'_> {
         Ok(())
     }
     fn validate_delegate_return(&mut self,method:usize,value:BcValue)->Result<(),VmError>{
+        self.validate_nested_sum_return(method,value)?;
         if let Some(signature)=self.symbols.and_then(|s|s.owned_callable_results.get(&method)).copied(){
             let BcValue::Ref(handle)=value else{return Err(VmError::Native("E_OWNED_CALLABLE_SIGNATURE: expected exact return".into()));};
             self.resolve_scoped_callable(handle,signature)?;
@@ -3813,9 +3863,10 @@ impl VmHost for HybridHost<'_> {
         method: MethodHandle,
         args: &[BcValue],
     ) -> Result<BcValue, VmError> {
+        if self.handles.has_nested_sum_values{for value in args{self.reject_nested_sum_escape(*value)?;}}
         if self.handles.collection_stamps.crosses_boundary(args,self.handles){return Err(VmError::Native("E_ANY_COLLECTION_IDENTITY: certified collection cannot enter native callback ABI".into()));}
         if args.iter().any(|value|matches!(value,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(h))){return Err(VmError::Native("E_WIDE_POD_ESCAPE: wide POD cannot enter host callback ABI".into()));}
-        if self.lib.and_then(|lib|lib.image().method_by_handle(method)).is_some_and(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){
+        if self.lib.and_then(|lib|lib.image().method_by_handle(method)).is_some_and(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.has_nested_sum_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){
             return Err(VmError::Native("E_DELEGATE_ABI: internal function type cannot cross a native trampoline".into()));
         }
         let Some(natives) = self.natives.as_ref() else {
@@ -4046,6 +4097,7 @@ impl VmHost for HybridHost<'_> {
         field: FieldHandle,
         value: BcValue,
     ) -> Result<(), VmError> {
+        self.reject_nested_sum_escape(value)?;
         if self.handles.collection_stamps.crosses_boundary(&[value],self.handles){return Err(VmError::Native("E_ANY_COLLECTION_IDENTITY: certified collection cannot enter object field storage".into()));}
         if matches!(value,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(&h)){return Err(VmError::Native("E_WIDE_POD_ESCAPE: wide local record cannot be stored in fields".into()));}
         let (field_owner, name) = self
@@ -4157,6 +4209,7 @@ impl VmHost for HybridHost<'_> {
 
 
     fn can_suspend_regs(&self, regs: &[BcValue]) -> bool {
+        if self.handles.has_nested_sum_values&&regs.iter().any(|v|self.reject_nested_sum_escape(*v).is_err()){return false;}
         regs.iter().all(|value| match value {
             BcValue::Ref(0) => true,
             BcValue::Ref(handle) if wbc_process_handle(*handle) || self.is_wbc_method_ref(*handle) => true,
@@ -4179,6 +4232,7 @@ impl VmHost for HybridHost<'_> {
     }
 
     fn call_builtin(&mut self, builtin: u32, args: &[BcValue]) -> Result<BcValue, VmError> {
+        if self.handles.has_nested_sum_values{for value in args{self.reject_nested_sum_escape(*value)?;}}
         use super::bytecode::{BUILTIN_TYPED_COLLECTION_NEW,BUILTIN_TYPED_COLLECTION_ERASE,BUILTIN_TYPED_COLLECTION_RESTORE};
         if builtin==super::bytecode::BUILTIN_CHANNEL_CREATE_FIELD_I64{
             let [BcValue::I32(capacity)]=args else{return Err(field_channel_error())};
@@ -8009,6 +8063,7 @@ impl VmHost for HybridHost<'_> {
     }
 
     fn set_global(&mut self, slot: u32, value: BcValue) -> Result<(), VmError> {
+        self.reject_nested_sum_escape(value)?;
         self.reject_scoped_callable_escape(value)?;
         if self.handles.collection_stamps.crosses_boundary(&[value],self.handles){return Err(VmError::Native("E_ANY_COLLECTION_IDENTITY: certified collection cannot enter global storage".into()));}
         if matches!(value,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(&h)){return Err(VmError::Native("E_WIDE_POD_ESCAPE: private record cannot enter global storage".into()));}
@@ -8048,6 +8103,21 @@ impl VmHost for HybridHost<'_> {
                     let codec = layout
                         .payload(variant)
                         .ok_or_else(|| VmError::Native("inline sum variant has no payload".into()))?;
+                    if layout.has_nested(){
+                        let canonical=match (codec,value){
+                            (SumPayload::Bool,BcValue::I64(0|1)|BcValue::Bool(_))=>true,
+                            (SumPayload::Signed(SumWidth::W8),BcValue::I32(v))=>i8::try_from(v).is_ok(),
+                            (SumPayload::Signed(SumWidth::W16),BcValue::I32(v))=>i16::try_from(v).is_ok(),
+                            (SumPayload::Signed(SumWidth::W32),BcValue::I32(_))=>true,
+                            (SumPayload::Unsigned(SumWidth::W8),BcValue::I32(v))=>u8::try_from(v).is_ok(),
+                            (SumPayload::Unsigned(SumWidth::W16),BcValue::I32(v))=>u16::try_from(v).is_ok(),
+                            (SumPayload::Unsigned(SumWidth::W32),BcValue::I32(_))=>true,
+                            (SumPayload::Float(crate::types::FloatTy::F32),BcValue::F64(v))=>v.is_nan()||f64::from(v as f32)==v,
+                            (SumPayload::Nested(_),BcValue::Ref(_))=>true,
+                            _=>false,
+                        };
+                        if !canonical{return Err(VmError::Native("E_NESTED_SUM_SIGNATURE: noncanonical scalar carrier".into()));}
+                    }
                     Some(match (codec, value) {
                         (SumPayload::Bool, BcValue::I64(value)) => HostValue::Bool(value != 0),
                         (SumPayload::Bool, BcValue::Bool(value)) => HostValue::Bool(value),
@@ -8071,6 +8141,10 @@ impl VmHost for HybridHost<'_> {
                             HostValue::UInt(value as u64)
                         }
                         (SumPayload::Float(_), BcValue::F64(value)) => HostValue::Float(value),
+                        (SumPayload::Nested(inner),BcValue::Ref(handle))=>{
+                            let value=self.handles.resolve(handle).cloned().ok_or_else(||VmError::Native("E_NESTED_SUM_SIGNATURE: invalid child sum handle".into()))?;
+                            if value.inline_layout()!=Some(inner.layout()){return Err(VmError::Native("E_NESTED_SUM_SIGNATURE: child sum layout mismatch".into()));}value
+                        },
                         (SumPayload::OwnedStr, BcValue::Ref(handle))
                         | (SumPayload::OwnedBytes, BcValue::Ref(handle)) => self
                             .handles
@@ -8202,6 +8276,7 @@ impl VmHost for HybridHost<'_> {
                 }
             }
             (SumPayload::Float(_), HostValue::Float(value)) => BcValue::F64(value),
+            (SumPayload::Nested(inner),payload @ HostValue::InlineSum(_)) if payload.inline_layout()==Some(inner.layout())=>BcValue::Ref(self.handles.insert(payload,TypeHandle(0))),
             (SumPayload::OwnedStr, payload @ HostValue::Str(_))
             | (SumPayload::OwnedBytes, payload @ HostValue::Bytes(_)) => {
                 BcValue::Ref(self.handles.insert(payload, TypeHandle(0)))
@@ -8884,7 +8959,7 @@ impl HybridRegistry {
         {
             return Err(VmModuleError::SourceOnlyMethod(handle));
         }
-        if lib.image.method_by_handle(handle).is_some_and(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal delegate signature".into()));}
+        if lib.image.method_by_handle(handle).is_some_and(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.has_nested_sum_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal delegate signature".into()));}
         let native_usable = self.native_usable(&lib, handle);
         let dispatch = lib
             .fallback_table()

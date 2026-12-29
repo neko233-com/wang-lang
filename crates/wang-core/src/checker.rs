@@ -2199,6 +2199,10 @@ impl Checker {
             .map(|t| self.resolve_free_signature_type(t, module, slot_scope))
             .unwrap_or(Type::Void);
         self.generic_params.clear();
+        if std::iter::once(&ret).chain(params.iter().map(|(_,ty)|ty)).any(|t|t.inline_sum().is_some_and(InlineSum::has_nested)) &&
+            (decl.is_pub||decl.is_async||decl.body.is_none()||decl.name=="main"||!decl.type_params.is_empty()||!decl.annotations.is_empty()||decl.params.iter().any(|p|p.mode!=ParamMode::Borrow)||!std::iter::once(&ret).chain(params.iter().map(|(_,ty)|ty)).all(|ty|matches!(ty,Type::Void|Type::Bool|Type::Int(_)|Type::UInt(_)|Type::Float(_))||ty.direct_inline_sum().is_some_and(InlineSum::private_scalar_sum_boundary))){
+            self.error_code(module,decl.span,"E_NESTED_SUM_BOUNDARY","nested scalar sums require an ordinary private synchronous Wang free function");
+        }
         if scoped_callable::has_boundary(&params,&ret)&&
             (decl.is_pub||decl.is_async||decl.body.is_none()||decl.name=="main"||!decl.type_params.is_empty()||!decl.annotations.is_empty()||decl.params.iter().any(|p|p.mode!=ParamMode::Borrow)||!scoped_callable::valid_boundary(&params,&ret)){
             self.error_code(module,decl.span,"E_SCOPED_CALLABLE_CONTEXT","scoped callable parameters require a private synchronous scalar free function; returning a borrowed callable is forbidden");
@@ -3783,7 +3787,7 @@ impl Checker {
                     && !owned_sum_container(&actual)
                 { Some("inferred containers or function values") }
                 else if !self.generic_params.is_empty()
-                    && (family.owns_rc() || matches!(family.carrier(), crate::types::SumCarrier::SplitU64))
+                    && (family.has_nested() || family.owns_rc() || matches!(family.carrier(), crate::types::SumCarrier::SplitU64))
                 {
                     // Legacy erased type parameters can be coerced to a scalar
                     // in a generic body. Keep the wider private carrier out
@@ -4189,7 +4193,8 @@ impl Checker {
                         Some(Res::Method { .. }))
                     && matches!(&callee.kind, ExprKind::Field { base, .. }
                         if self.types.get(base.id as usize).is_some_and(owned_sum_container));
-                if !direct_wang && !result_combinator && !owned_list_method {
+                let checked_nested_constructor=matches!(self.resolutions.get(e.id as usize),Some(Res::InlineSum{layout,..}) if layout.valid_nested());
+                if !direct_wang && !result_combinator && !owned_list_method && !checked_nested_constructor {
                     if let Some(family) = self.sum_argument(args) {
                         return self.reject_sum(module, e.span, family, "erased, indirect, builtin or method arguments");
                     }
@@ -8406,6 +8411,7 @@ impl Checker {
                             }
                             return Some(Type::Error);
                         };
+                        if input.has_nested(){self.error_code(module,span,"E_NESTED_SUM_BOUNDARY","nested scalar sum callbacks are not admitted yet");return Some(Type::Error);}
                         let callback_param = match name {
                             "Result.Map" | "Result.AndThen" => okp.ty(),
                             _ => errp.ty(),
@@ -8482,6 +8488,7 @@ impl Checker {
                             };
                             layout
                         };
+                        if layout.has_nested(){self.error_code(module,span,"E_NESTED_SUM_BOUNDARY","nested scalar sum callbacks are not admitted yet");return Some(Type::Error);}
                         let _ = want_ok;
                         result_combinator = Some(Res::ResultCombinator {
                             name: name.to_owned(), input, output: layout,
@@ -8670,6 +8677,7 @@ impl Checker {
                                 input
                             }
                         };
+                        if input.has_nested()||output.has_nested(){self.error_code(module,span,"E_NESTED_SUM_BOUNDARY","nested scalar sum callbacks are not admitted yet");return Some(Type::Error);}
                         option_combinator = Some(Res::OptionCombinator {
                             name: name.to_owned(), input, output,
                             callback_module: cm, callback_name: cn,

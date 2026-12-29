@@ -934,7 +934,7 @@ fn label(value: Option<bool>) -> string {
 
 `const x: Option<uint32> = Option.None();` 等显式上下文指定载荷类型；普通函数的形参、返回类型也提供上下文。无外部类型标注的 `match` 中，若其它分支独立确认了同一个确切的标量 `Option<P>`，内置无参 `Option.None()` 分支采用该类型，不受分支顺序影响。不混合不同载荷，也不改变同名的普通调用。若仍无上下文（例如仅含 `None()` 分支或单独绑定 `None()`），保留 `Option<bool>` 默认；`Some(value)` 推断受支持的标量，未注解整数按 int32 检查。
 
-除下文明确支持的普通类字段外，本切片只支持显式初始化的局部值和普通同步 Wang 函数的参数与返回值。VM 内联存放描述、载荷和判别状态，不分配 Optional 堆对象。既有 32 位及以下的 Option 在原生端仍用一个 8 字节内部调用槽（`Option<bool>` 的 0/2/3 编码不变）；`Option<int64>` 和 `Option<uint64>` 都不占用任何载荷位，用独立的存在标记，Windows x64 原生内部复用 128 位寄存器载体。两者都不是外部 ABI 或紧密数组布局。全局、未明确支持的字段、除下文 owned List/Queue/Map/Set 规则外的集合、`any`、泛型擦除、异步/任务与 FFI 均不接受此类型；宽载体也不可用于未特化的泛型函数体。嵌套或任意载荷的 Optional 与 Channel 缺失结果迁移仍未实现。
+除下文明确支持的普通类字段外，本切片只支持显式初始化的局部值和普通同步 Wang 函数的参数与返回值。VM 内联存放描述、载荷和判别状态，不分配 Optional 堆对象。既有 32 位及以下的 Option 在原生端仍用一个 8 字节内部调用槽（`Option<bool>` 的 0/2/3 编码不变）；`Option<int64>` 和 `Option<uint64>` 都不占用任何载荷位，用独立的存在标记，Windows x64 原生内部复用 128 位寄存器载体。两者都不是外部 ABI 或紧密数组布局。全局、未明确支持的字段、除下文 owned List/Queue/Map/Set 规则外的集合、`any`、泛型擦除、异步/任务与 FFI 均不接受此类型；宽载体也不可用于未特化的泛型函数体。二层非 owning 标量嵌套规则见 7.9.1；任意载荷的 Optional 仍未实现。Channel 的缺失结果以已验证的具体接口为准。
 
 普通非泛型 `class` 的直接字段可显式保存 `Option<bool>`、`Option<int32>`、`Option<uint32>`，以及 owned `Option<string>`、`Option<bytes>`、`Result<string/bytes, ...>` 与 `Result<..., string/bytes>`（含两臂皆为 string/bytes 的 boxed Result）。构造时必须写出类型匹配的值；`Option.None()` 与 `Option.Some(false)`、`Option.Some(0)`、空串或零长 bytes 不同。读取、复制与普通字段赋值保留完整载荷与所有权引用计数：从局部/另一个字段填入字段时保留原值，直接构造的新值转移给字段，覆写字段释放旧值，自赋值先取得右侧所有权再释放旧槽。`Reflect.New` 和 `Reflect.FieldSet` 不会为这些字段填默认值或绕过类型（检查期分别报 `E_REFLECT_INIT_REQUIRED` / `E_REFLECT_FIELD_WRITE`）。普通非热模块全局也可初始化 owned `Option<string>`/`Option<bytes>`/`Result<...>` 并同样按赋值保留/替换；缺少初始化被拒绝，`hot var` owned Option/Result 全局仍显式拒绝。容器元素仅支持下方列出的 owned `List`/`ReadOnlyList`/`Queue` 直接元素与 `Map` 值；其他容器、无注解擦除、异步/任务与 FFI 仍不接受 owned Option/Result。当前 `.wanglib` 为 `WANGWBC1` WBC 容器（不保存源码/活对象；旧 ABI 2 源码归档重检已移除）；热状态迁移、值结构字段及浮点、其他整数宽度和引用型载荷仍不支持此字段规则。普通类或接口引用字段的反射赋值也不能绕过非空与名义类型检查。在 VM 中，动态写入要求实际值属于该字段声明的类，或实现该确切接口；Windows 原生只保留已检查的具体接收者和字面字段路径。
 
@@ -998,7 +998,7 @@ Ok 和 Error 可独立选用 `bool` 或有符号/无符号 8、16、32、64 位�
 - `Result.AndThen(result, callback)`：`Ok(payload)` 调用具名函数或单参数无捕获匿名回调（`v => Result.Ok(...)` / `v => Result.Error(...)` 由构造器和输入另一臂类型推断），回调返回保留同一 Error 载荷类型的新 `Result`；`Error(payload)` 原样短路且不调用回调。
 - `Result.OrElse(result, callback)`：`Error(payload)` 调用具名函数或单参数无捕获匿名回调（由构造器与输入 Ok 载荷推断新 Error 类型），回调返回保留同一 Ok 载荷类型的新 `Result`；`Ok(payload)` 原样短路且不调用回调。
 
-回调接受具名同步函数引用；`Result.Map`/`Result.MapErr` 接受单参数无捕获匿名回调 `x => expr`（可调用[签名明确的同步函数](lambda-calls.md)，需要捕获时改用显式循环），`Result.AndThen`/`Result.OrElse` 还接受构造器返回 `Result.Ok(...)`/`Result.Error(...)` 的无捕获匿名回调；不支持动态函数值；`string`/`bytes` 双 owned 臂已支持（例如 `Result<string, bytes>`、`Result<bytes, string>`、同类型双臂），`Map`/`MapErr` 输出允许保留另一 owned 臂。仍不支持任意对象、嵌套 Result 或其他未获准载荷。普通非泛型类字段与非热模块全局已支持 owned `Result<string/bytes, ...>` 与 `Result<..., string/bytes>`（包括双 owned 臂，复制/覆写保留引用计数，初始化必须显式给出；`Reflect.New`/`Reflect.FieldSet` 与热全局仍拒绝）；直接 List/ReadOnlyList/Queue/Map 值/Set 与受证数组支持 owned Result；任意嵌套容器、无注解类型擦除、异步/任务与 FFI 仍不接受。双 owned 臂本次差分覆盖直接 List，其他容器组合尚未新增独立证据；VM、WBC 与 native AOT 对拍。见[owned Result 回归](../tests/ResultOwnedCombinators.test.wang)、[双 owned 臂差分](../tests/ResultDualOwned.test.wang)与[检查期正反例](../crates/wang-core/tests/result_owned_combinators.rs)。双 owned 臂沿用原有 boxed carrier（并非零分配）：构造时复制活跃载荷，释放前读取活跃 tag，通过现有 C release ABI 只释放该臂；WBC 四个布局编码原本保留，现仅准入 string/bytes 组合，错误 tag、layout/寄存器拒绝。
+回调接受具名同步函数引用；`Result.Map`/`Result.MapErr` 接受单参数无捕获匿名回调 `x => expr`（可调用[签名明确的同步函数](lambda-calls.md)，需要捕获时改用显式循环），`Result.AndThen`/`Result.OrElse` 还接受构造器返回 `Result.Ok(...)`/`Result.Error(...)` 的无捕获匿名回调；不支持动态函数值；`string`/`bytes` 双 owned 臂已支持（例如 `Result<string, bytes>`、`Result<bytes, string>`、同类型双臂），`Map`/`MapErr` 输出允许保留另一 owned 臂。回调组合器仍不支持任意对象、嵌套 Result 或其他未获准载荷；二层标量的直接构造、调用、匹配与传播见 7.9.1。普通非泛型类字段与非热模块全局已支持 owned `Result<string/bytes, ...>` 与 `Result<..., string/bytes>`（包括双 owned 臂，复制/覆写保留引用计数，初始化必须显式给出；`Reflect.New`/`Reflect.FieldSet` 与热全局仍拒绝）；直接 List/ReadOnlyList/Queue/Map 值/Set 与受证数组支持 owned Result；任意嵌套容器、无注解类型擦除、异步/任务与 FFI 仍不接受。双 owned 臂本次差分覆盖直接 List，其他容器组合尚未新增独立证据；VM、WBC 与 native AOT 对拍。见[owned Result 回归](../tests/ResultOwnedCombinators.test.wang)、[双 owned 臂差分](../tests/ResultDualOwned.test.wang)与[检查期正反例](../crates/wang-core/tests/result_owned_combinators.rs)。双 owned 臂沿用原有 boxed carrier（并非零分配）：构造时复制活跃载荷，释放前读取活跃 tag，通过现有 C release ABI 只释放该臂；WBC 四个布局编码原本保留，现仅准入 string/bytes 组合，错误 tag、layout/寄存器拒绝。
 
 `const value = Result.Try(input);`（也可用局部 `var`）在返回内联 Result 的非泛型同步函数中显式传播错误，并且只求值 `input` 一次。用于局部变量时必须是整个初始化式，`Ok` 绑定原有载荷类型；声明类型时必须完全相同。`Error` 臂保留原来的错误载荷，以当前函数的返回布局重新编码，然后像普通 `return` 一样清理作用域并返回。输入和返回的错误类型必须相同，成功类型可不同；窄错误可跨打包和宽布局传播，例如 `Result<int32, int32>` → `Result<int64, int32>`；64 位错误保持原符号和完整位宽。
 
@@ -1012,6 +1012,27 @@ fn double_digit(input: Result<int8, uint16>) -> Result<uint32, uint16> {
 也可以直接写 `return Result.Ok(Result.Try(input));`。两条分支都退出当前函数并清理局部变量；`Ok` 按返回类型编码，可以保持原类型，或用通常的同符号整数无损拓宽，例如 `int8` 到 `int32`。错误臂仍必须是完全相同的类型。支持后缀 `?` 作为 `Result.Try(expr)` 的语法糖，但同样只允许整个局部初始化式或 `return Result.Ok(...)` 的直接载荷；不支持普通调用实参中的传播、其他表达式嵌套、隐式错误类型转换、异步函数或已检查的任务清理/挂起路径。导入同名模块时，其 `Result.Try` 仍是普通限定调用。
 
 如果 `Result.Try` 的输入直接调用普通 Wang 函数，且能证明被调用方只读取整数 `rc` / `arc` 的标量值，内联 `Rc.New`、`Arc.New` 或局部句柄的 `Clone()` 临时值会在该调用结束时释放，再走 Ok 或 Error 分支。无法证明临时借用时会报 `E_RESULT_TEMP_BORROW`；如果被调用方只借用句柄，可先把它绑定到局部变量，按原有作用域管理。此规则不扩大普通调用、外部调用或逃逸句柄的所有权保证。
+
+### 7.9.1 二层非 owning 标量 Option / Result [partial]
+
+```wang
+fn lookup(found: bool, valid: bool) -> Result<Option<int32>, int32> {
+    if (!valid) { return Result.Error(-9); }
+    if (!found) { return Result.Ok(Option.None()); }
+    return Result.Ok(Option.Some(0));
+}
+
+fn relay(found: bool, valid: bool) -> Result<Option<int32>, int32> {
+    const value = Result.Try(lookup(found, valid));
+    return Result.Ok(value);
+}
+```
+
+错误、有效但缺失、有效且值为零是三个不同状态。支持 `Option<Option<P>>`、`Option<Result<P,E>>`、`Result<Option<P>,E>`、`Result<Result<P,E>,F>` 及 Result 的嵌套 Error 臂（两臂可同时是同范围的二层值）。每一叶必须为 bool、int8/16/32、uint8/16/32 或 float32。普通私有同步自由函数的局部构造、精确类型参数/返回值、逐层穷尽 match、同型相等及受检 Result.Try 均可使用。其他参数/返回值限普通标量或确切的同范围一层标量和；显式 public/extern、泛型、异步/任务、字段/全局/集合/Any 及回调组合器不准入。拒绝三层、64 位叶、string/bytes、引用和其他 owned 载荷；不以隐式擦除或克隆规避。内部 native 载体为一个 64 位字，层次标签最多 34 位有效，未使用位及缺失载荷必须 canonical zero；并非公开 C ABI。WBC 必需 section 30 遵循确切程序函数/模块/代码镜像及边界/操作行，错误布局、缺失或改写标记、错误参数/返回值拒绝。既有扁平布局编码 1–183 不变。浮点活跃载荷依 IEEE 比较（+0 等于 -0、NaN 不等于自身）。
+
+**English:** depth-two non-owning scalar sums distinguish transport failure, absence, and present zero. Each leaf is bool, 8/16/32-bit integer or float32; checked private synchronous calls, returns, nested matching, equality and Result.Try use exact shape. The private native word and required WBC section 30 are not a public C/FFI ABI. No owned, reference, wide, deeper, erased, callback or task sum admission is implied.
+
+实际 macOS arm64 `CWANG=0` strict VM/WBC/stock native 各 1/1，无 skip/unsupported，编译器 SHA-256 `92a88219011cecc204fd10abd077c952ab3f463bd7abf80e297e5ea8536735a0`，fixture SHA-256 `d8ded7dbf45418a516b274c9ebf14b7221c2ede2dd1664edf40c46adc6735f61`。新 core 4/4（伪造同寄存器布局错误参数/返回、错误子布局、模块镜像/section 检查、语义负例），相邻扁平 16/16，canonical 位型与当前类型大小 1/1（SumPayload 2、InlineSum 4、InlineSumValue 16、Value 32 byte；不是历史对比或总分配声明）。CLI 与嵌入库编译通过。未执行同一冻结候选的 Linux/Windows，errors/nullability 正式 domain 仍有实现缺口。见 [差分 fixture](../tests/NestedScalarSums.test.wang) 和 [core 反例](../crates/wang-core/tests/nested_scalar_sums.rs)。
 
 ## 8. 运算符优先级
 

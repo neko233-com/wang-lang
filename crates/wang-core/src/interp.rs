@@ -2293,6 +2293,15 @@ impl<H: Host> Vm<H> {
                 }
             }
         }
+        let nested_sum_boundary=std::iter::once(&f.ret).chain(f.params.iter().map(|(_,ty)|ty)).any(|ty|ty.direct_inline_sum().is_some_and(crate::types::InlineSum::has_nested));
+        if nested_sum_boundary{
+            if !checked_direct_call{return Err(RuntimeError::new(module,call_span,"E_NESTED_SUM_BOUNDARY: private nested scalar sums require a checked direct call"));}
+            for ((_,ty),value) in f.params.iter().zip(&args){
+                if let Some(layout)=ty.direct_inline_sum(){
+                    if value.inline_layout()!=Some(layout){return Err(RuntimeError::new(module,call_span,"E_NESTED_SUM_SIGNATURE: incorrect exact scalar sum argument"));}
+                }
+            }
+        }
         if crate::ir::delegate::has_typed_boundary(&f.params,&f.ret){
             if !checked_direct_call{return Err(RuntimeError::new(module,call_span,"E_DELEGATE_ABI: typed delegate signatures require a checked direct Wang call"));}
             for ((_,ty),value) in f.params.iter().zip(&args){if let Some(sig)=crate::ir::delegate::DelegateSig::from_type(ty){self.validate_source_delegate(value,sig,module,call_span)?;}}
@@ -2358,6 +2367,9 @@ impl<H: Host> Vm<H> {
             }
         }else if matches!(&result,Value::ScopedCallable(_)){
             return Err(RuntimeError::new(module,call_span,"E_SCOPED_CALLABLE_ESCAPE: callable returned through erased boundary"));
+        }
+        if nested_sum_boundary&&f.ret.direct_inline_sum().is_some_and(|layout|result.inline_layout()!=Some(layout)){
+            return Err(RuntimeError::new(module,call_span,"E_NESTED_SUM_SIGNATURE: incorrect exact scalar sum result"));
         }
         if let Some(sig)=crate::ir::delegate::DelegateSig::from_type(&f.ret){self.validate_source_delegate(&result,sig,module,call_span)?;}
         Ok(result)
@@ -4198,7 +4210,7 @@ impl<H: Host> Vm<H> {
                 }
                 let owns_rc = |operand: &Expr| self.expr_type(operand.id).owns_rc_handle();
                 let checked = plan.requires_checked_direct_call() || owns_rc(expr) || plan.operands().any(owns_rc)
-                    || self.project.as_ref().and_then(|p|p.functions.get(&format!("m{target}::{name}"))).is_some_and(|f|crate::ir::delegate::has_typed_boundary(&f.params,&f.ret)||std::iter::once(&f.ret).chain(f.params.iter().map(|(_,ty)|ty)).any(|ty|crate::ir::scoped_callable::ScopedCallableSig::from_type(ty).is_some())||self.project.as_ref().is_some_and(|p|std::iter::once(&f.ret).chain(f.params.iter().map(|(_,ty)|ty)).any(|ty|matches!(ty,Type::Struct(key) if p.value_layout(key).is_some_and(crate::layout::ValueLayout::is_local_wide)))))
+                    || self.project.as_ref().and_then(|p|p.functions.get(&format!("m{target}::{name}"))).is_some_and(|f|crate::ir::delegate::has_typed_boundary(&f.params,&f.ret)||std::iter::once(&f.ret).chain(f.params.iter().map(|(_,ty)|ty)).any(|ty|ty.direct_inline_sum().is_some_and(crate::types::InlineSum::has_nested))||std::iter::once(&f.ret).chain(f.params.iter().map(|(_,ty)|ty)).any(|ty|crate::ir::scoped_callable::ScopedCallableSig::from_type(ty).is_some())||self.project.as_ref().is_some_and(|p|std::iter::once(&f.ret).chain(f.params.iter().map(|(_,ty)|ty)).any(|ty|matches!(ty,Type::Struct(key) if p.value_layout(key).is_some_and(crate::layout::ValueLayout::is_local_wide)))))
                     || self.project.as_ref().is_some_and(|project| {
                         plan.carries_direct_payload(expr.id, &project.types)
                     });

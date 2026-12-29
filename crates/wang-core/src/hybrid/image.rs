@@ -35,6 +35,7 @@ pub enum ImageError {
     WideLocalRecordBoundary(u32),
     DelegateBoundary(u32),
     NominalBoundBoundary(u32),
+    NestedSumBoundary(u32),
     OwnerMissing(u32),
     ExportMissing(u32),
     TooMany(usize),
@@ -76,6 +77,7 @@ pub enum TypeRef {
     Generic(u16),
     Delegate(u32),
     ScopedCallable(u32),
+    NestedSum(u32),
     /// 动态数组，元素类型。
     Array(Box<TypeRef>),
     /// 定长数组，元素类型 + 个数。
@@ -84,6 +86,7 @@ pub enum TypeRef {
 
 impl TypeRef {
     fn contains_scoped_callable(&self)->bool{match self{Self::ScopedCallable(_)=>true,Self::Array(t)|Self::FixedArray(t,_)=>t.contains_scoped_callable(),_=>false}}
+    fn contains_nested_sum(&self)->bool{match self{Self::NestedSum(_)=>true,Self::Array(t)|Self::FixedArray(t,_)=>t.contains_nested_sum(),_=>false}}
     fn contains_delegate(&self)->bool{match self{Self::Delegate(_)=>true,Self::Array(t)|Self::FixedArray(t,_)=>t.contains_delegate(),_=>false}}
     pub(crate) fn encode(&self, w: &mut Writer) {
         match self {
@@ -109,6 +112,7 @@ impl TypeRef {
             }
             TypeRef::Delegate(code)=>{w.u8(16);w.u32(*code);},
             TypeRef::ScopedCallable(code)=>{w.u8(17);w.u32(*code);},
+            TypeRef::NestedSum(code)=>{w.u8(18);w.u32(*code);},
             TypeRef::Array(inner) => {
                 w.u8(14);
                 inner.encode(w);
@@ -144,6 +148,7 @@ impl TypeRef {
             }
             16=>{let code=r.u32()?;if crate::ir::delegate::DelegateSig::decode(code).is_none(){return Err(ImageError::DelegateBoundary(code));}TypeRef::Delegate(code)},
             17=>{let code=r.u32()?;if crate::ir::scoped_callable::ScopedCallableSig::decode(code).is_none(){return Err(ImageError::DelegateBoundary(code));}TypeRef::ScopedCallable(code)},
+            18=>{let code=r.u32()?;if !crate::types::InlineSum::from_code(code).is_some_and(crate::types::InlineSum::private_scalar_sum_boundary){return Err(ImageError::NestedSumBoundary(code));}TypeRef::NestedSum(code)},
             tag => return Err(ImageError::Wire(WireError::BadTag(tag))),
         })
     }
@@ -392,6 +397,7 @@ pub struct MethodDef {
 
 impl MethodDef {
     pub fn has_private_nominal_bound(&self)->bool{self.flags.contains(MethodFlags::PRIVATE_NOMINAL_BOUND)}
+    pub fn has_nested_sum_abi(&self)->bool{self.ret.contains_nested_sum()||self.params.iter().any(TypeRef::contains_nested_sum)||matches!(self.abi.ret,AbiType::NestedSum(_))||self.abi.params.iter().any(|t|matches!(t,AbiType::NestedSum(_)))}
     pub fn has_private_wide_pod_abi(&self)->bool{matches!(self.abi.ret,AbiType::PrivateWidePod(_))||self.abi.params.iter().any(|a|matches!(a,AbiType::PrivateWidePod(_)))}
     pub fn has_owned_callable_abi(&self)->bool{
         std::iter::once(&self.ret).chain(self.params.iter()).any(|t| matches!(t,TypeRef::ScopedCallable(code) if code&crate::ir::scoped_callable::OWNED_SIGNATURE_BIT!=0))
@@ -483,6 +489,7 @@ impl WangImage {
             let mut field_names = std::collections::HashSet::with_capacity(t.fields.len());
             for field in &t.fields {
                 if field.ty.contains_delegate()||field.ty.contains_scoped_callable(){return Err(ImageError::DelegateBoundary(t.id.0));}
+                if field.ty.contains_nested_sum(){return Err(ImageError::NestedSumBoundary(t.id.0));}
                 if !field_names.insert(field.name.as_str()) {
                     return Err(ImageError::DuplicateField {
                         owner: t.id.0,
@@ -570,6 +577,18 @@ impl WangImage {
                     self.exports.iter().any(|e|e.kind==ExportKind::Method&&e.handle==m.handle.0){
                     return Err(ImageError::DelegateBoundary(m.handle.0));
                 }
+            }
+            if m.has_nested_sum_abi(){
+                let valid=|t:&TypeRef,a:AbiType|match(t,a){
+                    (TypeRef::NestedSum(code),AbiType::NestedSum(other))=>*code==other&&crate::types::InlineSum::from_code(*code).is_some_and(crate::types::InlineSum::private_scalar_sum_boundary),
+                    (TypeRef::Void,AbiType::Void)=>true,
+                    (TypeRef::Bool,AbiType::Scalar(AbiScalar::Bool))|(TypeRef::I8,AbiType::Scalar(AbiScalar::I8))|(TypeRef::I16,AbiType::Scalar(AbiScalar::I16))|(TypeRef::I32,AbiType::Scalar(AbiScalar::I32))|(TypeRef::I64,AbiType::Scalar(AbiScalar::I64))|(TypeRef::U8,AbiType::Scalar(AbiScalar::U8))|(TypeRef::U16,AbiType::Scalar(AbiScalar::U16))|(TypeRef::U32,AbiType::Scalar(AbiScalar::U32))|(TypeRef::U64,AbiType::Scalar(AbiScalar::U64))|(TypeRef::F32,AbiType::Scalar(AbiScalar::F32))|(TypeRef::F64,AbiType::Scalar(AbiScalar::F64))=>true,
+                    _=>false,
+                };
+                if !m.flags.contains(MethodFlags::STATIC)||m.flags.0&(MethodFlags::EXPORTED|MethodFlags::HOT_UPDATABLE|MethodFlags::NATIVE|MethodFlags::SOURCE_ONLY|MethodFlags::VIRTUAL|MethodFlags::SCOPED_CALLABLE_THUNK)!=0||
+                    m.code.is_none_or(|c|c.unit!=0||code_counts.get(&(c.unit,c.method))!=Some(&1))||m.params.len()!=m.abi.params.len()||!valid(&m.ret,m.abi.ret)||
+                    !m.params.iter().zip(&m.abi.params).all(|(t,a)|*t!=TypeRef::Void&&valid(t,*a))||
+                    self.exports.iter().any(|e|e.kind==ExportKind::Method&&e.handle==m.handle.0){return Err(ImageError::NestedSumBoundary(m.handle.0));}
             }
             let has_wide=carries_wide(&m.ret,&wide)||m.params.iter().any(|p|carries_wide(p,&wide));
             if wide.contains(&m.owner){return Err(ImageError::WideLocalRecordBoundary(m.handle.0));}
@@ -857,6 +876,7 @@ fn encode_abi_type(ty: AbiType, w: &mut Writer) {
         AbiType::Delegate(code)=>{w.u8(4);w.u32(code);},
         AbiType::ScopedCallable(code)=>{w.u8(5);w.u32(code);},
         AbiType::PrivateWidePod(nominal)=>{w.u8(6);w.u32(nominal.0);},
+        AbiType::NestedSum(code)=>{w.u8(7);w.u32(code);},
         AbiType::Aggregate { size, align } => {
             w.u8(3);
             w.u32(size);
@@ -877,6 +897,7 @@ fn decode_abi_type(r: &mut Reader) -> Result<AbiType, ImageError> {
         4=>{let code=r.u32()?;if crate::ir::delegate::DelegateSig::decode(code).is_none(){return Err(ImageError::DelegateBoundary(code));}AbiType::Delegate(code)},
         5=>{let code=r.u32()?;if crate::ir::scoped_callable::ScopedCallableSig::decode(code).is_none(){return Err(ImageError::DelegateBoundary(code));}AbiType::ScopedCallable(code)},
         6=>AbiType::PrivateWidePod(TypeHandle(r.u32()?)),
+        7=>{let code=r.u32()?;if !crate::types::InlineSum::from_code(code).is_some_and(crate::types::InlineSum::private_scalar_sum_boundary){return Err(ImageError::NestedSumBoundary(code));}AbiType::NestedSum(code)},
         tag => return Err(ImageError::Wire(WireError::BadTag(tag))),
     })
 }

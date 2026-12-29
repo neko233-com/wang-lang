@@ -276,6 +276,7 @@ fn encode_type(ty: AbiType, out: &mut Vec<u8>) {
         AbiType::Delegate(code)=>{out.push(4);out.extend_from_slice(&code.to_le_bytes());},
         AbiType::ScopedCallable(code)=>{out.push(5);out.extend_from_slice(&code.to_le_bytes());},
         AbiType::PrivateWidePod(nominal)=>{out.push(6);out.extend_from_slice(&nominal.0.to_le_bytes());},
+        AbiType::NestedSum(code)=>{out.push(7);out.extend_from_slice(&code.to_le_bytes());},
         AbiType::Aggregate { size, align } => {
             out.push(3);
             out.extend_from_slice(&size.to_le_bytes());

@@ -62,6 +62,54 @@ const SECTION_EMBED_CLASS_FIELDS:u8=26;
 const SECTION_EMBED_OPAQUE_RESULT:u8=27;
 const SECTION_COLLECTION_ERASURE:u8=28;
 const SECTION_CHANNEL_FIELD:u8=29;
+const SECTION_NESTED_SCALAR_SUM:u8=30;
+const NESTED_SCALAR_SUM_MARKER:&[u8]=b"wang.nested-scalar-sum/1";
+/// Canonical exact boundary and instruction rows. Older readers reject the
+/// required section; current readers reject missing and mismatched rows.
+fn nested_scalar_sum_section(image:&WangImage,program:Option<&WbcProgram>,code:&CodeUnit)->Result<Option<Vec<u8>>,Lib2Error>{
+    use crate::hybrid::abi::AbiType;
+    use crate::hybrid::bytecode::Op;
+    use crate::types::InlineSum;
+    let mut signatures=Vec::new();
+    for method in &image.methods{
+        if !method.has_nested_sum_abi(){continue;}
+        let Some(c)=method.code else{return Err(Lib2Error::InvalidSchemaIdentities("nested scalar sum method requires code".into()));};
+        if c.unit!=0||code.methods.get(c.method as usize).is_none(){return Err(Lib2Error::InvalidSchemaIdentities("nested scalar sum method code missing".into()));}
+        let program=program.ok_or_else(||Lib2Error::InvalidSchemaIdentities("nested scalar sum ABI requires exact Program provenance".into()))?;
+        let function=program.functions.iter().find(|f|f.id==method.handle.0);
+        let module=program.modules.iter().find(|m|m.id==method.owner.0);
+        let owner=image.types.iter().find(|t|t.id==method.owner);
+        if !function.zip(module).zip(owner).is_some_and(|((f,m),t)|f.module==m.id&&f.code_index==c.method&&f.name==method.name&&t.name==m.name){
+            return Err(Lib2Error::InvalidSchemaIdentities("nested scalar sum ABI Program identity mismatch".into()));
+        }
+        let mut has_nested=false;
+        for (slot,abi) in method.abi.params.iter().enumerate().map(|(i,t)|(i as u32,*t)).chain(std::iter::once((u32::MAX,method.abi.ret))){
+            if let AbiType::NestedSum(layout)=abi{
+                let checked=InlineSum::from_code(layout).filter(|l|l.private_scalar_sum_boundary()).ok_or_else(||Lib2Error::InvalidSchemaIdentities("nested scalar sum ABI descriptor invalid".into()))?;
+                has_nested|=checked.has_nested();
+                signatures.push((method.handle.0,method.owner.0,c.method,method.flags.0,slot,layout));
+            }
+        }
+        if !has_nested{return Err(Lib2Error::InvalidSchemaIdentities("flat-only method cannot declare private nested scalar sum ABI".into()));}
+    }
+    signatures.sort_unstable();
+    let mut operations=Vec::new();
+    for (method,m) in code.methods.iter().enumerate(){
+        for (pc,ins) in m.code.iter().enumerate(){
+            let op=match ins.op{Op::SumMake=>0,Op::SumVariant=>1,Op::SumPayload=>2,Op::SumEquals=>3,_=>continue};
+            if InlineSum::from_code(ins.imm).is_some_and(InlineSum::has_nested){
+                operations.push((method as u32,pc as u32,op,ins.a,ins.b,ins.c,ins.imm));
+            }
+        }
+    }
+    if signatures.is_empty()&&operations.is_empty(){return Ok(None);}
+    let mut w=Writer::new();w.bytes(NESTED_SCALAR_SUM_MARKER);
+    w.u32(signatures.len().try_into().map_err(|_|Lib2Error::InvalidSchemaIdentities("too many nested scalar sum boundary rows".into()))?);
+    for (method,owner,code,flags,slot,layout) in signatures{w.u32(method);w.u32(owner);w.u32(code);w.u32(flags);w.u32(slot);w.u32(layout);}
+    w.u32(operations.len().try_into().map_err(|_|Lib2Error::InvalidSchemaIdentities("too many nested scalar sum operations".into()))?);
+    for (method,pc,op,a,b,c,layout) in operations{w.u32(method);w.u32(pc);w.u8(op);w.u8(a);w.u8(b);w.u8(c);w.u32(layout);}
+    Ok(Some(w.buf))
+}
 const OWNED_CALLABLE_MARKER:&[u8]=b"wang.owned-callable/1";
 // Canonical method rows bind the new lifetime mode to the exact
 // ABI bytes and private thunk identity rather than just a feature bit.
@@ -672,7 +720,7 @@ fn private_wide_pod_section(image:&WangImage)->Result<Option<Vec<u8>>,Lib2Error>
 impl Lib2Image {
     pub(crate) fn validate_delegate_abi(&self)->Result<(),Lib2Error>{
         self.image.validate()?;
-        if self.image.methods.iter().any(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK))&&self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("typed delegate ABI is not a native slab boundary".into()));}
+        if self.image.methods.iter().any(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.has_nested_sum_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK))&&self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("typed delegate ABI is not a native slab boundary".into()));}
         Ok(())
     }
     pub(crate) fn validate_schema_type_map(&self)->Result<(),Lib2Error>{
@@ -881,6 +929,11 @@ impl Lib2Image {
             sections.push((SECTION_CHANNEL_FIELD,payload));
         }
 
+        if let Some(payload)=nested_scalar_sum_section(&self.image,self.program.as_ref(),&self.code)?{
+            if self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("nested scalar sums have no native slab ABI".into()));}
+            sections.push((SECTION_NESTED_SCALAR_SUM,payload));
+        }
+
         let mut out = Vec::new();
         out.extend_from_slice(WBC_MAGIC);
         out.extend_from_slice(&self.image.abi_version.to_le_bytes());
@@ -957,9 +1010,10 @@ impl Lib2Image {
         let mut embed_opaque_result_marker=None;
         let mut collection_erasure_marker=None;
         let mut channel_field_marker=None;
+        let mut nested_sum_marker=None;
         let mut private_nominal_marker=None;
         let mut verified_virtual_marker=None;
-        let mut seen = [false; SECTION_CHANNEL_FIELD as usize + 1];
+        let mut seen = [false; SECTION_NESTED_SCALAR_SUM as usize + 1];
         while r.remaining() > 0 {
             let id = r.u8()?;
             if id == 0 || id as usize >= seen.len() {
@@ -1003,6 +1057,7 @@ impl Lib2Image {
                 SECTION_EMBED_OPAQUE_RESULT=>embed_opaque_result_marker=Some(payload.to_vec()),
                 SECTION_COLLECTION_ERASURE=>collection_erasure_marker=Some(payload.to_vec()),
                 SECTION_CHANNEL_FIELD=>channel_field_marker=Some(payload.to_vec()),
+                SECTION_NESTED_SCALAR_SUM=>nested_sum_marker=Some(payload.to_vec()),
                 SECTION_PRIVATE_NOMINAL_BOUND=>private_nominal_marker=Some(payload.to_vec()),
                 SECTION_VERIFIED_VIRTUAL=>verified_virtual_marker=Some(payload.to_vec()),
                 // 可选段：assets 未识别时跳过，不参与校验。
@@ -1166,6 +1221,8 @@ impl Lib2Image {
         if private_nominal_marker.as_deref()!=expected_nominal.as_deref(){
             return Err(Lib2Error::InvalidSchemaIdentities("E_GENERIC_BOUND_ARGUMENT: required private nominal bound marker missing, invalid or unexpected".into()));
         }
+        let expected_nested=nested_scalar_sum_section(&lib.image,lib.program.as_ref(),&lib.code)?;
+        if nested_sum_marker.as_deref()!=expected_nested.as_deref()||expected_nested.is_some()&&lib.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("E_NESTED_SUM_BOUNDARY: required exact nested scalar sum marker missing, invalid or unexpected".into()));}
         let expected_channel=super::channel_field::section(&lib.image,lib.program.as_ref(),&lib.code)?;
         if channel_field_marker.as_deref()!=expected_channel.as_deref()||expected_channel.is_some()&&lib.native_slab.is_some(){
             return Err(Lib2Error::InvalidSchemaIdentities("E_CHANNEL_FIELD_IDENTITY: required Channel field marker missing, invalid or unexpected".into()));

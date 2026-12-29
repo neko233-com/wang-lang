@@ -43,7 +43,7 @@ pub(super) fn pack(
                     builder.ins().bitcast(types::I64, MemFlagsData::new(), value)
                 }
                 (SumPayload::Bool, types::I8) => builder.ins().uextend(types::I64, value),
-                (SumPayload::Bool | SumPayload::Signed(_) | SumPayload::Unsigned(_), types::I64) => value,
+                (SumPayload::Bool | SumPayload::Signed(_) | SumPayload::Unsigned(_) | SumPayload::Nested(_), types::I64) => value,
                 _ => return Err("AOT invalid checked inline-sum payload register".into()),
             };
             builder.ins().band_imm_u(wide, codec.mask() as i64)
@@ -131,6 +131,7 @@ pub(super) fn payload(
             builder.ins().fpromote(types::F64, single)
         }
         SumPayload::Float(FloatTy::F64) => builder.ins().bitcast(types::F64, MemFlagsData::new(), raw),
+        SumPayload::Nested(_) => builder.ins().band_imm_u(raw,codec.mask() as i64),
         _ => AotCompiler::normalize_number(builder, raw, &codec.ty()),
     };
     Ok((typed, codec))
@@ -254,4 +255,44 @@ pub(super) fn compare_split(
     } else {
         builder.ins().icmp_imm_s(IntCC::Equal, equal, 0)
     }
+}
+
+/// Hierarchical tag equality. Only matching active arms are decoded; nested
+/// floating payloads use ordered IEEE equality, never raw word equality.
+pub(super) fn compare_nested(
+    builder:&mut FunctionBuilder,layout:InlineSum,lhs:Value,rhs:Value,eq:bool,
+)->Result<Value,String>{
+    let equal=semantic_equal(builder,layout,lhs,rhs)?;
+    Ok(if eq{equal}else{builder.ins().icmp_imm_s(IntCC::Equal,equal,0)})
+}
+fn semantic_equal(builder:&mut FunctionBuilder,layout:InlineSum,lhs:Value,rhs:Value)->Result<Value,String>{
+    let [low,high]=layout.family().variants();
+    let left_high=is_variant(builder,layout,lhs,high);
+    let right_high=is_variant(builder,layout,rhs,high);
+    let tags_equal=builder.ins().icmp(IntCC::Equal,left_high,right_high);
+    let same=builder.create_block();let differ=builder.create_block();
+    let low_block=builder.create_block();let high_block=builder.create_block();
+    let done=builder.create_block();builder.append_block_param(done,types::I8);
+    builder.ins().brif(tags_equal,same,&[],differ,&[]);
+    builder.switch_to_block(differ);builder.seal_block(differ);
+    let unequal=builder.ins().iconst(types::I8,0);
+    builder.ins().jump(done,&[unequal.into()]);
+    builder.switch_to_block(same);builder.seal_block(same);
+    builder.ins().brif(left_high,high_block,&[],low_block,&[]);
+    for (block,variant) in [(low_block,low),(high_block,high)] {
+        builder.switch_to_block(block);builder.seal_block(block);
+        let equal=if layout.payload(variant).is_none(){builder.ins().iconst(types::I8,1)}
+        else{
+            let (left,codec)=payload(builder,layout,lhs,variant)?;
+            let (right,_)=payload(builder,layout,rhs,variant)?;
+            match codec{
+                SumPayload::Nested(inner)=>semantic_equal(builder,inner.layout(),left,right)?,
+                SumPayload::Float(_)=>builder.ins().fcmp(FloatCC::Equal,left,right),
+                _=>builder.ins().icmp(IntCC::Equal,left,right),
+            }
+        };
+        builder.ins().jump(done,&[equal.into()]);
+    }
+    builder.switch_to_block(done);builder.seal_block(done);
+    Ok(builder.block_params(done)[0])
 }

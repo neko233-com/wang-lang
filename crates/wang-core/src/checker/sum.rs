@@ -147,9 +147,9 @@ impl Checker {
     fn reject_sum_payload(&mut self, module: usize, span: Span, family: InlineFamily) -> Type {
         let (code, message) = match family {
             InlineFamily::Option => ("E_OPTION_PAYLOAD",
-                "Option<P> requires bool, an integer, float, string or bytes payload, or the local rc<int64> produced by Weak.Upgrade"),
+                "Option<P> requires a supported flat payload, the local rc<int64> produced by Weak.Upgrade, or a depth-two non-owning scalar sum with at most 32-bit leaves"),
             InlineFamily::Result => ("E_RESULT_PAYLOAD",
-                "Result requires supported scalar payloads (bool, integer, float32/float64) or string/bytes; nested and other payloads are unsupported"),
+                "Result requires supported scalar/string/bytes payloads or depth-two non-owning scalar sums with at most 32-bit leaves"),
         };
         self.error_code(module, span, code, message);
         Type::Error
@@ -205,7 +205,7 @@ impl Checker {
             // Keep the original literal for the normal checked coercion.
             let settled = actual.is_literal().then(|| settle_literal(actual.clone()));
             let payload = if let Some(payload) =
-                SumPayload::from_option_scalar(settled.as_ref().unwrap_or(&actual))
+                SumPayload::from_option_scalar(settled.as_ref().unwrap_or(&actual)).or_else(||SumPayload::nested_from_type(&actual))
             {
                 payload
             } else if actual.is_error() {

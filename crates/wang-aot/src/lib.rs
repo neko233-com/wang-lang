@@ -9234,6 +9234,10 @@ fn map_method(
             }
             return self.payload_enum_equal(builder, left_key, lhs, rhs, op == BinOp::Ne);
         }
+        if let Some(layout)=lhs_ty.direct_inline_sum().filter(|layout|layout.has_nested()).or_else(||rhs_ty.direct_inline_sum().filter(|layout|layout.has_nested())){
+            if lhs_ty!=rhs_ty||!matches!(op,BinOp::Eq|BinOp::Ne){return Err("nested scalar sums require exact-layout equality".into());}
+            return inline_sum::compare_nested(builder,layout,lhs,rhs,op==BinOp::Eq);
+        }
         if let Some(layout) = lhs_ty.direct_inline_sum().filter(|layout| layout.float_option().is_some())
             .or_else(|| rhs_ty.direct_inline_sum().filter(|layout| layout.float_option().is_some()))
         {

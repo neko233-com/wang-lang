@@ -308,6 +308,9 @@ impl InlineSumValue {
                 u64::from((*value as f32).to_bits())
             }
             (Some(SumPayload::Float(FloatTy::F64)), Some(Value::Float(value))) => value.to_bits(),
+            (Some(SumPayload::Nested(inner)),Some(Value::InlineSum(value))) if value.layout()==inner.layout()=> {
+                let bits=value.bits();Self::from_canonical_packed(inner.layout(),bits)?;bits
+            },
             _ => return None,
         };
         let (word, split_tag) = match layout.carrier() {
@@ -316,6 +319,22 @@ impl InlineSumValue {
             SumCarrier::RcNiche | SumCarrier::OwnedResult => return None,
         };
         Some(Self { layout, word, split_tag })
+    }
+
+    /// Decode only a canonical packed scalar sum, including inactive and
+    /// nested unused bits. Never reinterpret a split or owned carrier.
+    pub(crate) fn from_canonical_packed(layout:InlineSum,word:u64)->Option<Self>{
+        let SumCarrier::Packed{tag_mask}=layout.carrier()else{return None;};
+        let variant=layout.variant(word);
+        let raw=word&!tag_mask;
+        match layout.payload(variant){
+            None if raw==0=>{},
+            None=>return None,
+            Some(codec) if raw & !codec.mask()!=0=>return None,
+            Some(SumPayload::Nested(inner))=>{Self::from_canonical_packed(inner.layout(),raw)?;},
+            Some(_)=>{},
+        }
+        Some(Self{layout,word,split_tag:false})
     }
 
     pub fn layout(self) -> InlineSum { self.layout }
@@ -351,11 +370,21 @@ impl InlineSumValue {
             SumPayload::Float(FloatTy::F32) => Value::Float(f64::from(f32::from_bits(bits as u32))),
             SumPayload::Float(FloatTy::F64) => Value::Float(f64::from_bits(bits)),
             SumPayload::OwnedStr | SumPayload::OwnedBytes => return None,
+            SumPayload::Nested(inner)=>Value::InlineSum(Self::from_canonical_packed(inner.layout(),bits)?),
         })
     }
 
     fn value_eq(self, other: Self) -> bool {
         if self.layout != other.layout { return false; }
+        if self.layout.has_nested(){
+            if self.variant()!=other.variant(){return false;}
+            return match (self.payload(),other.payload()){
+                (None,None)=>true,
+                (Some(Value::InlineSum(a)),Some(Value::InlineSum(b)))=>a.value_eq(b),
+                (Some(Value::Float(a)),Some(Value::Float(b)))=>a==b,
+                _=>self==other,
+            };
+        }
         if self.layout.has_scalar_float_result() {
             if self.variant() != other.variant() { return false; }
             return match (self.payload(), other.payload()) {
@@ -1434,3 +1463,19 @@ mod ownership_tests {
     }
 }
 
+
+#[cfg(test)]
+#[test]
+fn nested_scalar_sum_canonical_words_and_carrier_sizes(){
+    use crate::types::{InlineSum,InlineVariant,NestedScalarSum,SumPayload,SumWidth};
+    let inner=InlineSum::Option(SumPayload::Signed(SumWidth::W32));
+    let outer=InlineSum::Option(SumPayload::Nested(NestedScalarSum::from_layout(inner).unwrap()));
+    let inner_some=inner.tag_mask();let outer_some=outer.tag_mask();
+    assert!(InlineSumValue::from_canonical_packed(outer,0).is_some());
+    assert!(InlineSumValue::from_canonical_packed(outer,outer_some).is_some());
+    assert!(InlineSumValue::from_canonical_packed(outer,outer_some|inner_some).is_some());
+    assert!(InlineSumValue::from_canonical_packed(outer,1).is_none(),"outer None must not hide bits");
+    assert!(InlineSumValue::from_canonical_packed(outer,outer_some|1).is_none(),"inner None must not hide bits");
+    assert!(InlineSumValue::from_canonical_packed(outer,outer_some|inner_some|(1u64<<40)).is_none());
+    eprintln!("Nested scalar carrier bytes: SumPayload={} InlineSum={} InlineSumValue={} Value={}",std::mem::size_of::<SumPayload>(),std::mem::size_of::<InlineSum>(),std::mem::size_of::<InlineSumValue>(),std::mem::size_of::<Value>());
+}

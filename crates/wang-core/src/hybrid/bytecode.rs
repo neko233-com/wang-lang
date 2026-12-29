@@ -2056,7 +2056,7 @@ fn sum_payload_reg(layout: InlineSum, variant: InlineVariant) -> Option<RegType>
         | SumPayload::Unsigned(SumWidth::W8 | SumWidth::W16 | SumWidth::W32) => RegType::I32,
         SumPayload::Signed(SumWidth::W64) | SumPayload::Unsigned(SumWidth::W64) => RegType::I64,
         SumPayload::Float(_) => RegType::F64,
-        SumPayload::OwnedStr | SumPayload::OwnedBytes => RegType::Ref,
+        SumPayload::OwnedStr | SumPayload::OwnedBytes | SumPayload::Nested(_) => RegType::Ref,
     })
 }
 

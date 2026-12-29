@@ -127,6 +127,9 @@ pub enum SumWidth {
     W64 = 64,
 }
 
+mod nested_sum;
+pub use nested_sum::NestedScalarSum;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum SumPayload {
     Bool,
@@ -137,6 +140,8 @@ pub enum SumPayload {
     /// Owned string/byte[] payloads in a checked boxed sum.
     OwnedStr,
     OwnedBytes,
+    /// Immutable packed depth-one scalar sum used as a depth-two payload.
+    Nested(NestedScalarSum),
 }
 
 impl SumPayload {
@@ -175,6 +180,10 @@ impl SumPayload {
         }
     }
 
+    pub fn nested_from_type(ty:&Type)->Option<Self>{
+        match ty{Type::InlineSum(layout)=>NestedScalarSum::from_layout(*layout).map(Self::Nested),_=>None}
+    }
+
     pub const fn is_owned(self) -> bool {
         matches!(self, Self::OwnedStr | Self::OwnedBytes)
     }
@@ -198,6 +207,7 @@ impl SumPayload {
             Self::Float(width) => Type::Float(width),
             Self::OwnedStr => Type::Str,
             Self::OwnedBytes => Type::Bytes,
+            Self::Nested(inner) => Type::InlineSum(inner.layout()),
         }
     }
 
@@ -208,6 +218,7 @@ impl SumPayload {
             Self::Float(FloatTy::F32) => 32,
             Self::Float(FloatTy::F64) => 64,
             Self::OwnedStr | Self::OwnedBytes => 64,
+            Self::Nested(inner) => inner.bits(),
         }
     }
 
@@ -229,6 +240,7 @@ impl SumPayload {
             Self::Float(FloatTy::F64) => 10,
             Self::OwnedStr => 11,
             Self::OwnedBytes => 12,
+            Self::Nested(inner) => 13+inner.code() as u32,
         }
     }
 
@@ -247,6 +259,7 @@ impl SumPayload {
             10 => Self::Float(FloatTy::F64),
             11 => Self::OwnedStr,
             12 => Self::OwnedBytes,
+            13..=84 => match NestedScalarSum::from_code((code-13) as u8) {Some(inner)=>Self::Nested(inner),None=>return None},
             _ => return None,
         })
     }
@@ -310,7 +323,7 @@ impl InlineSum {
     pub fn from_option_type(payload: &Type) -> Option<Self> {
         match payload {
             Type::Rc(inner) if **inner == Type::Int(IntTy::I64) => Some(Self::RcOptionI64),
-            _ => SumPayload::from_option_scalar(payload).map(Self::Option),
+            _ => SumPayload::from_option_scalar(payload).or_else(||SumPayload::nested_from_type(payload)).map(Self::Option),
         }
     }
 
@@ -345,9 +358,23 @@ impl InlineSum {
     /// Scalar pairs use the existing packed or split carrier. Pairs with
     /// any owned payload use the existing boxed carrier and active tag.
     pub fn from_result_types(ok: &Type, err: &Type) -> Option<Self> {
-        let ok = SumPayload::from_result_payload(ok)?;
-        let err = SumPayload::from_result_payload(err)?;
-        Some(Self::Result(ok, err))
+        let ok = SumPayload::from_result_payload(ok).or_else(||SumPayload::nested_from_type(ok))?;
+        let err = SumPayload::from_result_payload(err).or_else(||SumPayload::nested_from_type(err))?;
+        let layout=Self::Result(ok,err);
+        if layout.has_nested() && !layout.valid_nested() { return None; }
+        Some(layout)
+    }
+
+    pub const fn has_nested(self)->bool {
+        matches!(self,Self::Option(SumPayload::Nested(_))|Self::Result(SumPayload::Nested(_),_)|Self::Result(_,SumPayload::Nested(_)))
+    }
+
+    pub const fn private_scalar_sum_boundary(self)->bool { self.valid_nested() || NestedScalarSum::from_layout(self).is_some() }
+
+    pub const fn valid_nested(self)->bool {
+        if !self.has_nested(){return false;}
+        const fn lane(p:SumPayload)->bool { matches!(p,SumPayload::Nested(_)) || (!p.is_owned() && p.bits()<=32) }
+        match self {Self::Option(p)=>lane(p),Self::Result(a,b)=>lane(a)&&lane(b),_=>false}
     }
 
     pub const fn has_owned_payload(self) -> bool {
@@ -455,6 +482,14 @@ impl InlineSum {
     /// Stable wire codec used by WBC sum opcodes. The layout is always
     /// decoded and revalidated before a host value is constructed.
     pub const fn code(self) -> u32 {
+        if self.has_nested() {
+            // Separate range; every old flat sum immediate stays byte-identical.
+            return match self {
+                Self::Option(p)=>0x1000+p.code(),
+                Self::Result(a,b)=>0x1000+85+a.code()*85+b.code(),
+                _=>unreachable!(),
+            };
+        }
         match self {
             Self::Option(payload) => 1 + payload.code(),
             Self::RcOptionI64 => 14,
@@ -463,6 +498,18 @@ impl InlineSum {
     }
 
     pub const fn from_code(code: u32) -> Option<Self> {
+        if code>=0x1000 {
+            let n=code-0x1000;
+            let layout=if n<85 {
+                let Some(p)=SumPayload::from_code(n) else {return None;};Self::Option(p)
+            } else if n<85+85*85 {
+                let x=n-85;
+                let Some(a)=SumPayload::from_code(x/85) else{return None;};
+                let Some(b)=SumPayload::from_code(x%85) else{return None;};
+                Self::Result(a,b)
+            } else {return None;};
+            return if layout.valid_nested(){Some(layout)}else{None};
+        }
         if code >= 1 && code <= 13 {
             let Some(payload) = SumPayload::from_code(code - 1) else {
                 return None;

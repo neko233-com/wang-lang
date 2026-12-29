@@ -1,0 +1,73 @@
+// Depth-two scalar sums: outer success/failure and inner absent/present.
+// No implicit conversion to Any or storage/callable/async/public ABI.
+var trace: int32 = 0;
+fn lookup(found: bool, good: bool) -> Result<Option<int32>, int32> {
+    trace = trace + 1;
+    if (!good) { return Result.Error(-9); }
+    if (!found) { return Result.Ok(Option.None()); }
+    return Result.Ok(Option.Some(0));
+}
+fn relay(found: bool, good: bool) -> Result<Option<int32>, int32> {
+    const optional: Option<int32> = Result.Try(lookup(found, good));
+    trace = trace + 10;
+    return Result.Ok(optional);
+}
+fn observe(input: Result<Option<int32>, int32>) -> int32 {
+    return match (input) {
+        Result.Ok(optional) => match (optional) {
+            Option.Some(value) => value,
+            Option.None() => -1,
+        },
+        Result.Error(error) => error,
+    };
+}
+fn tri(kind: int32) -> Option<Option<int32>> {
+    if (kind == 0) { return Option.None(); }
+    if (kind == 1) { return Option.Some(Option.None()); }
+    return Option.Some(Option.Some(-2147483648));
+}
+fn read_tri(input: Option<Option<int32>>) -> int32 {
+    return match (input) {
+        Option.None() => 0,
+        Option.Some(inner) => match (inner) {
+            Option.None() => 1,
+            Option.Some(value) => value,
+        },
+    };
+}
+fn maybe_result(kind: int32) -> Option<Result<uint32,int16>> {
+    if (kind == 0) { return Option.None(); }
+    if (kind == 1) { return Option.Some(Result.Error(-32768)); }
+    return Option.Some(Result.Ok(4294967295));
+}
+fn nested_error(ok: bool) -> Result<int32, Result<uint32, bool>> {
+    if (ok) { return Result.Ok(5); }
+    return Result.Error(Result.Error(false));
+}
+fn nested_ok(kind: int32) -> Result<Result<int32,uint32>, bool> {
+    if (kind == 0) { return Result.Error(false); }
+    if (kind == 1) { return Result.Ok(Result.Error(4294967295)); }
+    return Result.Ok(Result.Ok(-1));
+}
+fn float_value(number: float32) -> Option<Result<float32,int32>> {
+    return Option.Some(Result.Ok(number));
+}
+@Test
+fn NestedScalarSums() {
+    trace = 0;
+    AssertEq(observe(relay(false,false)), -9); AssertEq(trace, 1);
+    trace = 0;
+    AssertEq(observe(relay(false,true)), -1); AssertEq(trace, 11);
+    trace = 0;
+    AssertEq(observe(relay(true,true)), 0); AssertEq(trace, 11);
+    AssertEq(read_tri(tri(0)), 0);
+    AssertEq(read_tri(tri(1)), 1);
+    AssertEq(read_tri(tri(2)), -2147483648);
+    Assert(tri(0) != tri(1)); Assert(tri(1) != tri(2)); Assert(tri(2)==tri(2));
+    Assert(maybe_result(0)!=maybe_result(1)); Assert(maybe_result(1)!=maybe_result(2));
+    Assert(maybe_result(1)==maybe_result(1)); Assert(maybe_result(2)==maybe_result(2));
+    Assert(nested_error(true)!=nested_error(false)); Assert(nested_error(false)==nested_error(false));
+    Assert(nested_ok(0)!=nested_ok(1)); Assert(nested_ok(1)!=nested_ok(2)); Assert(nested_ok(2)==nested_ok(2));
+    Assert(float_value(Math.Float32FromBits(0x00000000))==float_value(Math.Float32FromBits(0x80000000)));
+    Assert(float_value(Math.Float32FromBits(0x7fc00000))!=float_value(Math.Float32FromBits(0x7fc00000)));
+}
