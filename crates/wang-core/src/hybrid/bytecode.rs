@@ -834,6 +834,7 @@ pub const BUILTIN_FS_ABORT_BYTE_WRITER: u32 = 805;
 pub const BUILTIN_TYPED_COLLECTION_NEW:u32=806;
 pub const BUILTIN_TYPED_COLLECTION_ERASE:u32=807;
 pub const BUILTIN_TYPED_COLLECTION_RESTORE:u32=808;
+pub const BUILTIN_CHANNEL_CREATE_FIELD_I64:u32=809;
 pub const BUILTIN_FS_READ_BYTE_RANGE: u32 = 652;
 // Append-only ordinary conditional Maps. Each family uses key_tag * 5 + value_tag.
 pub const BUILTIN_MAP_ADD_IF_ABSENT_BASE: u32 = 653;
@@ -1135,7 +1136,7 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_FS_EXISTS | BUILTIN_FS_REMOVE | BUILTIN_FS_CREATE_DIR_ALL => {
             BuiltinSig { params: R1, ret: I64 }
         }
-        BUILTIN_CHANNEL_CREATE => BuiltinSig { params: &[I32], ret: R },
+        BUILTIN_CHANNEL_CREATE|BUILTIN_CHANNEL_CREATE_FIELD_I64 => BuiltinSig { params: &[I32], ret: R },
         BUILTIN_CHANNEL_UNLIMITED => BuiltinSig { params: R0, ret: R },
         BUILTIN_CHANNEL_SEND_REF => BuiltinSig { params: R2, ret: I64 },
         BUILTIN_CHANNEL_SEND_I32 => BuiltinSig { params: &[R, I32], ret: I64 },

@@ -218,7 +218,7 @@
     {
       "id": "runtime",
       "status": "implementation-gap",
-      "evidence": "Shared stdlib/pruning and incremental host capability stages; opt-in raw file range 79351c35, stale Win64 asset refusal/actual focused repair 1a4ce97f, native H2/H3 and raw TLS scoped gates, 35 registered builtins (34 prior implemented + tlsraw partial d9bab37d); conditional Map 6bcff4ed and Set/Queue 1bdac1c8 actual Mac three lanes. Checked held regular binary reader 74698fc1, same-descriptor raw windows/size and revocation/stale/cap; actual Mac strict VM/WBC/native and NEKO233 Win64 probe 4fdf71a0, no Linux executed exact held fixture. Held reader exact merged1.0.10 recheck strict source VM/WBC/native and five negative types passed; previous actual Win scope bound to c992.",
+      "evidence": "Shared stdlib/pruning and incremental host capability stages; opt-in raw file range 79351c35, stale Win64 asset refusal/actual focused repair 1a4ce97f, native H2/H3 and raw TLS scoped gates, 35 registered builtins (34 prior implemented + tlsraw partial d9bab37d); conditional Map 6bcff4ed and Set/Queue 1bdac1c8 actual Mac three lanes. Checked held regular binary reader 74698fc1, same-descriptor raw windows/size and revocation/stale/cap; actual Mac strict VM/WBC/native and NEKO233 Win64 probe 4fdf71a0, no Linux executed exact held fixture. Held reader exact merged1.0.10 recheck strict source VM/WBC/native and five negative types passed; previous actual Win scope bound to c992. WBC exact ordinary class Channel<int64> field section29 resource Pin and pinned namespace: prior actual MySQL historical TLS mock WBC expected Channel receiver (field lost raw process handle into Void), fixed historical strict WBC1/1 fixturebc68d7a1/src84e5c118 on CLI5ec2fda2/lib9211b772; actual Mac CWANG0 same strict source/WBC/native1/1 each + 23 affected core/legacy/C resource + independent C10, wrong owner/legacy/stale/foreign/width reject, C opaque resource remains denied. Current external MySQL TLSUpgradeContract strict WBC1/1 and CachingSha2Tls2/2 same immutable compiler, no skips/fallback or live DB. Direct old channels unchanged; no broader typed field payload claim.",
       "gap": "Common strings/containers/tasks/errors runtime and module-specific native/VM/WBC parity still contain separate implementations; full WBC builtins and unsupported reports needed.",
       "paths": [
         "crates/wang-core/tests/module_policy_artifact.rs",
@@ -226,6 +226,8 @@
         "crates/wang-cli/tests/package_pruning.rs",
         "crates/wang-cli/tests/aot_direct_builtin_parity.rs",
         "crates/wang-core/tests/wbc_builtin_suites.rs",
+        "crates/wang-core/tests/wbc_channel_field_identity.rs",
+        "crates/wang-embed/tests/wbc_channel_field_resource.rs",
         "crates/wang-cli/tests/wbc_examples_corpus.rs",
         "tests/ConditionalMap.test.wang",
         "tests/SetQueueBulk.test.wang",

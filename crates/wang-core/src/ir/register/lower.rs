@@ -5463,7 +5463,7 @@ impl Lower<'_> {
                     return self.emit_builtin_result(
                         dst,
                         kind,
-                        BUILTIN_CHANNEL_CREATE,
+                        if self.wbc_annotations&&crate::hybrid::channel_field::i64_channel(ty)&&crate::hybrid::channel_field::project_has_fields(project){crate::hybrid::bytecode::BUILTIN_CHANNEL_CREATE_FIELD_I64}else{BUILTIN_CHANNEL_CREATE},
                         vec![capacity],
                         Kind::Ref,
                         expr.span,
@@ -5472,6 +5472,11 @@ impl Lower<'_> {
                 if name == "Channel.Unlimited" {
                     if !call_args.is_empty() {
                         return None;
+                    }
+                    if self.wbc_annotations&&crate::hybrid::channel_field::i64_channel(ty)&&crate::hybrid::channel_field::project_has_fields(project){
+                        let capacity=self.reg(Kind::Integer(Integer::Signed(IntTy::I32)))?;
+                        self.emit(Op::Const(capacity,1_000_000))?;
+                        return self.emit_builtin_result(dst,kind,crate::hybrid::bytecode::BUILTIN_CHANNEL_CREATE_FIELD_I64,vec![capacity],Kind::Ref,expr.span);
                     }
                     return self.emit_builtin_result(
                         dst,

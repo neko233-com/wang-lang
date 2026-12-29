@@ -383,7 +383,7 @@ fn builtin_signature(id: u32) -> Option<(Vec<Kind>, Kind)> {
         BUILTIN_FS_EXISTS => (vec![s], b),
         BUILTIN_FS_REMOVE | BUILTIN_FS_CREATE_DIR_ALL => (vec![s], i64k),
         BUILTIN_FS_CWD | BUILTIN_OS_ARGS => (vec![], r),
-        BUILTIN_CHANNEL_CREATE => (vec![i32k], r),
+        BUILTIN_CHANNEL_CREATE|crate::hybrid::bytecode::BUILTIN_CHANNEL_CREATE_FIELD_I64 => (vec![i32k], r),
         BUILTIN_CHANNEL_UNLIMITED => (vec![], r),
         BUILTIN_CHANNEL_SEND_REF => (vec![r, r], i64k),
         BUILTIN_CHANNEL_SEND_I32 => (vec![r, i32k], i64k),

@@ -541,6 +541,8 @@ pub enum Value {
     /// Checked scalar collection erasure carries exact type metadata and the same backing cell.
     #[doc(hidden)]
     ErasedCollection(Rc<crate::ir::erased_collection::ErasedCollection>),
+    #[doc(hidden)]
+    WbcFieldChannel(Rc<crate::hybrid::vm::WbcFieldChannel>),
     List(Rc<RefCell<Vec<Value>>>),
     Map(Rc<RefCell<Vec<(Value, Value)>>>),
     Set(Rc<RefCell<Vec<Value>>>),
@@ -769,6 +771,7 @@ impl Value {
             Value::Json(_) => "json".to_string(),
             Value::Array(_) => crate::ir::SequenceKind::Array.concrete_name().unwrap().to_string(),
             Value::ErasedCollection(value)=>value.inner().type_name(),
+            Value::WbcFieldChannel(_)=>Obj::CHANNEL_KEY.to_string(),
             Value::List(_) => crate::ir::SequenceKind::List.concrete_name().unwrap().to_string(),
             Value::Map(_) => "map".to_string(),
             Value::Set(_) => "set".to_string(),
@@ -794,6 +797,7 @@ impl Value {
     pub fn display(&self) -> String {
         match self {
             Value::ErasedCollection(value)=>value.inner().display(),
+            Value::WbcFieldChannel(_)=>"<Channel>".to_string(),
             Value::Void => String::new(),
             Value::Bool(v) => v.to_string(),
             Value::PayloadEnum(key, _) => format!("enum {}", key.rsplit("::").next().unwrap_or(key)),

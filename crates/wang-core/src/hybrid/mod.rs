@@ -17,6 +17,7 @@ pub mod bytecode;
 mod scoped_callable_suspend_test;
 pub mod container;
 mod collection_erasure;
+pub(crate) mod channel_field;
 pub mod execution;
 pub mod image;
 #[doc(hidden)]

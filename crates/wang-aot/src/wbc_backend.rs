@@ -190,6 +190,7 @@ fn builtin_family(id: u32) -> Option<&'static str> {
         BUILTIN_NET_TRY_TCP_CONNECT..=BUILTIN_NET_TRY_TCP_RECV => "net/tcp",
         BUILTIN_FS_READ_BYTE_RANGE | 792..=796 => "fs",
         806..=808 => "checked collection erasure",
+        809 => "checked Channel field",
         wang_core::hybrid::bytecode::BUILTIN_CRYPTO_SECURE_RANDOM_BYTES => "crypto-secure-random",
         id if (BUILTIN_MAP_ADD_IF_ABSENT_BASE..BUILTIN_MAP_CONDITIONAL_LIMIT).contains(&id) => "map-conditional",
         id if (BUILTIN_SET_ADD_RANGE_BASE..BUILTIN_SET_BULK_LIMIT).contains(&id) => "set-bulk",

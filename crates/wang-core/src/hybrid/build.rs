@@ -741,7 +741,9 @@ fn build_lib2_inner(
         let embed_fields=def.type_params.is_empty()&&def.generic_instance.is_none()
             &&!def.annotations.iter().any(|anno|matches!(anno.name.as_str(),"WangSchema"|"WangRecord"));
         for (fname, ty, _) in &def.fields {
-            let t = field_type_ref(ty, &type_handles);
+            let t = if super::channel_field::eligible_class(def)&&super::channel_field::i64_channel(ty){
+                TypeRef::Ref(super::channel_field::FIELD_I64_CHANNEL)
+            }else{field_type_ref(ty,&type_handles)};
             let input = field_layout(&t);
             let align = input.align.max(1);
             let aligned = (offset + align - 1) & !(align - 1);

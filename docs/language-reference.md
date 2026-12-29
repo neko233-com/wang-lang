@@ -1311,7 +1311,24 @@ fn main() {
 
 通道可跨协程传参，也可放进 `[Channel<int>]` 数组。负载支持标量、字符串、数组，以及 `Channel` / `Task` / `CancellationToken` 句柄；普通 `class`、`Map`、`Set` 仍不能跨协程传递。
 
-`Channel<T>` 的载荷类型由检查器确定，不会随运行时句柄保留。相同 `T` 的别名和转为 `any` 都不复制通道；若还需要按 `T` 收发，请保留原来的类型化别名。不能从 `any` 或未解析的泛型中恢复 `Channel<T>`，也不能通过包含通道的数组、只读视图或所有权包装间接恢复。普通检查会在擦除的操作数上报 `E_CHANNEL_ERASURE`，运行与归档加载同样拒绝。
+普通历史 `Channel<T>` 的载荷类型由检查器确定，不会随运行时句柄保留；下面的 WBC 普通具体类 `Channel<int64>` 字段是经过明确身份验证的例外。相同 `T` 的别名和转为 `any` 都不复制通道；若还需要按 `T` 收发，请保留原来的类型化别名。不能从 `any` 或未解析的泛型中恢复 `Channel<T>`，也不能通过包含通道的数组、只读视图或所有权包装间接恢复。普通检查会在擦除的操作数上报 `E_CHANNEL_ERASURE`，运行与归档加载同样拒绝。
+
+**WBC 普通类 Channel<int64> 字段（section 29）**：`int` 是 `int64`。显式声明 `Log: Channel<int>` 的非泛型普通具体类可保存已检查的真实通道，创建所在 WBC 镜像的 payload 宽度/命名空间和布局哈希一并验证；字段持有真正的进程资源 Pin，不把原始句柄擦成 Void 或猜测为普通 `Ref`。读取返回同一通道，创建者寄存器离开后字段仍保持资源；替换释放旧字段所持的 Pin，其他已持有别名不受影响。允许精确 I64 Send/TrySend/Receive/ReceiveOr/TryReceiveOption 与 Len/Capacity/Close/Closed 等现有方法；错误宽度、异类字段接收者、未按此描述创建的历史裸通道、其他镜像、失效句柄及非通道在写入或队列改变前拒绝。只读字段不能重新赋值。归档通过必需 section 29 精确绑定字段拥有者/槽/布局与新创建点，缺失或篡改后重新计算摘要仍拒绝。其他类型的通道字段未获得此新契约，历史直接通道方法不变。C 嵌入宿主不会得到资源字段的句柄或写权限。
+
+```wang
+class Holder { Log: Channel<int>; }
+fn CreateHolder() -> Holder {
+    const channel: Channel<int> = Channel.Create(2);
+    return new Holder { Log: channel };
+}
+fn main() {
+    const holder = CreateHolder();
+    holder.Log.Send(37);
+    Assert(holder.Log.Receive() == 37);
+}
+```
+
+实际 macOS arm64 默认 CWANG=0 同一 fixture 严格源 VM、WBC 与 stock native 各1/1，unsupported=0；独立核心正例/历史通道擦除3、精确恶意句柄1、历史资源生命周期15、C 资源4，合计23/23，独立 C ABI10/10。编译器 SHA-256 `5ec2fda24322fcf56de649e09d028f6e7f15494f4e92c37be44335e6d8d969b8` / dylib `9211b772156b9edcd62c8779a71e98efbd2096ce71465993cc977917b77104f7`。真实此前 MySQL 历史 TLS mock 的 WBC `expected a Channel receiver`（由于字段被错误擦成 Void）在相同历史 fixture `bc68d7a12c2b72d05c93e7c7c94f444539004989be708b5effcd0ea72fdb9c07` 和源 `84e5c118802b8194fc2df586496f9d9bf2b5caf07c0059795ea6ced7570a408f` 上修复后严格 WBC1/1，unsupported=0。当前 wang-mysql `TlsUpgradeContract.test.wang` WBC1/1、`CachingSha2Tls.test.wang` WBC2/2（凭证向量与 TLS fast/full、不重放）亦在同一不可变编译器严格通过，无跳过、回退或实际数据库连接。这里只是精确字段资源与三后端本机证明，不是通用 Channel<T> 全领域或跨平台签收。
 
 `TryReceive()` / `TryRecv()` 返回 `any`；下转为整数时按目标宽度与符号性精确恢复，`bool`、`string` 与可精确表示的 `float32`/`float64` 也在运行时校验，错误动态类型或越界恢复报统一的 `cannot cast `any` holding ...`。无符号通道（含 `uint8/uint16/uint32/uint64`）及窄有符号通道在 WBC 中保留带符号性载荷，支持 `Send`/`Receive`/`TrySend`/`ReceiveOr`/`TryReceive` 与动态下转对拍；VM 与 `WANGWBC1` 行为一致，原生 AOT 的 `any` 下转仍按上文来源证明限制。
 
