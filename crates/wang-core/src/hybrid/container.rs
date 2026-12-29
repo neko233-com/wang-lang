@@ -96,6 +96,7 @@ const SECTION_PACKED_WBC:u8=32;
 const SECTION_POD_TREE:u8=33;
 const SECTION_TASK_LIST:u8=34;
 const SECTION_TASK_COMPLETIONS:u8=35;
+const SECTION_SCALAR_SUM_OWNERS:u8=36;
 const PACKED_WBC_MARKER:&[u8]=b"wang.lexical-packed/1";
 fn packed_wbc_section(image:&WangImage,program:Option<&WbcProgram>,code:&CodeUnit)->Result<Option<Vec<u8>>,Lib2Error>{
     use crate::hybrid::bytecode::*;
@@ -157,6 +158,30 @@ fn task_list_section(image:&WangImage,program:Option<&WbcProgram>,code:&CodeUnit
 }
 fn task_completion_section(image:&WangImage,program:Option<&WbcProgram>,code:&CodeUnit)->Result<Option<Vec<u8>>,Lib2Error>{
     task_owner_section(image,program,code,true)
+}
+// Required exact method/instruction rows distinguish this lexical lifetime
+// protocol from old archives that never tracked these scalar host slots.
+fn scalar_sum_owner_section(image:&WangImage,code:&CodeUnit)->Result<Option<Vec<u8>>,Lib2Error>{
+    use crate::hybrid::bytecode::*;
+    let invalid=||Lib2Error::InvalidSchemaIdentities("E_WBC_SCALAR_SUM_OWNER: exact method/instruction provenance mismatch".into());
+    let mut rows=Vec::new();
+    for (i,body) in code.methods.iter().enumerate(){
+        let mut method=None;
+        for (pc,ins) in body.code.iter().enumerate(){
+            if ins.op!=Op::CallBuiltin||!(BUILTIN_SCALAR_SUM_BIND..=BUILTIN_SCALAR_SUM_END_TEMPS).contains(&ins.imm){continue;}
+            let m=if let Some(m)=method{m}else{
+                let mut matches=image.methods.iter().filter(|m|m.code.is_some_and(|c|c.unit==0&&c.method as usize==i));
+                let m=matches.next().ok_or_else(invalid)?;
+                if matches.next().is_some()||m.flags.0&(crate::hybrid::image::MethodFlags::NATIVE|crate::hybrid::image::MethodFlags::SOURCE_ONLY)!=0{return Err(invalid());}
+                method=Some(m);m
+            };
+            rows.push((m.handle.0,m.owner.0,i as u32,pc as u32,ins.imm,ins.a,ins.b,ins.c));
+        }
+    }
+    if rows.is_empty(){return Ok(None);}
+    let mut w=Writer::new();w.bytes(b"wang.scalar-sum-lexical-owners/1");w.u32(rows.len().try_into().map_err(|_|invalid())?);
+    for (method,owner,body,pc,builtin,a,b,c) in rows{w.u32(method);w.u32(owner);w.u32(body);w.u32(pc);w.u32(builtin);w.u8(a);w.u8(b);w.u8(c);}
+    Ok(Some(w.buf))
 }
 const NESTED_SCALAR_SUM_MARKER:&[u8]=b"wang.nested-scalar-sum/1";
 /// Canonical exact boundary and instruction rows. Older readers reject the
@@ -856,6 +881,9 @@ impl Lib2Image {
         }
         Ok(enabled)
     }
+    pub(crate) fn validate_scalar_sum_owners(&self)->Result<bool,Lib2Error>{
+        Ok(scalar_sum_owner_section(&self.image,&self.code)?.is_some())
+    }
     pub(crate) fn validate_using_resources(&self)->Result<bool,Lib2Error>{
         let enabled=using_resource_section(&self.image,self.program.as_ref(),&self.code)?.is_some();
         if enabled&&self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("using leases have no external native slab ABI".into()));}
@@ -1104,6 +1132,9 @@ impl Lib2Image {
         if self.validate_task_completions()?{
             sections.push((SECTION_TASK_COMPLETIONS,task_completion_section(&self.image,self.program.as_ref(),&self.code)?.expect("verified completion section")));
         }
+        if self.validate_scalar_sum_owners()?{
+            sections.push((SECTION_SCALAR_SUM_OWNERS,scalar_sum_owner_section(&self.image,&self.code)?.expect("verified scalar owner section")));
+        }
         let mut out=Vec::new();
         out.extend_from_slice(WBC_MAGIC);
         out.extend_from_slice(&self.image.abi_version.to_le_bytes());
@@ -1186,9 +1217,10 @@ impl Lib2Image {
         let mut pod_tree_marker=None;
         let mut task_list_marker=None;
         let mut task_completion_marker=None;
+        let mut scalar_sum_owner_marker=None;
         let mut private_nominal_marker=None;
         let mut verified_virtual_marker=None;
-        let mut seen = [false; SECTION_TASK_COMPLETIONS as usize + 1];
+        let mut seen = [false; SECTION_SCALAR_SUM_OWNERS as usize + 1];
         while r.remaining() > 0 {
             let id = r.u8()?;
             if id == 0 || id as usize >= seen.len() {
@@ -1238,6 +1270,7 @@ impl Lib2Image {
                 SECTION_POD_TREE=>pod_tree_marker=Some(payload.to_vec()),
                 SECTION_TASK_LIST=>task_list_marker=Some(payload.to_vec()),
                 SECTION_TASK_COMPLETIONS=>task_completion_marker=Some(payload.to_vec()),
+                SECTION_SCALAR_SUM_OWNERS=>scalar_sum_owner_marker=Some(payload.to_vec()),
                 SECTION_PRIVATE_NOMINAL_BOUND=>private_nominal_marker=Some(payload.to_vec()),
                 SECTION_VERIFIED_VIRTUAL=>verified_virtual_marker=Some(payload.to_vec()),
                 // 可选段：assets 未识别时跳过，不参与校验。
@@ -1420,6 +1453,10 @@ impl Lib2Image {
         let expected_completion=task_completion_section(&lib.image,lib.program.as_ref(),&lib.code)?;
         if task_completion_marker.as_deref()!=expected_completion.as_deref(){return Err(Lib2Error::InvalidSchemaIdentities("E_TASK_COMPLETION_OWNER: missing or mismatched exact completion marker".into()));}
         lib.validate_task_completions()?;
+        let expected_scalar=scalar_sum_owner_section(&lib.image,&lib.code)?;
+        if scalar_sum_owner_marker.as_deref()!=expected_scalar.as_deref(){return Err(Lib2Error::InvalidSchemaIdentities("E_WBC_SCALAR_SUM_OWNER: missing or mismatched exact scalar sum ownership marker".into()));}
+        lib.validate_scalar_sum_owners()?;
+
 
         let expected_tree=private_pod_tree_section(&lib.image)?;
         if pod_tree_marker.as_deref()!=expected_tree.as_deref()||expected_tree.is_some()&&lib.native_slab.is_some(){

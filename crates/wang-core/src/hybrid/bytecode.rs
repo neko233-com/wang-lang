@@ -899,6 +899,11 @@ pub const BUILTIN_TASK_COMPLETION_STATUS:u32=888;
 pub const BUILTIN_TASK_COMPLETION_ACK:u32=889;
 pub const BUILTIN_TASK_COMPLETION_CLOSE:u32=890;
 const _:()=assert!(BUILTIN_TASK_COMPLETION_NEW==BUILTIN_TASK_COOPERATIVE_AFTER_MS+1);
+// Private checked nonowned flat scalar sum lifetime protocol.
+pub const BUILTIN_SCALAR_SUM_BIND:u32=891;
+pub const BUILTIN_SCALAR_SUM_RELEASE:u32=892;
+pub const BUILTIN_SCALAR_SUM_END_TEMPS:u32=893;
+const _:()=assert!(BUILTIN_SCALAR_SUM_BIND==BUILTIN_TASK_COMPLETION_CLOSE+1);
 
 pub const BUILTIN_FS_READ_BYTE_RANGE: u32 = 652;
 // Append-only ordinary conditional Maps. Each family uses key_tag * 5 + value_tag.
@@ -1244,6 +1249,8 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         }
         BUILTIN_OWNER_BIND | BUILTIN_OWNER_RELEASE => BuiltinSig { params: R1, ret: R },
         BUILTIN_OWNER_END_TEMPS => BuiltinSig { params: &[], ret: I64 },
+        BUILTIN_SCALAR_SUM_BIND|BUILTIN_SCALAR_SUM_RELEASE=>BuiltinSig{params:R1,ret:R},
+        BUILTIN_SCALAR_SUM_END_TEMPS=>BuiltinSig{params:&[],ret:I64},
         BUILTIN_OWNERSHIP_REF => BuiltinSig { params: &[], ret: R },
         BUILTIN_OWNERSHIP_I32 => BuiltinSig { params: &[], ret: I32 },
         BUILTIN_OWNERSHIP_I64 => BuiltinSig { params: &[], ret: I64 },
@@ -5593,7 +5600,8 @@ fn run_body(
                 }
             }
             Op::CallBuiltin => {
-                if ins.imm == BUILTIN_OWNER_END_TEMPS {
+                if matches!(ins.imm,BUILTIN_OWNER_END_TEMPS|BUILTIN_SCALAR_SUM_END_TEMPS) {
+                    if ins.imm==BUILTIN_SCALAR_SUM_END_TEMPS{host.validate_builtin_resource_args(ins.imm,&[])?;}
                     host.end_owner_temporaries(&mut regs)?;
                     regs[a] = Value::I64(0);
                     pins.write(a, regs[a]);

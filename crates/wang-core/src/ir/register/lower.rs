@@ -397,6 +397,7 @@ pub(super) fn compile(
         using_scopes:vec![Vec::new()],
         packed_owners:[None,None],packed_loans:HashMap::new(),packed_loan_scopes:vec![Vec::new()],
         owner_expressions: 0,
+        scalar_sum_seen:false,
         ops: Vec::new(),
         loops: Vec::new(),
         reflect_new_table: None,
@@ -486,12 +487,13 @@ struct Lower<'a> {
     packed_rows: HashMap<crate::ast::ExprId, Vec<Reg>>,
     /// Pinned binding registers introduced in each lexical scope, released on pop.
     scope_pinned: Vec<Vec<Reg>>,
-    owners:Vec<Vec<Reg>>,
+    owners:Vec<Vec<(Reg,bool)>>,
     using_scopes:Vec<Vec<Reg>>,
     packed_owners:[Option<(crate::ir::PackedPlace,Reg)>;2],
     packed_loans:HashMap<crate::ast::ExprId,Reg>,
     packed_loan_scopes:Vec<Vec<(crate::ast::ExprId,Reg)>>,
     owner_expressions: usize,
+    scalar_sum_seen:bool,
     ops: Vec<Op>,
     loops: Vec<LoopEdges>,
     reflect_new_table: Option<Reg>,
@@ -514,6 +516,9 @@ struct LoopEdges {
 }
 
 fn task_list_type(ty:&Type)->bool{matches!(ty,Type::List(inner) if **inner==Type::Task)}
+fn scalar_sum_owner_type(ty:&Type)->bool{
+    matches!(ty,Type::InlineSum(layout) if !layout.has_owned_payload()&&!layout.has_nested()&&!layout.owns_rc())
+}
 fn is_scoped_owner(ty: &Type) -> bool {
     matches!(ty, Type::Rc(_) | Type::Arc(_) | Type::Weak(_) | Type::RcOption(_) | Type::TaskCompletionOwner) || crate::ir::WideTaskKind::from_outcome(ty).is_some()
 }
@@ -568,6 +573,7 @@ pub(crate) fn compile_global_inits(
         using_scopes:vec![Vec::new()],
         packed_owners:[None,None],packed_loans:HashMap::new(),packed_loan_scopes:vec![Vec::new()],
         owner_expressions: 0,
+        scalar_sum_seen:false,
         ops: Vec::new(),
         loops: Vec::new(),
         reflect_new_table: None,
@@ -715,7 +721,8 @@ impl Lower<'_> {
             for j in (0..self.packed_loan_scopes[i].len()).rev(){self.owner_op(crate::ir::packed_wbc::Op::End.id(),self.packed_loan_scopes[i][j].1,span)?;}
             for j in (0..self.using_scopes[i].len()).rev(){self.owner_op(BUILTIN_USING_RELEASE,self.using_scopes[i][j],span)?;}
             for j in (0..self.owners[i].len()).rev(){
-                self.owner_op(BUILTIN_OWNER_RELEASE, self.owners[i][j], span)?;
+                let (reg,scalar)=self.owners[i][j];
+                self.owner_op(if scalar{crate::hybrid::bytecode::BUILTIN_SCALAR_SUM_RELEASE}else{BUILTIN_OWNER_RELEASE},reg,span)?;
             }
         }
         Some(())
@@ -726,7 +733,7 @@ impl Lower<'_> {
             let dst = self.reg(Kind::SIGNED64)?;
             self.emit(Op::Builtin {
                 dst,
-                builtin: BUILTIN_OWNER_END_TEMPS,
+                builtin: if self.scalar_sum_seen{crate::hybrid::bytecode::BUILTIN_SCALAR_SUM_END_TEMPS}else{BUILTIN_OWNER_END_TEMPS},
                 args: Box::new([]),
                 span,
             })?;
@@ -841,9 +848,11 @@ impl Lower<'_> {
                 }
                 Statement::Bind { name, init } => {
                     let reg = self.expr(init)?;
-                    if is_scoped_owner(self.project.types.get(init.id as usize)?)||(self.wbc_annotations&&task_list_type(self.project.types.get(init.id as usize)?)) {
-                        self.owner_op(BUILTIN_OWNER_BIND, reg, stmt.span)?;
-                        self.owners.last_mut()?.push(reg);
+                    let ty=self.project.types.get(init.id as usize)?;
+                    let scalar=self.wbc_annotations&&scalar_sum_owner_type(ty);
+                    if scalar||is_scoped_owner(ty)||(self.wbc_annotations&&task_list_type(ty)) {
+                        self.owner_op(if scalar{crate::hybrid::bytecode::BUILTIN_SCALAR_SUM_BIND}else{BUILTIN_OWNER_BIND},reg,stmt.span)?;
+                        self.owners.last_mut()?.push((reg,scalar));
                     }
                     self.pin(reg);
                     self.scope_pinned.last_mut()?.push(reg);
@@ -1112,11 +1121,11 @@ impl Lower<'_> {
                         } else {
                             self.coerce_kind(src, dst_kind)?
                         };
-                        if (is_scoped_owner(&store.ty)||(self.wbc_annotations&&task_list_type(&store.ty))) && self.owners.iter().any(|s| s.contains(&dst)) {
+                        if let Some((_,scalar))=self.owners.iter().flatten().find(|(reg,_)|*reg==dst).copied().filter(|(_,scalar)|{if *scalar{self.wbc_annotations&&scalar_sum_owner_type(&store.ty)}else{is_scoped_owner(&store.ty)||(self.wbc_annotations&&task_list_type(&store.ty))}}) {
                             // Evaluate and adopt first, including when the RHS
                             // borrows the slot being overwritten.
-                            self.owner_op(BUILTIN_OWNER_BIND, src, span)?;
-                            self.owner_op(BUILTIN_OWNER_RELEASE, dst, span)?;
+                            self.owner_op(if scalar{crate::hybrid::bytecode::BUILTIN_SCALAR_SUM_BIND}else{BUILTIN_OWNER_BIND},src,span)?;
+                            self.owner_op(if scalar{crate::hybrid::bytecode::BUILTIN_SCALAR_SUM_RELEASE}else{BUILTIN_OWNER_RELEASE},dst,span)?;
                         }
                         self.emit(Op::Copy(dst, src))?;
                     }
@@ -2969,8 +2978,10 @@ impl Lower<'_> {
             }
         }
         let ty = if self.collection_erasure{project.wbc_collection_erasure_sites.get(&expr.id).or_else(||project.types.get(id))?}else{project.types.get(id)?};
-        if (is_scoped_owner(ty)||(self.wbc_annotations&&task_list_type(ty))) && !matches!(expr.kind, ExprKind::Ident(_)) {
+        let scalar=self.wbc_annotations&&scalar_sum_owner_type(ty);
+        if (scalar||is_scoped_owner(ty)||(self.wbc_annotations&&task_list_type(ty))) && !matches!(expr.kind, ExprKind::Ident(_)) {
             self.owner_expressions += 1;
+            self.scalar_sum_seen|=scalar;
         }
         let resolution = project.resolutions.get(id)?;
         let kind = if matches!(ty, Type::Any)

@@ -369,6 +369,7 @@ pub struct LoadedSymbols {
     packed_wbc_enabled:bool,
     task_list_enabled:bool,
     task_completion_enabled:bool,
+    scalar_sum_owners_enabled:bool,
     scoped_callable_boundaries:HashMap<usize,Vec<(usize,crate::ir::scoped_callable::ScopedCallableSig)>>,
     owned_callable_results:HashMap<usize,crate::ir::scoped_callable::ScopedCallableSig>,
     wide_pod_boundaries:HashMap<usize,(Vec<(usize,TypeHandle,[u8;32])>,Option<(TypeHandle,[u8;32])>)>,
@@ -499,6 +500,7 @@ impl LoadedSymbols {
             packed_wbc_enabled:false,
             task_list_enabled:false,
             task_completion_enabled:false,
+            scalar_sum_owners_enabled:false,
             scoped_callable_boundaries,
             owned_callable_results,
             wide_pod_boundaries,
@@ -637,6 +639,9 @@ struct OwnerFrame {
     packed:Option<Rc<std::cell::RefCell<packed_wbc::Frame>>>,
 }
 
+fn scoped_scalar_sum(value:&HostValue)->bool{
+    matches!(value,HostValue::InlineSum(sum) if !sum.layout().has_owned_payload()&&!sum.layout().has_nested()&&!sum.layout().owns_rc())
+}
 fn scoped_owner(value: &HostValue) -> bool {
     matches!(
         value,
@@ -677,6 +682,7 @@ pub struct HostHandleTable {
     mocks: HashMap<String, HostValue>,
     owner_frames: Vec<OwnerFrame>,
     owner_depth: usize,
+    scalar_sum_owners:bool,
 }
 
 impl HostHandleTable {
@@ -695,7 +701,7 @@ impl HostHandleTable {
     }
 
     fn insert_with_pin(&mut self, value: HostValue, ty: TypeHandle, pinned: bool) -> u64 {
-        let track = !pinned && self.owner_depth > 0 && scoped_owner(&value);
+        let track = !pinned && self.owner_depth > 0 && (scoped_owner(&value)||(self.scalar_sum_owners&&scoped_scalar_sum(&value)));
         let handle = self.insert_slot(value, ty, pinned);
         if track {
             self.active_owners().temps.insert(handle);
@@ -740,11 +746,11 @@ impl HostHandleTable {
         self.owner_frames.last_mut().unwrap()
     }
 
-    fn bind_owner(&mut self, handle: u64) -> Result<u64, VmError> {
+    fn bind_owner(&mut self, handle: u64, scalar:bool) -> Result<u64, VmError> {
         if self.owner_depth == 0 {
             return Err(VmError::Native("missing WBC owner frame".into()));
         }
-        let value = self.resolve(handle).filter(|v| scoped_owner(v))
+        let value = self.resolve(handle).filter(|v| if scalar{self.scalar_sum_owners&&scoped_scalar_sum(v)}else{scoped_owner(v)})
             .ok_or_else(|| VmError::Native("invalid WBC owner handle".into()))?;
         let local = if self.owner_frames.last().is_some_and(|f| {
             f.depth == self.owner_depth && f.temps.contains(&handle)
@@ -2231,6 +2237,7 @@ impl LoadedLib {
         symbols.packed_wbc_enabled=lib.validate_packed_wbc().map_err(VmModuleError::Load)?;
         symbols.task_list_enabled=lib.validate_task_lists().map_err(VmModuleError::Load)?;
         symbols.task_completion_enabled=lib.validate_task_completions().map_err(VmModuleError::Load)?;
+        symbols.scalar_sum_owners_enabled=lib.validate_scalar_sum_owners().map_err(VmModuleError::Load)?;
         symbols.virtual_plan=virtual_plan;
         // Reject malformed bytecode before any install/activation. Previously
         // verification only ran on the first call, so a bad candidate could
@@ -3117,6 +3124,7 @@ impl<'a> HybridHost<'a> {
         globals: Option<Arc<Mutex<GlobalStorage>>>,
         random: GameRandom,
     ) -> Self {
+        handles.scalar_sum_owners=symbols.is_some_and(|s|s.scalar_sum_owners_enabled);
         Self {
             handles,
             random,
@@ -3859,6 +3867,10 @@ impl VmHost for HybridHost<'_> {
     fn reject_using_value(&self,value:BcValue)->Result<(),VmError>{self.reject_using_escape(value)}
     fn finish_using_owner_frame(&mut self,result:Result<BcValue,VmError>)->Result<BcValue,VmError>{let result=if matches!(&result,Ok(value) if self.is_task_list(*value)){Err(VmError::Native("E_TASK_LIST_ESCAPE: local Task list cannot return".into()))}else if matches!(&result,Ok(value) if packed_wbc::is_private(*value)){Err(VmError::Native("E_PACKED_ESCAPE: packed carrier cannot return".into()))}else{result};self.finish_packed_frame();self.finish_using_owners(result)}
     fn validate_builtin_resource_args(&mut self,builtin:u32,args:&[BcValue])->Result<(),VmError>{
+        if (super::bytecode::BUILTIN_SCALAR_SUM_BIND..=super::bytecode::BUILTIN_SCALAR_SUM_END_TEMPS).contains(&builtin)
+            && !self.symbols.is_some_and(|s|s.scalar_sum_owners_enabled){
+            return Err(VmError::Native("E_WBC_SCALAR_SUM_OWNER: missing exact pinned ownership marker".into()));
+        }
         if task_list::is_builtin(builtin)||matches!(builtin,BUILTIN_OWNER_BIND|BUILTIN_OWNER_RELEASE)&&args.first().is_some_and(|v|self.is_task_list(*v)){
             return self.reject_callable_escape_args(args.get(1..).unwrap_or(&[]));
         }
@@ -4543,15 +4555,17 @@ impl VmHost for HybridHost<'_> {
             let bits = outcome.payload(expected).ok_or_else(|| VmError::Native("wide TaskOutcome payload not Ready or wrong kind".into()))?;
             return Ok(if expected == WideTaskKind::Float64 { BcValue::F64(f64::from_bits(bits)) } else { BcValue::I64(bits as i64) });
         }
-        if matches!(builtin, BUILTIN_OWNER_BIND | BUILTIN_OWNER_RELEASE) {
+        if matches!(builtin, BUILTIN_OWNER_BIND | BUILTIN_OWNER_RELEASE | super::bytecode::BUILTIN_SCALAR_SUM_BIND | super::bytecode::BUILTIN_SCALAR_SUM_RELEASE) {
+            let scalar=matches!(builtin,super::bytecode::BUILTIN_SCALAR_SUM_BIND|super::bytecode::BUILTIN_SCALAR_SUM_RELEASE);
+            if scalar&&!self.symbols.is_some_and(|s|s.scalar_sum_owners_enabled){return Err(VmError::Native("E_WBC_SCALAR_SUM_OWNER: invalid authority".into()));}
             let [BcValue::Ref(handle)] = args else {
                 return Err(VmError::Native("WBC ownership requires one reference".into()));
             };
-            if builtin == BUILTIN_OWNER_BIND {
-                return self.handles.bind_owner(*handle).map(BcValue::Ref);
+            if matches!(builtin,BUILTIN_OWNER_BIND|super::bytecode::BUILTIN_SCALAR_SUM_BIND) {
+                return self.handles.bind_owner(*handle,scalar).map(BcValue::Ref);
             }
             let depth = self.handles.owner_depth;
-            if !self.handles.resolve(*handle).is_some_and(scoped_owner)
+            if !self.handles.resolve(*handle).is_some_and(|v|if scalar{scoped_scalar_sum(v)}else{scoped_owner(v)})
                 || !self.handles.owner_frames.last_mut().is_some_and(|f| {
                     f.depth == depth && f.locals.remove(handle)
                 })

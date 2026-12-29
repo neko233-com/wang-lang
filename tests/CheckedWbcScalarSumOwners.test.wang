@@ -1,0 +1,41 @@
+pub fn MakeScalar(value:int32, present:bool)->Option<int32>{
+    if(present){return Option.Some(value);}
+    return Option.None();
+}
+fn CopyScalar(value:Option<int32>)->Option<int32>{
+    const copy=value;
+    AssertEq(Rc.New(3).Get(),3);
+    return copy;
+}
+class ScalarHolder{private value:Option<int32>;fn Read()->int32{return Option.UnwrapOr(self.value,-1);}}
+pub fn CopyAndContainer()->int32{
+    var current:Option<int32> = Option.Some(5);
+    const snapshot=current;
+    current=MakeScalar(9,true);
+    AssertEq(Option.UnwrapOr(snapshot,-1),5);
+    {
+        const nested=current;
+        current=Option.None();
+        AssertEq(Option.UnwrapOr(nested,-1),9);
+        Assert(Option.IsNone(current));
+    }
+    const holder=new ScalarHolder{value:snapshot};
+    const copied=CopyScalar(snapshot);
+    AssertEq(Option.UnwrapOr(copied,-1),5);
+    AssertEq(holder.Read(),5);
+    return Option.UnwrapOr(snapshot,-1);
+}
+pub fn RepeatedScalars(count:int32)->int64{
+    var total:int64=0;
+    for i in 0..count{
+        const o:Option<int32> = MakeScalar(i,true);
+        const r:Result<int32,int32> = Result.Ok(i);
+        total+=(Option.UnwrapOr(o,-1) as int64)+(Result.UnwrapOr(r,-1) as int64);
+        Assert(Option.IsNone(MakeScalar(i,false)));
+    }
+    return total;
+}
+@Test
+fn ExactCopiedValuesAndContainerStorage(){AssertEq(CopyAndContainer(),5);}
+@Test
+fn BoundedScalarSumLoop(){AssertEq(RepeatedScalars(128),16256);}
