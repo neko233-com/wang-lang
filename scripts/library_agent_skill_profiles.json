@@ -23,7 +23,8 @@
       "CreateSession",
       "ReadSession",
       "RevokeSession",
-      "RotateSession"
+      "RotateSession",
+      "ConsumeFixedWindowQuota"
     ],
     "workflow": [
       "Use one RedisClient owner per socket. TryPipeline prevalidates its allowlisted single-response commands and returns ordered replies including server errors.",
@@ -33,13 +34,15 @@
       "Use PublishBytesBounded on a separate idle ordinary socket; raw binary payload and canonical nonnegative subscriber count, known server error redacted, uncertainty closes. Subscriber count is not acknowledgment; never replay automatically.",
       "Use ConnectLocalSubscribedMany for an owned snapshot of 1–64 exact channels and checked admission ACKs. BeginUnsubscribeChannels validates a unique active subset; Receive yields messages before each ACK, unsubscribed_channel for partial ACK and unsubscribed for final complete close. Observe State/ActiveCount/IsSubscribed; never mutate owned fields or replay.",
       "TryJobOperation is the fixed bounded queue transport used by wang-jobs/redis; prefer that typed wrapper. Exactly seven namespace keys and six operations; no arbitrary script. Unknown after dispatch closes and is never replayed. Use integration/RunJobScriptAcl.sh only with its disposable Redis.",
-      "Opaque sessions require caller CSPRNG 32-byte lower-hex tokens; SHA256 decoded digest only on Redis keys. Bounded create/read/revoke/rotate; verify read Ok+Found+Code=found before applying external auth policy. Rotation invalidates old first, preserves remaining TTL, uncertain closes, never replay. Use integration/RunSessionStoreAcl.sh only disposable local ACL Redis."
+      "Opaque sessions require caller CSPRNG 32-byte lower-hex tokens; SHA256 decoded digest only on Redis keys. Bounded create/read/revoke/rotate; verify read Ok+Found+Code=found before applying external auth policy. Rotation invalidates old first, preserves remaining TTL, uncertain closes, never replay. Use integration/RunSessionStoreAcl.sh only disposable local ACL Redis.",
+      "ConsumeFixedWindowQuota uses Redis7+ server TIME and exact absolute window expiry, bounded integer cost, fixed scoped digest key. Check Ok and Allowed, use denied RetryAfterMs, fail closed on policy mismatch/unknown, never replay or touch reserved keys. Run integration/RunFixedWindowQuotaAcl.sh only disposable local Redis."
     ],
     "boundaries": [
       "No automatic replay, TLS or cluster/failover guarantee. Pipeline transport uncertainty is not exactly-once delivery.",
       "Plaintext AUTH only explicit trusted localhost; no TLS/remote auth. MULTI/EXEC has no execution-error rollback or exactly-once guarantee; before EXEC failure sends no transactional writes, after attempt uncertainty must be reconciled.",
       "Subscription is non-durable, no replay or automatic reconnect; slow reader, malformed/oversized/partial frame and token cancellation fail closed. 1–64 exact channels with partial unsubscribe, no pattern/RESP3/TLS or same-owner re-subscribe.",
-      "Session storage is not authentication/cookie/CSRF policy, no token entropy generation, remote TLS or cluster/failover guarantee. Never expose raw bearer or payload secrets."
+      "Session storage is not authentication/cookie/CSRF policy, no token entropy generation, remote TLS or cluster/failover guarantee. Never expose raw bearer or payload secrets.",
+      "Fixed window permits boundary bursts, not smooth token bucket or cross-primary quota. Redis eviction/failover/clock/durability are deployment constraints."
     ]
   },
   "wang-mysql": {
