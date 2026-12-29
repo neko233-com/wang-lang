@@ -143,6 +143,19 @@
 - [ ] OpenIDEA 插件收录与原生 Wasm：完成签名 `.oiplugin`、插件 Release、`l0ng-ai/openidea-plugins` 注册表 PR 与真实 OpenIDEA 宿主安装验证；OpenIDEA 插件 WebAssembly 由 Wang 直接编译（需 `wasm32-wasip2`/WIT component-model 后端与 SDK 绑定，当前 `[blocked]`，见 `docs/openidea-marketplace.md`）。
 - [ ] AOT profiler/OTel/分析端点按需要补证；不作为语言语义阻塞项。
 
+#### 2.4.1 编译速度专项（P1 独立测量，不改变 21 P0 分母）
+
+[实际基准与后续编译路径](docs/compile-speed.md)。
+
+借鉴 Go 1.28 early export/type-check 后尽早发布接口、构建动作与产物分离指纹及并行关键路径；及 Rust 2026 Fast Builds/check→build 复用、red-green 依赖查询图。Wang 已使用 Cranelift；先减少重复前端/IR/代码生成与链接工作，不为速度牺牲检查/诊断、所有权、路径与权限验证。参考 [Go 1.28](https://go.dev/doc/go1.28)、[rustc incremental](https://rustc-dev-guide.rust-lang.org/queries/incremental-compilation.html)、[Rust Fast Builds](https://goals.rust-lang.org/2026/roadmap-fast-builds.html)。
+
+- [x] 基线实测工具：同一精确 Wang 1.0.10 f8c5daa1，5 模块、241 函数、strict 正例 12 warm、真实叶子实现修改、公开签名拒绝/修复、删除/恢复；同路径 6 个唯一状态冷检查与 session JSON 字节相同。历史 Windows test-plan 当前源码 strict 4 个 E_BORROW_WRITE，独立冷/热错误一致，不放宽检查、不当作成功基准。首轮 Mac warm 中位数 2.29–2.83 ms（短样本）；不宣称大型工程或跨平台收益。
+- [ ] 同进程精确成功检查结果复用：每次正常发现/加载/策略/锁校验后，只有不可变 checked graph 身份与所有权模式相同才复用成功投影；失败、模式/内容/签名/策略/锁变化必须精确拒绝、重新分析或合法验证命中。基线与候选同输入 cold/warm/leaf/API 变化结果逐字节对照，报告 ownership/check/body 计数与耗时。
+- [ ] 接口与实现指纹分离：按安全依赖边发布 checked public export；叶子仅实现变更时复用已证明不变的下游接口查询，真实变更依赖传播；泛型、宏、导入闭包、全局/布局、所有权推断与生成代码指纹按实际语义触发失效。不得将不重跑错误检查或失效代码冒充增量。
+- [ ] check→build/test/Agent 批次复用，严格复用已检查内容+权限+编译器/选项+模块策略；不重做可安全复用的 parse/check/lowering；保持独立 action key 与产物 hash 及 recompute 校验、可删除共享本机缓存、版本无效即冷构建。
+- [ ] 分阶段计时/可回归基准：同一冻结候选及前版在 Mac、Windows x64、Linux x64 各实测小/中型固定语料，冷构建/热重复/叶子实现修改/公开签名变化、失败与恢复；输出 parse/check/ownership/lowering/codegen/object/link 分项、语义/IR/产物缓存 hit/miss 与可观察失效、读量和执行结果。当前 AOT 已有前端聚合、codegen/object/link 局部 timing；真正分解和可移植增量 native 缓存仍需实现。报告原始分布/中位/P95，区分 OS 文件缓存及进程 startup；只使用有界样例，不虚报规模加速或 20%。
+- [ ] 基于真实热点推进模块并行及关键路径、增量原生编译/链接，确定性产物与错误拒绝对照；接口/产物安全稳定后再考虑持久化跨进程查询，避免重复缓存序列化成本或无限增长。
+
 ### 2.5 验收门禁
 
 - [x] `f3247b22` 只读 [21 P0 最终矩阵](docs/final-candidate-matrix.md)：所有领域与实际 tracked 测试入口对应，当前 7 项优先复审、14 项仍有实施缺口；main-only 夹具与 @Test suite 分列，禁止空测试冒充签收；`python3 scripts/final-candidate-plan.py --check-markdown` 可验证，给定精确 commit/CLI SHA 且干净源码才判 frozen preflight。Windows 已有单次 `verify-main.ps1 -Stable`，Linux Kiri 离线工具链/资源上限与结构化收据仍需预检，不把规划脚本当作执行结果。
@@ -163,6 +176,7 @@
 - **D08 大型游戏工程**（百 GB/TB 目标、资源分片、分区增量发布）：规模性能轨道；沿用 KB/MB 与虚拟偏移验证边界。
 - **WBC native slab / 热点 native 化 / 额外 JIT**：性能可选轨道；不进入语言正确性或下载型热更包。
 - **46 个外部官方库**（目录标记 19 implemented / 27 partial，以 `libraries/libraries.json` 为准；见[后端生态生产计划](docs/backend-ecosystem-plan.md)）与 F04 之外的服务生态：独立仓库逐库验收；不把库清单当语言核心完成度。
+- **新增独立生态轨道（P1，未签收）**：wang-kcp（可靠 UDP 游戏传输）、wang-spark / wang-hdfs / wang-s3 / wang-flink / wang-doris（数据处理、存储与分析连接），分别按真实协议、资源限额、取消/重试/安全和独立服务互操作验证；不将名称/仓库创建、mock 或本机语法检查当作生产完成，不改变语言 21 P0 分母。高价值功能优先源代码+有界真实夹具，长期吞吐/分布式故障与平台验收另列。
 - **proxysss-wang**：`b3bdd663` / `3061ccd4` 固定 loopback 双侧 H2C / TLS1.3 ALPN H2 网关，Linux x64 静态 Kiri/Go 实跑；单 TCP 每侧、多流、96 KiB 方向队列、256 KiB 双向、trailers、取消后同连接存活；拒绝非法转发字段及错误证书/名称/ALPN，无重放。限定 4 双向会话；未签收公网、持续饱和、优雅 drain 或 H3。
 - **BlackEngine / BlackEngine-Editor / wang-gui / OpenSpine / 应用模板**：独立项目；语言发布不等待引擎功能；不再维护独立 BlackEngine-Hub。GUI 已有 Mac 独立 Dev/Release 构建、失败重建保留、原生截图与安全退出；`wang-gui e969db2` 在 NEKO233 实测 Windows NTFS owner DACL、私有 Job、原生 headless inspector action、独立失败候选/进程清理。Windows 当前兼容编译器完整 Dev/Release 构建及真正窗口输入仍另验，不能代替语言平台全量门禁。
 - **Wasm 实验后端、物理设备商店签名、真实 OTel collector、网站/编辑器插件/ci 格式治理**：按产品需要单列。

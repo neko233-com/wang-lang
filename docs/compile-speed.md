@@ -1,0 +1,74 @@
+# Compile speed: measured incremental checks and native build stages
+
+This is a separate P1 performance workstream, not a change to the 21 P0
+correctness-domain denominator. Prefer exact reuse over guessing that an
+unchanged public name means an unchanged checked interface. Diagnostics,
+ownership, permission/profile/lock admission, stable type/layout identity
+and invalidation take priority over a faster incorrect answer.
+
+## Current baseline (Mac arm64, Wang 1.0.10)
+
+Run the bounded, POSIX-only supervisor on two exact read-only compiler binaries:
+
+```sh
+python3 scripts/verify-check-session-speed.py \
+  --baseline /absolute/path/to/baseline-wang --baseline-sha256 EXACT_BASELINE_SHA \
+  --candidate /absolute/path/to/candidate-wang --candidate-sha256 EXACT_CANDIDATE_SHA
+```
+
+Omit the candidate pair for a baseline-only audit. No user project or package
+is edited, fetched, executed or built by this check supervisor. It creates a
+small deterministic five-module source-only fixture (241 functions, four
+leaf modules with ordinary local class ownership and one entry) in an owned
+temporary directory; exact fixture SHA-256
+`e18444203b4600917beeeb6a7d141bb77c934fee9ee1d654d8d2f3829f37ab0b`.
+It waits for each bounded JSON frame, records wall time before write through
+complete LF response, checks current source changes, and compares six unique
+states with ordinary cold `wang check --ownership --json`. The deliberate
+signature failure and missing-source failure retain their diagnostics. The A/B
+compares every response byte on the same paths before asserting any speedup.
+The historical test-plan source is copied separately with strict mode: four
+E_BORROW_WRITE errors remain real, cold/session responses 2/2 identical; no
+ownership suppression or artificial positive benchmark.
+
+Exact baseline from public private-field stage `008cb9d9`, compiler SHA-256
+`f8c5daa1757346a36f697b7c3f73bfe9a8284be9930397fc53f743970bb11e94`.
+Two short Mac baseline runs measured 12 warm frames each, medians 2.832 and
+2.294 ms, cold one-shot 34.381 and 29.678 ms. First run real leaf-body edit
+16.044 ms, signature rejection 14.974 ms, signature repair 13.331 ms,
+restored files 17.496 ms. Warm traces: five syntax hits, one exact semantic hit
+and zero fresh semantic checks; leaf edit four syntax hits and one miss,
+no semantic hit and one fresh check. Six distinct ordinary cold responses
+matched session bytes on each run. These small samples include OS noise and
+exclude process startup for warm requests; they are not native build times,
+large-project estimates, sustained performance or final platform acceptance.
+
+## Actual architecture and next measurements
+
+- `SourceWatchSession` and `ParseCache` already reuse exact process-local
+  source bytes/checked graph identity and a limited closed checked-body replay;
+  each attempt rediscovers and authorizes imports, lock/profile/config inputs.
+- Current Win64 ordinary native cache separately keys checked inputs,
+  source/toolchain/options and exact object artifacts. Other host-native
+  compilation and persistent module-query reuse are independent gaps.
+- Existing `WANG_AOT_TIMING=1` reports frontend aggregate, AOT creation,
+  codegen/cache miss, object writing and linker stages. This does not yet
+  attribute all frontend parsing, semantic check, ownership and lowering.
+- First narrow measured optimization: avoid re-running a successful immutable
+  checked graph's ownership projection when the exact admitted graph identity
+  and ownership mode are unchanged. Any new source/graph or failed request
+  must not get a stale result. This is a check-session speed scope, not build.
+- Next: interface-versus-implementation fingerprints and fine dependency
+  edges, reuse only proven unchanged queries downstream of implementation-only
+  changes; codegen still consumes the new implementation. Then safely reuse
+  check results into build/test, independent artifact keys and reproducible
+  native outputs. Measure loader/parse/check/ownership/lowering/codegen/link
+  separately, cache hit/miss, real leaf change and exported signature
+  invalidation; compare exact outputs/errors. Establish cold, warm and
+  incremental P50/P95 on each actual desktop target before broader claims.
+
+Relevant designs: [Go 1.28 early export/build parallelism](https://go.dev/doc/go1.28),
+[Rust red-green query reuse](https://rustc-dev-guide.rust-lang.org/queries/incremental-compilation.html),
+[Rust 2026 fast builds roadmap](https://goals.rust-lang.org/2026/roadmap-fast-builds.html).
+Wang already uses Cranelift; the point is less redundant work and sound
+invalidation, not another codegen backend or an assumed percentage.
