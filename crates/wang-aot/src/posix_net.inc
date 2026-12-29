@@ -14,19 +14,6 @@
  * build the boxed Result cell before that definition is reached. */
 int64_t wang_result_new(int64_t tag, slot_t payload);
 
-enum PxSocketKind { PX_ANY, PX_LISTENER, PX_STREAM, PX_UDP, PX_PENDING, PX_FAILED };
-typedef struct PxSocket {
-    struct PxSocket *next;
-    int64_t id;
-    int fd;
-    enum PxSocketKind kind;
-    int64_t deadline_ms;
-    int write_shutdown;
-} PxSocket;
-static pthread_mutex_t pn_guard = PTHREAD_MUTEX_INITIALIZER;
-static PxSocket *pn_list;
-static int64_t pn_next;
-
 static int64_t pn_fail(const char *format, ...) {
     char msg[512];
     va_list args;
@@ -41,41 +28,7 @@ static int64_t pn_fail(const char *format, ...) {
     return 0;
 }
 
-static int64_t pn_register_deadline(int fd, enum PxSocketKind kind, int trap, int64_t deadline_ms) {
-    PxSocket *s = malloc(sizeof(*s));
-    if (!s) { close(fd); return trap ? pn_fail("net: cannot allocate handle") : -2; }
-    pthread_mutex_lock(&pn_guard);
-    int64_t id = ++pn_next;
-    *s = (PxSocket){pn_list, id, fd, kind, deadline_ms, 0};
-    pn_list = s;
-    pthread_mutex_unlock(&pn_guard);
-    return id;
-}
-static int64_t pn_register_checked(int fd, enum PxSocketKind kind, int trap) {
-    return pn_register_deadline(fd, kind, trap, 0);
-}
-static int64_t pn_register(int fd, enum PxSocketKind kind) {
-    return pn_register_checked(fd, kind, 1);
-}
-
-static int pn_borrow(int64_t id, enum PxSocketKind expected, enum PxSocketKind *actual, int trap) {
-    pthread_mutex_lock(&pn_guard);
-    PxSocket *s = pn_list;
-    while (s && s->id != id) s = s->next;
-    enum PxSocketKind kind = s ? s->kind : PX_ANY;
-    int fd = s && (!expected || kind == expected) ? fcntl(s->fd, F_DUPFD_CLOEXEC, 0) : -1;
-    int error = errno;
-    pthread_mutex_unlock(&pn_guard);
-    if (!kind) { if (trap) pn_fail("unknown network handle %lld", (long long)id); }
-    else if (expected && expected != kind) {
-        if (trap)
-            pn_fail("handle %lld is not a %s", (long long)id, expected == PX_STREAM ? "TCP stream" :
-                    expected == PX_LISTENER ? "TCP listener" : "UDP socket");
-    }
-    else if (fd < 0) { if (trap) pn_fail("network handle %lld: %s", (long long)id, strerror(error)); }
-    if (actual) *actual = kind;
-    return fd;
-}
+#include "posix_net_registry.inc"
 
 /* Duplicated descriptors share the owned socket's file status flags; only
  * an explicit mode change on that handle may turn would-block into -1. */
@@ -90,20 +43,6 @@ static int pn_set_mode(int fd, int enabled) {
 }
 static int pn_would_block(int error) {
     return error == EAGAIN || error == EWOULDBLOCK;
-}
-
-static slot_t pn_close(int64_t id) {
-    pthread_mutex_lock(&pn_guard);
-    PxSocket **link = &pn_list;
-    while (*link && (*link)->id != id) link = &(*link)->next;
-    PxSocket *s = *link;
-    if (s) *link = s->next;
-    pthread_mutex_unlock(&pn_guard);
-    if (!s) return pn_fail("unknown network handle %lld", (long long)id);
-    if (s->kind == PX_STREAM) shutdown(s->fd, SHUT_RDWR);
-    close(s->fd);
-    free(s);
-    return 0;
 }
 
 /* Only host:decimal-port and [IPv6]:decimal-port. No service-name
@@ -225,8 +164,7 @@ static slot_t pn_try_open_finish(slot_t id) {
     /* The bounded zero-wait operation keeps the registry mutex; closing
      * or descriptor reuse cannot race the pending-to-connected transition. */
     pthread_mutex_lock(&pn_guard);
-    PxSocket *s = pn_list;
-    while (s && s->id != id) s = s->next;
+    PxSocket *s = pn_find_locked(id);
     slot_t result = -2;
     if (!s) goto finish;
     if (s->kind == PX_STREAM) { result = 1; goto finish; }
@@ -395,25 +333,38 @@ slot_t wang_posix_recv_into(int64_t op, slot_t id, slot_t bytes, slot_t offset, 
             length < 0 || length > 1000 || (uint64_t)bytes > buf->len ||
             (uint64_t)offset * 16 > buf->len - (uint64_t)bytes) return -2;
         struct pollfd fds[256];
-        unsigned short indices[256];
+        PxSocket *pins[256];
+        unsigned short unique_slots[512] = {0};
+        unsigned short record_slots[256] = {0};
+        unsigned char results[256];
         unsigned used = 0;
         int ready_count = 0;
         char *base = buf->data + bytes;
+        pthread_mutex_lock(&pn_guard);
         for (int i = 0; i < offset; ++i) {
             char *record = base + i*16;
             int64_t handle = (int64_t)rpc_load(record, 8);
             unsigned interests = (unsigned)rpc_load(record+8, 4);
             rpc_store(record+12, 0, 4);
             if (!handle || !interests) continue;
-            enum PxSocketKind kind = PX_ANY;
-            int fd = (interests & ~3U) ? -1 : pn_borrow(handle, PX_ANY, &kind, 0);
-            if (fd < 0 || (kind != PX_LISTENER && kind != PX_STREAM && !(kind == PX_PENDING && interests == 2))) {
-                if (fd >= 0) close(fd);
+            unsigned bucket = (uint64_t)handle & 511U;
+            while (unique_slots[bucket] && pins[unique_slots[bucket] - 1]->id != handle) bucket = (bucket + 1) & 511U;
+            unsigned entry = unique_slots[bucket];
+            PxSocket *pin = entry ? pins[entry - 1] : pn_pin_poll_locked(handle, interests);
+            if (!pn_poll_valid(pin, interests)) {
                 rpc_store(record+12, 16, 4); ++ready_count; continue;
             }
-            fds[used] = (struct pollfd){fd, (short)((interests & 1 ? POLLIN : 0) | (interests & 2 ? POLLOUT : 0)), 0};
-            indices[used++] = (unsigned short)i;
+            short events = (short)((interests & 1 ? POLLIN : 0) | (interests & 2 ? POLLOUT : 0));
+            if (entry) {
+                fds[entry - 1].events |= events;
+            } else {
+                fds[used] = (struct pollfd){pin->fd, events, 0};
+                pins[used] = pin;
+                entry = unique_slots[bucket] = (unsigned short)(++used);
+            }
+            record_slots[i] = (unsigned short)entry;
         }
+        pthread_mutex_unlock(&pn_guard);
         if (!used) return ready_count;
         int wait = ready_count ? 0 : (int)length;
         int64_t start = pn_monotonic_ms();
@@ -429,14 +380,26 @@ slot_t wang_posix_recv_into(int64_t op, slot_t id, slot_t bytes, slot_t offset, 
                 remaining = now - start >= wait ? 0 : wait - (int)(now - start);
             } while (1);
         }
+        pthread_mutex_lock(&pn_guard);
         for (unsigned i = 0; i < used; ++i) {
-            close(fds[i].fd);
-            if (status <= 0) continue;
+            int removed = pn_unpin_poll_locked(pins[i]);
             short event = fds[i].revents;
-            unsigned ready = (event & POLLIN ? 1 : 0) | (event & POLLOUT ? 2 : 0) |
-                (event & POLLHUP ? 4 : 0) | (event & POLLERR ? 8 : 0) | (event & POLLNVAL ? 16 : 0);
-            rpc_store(base+indices[i]*16+12, ready, 4);
-            if (ready) ++ready_count;
+            results[i] = (unsigned char)(removed ? 16U : ((event & POLLIN ? 1 : 0) | (event & POLLOUT ? 2 : 0) |
+                (event & POLLHUP ? 4 : 0) | (event & POLLERR ? 8 : 0) | (event & POLLNVAL ? 16 : 0)));
+        }
+        pthread_mutex_unlock(&pn_guard);
+        if (status >= 0) {
+            /* OS poll may coalesce duplicate descriptors (macOS does). Fan
+             * out the unique readiness, filtering each record's interests. */
+            for (int i = 0; i < offset; ++i) {
+                unsigned entry = record_slots[i];
+                if (!entry) continue;
+                char *record = base + i*16;
+                unsigned interests = (unsigned)rpc_load(record+8, 4);
+                unsigned ready = results[entry - 1] & (interests | 28U);
+                rpc_store(record+12, ready, 4);
+                if (ready) ++ready_count;
+            }
         }
         return status < 0 ? -2 : ready_count;
     }
@@ -528,8 +491,7 @@ slot_t wang_posix_net(int64_t op, slot_t a, slot_t b, slot_t c) {
         case T_SYS_NET_TRY_OPEN_FINISH: return pn_try_open_finish(a);
         case T_SYS_NET_TRY_SHUTDOWN_WRITE: {
             pthread_mutex_lock(&pn_guard);
-            PxSocket *s = pn_list;
-            while (s && s->id != a) s = s->next;
+            PxSocket *s = pn_find_locked(a);
             slot_t result = -2;
             if (s && s->kind == PX_STREAM && (s->write_shutdown || shutdown(s->fd, SHUT_WR) == 0)) {
                 s->write_shutdown = 1;

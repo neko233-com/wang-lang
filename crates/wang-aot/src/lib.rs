@@ -10092,6 +10092,7 @@ fn hosted_runtime_types() -> String {
         .replace("#include \"posix_fs.inc\"", include_str!("posix_fs.inc"))
         .replace("#include \"posix_exec.inc\"", include_str!("posix_exec.inc"))
         .replace("#include \"posix_net.inc\"", include_str!("posix_net.inc"))
+        .replace("#include \"posix_net_registry.inc\"", include_str!("posix_net_registry.inc"))
         .replace("#include \"posix_server.inc\"", include_str!("posix_server.inc"))
         .replace("#include \"json_parse.inc\"", include_str!("json_parse.inc"))
         .replace("#include \"bytes_runtime.inc\"", include_str!("bytes_runtime.inc"))

@@ -184,7 +184,78 @@ fn PollRejectsBoundsAndReportsInvalidRecords() {
     AssertEq(Net.TcpPoll(table, 0, 1, 1001), -2);
     AssertEq(Net.TcpPoll(table, 48, 0, 0), 0);
 }
+@Test
+fn PollFullBatchDuplicateRecords() {
+    const listener = Net.TcpListen("127.0.0.1:0");
+    Assert(listener > 0);
+    const address = Net.LocalAddr(listener);
+    const records = Bytes.New(4096);
+    var row = 0;
+    while (row < 256) {
+        var id = listener;
+        var field = 0;
+        while (field < 8) {
+            records[row * 16 + field] = (id % 256) as int32;
+            id /= 256;
+            field += 1;
+        }
+        records[row * 16 + 8] = 1;
+        row += 1;
+    }
+    AssertEq(Net.TcpPoll(records, 0, 256, 0), 0);
+    const client = Net.TryTcpOpen(address, 2000);
+    Assert(client > 0);
+    AssertEq(Net.TcpPoll(records, 0, 256, 1000), 256);
+    row = 0;
+    while (row < 256) {
+        AssertEq(records[row * 16 + 12], 1);
+        row += 1;
+    }
+    const peer = Net.TcpAccept(listener);
+    const mixed = Bytes.New(48);
+    row = 0;
+    while (row < 3) {
+        var id = peer;
+        var field = 0;
+        while (field < 8) {
+            mixed[row * 16 + field] = (id % 256) as int32;
+            id /= 256;
+            field += 1;
+        }
+        mixed[row * 16 + 8] = row + 1;
+        row += 1;
+    }
+    AssertEq(Net.TcpPoll(mixed, 0, 3, 1000), 2);
+    AssertEq(mixed[12], 0);
+    AssertEq(mixed[28], 2);
+    AssertEq(mixed[44], 2);
+    const byte = Bytes.New(1);
+    byte[0] = 77;
+    AssertEq(Net.TryTcpSendWindow(client, byte, 0, 1), 1);
+    // Read and write interests still fan out separately for the same socket.
+    var readyCount = 0;
+    var tries = 0;
+    while (readyCount != 3 && tries < 200) {
+        readyCount = Net.TcpPoll(mixed, 0, 3, 20);
+        tries += 1;
+        if (readyCount != 3) { Time.SleepMs(1); }
+    }
+    AssertEq(readyCount, 3);
+    AssertEq(mixed[12], 1);
+    AssertEq(mixed[28], 2);
+    AssertEq(mixed[44], 3);
+    Net.Close(peer);
+    Net.Close(client);
+    Net.Close(listener);
+    AssertEq(Net.TcpPoll(records, 0, 256, 0), 256);
+    row = 0;
+    while (row < 256) {
+        AssertEq(records[row * 16 + 12], 16);
+        row += 1;
+    }
+}
 fn main() {
+    PollFullBatchDuplicateRecords();
     PollAcceptReadWriteAndEof();
     PollRejectsBoundsAndReportsInvalidRecords();
 }

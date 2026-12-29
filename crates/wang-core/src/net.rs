@@ -26,12 +26,15 @@ pub enum NetHandle {
     Ws(Box<WebSocket<MaybeTlsStream<TcpStream>>>),
 }
 
-#[derive(Default)]
 pub struct NetRegistry {
     next: i64,
     handles: HashMap<i64, NetHandle>,
     nonblocking: std::collections::HashSet<i64>,
     write_shutdown: std::collections::HashSet<i64>,
+}
+
+impl Default for NetRegistry {
+    fn default() -> Self { Self::new() }
 }
 
 impl NetRegistry {
@@ -217,7 +220,11 @@ impl NetRegistry {
         #[cfg(windows)]
         let blank = PollFd { fd: usize::MAX, events: 0, revents: 0 };
         let mut fds = [blank; 256];
-        let mut indices = [0usize; 256];
+        // The OS may coalesce duplicate descriptors; merge each logical ID
+        // into one poll entry, then fan out to each record's interests.
+        let mut unique_slots = [0usize; 512];
+        let mut ids = [0i64; 256];
+        let mut record_slots = [0usize; 256];
         let mut used = 0usize;
         let mut ready_count = 0i32;
         for (i, record) in window.chunks_exact_mut(16).enumerate() {
@@ -241,10 +248,21 @@ impl NetRegistry {
                 _ => None,
             };
             if let Some(fd) = raw.filter(|_| interests & !3 == 0) {
-                fds[used] = PollFd { fd, events: (if interests & 1 != 0 { POLLIN } else { 0 })
-                    | (if interests & 2 != 0 { POLLOUT } else { 0 }), revents: 0 };
-                indices[used] = i;
-                used += 1;
+                let mut bucket = handle as usize & 511;
+                while unique_slots[bucket] != 0 && ids[unique_slots[bucket] - 1] != handle {
+                    bucket = (bucket + 1) & 511;
+                }
+                let events = (if interests & 1 != 0 { POLLIN } else { 0 })
+                    | (if interests & 2 != 0 { POLLOUT } else { 0 });
+                if unique_slots[bucket] == 0 {
+                    fds[used] = PollFd { fd, events, revents: 0 };
+                    ids[used] = handle;
+                    used += 1;
+                    unique_slots[bucket] = used;
+                } else {
+                    fds[unique_slots[bucket] - 1].events |= events;
+                }
+                record_slots[i] = unique_slots[bucket];
             } else {
                 record[12] = 16;
                 ready_count += 1;
@@ -270,14 +288,18 @@ impl NetRegistry {
         let status = unsafe { windows_sys::Win32::Networking::WinSock::WSAPoll(fds.as_mut_ptr(), used as u32, wait) };
         if status < 0 { return -2; }
         if status == 0 { return ready_count; }
-        for (fd, i) in fds[..used].iter().zip(&indices[..used]) {
-            let event = fd.revents;
+        for (i, record) in window.chunks_exact_mut(16).enumerate() {
+            let index = record_slots[i];
+            if index == 0 { continue; }
+            let event = fds[index - 1].revents;
+            let interests = u32::from_le_bytes(record[8..12].try_into().unwrap());
             let ready = (if event & POLLIN != 0 { 1u32 } else { 0 })
                 | (if event & POLLOUT != 0 { 2 } else { 0 })
                 | (if event & POLLHUP != 0 { 4 } else { 0 })
                 | (if event & POLLERR != 0 { 8 } else { 0 })
                 | (if event & POLLNVAL != 0 { 16 } else { 0 });
-            window[i*16+12..i*16+16].copy_from_slice(&ready.to_le_bytes());
+            let ready = ready & (interests | 28);
+            record[12..16].copy_from_slice(&ready.to_le_bytes());
             if ready != 0 { ready_count += 1; }
         }
         ready_count
