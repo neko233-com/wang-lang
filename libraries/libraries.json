@@ -364,9 +364,9 @@
       "tag": null,
       "status": "partial",
       "aot": "partial",
-      "tests": 11,
-      "description": "Recoverable bounded local mysql_native_password prepared DML/transaction and typed SELECT integer/UTF8/null rows, explicit unknown/no replay; actual MariaDB11 VM/native, no Oracle modern auth/TLS/general binary types",
-      "published_main": "32f04bbc8846d7372892b7aed88f3f5254b2d3fe",
+      "tests": 13,
+      "description": "Bounded local native-password MySQL prepared DML/transaction, typed SELECT exact integer/UTF8/DECIMAL/raw BLOB/NULL; actual MariaDB11 VM/native, no Oracle modern auth/TLS/general types",
+      "published_main": "fcc01ba823f7bb498413afe1b55e785828f21a7a",
       "local_only": false
     },
     {
