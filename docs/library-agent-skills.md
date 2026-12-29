@@ -75,3 +75,5 @@ At the database TLS stage: eight separately verified scoped child skill/AGENTS p
 Six new official partial packages (`wang-kcp`, `wang-s3`, `wang-hdfs`, `wang-spark`, `wang-doris`, `wang-flink`) retain authored, useful manual skills and AGENTS. The explicit `manual_review` check verifies exact public source/skill commit ancestry, manifest and API references, unchanged tracked source/test/manifest and skill/AGENTS scope, no dirty scope and no overwriting. This is document/source audit, not new runtime or service proof.
 
 The subsequent S3 optional `wang-s3/https` child adds a ninth scoped skill/AGENTS pair, actual native Linux x64 TLS1.3 synthetic signed peer nine modes. Exact cold public four-row graph strict/provenance passed (5024e297); root and child are not additional repository rows.
+
+Current 14 scoped child skill/AGENTS pairs: prior nine plus Doris/https, HDFS/https, Spark/https, Spark/standalone and Flink/https. Exact current manual root source reviews unchanged count6; child skill source/receipt, scoped actual and cold evidence are separate in machine receipts. No runtime/production claim from skills.

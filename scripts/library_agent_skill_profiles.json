@@ -1596,7 +1596,7 @@
     }
   },
   "wang-hdfs": {
-    "description": "Bounded read-only WebHDFS metadata and allowlisted NameNode/DataNode raw window; synthetic loopback, no real HDFS/Kerberos/TLS/write",
+    "description": "Read-only WebHDFS metadata and allowlisted NameNode/DataNode windows, optional verified native TLS1.3 synthetic peer; no real HDFS/Kerberos/write",
     "api": [
       "DecodeFileStatus",
       "DecodeListStatus",
@@ -1611,12 +1611,12 @@
       "Only the scoped current receipt; no production/platform implication."
     ],
     "manual_review": {
-      "source_revision": "faa651f1dcecfb3412c69b78e634f8ebc6570c42",
-      "skill_revision": "faa651f1dcecfb3412c69b78e634f8ebc6570c42"
+      "source_revision": "762d7ec1b97c84bd36ab85c16375e62e88956b02",
+      "skill_revision": "762d7ec1b97c84bd36ab85c16375e62e88956b02"
     }
   },
   "wang-spark": {
-    "description": "Exact bounded typed Spark monitoring REST apps/attempts/jobs/stages; synthetic loopback, no real cluster/TLS/Connect/compute/submission",
+    "description": "Typed bounded Spark monitoring, optional verified native HTTPS synthetic peer, separate explicit standalone diagnostic submission/status; no real cluster/compute/Connect",
     "api": [
       "DecodeApplications",
       "DecodeJobs",
@@ -1637,12 +1637,12 @@
       "Only the scoped current receipt; no production/platform implication."
     ],
     "manual_review": {
-      "source_revision": "b0ef7421bc5ddd2345e0e5cfa9c81b8868845b5f",
-      "skill_revision": "b0ef7421bc5ddd2345e0e5cfa9c81b8868845b5f"
+      "source_revision": "eaddbcdb4a90e406b642c3ab1d7cbd89bc1a5857",
+      "skill_revision": "eaddbcdb4a90e406b642c3ab1d7cbd89bc1a5857"
     }
   },
   "wang-doris": {
-    "description": "Doris bounded direct-BE Stream Load request and exact raw receipt, no replay; synthetic loopback only, no TLS/auth/live Doris/SQL",
+    "description": "Bounded direct-BE Stream Load exact raw receipt, optional verified native TLS1.3 synthetic peer; no real Doris/FE redirect/streaming/SQL",
     "api": [
       "PrepareStreamLoad",
       "DecodeStreamLoadResponse",
@@ -1655,12 +1655,12 @@
       "Only the scoped current receipt; no production/platform implication."
     ],
     "manual_review": {
-      "source_revision": "bb0cd0dc8b8a5efb1eb9fe6727a45a086de55858",
-      "skill_revision": "b2129066f99f021a779a7b802576fc2a28a88634"
+      "source_revision": "6d315c7569e5ec9349e26e58db328db7e86d6edd",
+      "skill_revision": "6d315c7569e5ec9349e26e58db328db7e86d6edd"
     }
   },
   "wang-flink": {
-    "description": "Flink read-only monitoring and explicit SQL Gateway v2 session/page lifecycle, no poll/replay; synthetic loopback only, no real cluster/TLS/SQL execution",
+    "description": "Read-only Flink monitoring, explicit SQL Gateway v2 lifecycle, bounded exact scalar changelog schema, optional verified native HTTPS synthetic; no real cluster/SQL execution",
     "api": [
       "ValidJobId",
       "ValidHandle",
@@ -1672,7 +1672,19 @@
       "DecodePage",
       "FetchPageLocal",
       "OperationLocal",
-      "CloseSessionLocal"
+      "CloseSessionLocal",
+      "DecodeRows",
+      "PlanJobs",
+      "PlanJob",
+      "PlanOpenSession",
+      "PlanSubmitStatement",
+      "PlanPage",
+      "PlanOperation",
+      "PlanCloseSession",
+      "DecodeRestResponse",
+      "DecodeJobDetail",
+      "DecodeHandleReceipt",
+      "DecodeStatusReceipt"
     ],
     "workflow": [
       "Use the exact reviewed repository-local manual skill for verified operations, tests and pin boundaries."
@@ -1681,8 +1693,8 @@
       "Only the scoped current receipt; no production/platform implication."
     ],
     "manual_review": {
-      "source_revision": "9adf5367cc6933919b6557de775e883314975691",
-      "skill_revision": "9adf5367cc6933919b6557de775e883314975691"
+      "source_revision": "6756500f59b76df3aa8deb219072e679fd021da6",
+      "skill_revision": "6756500f59b76df3aa8deb219072e679fd021da6"
     }
   }
 }

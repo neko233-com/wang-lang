@@ -1301,8 +1301,9 @@
           "skill_commit": "85b407550cf79dc74e37c99f8f498698cced2af9",
           "skill_path": "https/.agents/skills/wang-s3-https/SKILL.md",
           "agent_path": "https/AGENTS.md",
-          "reproducibility": "exact public root+child and HTTP root+https four-row v3 lock, strict offline consumer/source provenance, receipt5024e297; actual TLS gate previously local reviewed source",
-          "verification": "Actual Linux x64 native TLS1.3 synthetic peer9/9, exact SigV4 signed object and 1TiB logical range4 real bytes, wrong CA/name, mismatch predispatch, 302 no replay, wrong/duplicate ETag, truncation. No real S3/cloud."
+          "reproducibility": "exact public four-row v3 lock, strict12/391/58, installed child API identical direct source; native actual prior staged source; docs5024e297",
+          "verification": "Actual Linux x64 native TLS1.3 synthetic peer9/9, exact SigV4 signed object and 1TiB logical range4 real bytes, wrong CA/name, mismatch predispatch, 302 no replay, wrong/duplicate ETag, truncation. No real S3/cloud.",
+          "cold_lock_sha256": "423acefdf33a5812a2cfdecdda259f58316a343d0042a0b5d57d21110265e5f3"
         }
       ]
     },
@@ -1311,65 +1312,124 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "faa651f1dcecfb3412c69b78e634f8ebc6570c42",
+      "verified_remote_head": "f21d77731330d6e95708331aabae9edd25d24c2f",
       "status": "published",
-      "source_revision": "faa651f1dcecfb3412c69b78e634f8ebc6570c42",
-      "skill_commit": "faa651f1dcecfb3412c69b78e634f8ebc6570c42",
+      "source_revision": "762d7ec1b97c84bd36ab85c16375e62e88956b02",
+      "skill_commit": "762d7ec1b97c84bd36ab85c16375e62e88956b02",
       "skill_path": ".agents/skills/wang-hdfs/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": false,
       "review_class": "reviewed-manual",
-      "source_test_inventory": 4,
-      "verification_scope": "Bounded read-only WebHDFS metadata and allowlisted NameNode/DataNode raw window; synthetic loopback, no real HDFS/Kerberos/TLS/write"
+      "source_test_inventory": 5,
+      "verification_scope": "Read-only WebHDFS metadata and allowlisted NameNode/DataNode windows, optional verified native TLS1.3 synthetic peer; no real HDFS/Kerberos/write",
+      "subpackage_skills": [
+        {
+          "package": "wang-hdfs-https",
+          "subdir": "https",
+          "source_revision": "762d7ec1b97c84bd36ab85c16375e62e88956b02",
+          "skill_commit": "762d7ec1b97c84bd36ab85c16375e62e88956b02",
+          "skill_path": "https/.agents/skills/wang-hdfs-https/SKILL.md",
+          "agent_path": "https/AGENTS.md",
+          "verification": "Actual native synthetic verified TLS15/15, root strict VM/native5/5 and selected11/11 each, cold four-row strict12/394/59 and installed API direct identical. No actual HDFS/auth/write.",
+          "cold_lock_sha256": "6a3cc08eea67295744a4bdc04c3bfb80572e81df4e1a9f2ac4f9c22e254afd04"
+        }
+      ]
     },
     {
       "repository": "neko233-com/wang-spark",
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "b0ef7421bc5ddd2345e0e5cfa9c81b8868845b5f",
+      "verified_remote_head": "eaddbcdb4a90e406b642c3ab1d7cbd89bc1a5857",
       "status": "published",
-      "source_revision": "b0ef7421bc5ddd2345e0e5cfa9c81b8868845b5f",
-      "skill_commit": "b0ef7421bc5ddd2345e0e5cfa9c81b8868845b5f",
+      "source_revision": "eaddbcdb4a90e406b642c3ab1d7cbd89bc1a5857",
+      "skill_commit": "eaddbcdb4a90e406b642c3ab1d7cbd89bc1a5857",
       "skill_path": ".agents/skills/wang-spark/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": false,
       "review_class": "reviewed-manual",
-      "source_test_inventory": 4,
-      "verification_scope": "Exact bounded typed Spark monitoring REST apps/attempts/jobs/stages; synthetic loopback, no real cluster/TLS/Connect/compute/submission"
+      "source_test_inventory": 5,
+      "verification_scope": "Typed bounded Spark monitoring, optional verified native HTTPS synthetic peer, separate explicit standalone diagnostic submission/status; no real cluster/compute/Connect",
+      "subpackage_skills": [
+        {
+          "package": "wang-spark-https",
+          "subdir": "https",
+          "source_revision": "cc9e632541cde520031082d133cd394dce78a983",
+          "skill_commit": "cc9e632541cde520031082d133cd394dce78a983",
+          "skill_path": "https/.agents/skills/wang-spark-https/SKILL.md",
+          "agent_path": "https/AGENTS.md",
+          "verification": "Actual native TLS synthetic typed monitoring19/19, root5/5 and local20/20 each, external raw fetch private rejects, cold four-row strict12/418/64 and child API direct identical. Cold docs a665b72 public ancestor. No real cluster.",
+          "cold_lock_sha256": "f285ff13b6076c1fc2b8045728b2838080c42ac51523b7f1a3ab909255016a64"
+        },
+        {
+          "package": "wang-spark-standalone",
+          "subdir": "standalone",
+          "source_revision": "eaddbcdb4a90e406b642c3ab1d7cbd89bc1a5857",
+          "skill_commit": "eaddbcdb4a90e406b642c3ab1d7cbd89bc1a5857",
+          "skill_path": "standalone/.agents/skills/wang-spark-standalone/SKILL.md",
+          "agent_path": "standalone/AGENTS.md",
+          "verification": "Independent synthetic loopback explicit standalone submission/status, bounded pure4/4 and peer13/13 each VM/native, matching approval fingerprint, strict8/282/47. No actual cluster/job/TLS control. Exact cold child graph separate pending.",
+          "cold_lock_sha256": null
+        }
+      ]
     },
     {
       "repository": "neko233-com/wang-doris",
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "b2129066f99f021a779a7b802576fc2a28a88634",
+      "verified_remote_head": "1d66928ede618c3c2ee1885667f0ed55a77a8022",
       "status": "published",
-      "source_revision": "bb0cd0dc8b8a5efb1eb9fe6727a45a086de55858",
-      "skill_commit": "b2129066f99f021a779a7b802576fc2a28a88634",
+      "source_revision": "6d315c7569e5ec9349e26e58db328db7e86d6edd",
+      "skill_commit": "6d315c7569e5ec9349e26e58db328db7e86d6edd",
       "skill_path": ".agents/skills/wang-doris/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
       "review_class": "reviewed-manual",
       "source_test_inventory": 3,
-      "verification_scope": "Doris bounded direct-BE Stream Load request and exact raw receipt, no replay; synthetic loopback only, no TLS/auth/live Doris/SQL"
+      "verification_scope": "Bounded direct-BE Stream Load exact raw receipt, optional verified native TLS1.3 synthetic peer; no real Doris/FE redirect/streaming/SQL",
+      "subpackage_skills": [
+        {
+          "package": "wang-doris-https",
+          "subdir": "https",
+          "source_revision": "6d315c7569e5ec9349e26e58db328db7e86d6edd",
+          "skill_commit": "1d66928ede618c3c2ee1885667f0ed55a77a8022",
+          "skill_path": "https/.agents/skills/wang-doris-https/SKILL.md",
+          "agent_path": "https/AGENTS.md",
+          "verification": "Actual native synthetic TLS1.3 direct BE14/14, trust/auth/unknown/no replay, cold four-row strict12/369/54 offline unchanged. No real Doris.",
+          "cold_lock_sha256": "5f5df6512d1eab67d4eb8b1c827b11c055abdc1204b3dae091a7abd0c2f1cfa7"
+        }
+      ]
     },
     {
       "repository": "neko233-com/wang-flink",
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "9adf5367cc6933919b6557de775e883314975691",
+      "verified_remote_head": "ffed6adddfba247c9c85f4b993c2a212198b7c3c",
       "status": "published",
-      "source_revision": "9adf5367cc6933919b6557de775e883314975691",
-      "skill_commit": "9adf5367cc6933919b6557de775e883314975691",
+      "source_revision": "6756500f59b76df3aa8deb219072e679fd021da6",
+      "skill_commit": "6756500f59b76df3aa8deb219072e679fd021da6",
       "skill_path": ".agents/skills/wang-flink/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": false,
       "review_class": "reviewed-manual",
-      "source_test_inventory": 3,
-      "verification_scope": "Flink read-only monitoring and explicit SQL Gateway v2 session/page lifecycle, no poll/replay; synthetic loopback only, no real cluster/TLS/SQL execution"
+      "source_test_inventory": 8,
+      "verification_scope": "Read-only Flink monitoring, explicit SQL Gateway v2 lifecycle, bounded exact scalar changelog schema, optional verified native HTTPS synthetic; no real cluster/SQL execution",
+      "subpackage_skills": [
+        {
+          "package": "wang-flink-https",
+          "subdir": "https",
+          "source_revision": "6756500f59b76df3aa8deb219072e679fd021da6",
+          "skill_commit": "ffed6adddfba247c9c85f4b993c2a212198b7c3c",
+          "skill_path": "https/.agents/skills/wang-flink-https/SKILL.md",
+          "agent_path": "https/AGENTS.md",
+          "verification": "Actual native TLS1.3 synthetic monitor/SQL Gateway v2 lifecycle19/19, external raw dispatch private rejections, cold strict13/427/69 + both private checks unchanged lock. No real SQL execution/cluster.",
+          "cold_lock_sha256": "88acfe1944c0cac158c9ed36475f092b5ec2616515efd53fd181339378a5d36f"
+        }
+      ],
+      "cold_installed_rows": "source9dba1b8+HTTP1043854 root-only v3 lock10a0a831d50bb12555bd40b962cd0cb49841e94d481fcf02606c541170ed60d8, offline nested list and VM/native3/3, docs95700db"
     }
   ],
-  "updated_at_utc": "2026-12-29T07:30:46Z"
+  "updated_at_utc": "2026-12-29T07:52:21Z"
 }

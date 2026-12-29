@@ -901,48 +901,48 @@
       "path": "libraries/wang-hdfs",
       "remote": "https://github.com/neko233-com/wang-hdfs.git",
       "tag": null,
-      "published_main": "faa651f1dcecfb3412c69b78e634f8ebc6570c42",
+      "published_main": "762d7ec1b97c84bd36ab85c16375e62e88956b02",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 4,
-      "description": "Bounded read-only WebHDFS metadata and allowlisted NameNode/DataNode raw window; synthetic loopback, no real HDFS/Kerberos/TLS/write"
+      "tests": 5,
+      "description": "Read-only WebHDFS metadata and allowlisted NameNode/DataNode windows, optional verified native TLS1.3 synthetic peer; no real HDFS/Kerberos/write"
     },
     {
       "name": "wang-spark",
       "path": "libraries/wang-spark",
       "remote": "https://github.com/neko233-com/wang-spark.git",
       "tag": null,
-      "published_main": "b0ef7421bc5ddd2345e0e5cfa9c81b8868845b5f",
+      "published_main": "eaddbcdb4a90e406b642c3ab1d7cbd89bc1a5857",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 4,
-      "description": "Exact bounded typed Spark monitoring REST apps/attempts/jobs/stages; synthetic loopback, no real cluster/TLS/Connect/compute/submission"
+      "tests": 5,
+      "description": "Typed bounded Spark monitoring, optional verified native HTTPS synthetic peer, separate explicit standalone diagnostic submission/status; no real cluster/compute/Connect"
     },
     {
       "name": "wang-doris",
       "path": "libraries/wang-doris",
       "remote": "https://github.com/neko233-com/wang-doris.git",
       "tag": null,
-      "published_main": "bb0cd0dc8b8a5efb1eb9fe6727a45a086de55858",
+      "published_main": "6d315c7569e5ec9349e26e58db328db7e86d6edd",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
       "tests": 3,
-      "description": "Doris bounded direct-BE Stream Load request and exact raw receipt, no replay; synthetic loopback only, no TLS/auth/live Doris/SQL"
+      "description": "Bounded direct-BE Stream Load exact raw receipt, optional verified native TLS1.3 synthetic peer; no real Doris/FE redirect/streaming/SQL"
     },
     {
       "name": "wang-flink",
       "path": "libraries/wang-flink",
       "remote": "https://github.com/neko233-com/wang-flink.git",
       "tag": null,
-      "published_main": "9adf5367cc6933919b6557de775e883314975691",
+      "published_main": "6756500f59b76df3aa8deb219072e679fd021da6",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 3,
-      "description": "Flink read-only monitoring and explicit SQL Gateway v2 session/page lifecycle, no poll/replay; synthetic loopback only, no real cluster/TLS/SQL execution"
+      "tests": 8,
+      "description": "Read-only Flink monitoring, explicit SQL Gateway v2 lifecycle, bounded exact scalar changelog schema, optional verified native HTTPS synthetic; no real cluster/SQL execution"
     }
   ]
 }
