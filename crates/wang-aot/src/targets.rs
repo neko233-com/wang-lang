@@ -156,8 +156,8 @@ pub(crate) fn is_clang_family(cc: &str) -> bool {
     cfg!(target_os = "macos") && (base == "cc" || base == "clang")
 }
 
-/// Transitional policy: only an exact opt-in selects the new static ELF
-/// route. Unset retains historical hosted targets until Apple stock ships.
+/// Transitional policy: explicit stock selects in-tree PE/ELF/Mach-O.
+/// Unset still retains historical hosted selection until the default gate.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CwangMode { Stock, Hosted, Transitional }
 pub fn cwang_mode() -> Result<CwangMode,String> {
@@ -172,6 +172,11 @@ pub fn is_stock_linux(target:&Triple)->bool {
     target.architecture==Architecture::X86_64 && target.operating_system==OperatingSystem::Linux
         && target.environment==Environment::Musl && target.binary_format==target_lexicon::BinaryFormat::Elf
 }
+pub fn is_stock_apple(target:&Triple)->bool {
+    target.architecture==Architecture::Aarch64(target_lexicon::Aarch64Architecture::Aarch64)
+        && matches!(target.operating_system,OperatingSystem::Darwin(_)|OperatingSystem::MacOSX(_))
+        && target.binary_format==target_lexicon::BinaryFormat::Macho
+}
 pub(crate) fn selected_target(raw:Option<&str>, mode:CwangMode)->Result<Triple,String>{
     match raw {
         Some(raw)=>parse_target(raw),
@@ -185,9 +190,10 @@ pub fn admit_native(raw:Option<&str>, plugins:bool)->Result<CwangMode,String>{
     if mode==CwangMode::Stock {
         let target=selected_target(raw,mode)?;
         if plugins {return Err("CWANG=0 stock native plugin host is not admitted; use CWANG=1 for external native adapters".into());}
-        if !is_win64_msvc(&target) && !is_stock_linux(&target) {
+        if !is_win64_msvc(&target) && !is_stock_linux(&target) && !is_stock_apple(&target) {
             return Err(format!("CWANG=0 stock native target {target} is not implemented; CWANG=1 explicitly selects hosted tooling"));
         }
+        if is_stock_apple(&target) {if let Some(e)=crate::linker::APPLE_STOCK_VALIDATION_ERROR {return Err(format!("CWANG=0 stock Apple runtime release asset invalid: {e}"));}}
     }
     Ok(mode)
 }
@@ -201,6 +207,7 @@ pub(crate) fn hosted_win_override()->bool{
 pub enum TargetTooling {
     InTreePe,
     InTreeElfExperimental,
+    InTreeMachoExperimental,
     StockUnsupported,
     HostToolchain,
     ConfiguredCrossCompiler(String),
@@ -213,6 +220,7 @@ pub fn target_tooling(raw: &str) -> Result<TargetTooling, String> {
     if cwang_mode()?==CwangMode::Stock {
         return Ok(if is_win64_msvc(&target){TargetTooling::InTreePe}
             else if is_stock_linux(&target) && crate::linker::LINUX_STOCK_VALIDATION_ERROR.is_none(){TargetTooling::InTreeElfExperimental}
+            else if is_stock_apple(&target) && crate::linker::APPLE_STOCK_VALIDATION_ERROR.is_none(){TargetTooling::InTreeMachoExperimental}
             else {TargetTooling::StockUnsupported});
     }
     // The in-tree PE linker is host-independent: whenever the target is Win64

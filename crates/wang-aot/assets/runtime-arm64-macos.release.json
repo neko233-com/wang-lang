@@ -1,0 +1,13 @@
+{
+  "asset_sha256": "37ff281585e9a382f86ddda10a45fb548451cf52104c0a3182ce6081fdecf23d",
+  "notices_sha256": "43330e2385dfeb2b0eb9056889ffee7346dedfa6a990b813ee94857452b11b32",
+  "source_manifest_sha256": "6bd9e262acebd63b400c29a9f13726425bc74bf4024e31f3d9a000b6b5dcf327",
+  "toolchain": "Apple clang version 21.0.0 (clang-2100.5.3.3)",
+  "minimum_macos": "12.0 (deployment target only; physical earlier versions unverified)",
+  "slots_bytes_each": 65536,
+  "system_imports": [
+    "/usr/lib/libSystem.B.dylib"
+  ],
+  "sdk_stubs_redistributed": false,
+  "scope": "Apple arm64 PIE bounded stock template; no user toolchain dependency; release-time only"
+}

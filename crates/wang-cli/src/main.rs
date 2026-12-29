@@ -3268,6 +3268,7 @@ fn cmd_targets(json: bool) -> Result<(), String> {
         let (selection, setting) = match target_tooling(target.triple)? {
             TargetTooling::InTreePe => ("in-tree-pe", None),
             TargetTooling::InTreeElfExperimental => ("in-tree-elf-experimental", None),
+            TargetTooling::InTreeMachoExperimental => ("in-tree-macho-experimental", None),
             TargetTooling::StockUnsupported => ("stock-unsupported", None),
             TargetTooling::HostToolchain => ("host-toolchain", None),
             TargetTooling::ConfiguredCrossCompiler(name) => ("configured-cross-compiler", Some(name)),

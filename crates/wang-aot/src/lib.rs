@@ -48,6 +48,7 @@ mod any_integer;
 pub mod wbc_backend;
 mod linker;
 mod elf_stock;
+mod macho_stock;
 mod runtime_cache;
 mod tls_link;
 mod h2_link;
@@ -10442,10 +10443,11 @@ fn build_bin_impl_symbols(
     let mode=targets::admit_native(target,plugins).map_err(AotError::unsupported)?;
     let triple=targets::selected_target(target,mode).map_err(AotError::config)?;
     let stock_linux=mode==targets::CwangMode::Stock && targets::is_stock_linux(&triple);
+    let stock_apple=mode==targets::CwangMode::Stock && targets::is_stock_apple(&triple);
     let stock_ffi=mode==targets::CwangMode::Stock;
     if stock_ffi && cache.is_some() {return Err(AotError::unsupported("CWANG=0 incremental native cache is not mode-keyed; use a cold build"));}
     let selected=triple.to_string();
-    let target=if stock_linux {Some(selected.as_str())} else {target};
+    let target=if stock_linux||stock_apple {Some(selected.as_str())} else {target};
     let cross = triple != host;
     if cross && plugins {
         return Err(AotError::config(
@@ -10476,7 +10478,7 @@ fn build_bin_impl_symbols(
         return Err(AotError::unsupported(typed_root::EXECUTOR));
     }
     let typed_frame = compiler.frame_runtime();
-    if !self_link_win64 && !stock_linux && !stock_ffi { create_output()?; }
+    if !self_link_win64 && !stock_linux && !stock_apple && !stock_ffi { create_output()?; }
     let retained_by = std::mem::take(&mut compiler.retained_by);
     let excluded_modules = compiler.pruned_modules.iter().map(|(&k, v)| (k, v.clone())).collect();
     let requested_pruning = compiler.pruned_names.iter().cloned()
@@ -10546,8 +10548,8 @@ fn build_bin_impl_symbols(
     } else {
         None
     };
-    let stock_image=if stock_linux {
-        let image=elf_stock::prepare(&object).map_err(AotError::unsupported)?;
+    let stock_image=if stock_linux||stock_apple {
+        let image=if stock_linux {elf_stock::prepare(&object)} else {macho_stock::prepare(&object)}.map_err(AotError::unsupported)?;
         create_output()?;
         Some(image)
     } else {None};
@@ -10571,7 +10573,7 @@ fn build_bin_impl_symbols(
     let pe_runtime = if let Some(prepared) = prepared {
         linker::write_prepared_pe(prepared, &exe_path)?
     } else if let Some(image)=stock_image {
-        write_stock_elf(&exe_path,&image)?;
+        write_stock_image(&exe_path,&image)?;
         None
     } else {
         link_hosted(
@@ -10702,8 +10704,9 @@ fn build_selected_tests_impl(
     let mode=targets::admit_native(None,false).map_err(AotError::unsupported)?;
     let triple=targets::selected_target(None,mode).map_err(AotError::config)?;
     let stock_linux=mode==targets::CwangMode::Stock && targets::is_stock_linux(&triple);
+    let stock_apple=mode==targets::CwangMode::Stock && targets::is_stock_apple(&triple);
     let target=triple.to_string();
-    let mut compiler = AotCompiler::new(build, false, stock_linux.then_some(target.as_str()), entries, false)
+    let mut compiler = AotCompiler::new(build, false, (stock_linux||stock_apple).then_some(target.as_str()), entries, false)
         .map_err(AotError::unsupported)?;
     compiler.stock_no_external_ffi=mode==targets::CwangMode::Stock;
     let self_link_win64 = compiler.self_link_win64;
@@ -10721,7 +10724,7 @@ fn build_selected_tests_impl(
     let prepared = self_link_win64.then(|| {
         linker::prepare_ordinary_pe(&object, &obj_path, WindowsSubsystem::Console)
     }).transpose()?;
-    let stock_image=if stock_linux {Some(elf_stock::prepare(&object).map_err(AotError::unsupported)?)} else {None};
+    let stock_image=if stock_linux||stock_apple {Some(if stock_linux {elf_stock::prepare(&object)} else {macho_stock::prepare(&object)}.map_err(AotError::unsupported)?)} else {None};
     fs::create_dir_all(out_dir)
         .map_err(|e| AotError::config(format!("cannot create {}: {}", out_dir.display(), e)))?;
     if !whm.is_empty() {
@@ -10743,7 +10746,7 @@ fn build_selected_tests_impl(
     if let Some(prepared) = prepared {
         linker::write_prepared_pe(prepared, &exe_path)?;
     } else if let Some(image)=stock_image {
-        write_stock_elf(&exe_path,&image)?;
+        write_stock_image(&exe_path,&image)?;
     } else {
         link_hosted(
             &obj_path, &exe_path, out_dir, false, &triple, false, false, runtime,
@@ -10753,11 +10756,11 @@ fn build_selected_tests_impl(
     Ok(exe_path)
 }
 
-fn write_stock_elf(path:&Path,image:&[u8])->Result<(),AotError>{
-    fs::write(path,image).map_err(|e|AotError::config(format!("cannot write stock ELF {}: {e}",path.display())))?;
+fn write_stock_image(path:&Path,image:&[u8])->Result<(),AotError>{
+    fs::write(path,image).map_err(|e|AotError::config(format!("cannot write stock native image {}: {e}",path.display())))?;
     #[cfg(unix)] {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path,fs::Permissions::from_mode(0o755)).map_err(|e|AotError::config(format!("cannot mark stock ELF executable: {e}")))?;
+        fs::set_permissions(path,fs::Permissions::from_mode(0o755)).map_err(|e|AotError::config(format!("cannot mark stock native image executable: {e}")))?;
     }
     Ok(())
 }

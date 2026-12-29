@@ -12,6 +12,8 @@ mod asset_manifest;
 mod windows_pair;
 #[path = "build_support/linux_stock_asset.rs"]
 mod linux_stock_asset;
+#[path = "build_support/apple_stock_asset.rs"]
+mod apple_stock_asset;
 #[path = "build_support/win64_deadline_production_assets.rs"]
 mod win64_deadline_production_assets;
 
@@ -68,6 +70,8 @@ fn main() {
         "pub const LINUX_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",
         linux_stock_error.as_deref()
     ));
+    let apple_stock_error = apple_stock_asset::validate(&package).err();
+    generated.push_str(&format!("pub const APPLE_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",apple_stock_error.as_deref()));
     fs::write(out.join("wang_aot_assets.rs"), generated)
         .expect("cannot write AOT asset manifest");
 
