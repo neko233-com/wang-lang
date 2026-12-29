@@ -88,7 +88,7 @@ fn half_width_narrowing_and_private_carrier_escapes_are_not_new_conversions() {
         ("async fn f(x:Result<int64,uint64>) {}", "E_RESULT_CONTEXT"),
         ("fn f(x:Result<bool,int64>)->Result<bool,uint64> { return Result.Ok(Result.Try(x)); }", "E_RESULT_PROPAGATION_ERROR_TYPE"),
         ("fn f(x:Result<int64,uint64>)->Result<int32,uint64> { return Result.Ok(Result.Try(x)); }", "E_RESULT_PROPAGATION_SUCCESS_TYPE"),
-        ("fn f(x:Result<bytes,float64>) {}", "E_RESULT_PAYLOAD"),
+        ("fn f(x:Result<List<int32>,float64>) {}", "E_RESULT_PAYLOAD"),
         ("fn f(x:Option<Arc<int64>>) {}", "E_OPTION_PAYLOAD"),
     ] {
         let errors = build_sources("main.wang", &[("main.wang".into(), source.into())]).expect_err(source);

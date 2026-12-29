@@ -1,0 +1,113 @@
+// Boxed Result float/owned pairs; the active float uses IEEE equality and the
+// active string/bytes uses ordinary owned payload copies and release.
+var global_value: Result<float64, bytes> = Result.Ok(1.0);
+class MixedBox { value: Result<string, float32>; }
+fn PropagateNumber(r: Result<float64, bytes>) -> Result<float64, bytes> {
+    return Result.Ok(Result.Try(r));
+}
+fn PropagateText(r: Result<string, float32>) -> Result<string, float32> {
+    const text = Result.Try(r);
+    return Result.Ok(text + "!");
+}
+fn TextToDouble(text: string) -> float64 { return text.Len() as float64; }
+fn DoubleToText(n: float64) -> string { return "mapped"; }
+fn DoubleToFloat(n: float64) -> float32 { return n as float32; }
+fn FloatToDouble(n: float32) -> float64 { return n as float64; }
+fn NumberToText(n: float64) -> Result<string, bytes> { return Result.Ok("then"); }
+fn RecoverText(e: float32) -> Result<string, float64> { return Result.Error(e as float64); }
+@Test
+fn FloatOwnedResults() {
+    const p64 = Math.Float64FromBits(0);
+    const n64 = Math.Float64FromBits(0x8000000000000000);
+    const nan64 = Math.Float64FromBits(0x7ff8000000000000);
+    const p32 = Math.Float32FromBits(0);
+    const n32 = Math.Float32FromBits(0x80000000);
+    const nan32 = Math.Float32FromBits(0x7fc00000);
+    const data = Crypto.HexDecodeBytes("00ff");
+    const number_ok: Result<float64, bytes> = Result.Ok(n64);
+    const number_plus: Result<float64, bytes> = Result.Ok(p64);
+    const number_nan: Result<float64, bytes> = Result.Ok(nan64);
+    const number_error: Result<float64, bytes> = Result.Error(data);
+    Assert(number_ok == number_plus);
+    Assert(number_nan != number_nan);
+    Assert(number_ok != number_error);
+    AssertEq(Math.Float64ToBits(Result.UnwrapOr(PropagateNumber(number_ok), 1.0)), 0x8000000000000000);
+    AssertEq(Result.ErrorOr(PropagateNumber(number_error), b"")[1], 255);
+    const text_ok: Result<string, float32> = Result.Ok("text");
+    const text_error: Result<string, float32> = Result.Error(n32);
+    const text_error_plus: Result<string, float32> = Result.Error(p32);
+    const text_error_nan: Result<string, float32> = Result.Error(nan32);
+    Assert(text_error == text_error_plus);
+    Assert(text_error_nan != text_error_nan);
+    Assert(text_error != text_ok);
+    AssertEq(Math.Float32ToBits(Result.ErrorOr(PropagateText(text_error), 1.0)), 0x80000000);
+    AssertEq(Result.UnwrapOr(PropagateText(text_ok), "none"), "text!");
+    const f32_str: Result<float32, string> = Result.Ok(n32);
+    const f32_bytes: Result<float32, bytes> = Result.Error(data);
+    const f64_str: Result<float64, string> = Result.Error("e");
+    const bytes_f32: Result<bytes, float32> = Result.Error(n32);
+    const bytes_f64: Result<bytes, float64> = Result.Error(n64);
+    const str_f64: Result<string, float64> = Result.Error(n64);
+    AssertEq(Math.Float32ToBits(Result.UnwrapOr(f32_str, 1.0)), 0x80000000);
+    AssertEq(Result.ErrorOr(f32_bytes,b"")[1], 255);
+    AssertEq(Result.ErrorOr(f64_str,"none"), "e");
+    AssertEq(Math.Float32ToBits(Result.ErrorOr(bytes_f32,1.0)), 0x80000000);
+    AssertEq(Math.Float64ToBits(Result.ErrorOr(bytes_f64,1.0)), 0x8000000000000000);
+    AssertEq(Math.Float64ToBits(Result.ErrorOr(str_f64,1.0)), 0x8000000000000000);
+    const f32_plus: Result<float32,string> = Result.Ok(p32);
+    const f32_nan: Result<float32,string> = Result.Ok(nan32);
+    Assert(f32_str == f32_plus);
+    Assert(f32_nan != f32_nan);
+    const f64_error_plus: Result<bytes,float64> = Result.Error(p64);
+    const f64_error_nan: Result<bytes,float64> = Result.Error(nan64);
+    Assert(bytes_f64 == f64_error_plus);
+    Assert(f64_error_nan != f64_error_nan);
+    const f32_str_error: Result<float32,string> = Result.Error("e");
+    const f32_bytes_ok: Result<float32,bytes> = Result.Ok(n32);
+    const f64_str_ok: Result<float64,string> = Result.Ok(n64);
+    const bytes_f32_ok: Result<bytes,float32> = Result.Ok(data);
+    const bytes_f64_ok: Result<bytes,float64> = Result.Ok(data);
+    const str_f64_ok: Result<string,float64> = Result.Ok("yes");
+    AssertEq(Result.ErrorOr(f32_str_error,"none"),"e");
+    AssertEq(Math.Float32ToBits(Result.UnwrapOr(f32_bytes_ok,1.0)),0x80000000);
+    AssertEq(Math.Float64ToBits(Result.UnwrapOr(f64_str_ok,1.0)),0x8000000000000000);
+    AssertEq(Result.UnwrapOr(bytes_f32_ok,b"")[1],255);
+    AssertEq(Result.UnwrapOr(bytes_f64_ok,b"")[1],255);
+    AssertEq(Result.UnwrapOr(str_f64_ok,"none"),"yes");
+    AssertEq(Result.UnwrapOr(Result.Map(number_ok,DoubleToText),"none"),"mapped");
+    AssertEq(Result.ErrorOr(Result.Map(number_error,DoubleToText),b"")[1],255);
+    AssertEq(Math.Float32ToBits(Result.UnwrapOr(Result.Map(number_ok,DoubleToFloat),1.0)),0x80000000);
+    AssertEq(Result.UnwrapOr(Result.Map(text_ok,TextToDouble),0.0),4.0);
+    const changed_error = Result.MapErr(f64_str,TextToDouble);
+    AssertEq(Result.ErrorOr(changed_error,0.0),1.0);
+    AssertEq(Math.Float64ToBits(Result.ErrorOr(Result.MapErr(text_error,FloatToDouble),1.0)),0x8000000000000000);
+    AssertEq(Result.UnwrapOr(Result.AndThen(number_ok,NumberToText),"none"),"then");
+    AssertEq(Result.ErrorOr(Result.AndThen(number_error,NumberToText),b"")[1],255);
+    AssertEq(Math.Float64ToBits(Result.ErrorOr(Result.OrElse(text_error,RecoverText),1.0)),0x8000000000000000);
+    AssertEq(Result.UnwrapOr(Result.OrElse(text_ok,RecoverText),"none"),"text");
+    const some: Option<float64> = Option.Some(n64);
+    const none: Option<float64> = Option.None();
+    AssertEq(Math.Float64ToBits(Result.UnwrapOr(Option.OkOr(some,data),1.0)),0x8000000000000000);
+    AssertEq(Result.ErrorOr(Option.OkOr(none,data),b"")[1],255);
+    const no_text: Option<string> = Option.None();
+    AssertEq(Math.Float32ToBits(Result.ErrorOr(Option.OkOr(no_text,n32),1.0)),0x80000000);
+    AssertEq(Math.Float64ToBits(Option.UnwrapOr(Result.ToOption(number_ok),1.0)),0x8000000000000000);
+    Assert(Option.IsNone(Result.ToOption(number_error)));
+    const box = new MixedBox {value:text_ok};
+    const saved = box.value;
+    box.value = text_error;
+    box.value = box.value;
+    AssertEq(Result.UnwrapOr(saved,"none"),"text");
+    AssertEq(Math.Float32ToBits(Result.ErrorOr(box.value,1.0)),0x80000000);
+    global_value = number_error;
+    global_value = global_value;
+    AssertEq(Result.ErrorOr(global_value,b"")[1],255);
+    global_value = number_ok;
+    const list: List<Result<float64, bytes>> = List.New();
+    list.Add(number_ok); list.Add(number_error);
+    Assert(list.Contains(number_plus));
+    const saved_error = list.Get(1);
+    list.Set(1, number_ok); list.Clear();
+    AssertEq(Result.ErrorOr(saved_error,b"")[1],255);
+}
+fn main() { FloatOwnedResults(); Io.Println("float owned result matrix passed"); }

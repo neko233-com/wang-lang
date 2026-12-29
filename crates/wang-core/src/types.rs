@@ -342,13 +342,11 @@ impl InlineSum {
         }
     }
 
-    /// Scalar float combinations use the existing packed or split carrier.
-    /// Mixed float/owned sums have not established a shared boxed policy.
+    /// Scalar pairs use the existing packed or split carrier. Pairs with
+    /// any owned payload use the existing boxed carrier and active tag.
     pub fn from_result_types(ok: &Type, err: &Type) -> Option<Self> {
         let ok = SumPayload::from_result_payload(ok)?;
         let err = SumPayload::from_result_payload(err)?;
-        let has_float = matches!(ok, SumPayload::Float(_)) || matches!(err, SumPayload::Float(_));
-        if has_float && (ok.is_owned() || err.is_owned()) { return None; }
         Some(Self::Result(ok, err))
     }
 
@@ -369,7 +367,7 @@ impl InlineSum {
     }
 
     pub const fn has_scalar_float_result(self) -> bool {
-        matches!(self, Self::Result(SumPayload::Float(_), _) | Self::Result(_, SumPayload::Float(_)))
+        !self.has_owned_payload() && matches!(self, Self::Result(SumPayload::Float(_), _) | Self::Result(_, SumPayload::Float(_)))
     }
 
     /// Old ownership proofs admit only the original bool/integer lanes.
@@ -484,10 +482,6 @@ impl InlineSum {
         let Some(err) = SumPayload::from_code(packed % 13) else {
             return None;
         };
-        let has_float = matches!(ok, SumPayload::Float(_)) || matches!(err, SumPayload::Float(_));
-        if has_float && (ok.is_owned() || err.is_owned()) {
-            return None;
-        }
         Some(Self::Result(ok, err))
     }
 }

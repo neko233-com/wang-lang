@@ -1,0 +1,44 @@
+// Generate an independent tiny program for all currently supported ordered
+// Result primitive payload pairs. Only stdout; no filesystem writes.
+fn main() {
+    const types = ["bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float32", "float64", "string", "bytes"];
+    const values = ["true", "-128", "-32768", "-2147483648", "-9223372036854775808", "255", "65535", "4294967295", "18446744073709551615", "2.5", "1.25", "\"hello\"", "b\"xy\""];
+    const fallback = ["false", "7", "7", "7", "7", "7", "7", "7", "7", "0.5", "0.75", "\"fallback\"", "b\"z\""];
+    var i: int32 = 0;
+    while (i < types.Len()) {
+        var j: int32 = 0;
+        while (j < types.Len()) {
+            const a = types[i]; const b = types[j];
+            const av = values[i]; const bv = values[j];
+            const af = fallback[i]; const bf = fallback[j];
+            Io.Println("fn Case{i}_{j}() \{");
+            Io.Println("  const left: {a} = {av}; const right: {b} = {bv};");
+            Io.Println("  const left_fallback: {a} = {af}; const right_fallback: {b} = {bf};");
+            Io.Println("  const ok: Result<{a},{b}> = Result.Ok(left);");
+            Io.Println("  const error: Result<{a},{b}> = Result.Error(right);");
+            Io.Println("  const ok2: Result<{a},{b}> = Result.Ok(left);");
+            Io.Println("  const error2: Result<{a},{b}> = Result.Error(right);");
+            Io.Println("  Assert(Result.IsOk(ok)); Assert(Result.IsErr(error));");
+            Io.Println("  Assert(ok == ok2); Assert(error == error2); Assert(ok != error);");
+            Io.Println("  AssertEq(Result.UnwrapOr(ok,left_fallback),left);");
+            Io.Println("  AssertEq(Result.UnwrapOr(error,left_fallback),left_fallback);");
+            Io.Println("  AssertEq(Result.ErrorOr(error,right_fallback),right);");
+            Io.Println("  AssertEq(Result.ErrorOr(ok,right_fallback),right_fallback);");
+            Io.Println("\}");
+            j += 1;
+        }
+        i += 1;
+    }
+    Io.Println("fn main() \{");
+    i = 0;
+    while (i < types.Len()) {
+        var j: int32 = 0;
+        while (j < types.Len()) {
+            Io.Println("  Case{i}_{j}();");
+            j += 1;
+        }
+        i += 1;
+    }
+    Io.Println("  Io.Println(\"169 primitive Result ordered pairs passed\");");
+    Io.Println("\}");
+}

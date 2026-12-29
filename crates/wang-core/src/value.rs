@@ -508,6 +508,7 @@ impl Value {
                 let matches = match codec {
                     SumPayload::OwnedStr => matches!(value, Value::Str(_)),
                     SumPayload::OwnedBytes => matches!(value, Value::Bytes(_)),
+                    SumPayload::Float(_) => matches!(value, Value::Float(_)),
                     _ => true,
                 };
                 if !matches { return None; }
@@ -515,7 +516,13 @@ impl Value {
             return Some(Value::OwnedResult(Rc::new(OwnedResultValue {
                 layout,
                 variant,
-                payload: payload.cloned(),
+                payload: match (codec, payload) {
+                    // Boxed float32 obeys the same storage rounding as the
+                    // existing inline scalar carrier, even for WBC input.
+                    (Some(SumPayload::Float(FloatTy::F32)), Some(Value::Float(value))) =>
+                        Some(Value::Float(f64::from(*value as f32))),
+                    _ => payload.cloned(),
+                },
             })));
         }
         InlineSumValue::new(layout, variant, payload).map(Value::InlineSum)

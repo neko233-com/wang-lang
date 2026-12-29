@@ -3933,6 +3933,13 @@ impl<'a> AotCompiler<'a> {
         let Some(codec) = layout.payload(variant) else {
             return Ok(builder.ins().iconst(types::I8, 1));
         };
+        // The caller has already proved both active tags. Interpret float
+        // bits as their typed primitive lane, never compare NaN/zero as bits.
+        if matches!(codec, wang_core::types::SumPayload::Float(_)) {
+            let (left, _) = self.result_payload_typed(builder, layout, lhs, variant)?;
+            let (right, _) = self.result_payload_typed(builder, layout, rhs, variant)?;
+            return Ok(builder.ins().fcmp(FloatCC::Equal, left, right));
+        }
         let left = self
             .call_runtime(builder, self.runtime.result_payload, &[lhs])
             .ok_or("AOT result_payload returned no payload")?;

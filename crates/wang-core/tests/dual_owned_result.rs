@@ -28,6 +28,5 @@ fn both_owned_result_descriptors_verify_only_valid_typed_arms() {
         }
     }
     assert!(matches!(verify_unit(&[make(255, 0, RegType::Ref)], &ctx), Err(BytecodeError::BadTag(_))));
-    let bad_float_owned = InlineSum::Result(SumPayload::Float(wang_core::types::FloatTy::F32), SumPayload::OwnedStr).code();
-    assert!(matches!(verify_unit(&[make(bad_float_owned, 0, RegType::Ref)], &ctx), Err(BytecodeError::BadTag(_))));
+    assert!(matches!(verify_unit(&[make(0, 0, RegType::Ref)], &ctx), Err(BytecodeError::BadTag(_))));
 }
