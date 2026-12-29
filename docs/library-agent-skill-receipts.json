@@ -358,13 +358,15 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "61685053d15964f704c3dd246e4717c401a22361",
+      "verified_remote_head": "5672225dc9f1311b4bee23e5be5cbd7c7cd49cac",
       "status": "published",
-      "source_revision": "30a8fa61a2467e739e7b6a9af4cc455b0afe7732",
-      "skill_commit": "61685053d15964f704c3dd246e4717c401a22361",
+      "source_revision": "c21fd64cfbe6cdd7110302319ff10c2a67733dfd",
+      "skill_commit": "5672225dc9f1311b4bee23e5be5cbd7c7cd49cac",
       "skill_path": ".agents/skills/wang-http/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "agent_commit": "61685053d15964f704c3dd246e4717c401a22361",
+      "updated_skill_only": true
     },
     {
       "repository": "neko233-com/wang-protobuf",
@@ -1125,5 +1127,5 @@
       "docs_only": true
     }
   ],
-  "updated_at_utc": "2026-12-29T03:17:02+00:00"
+  "updated_at_utc": "2026-12-29T03:20:55+00:00"
 }

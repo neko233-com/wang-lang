@@ -473,3 +473,7 @@ dynamic compression acceptance.
 ### Recoverable h2c deadline follow-up
 
 [wang-grpc dc89ad3](https://github.com/neko233-com/wang-grpc/commit/dc89ad31d2c408273b1adba014f5e2d94307d511): numeric IPv4 bounded dial/handshake, fresh unary deadline, recoverable nonblocking exact byte transport, explicit `UnknownOutcome` after attempted dispatch on transport or malformed result, no automated replay. Strict package and new consumer. Three new VM/native local TCP cases each plus 13 affected prior h2c/flow/HPACK cases each; aggregate inventory now 24. Legacy DNS blocking dial can trap. No real gRPC deployment, TLS, full HTTP/2, streaming, or cross-platform acceptance. Agent skill refreshed at exact `d4d34fb3bdbbd1dae4491f3d3a73e492d4bf3fd9`.
+
+### Bounded binary HTTP follow-up
+
+[wang-http c21fd64](https://github.com/neko233-com/wang-http/commit/c21fd64cfbe6cdd7110302319ff10c2a67733dfd): additive raw binary request/response API, one bounded exact numeric IPv4 endpoint, incremental fixed-length/chunk framing completes before peer EOF and closes, close-delimited waits for EOF, no retry/redirect. Strict package/new consumer; three new and 23 affected previous Mac VM/native tests each, generated bilingual HTML 31 declarations. Aggregate inventory 33, not a new full run. Existing downstream locks intentionally unchanged. No large-resource streaming/TLS/full HTTP2 or production proof. Agent skill refreshed `5672225dc9f1311b4bee23e5be5cbd7c7cd49cac`.

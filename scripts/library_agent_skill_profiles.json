@@ -446,14 +446,18 @@
       "FetchBounded",
       "ParseResponse",
       "Listen",
-      "Reply"
+      "Reply",
+      "FetchBytesBounded",
+      "ParseResponseBytes"
     ],
     "workflow": [
       "Prefer FetchBounded for exact separately trusted IPv4 with total transport deadline, wire caps and no redirect. Check TransportOk versus HTTP status and UnknownOutcome.",
-      "Use caller-owned local socket fixtures for framing and server tests."
+      "Use caller-owned local socket fixtures for framing and server tests.",
+      "For binary bodies use FetchBytesBounded and owned Response.Body bytes; known fixed/chunked responses complete before EOF and the connection closes. ParseResponseBytes validates an already complete binary message."
     ],
     "boundaries": [
-      "No TLS in bounded client, no full production server. Legacy Fetch/FetchFollow have different redirect contracts; never automatically replay writes."
+      "No TLS in bounded client, no full production server. Legacy Fetch/FetchFollow have different redirect contracts; never automatically replay writes.",
+      "Binary response cap is 4 MiB total wire, no large-asset streaming or connection reuse; text FetchBounded retains EOF/UTF-8 semantics."
     ]
   },
   "wang-protobuf": {

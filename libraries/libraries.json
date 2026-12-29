@@ -635,9 +635,9 @@
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 30,
-      "description": "HTTP client and server helpers, strict owner and consumer check, exact trusted IPv4 bounded text transport with deadlines, same-origin legacy redirects; local TCP proof, no TLS or full production server",
-      "published_main": "30a8fa61a2467e739e7b6a9af4cc455b0afe7732"
+      "tests": 33,
+      "description": "HTTP client/server helpers, strict ownership, trusted numeric IPv4 bounded text and raw binary transport, incremental CL/chunk completion and no auto replay; local TCP proof, no TLS or full production server",
+      "published_main": "c21fd64cfbe6cdd7110302319ff10c2a67733dfd"
     },
     {
       "name": "wang-protobuf",
