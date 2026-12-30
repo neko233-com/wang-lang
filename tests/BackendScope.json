@@ -122,6 +122,96 @@
         "classification": "pending_actual"
       },
       "reason": "explicit external libc fmemopen/fwrite control, not required in CWANG=0 stock release; no external tool/network dependency admitted"
+    },
+    {
+      "file": "tests/NativePointer.test.wang",
+      "case": "native_c_string_is_owned_and_independent",
+      "required": [
+        "source",
+        "native"
+      ],
+      "wbc": {
+        "classification": "expected_refusal",
+        "status": "unsupported",
+        "code": "E_WBC_INCOMPLETE",
+        "message": "E_WBC_INCOMPLETE: 3 unresolved method(s), 1 skipped function(s); m0::native_c_string_is_owned_and_independent: not a scalar register graph; m0::native_pointer_pool_is_zeroed_after_reuse: not a scalar register graph; m0::native_pointer_storage_and_widths: not a scalar register graph"
+      },
+      "reason": "Explicit raw native memory allocation/pointer lifetime or UTF text over a raw pointer is host memory, not an admitted portable WBC value/resource."
+    },
+    {
+      "file": "tests/NativePointer.test.wang",
+      "case": "native_pointer_pool_is_zeroed_after_reuse",
+      "required": [
+        "source",
+        "native"
+      ],
+      "wbc": {
+        "classification": "expected_refusal",
+        "status": "unsupported",
+        "code": "E_WBC_INCOMPLETE",
+        "message": "E_WBC_INCOMPLETE: 3 unresolved method(s), 1 skipped function(s); m0::native_c_string_is_owned_and_independent: not a scalar register graph; m0::native_pointer_pool_is_zeroed_after_reuse: not a scalar register graph; m0::native_pointer_storage_and_widths: not a scalar register graph"
+      },
+      "reason": "Explicit raw native memory allocation/pointer lifetime or UTF text over a raw pointer is host memory, not an admitted portable WBC value/resource."
+    },
+    {
+      "file": "tests/NativePointer.test.wang",
+      "case": "native_pointer_storage_and_widths",
+      "required": [
+        "source",
+        "native"
+      ],
+      "wbc": {
+        "classification": "expected_refusal",
+        "status": "unsupported",
+        "code": "E_WBC_INCOMPLETE",
+        "message": "E_WBC_INCOMPLETE: 3 unresolved method(s), 1 skipped function(s); m0::native_c_string_is_owned_and_independent: not a scalar register graph; m0::native_pointer_pool_is_zeroed_after_reuse: not a scalar register graph; m0::native_pointer_storage_and_widths: not a scalar register graph"
+      },
+      "reason": "Explicit raw native memory allocation/pointer lifetime or UTF text over a raw pointer is host memory, not an admitted portable WBC value/resource."
+    },
+    {
+      "file": "tests/PointerText.test.wang",
+      "case": "pointer_utf16_pair_and_zero_terminator",
+      "required": [
+        "source",
+        "native"
+      ],
+      "wbc": {
+        "classification": "expected_refusal",
+        "status": "unsupported",
+        "code": "E_WBC_INCOMPLETE",
+        "message": "E_WBC_INCOMPLETE: 2 unresolved method(s), 0 skipped function(s); m0::pointer_utf16_pair_and_zero_terminator: not a scalar register graph; m0::pointer_utf16_replaces_lone_surrogates: not a scalar register graph"
+      },
+      "reason": "Explicit raw native memory allocation/pointer lifetime or UTF text over a raw pointer is host memory, not an admitted portable WBC value/resource."
+    },
+    {
+      "file": "tests/PointerText.test.wang",
+      "case": "pointer_utf16_replaces_lone_surrogates",
+      "required": [
+        "source",
+        "native"
+      ],
+      "wbc": {
+        "classification": "expected_refusal",
+        "status": "unsupported",
+        "code": "E_WBC_INCOMPLETE",
+        "message": "E_WBC_INCOMPLETE: 2 unresolved method(s), 0 skipped function(s); m0::pointer_utf16_pair_and_zero_terminator: not a scalar register graph; m0::pointer_utf16_replaces_lone_surrogates: not a scalar register graph"
+      },
+      "reason": "Explicit raw native memory allocation/pointer lifetime or UTF text over a raw pointer is host memory, not an admitted portable WBC value/resource."
+    },
+    {
+      "file": "tests/PointerTextBounds.test.wang",
+      "case": "pointer_text_stops_at_allocation_end",
+      "required": [
+        "source",
+        "native"
+      ],
+      "wbc": {
+        "classification": "expected_refusal",
+        "status": "unsupported",
+        "code": "E_WBC_INCOMPLETE",
+        "message": "E_WBC_INCOMPLETE: 1 unresolved method(s), 0 skipped function(s); m0::pointer_text_stops_at_allocation_end: not a scalar register graph"
+      },
+      "reason": "Explicit raw native memory allocation/pointer lifetime or UTF text over a raw pointer is host memory, not an admitted portable WBC value/resource."
     }
   ]
 }
