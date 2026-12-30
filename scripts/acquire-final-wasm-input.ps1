@@ -49,7 +49,7 @@ $custody=Get-Content -LiteralPath (Join-Path $inputDir 'wang-wasm-custody.json')
 if($custody.format -cne 'wang-final-wasm-custody/1' -or $custody.source_commit -cne $env:CANDIDATE_COMMIT -or $custody.source_tree -cne $env:CANDIDATE_TREE -or
     $custody.run_id.ToString() -cne $env:MAC_WASM_RUN_ID -or $custody.run_attempt -ne $run.run_attempt -or $custody.manifest_sha256 -cne $env:MAC_WASM_MANIFEST_SHA256 -or
     $custody.runtime_sha256 -cne $env:MAC_WASM_RUNTIME_SHA256 -or $custody.runtime_bytes -ne [long]$env:MAC_WASM_RUNTIME_BYTES -or
-    $custody.host_os -cne 'Darwin' -or $custody.host_arch -cne 'arm64' -or $custody.rustc_version -cne '1.100.1'){throw 'Mac Wasm source/host custody mismatch'}
+    $custody.host_os -cne 'Linux' -or $custody.host_arch -cne 'aarch64' -or $custody.rustc_version -cne '1.100.1'){throw 'Mac Wasm source/host custody mismatch'}
 Remove-Item -LiteralPath $zip
 
 # Exact successful primary-complete receipt from the same run, independently

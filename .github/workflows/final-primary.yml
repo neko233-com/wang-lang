@@ -33,25 +33,25 @@ env:
 jobs:
   wasm:
     if: github.event.repository.private == false && github.repository == 'neko233-com/wang-mig'
-    runs-on: macos-15
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     steps:
-      - name: Exact public standard ARM64 host and commit
+      - name: Exact public standard Linux ARM64 Wasm maintainer host and commit
         shell: bash
         run: |
           set -euo pipefail
           jq -e '.repository.private == false and .repository.full_name == "neko233-com/wang-mig"' "$GITHUB_EVENT_PATH" >/dev/null
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$TREE" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$COMMIT" && "$GITHUB_REF" == refs/heads/main ]]
-          [[ "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 && "$(uname -sm)" == "Darwin arm64" && "$(arch)" == arm64 ]]
+          [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == ARM64 && "$(uname -sm)" == "Linux aarch64" && "$(arch)" == aarch64 ]]
           rustc -vV; cargo --version; df -h "$RUNNER_TEMP"
           if ! rustc -vV | grep -Fx 'release: 1.100.1' >/dev/null; then
-            rustup toolchain install 1.100.1-aarch64-apple-darwin --profile minimal
-            export RUSTUP_TOOLCHAIN=1.100.1-aarch64-apple-darwin
-            echo 'RUSTUP_TOOLCHAIN=1.100.1-aarch64-apple-darwin' >> "$GITHUB_ENV"
+            rustup toolchain install 1.100.1-aarch64-unknown-linux-gnu --profile minimal
+            export RUSTUP_TOOLCHAIN=1.100.1-aarch64-unknown-linux-gnu
+            echo 'RUSTUP_TOOLCHAIN=1.100.1-aarch64-unknown-linux-gnu' >> "$GITHUB_ENV"
           fi
           rustc -vV | grep -Fx 'release: 1.100.1'
           rustc -vV | grep -Fx 'commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf'
-          rustc -vV | grep -Fx 'host: aarch64-apple-darwin'
+          rustc -vV | grep -Fx 'host: aarch64-unknown-linux-gnu'
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.commit }}
@@ -73,14 +73,14 @@ jobs:
           cp "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/wang_wasm.wasm" "$input/"
           cp "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/wang_embed.wasm" "$sdk/"
           cp LICENSE examples/embed/wang_embed.h examples/embed/wang_embed_web.h "$sdk/"
-          bytes="$(stat -f%z "$input/wang_wasm.wasm")"
-          sha="$(shasum -a 256 "$input/wang_wasm.wasm" | cut -d' ' -f1)"
+          bytes="$(stat -c%s "$input/wang_wasm.wasm")"
+          sha="$(sha256sum "$input/wang_wasm.wasm" | cut -d' ' -f1)"
           [[ "$bytes" -ge 8 && "$bytes" -le 16777216 ]]
-          embedbytes="$(stat -f%z "$sdk/wang_embed.wasm")"
+          embedbytes="$(stat -c%s "$sdk/wang_embed.wasm")"
           [[ "$embedbytes" -ge 8 && "$embedbytes" -le 12582912 ]]
           jq -nc --arg source "$COMMIT" --arg sha "$sha" --argjson bytes "$bytes" '{format:"wang.release-wasm-input/1",source:$source,bytes:$bytes,sha256:$sha}' > "$input/wang-wasm-input.json"
-          msh="$(shasum -a 256 "$input/wang-wasm-input.json" | cut -d' ' -f1)"
-          jq -nc --arg source "$COMMIT" --arg tree "$TREE" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg manifest "$msh" --arg sha "$sha" --argjson bytes "$bytes" --arg rustc "1.100.1" '{format:"wang-final-wasm-custody/1",source_commit:$source,source_tree:$tree,run_id:$run,run_attempt:$attempt,manifest_sha256:$manifest,runtime_sha256:$sha,runtime_bytes:$bytes,host_os:"Darwin",host_arch:"arm64",rustc_version:$rustc}' > "$input/wang-wasm-custody.json"
+          msh="$(sha256sum "$input/wang-wasm-input.json" | cut -d' ' -f1)"
+          jq -nc --arg source "$COMMIT" --arg tree "$TREE" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg manifest "$msh" --arg sha "$sha" --argjson bytes "$bytes" --arg rustc "1.100.1" '{format:"wang-final-wasm-custody/1",source_commit:$source,source_tree:$tree,run_id:$run,run_attempt:$attempt,manifest_sha256:$manifest,runtime_sha256:$sha,runtime_bytes:$bytes,host_os:"Linux",host_arch:"aarch64",rustc_version:$rustc}' > "$input/wang-wasm-custody.json"
           # Existing release-compatible four declared SDK files and manifest.
           SDK="$sdk" python3 - <<'PY'
           import os,pathlib,json,hashlib
@@ -89,7 +89,15 @@ jobs:
           rows={n:{"bytes":(p/n).stat().st_size,"sha256":hashlib.sha256((p/n).read_bytes()).hexdigest()} for n in names}
           (p/"manifest.json").write_text(json.dumps({"format":"wang-web-embed-sdk/1","source":os.environ["COMMIT"],"version":"1.0.11","target":"wasm32-unknown-unknown","abi_version":2,"scratch_version":1,"files":rows},separators=(",",":"))+"\n")
           PY
-          pwsh -NoProfile -Command 'Compress-Archive -LiteralPath (Get-ChildItem -LiteralPath "$env:RUNNER_TEMP/final-web-sdk" -File).FullName -DestinationPath "$env:RUNNER_TEMP/wang-web-embed-sdk-1.0.11-wasm32-unknown-unknown.zip"'
+          SDK="$sdk" SDK_ZIP="$RUNNER_TEMP/wang-web-embed-sdk-1.0.11-wasm32-unknown-unknown.zip" python3 - <<'PY'
+          import os,pathlib,zipfile
+          p=pathlib.Path(os.environ["SDK"]); out=pathlib.Path(os.environ["SDK_ZIP"])
+          names=["LICENSE","wang_embed.h","wang_embed_web.h","wang_embed.wasm","manifest.json"]
+          assert set(n.name for n in p.iterdir())==set(names) and not out.exists()
+          with zipfile.ZipFile(out,'x',compression=zipfile.ZIP_DEFLATED) as z:
+              for n in names:
+                  f=p/n; assert f.is_file() and not f.is_symlink(); z.write(f,n)
+          PY
           [[ -z "$(git status --porcelain)" ]]
           cat "$input/wang-wasm-custody.json"
       - uses: actions/upload-artifact@v4
@@ -110,7 +118,7 @@ jobs:
       evidence_sha256: ${{ steps.evidence.outputs.sha256 }}
     needs: wasm
     if: github.event.repository.private == false && github.repository == 'neko233-com/wang-mig'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 300
     steps:
       - name: Exact public standard ARM64 host and commit
@@ -153,7 +161,7 @@ jobs:
           manifest_sha="$(shasum -a 256 "$input/wang-wasm-input.json" | cut -d' ' -f1)"
           wasm_sha="$(shasum -a 256 "$input/wang_wasm.wasm" | cut -d' ' -f1)"
           wasm_bytes="$(stat -f%z "$input/wang_wasm.wasm")"
-          jq -e --arg commit "$COMMIT" --arg tree "$TREE" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg msh "$manifest_sha" --arg sha "$wasm_sha" --argjson bytes "$wasm_bytes" '.format=="wang-final-wasm-custody/1" and .source_commit==$commit and .source_tree==$tree and .run_id==$run and .run_attempt==$attempt and .manifest_sha256==$msh and .runtime_sha256==$sha and .runtime_bytes==$bytes and .host_os=="Darwin" and .host_arch=="arm64" and .rustc_version=="1.100.1"' "$input/wang-wasm-custody.json" >/dev/null
+          jq -e --arg commit "$COMMIT" --arg tree "$TREE" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg msh "$manifest_sha" --arg sha "$wasm_sha" --argjson bytes "$wasm_bytes" '.format=="wang-final-wasm-custody/1" and .source_commit==$commit and .source_tree==$tree and .run_id==$run and .run_attempt==$attempt and .manifest_sha256==$msh and .runtime_sha256==$sha and .runtime_bytes==$bytes and .host_os=="Linux" and .host_arch=="aarch64" and .rustc_version=="1.100.1"' "$input/wang-wasm-custody.json" >/dev/null
           path=crates/wang-core/assets/wang_wasm.wasm
           git show "$COMMIT:$path" > "$receipt/wasm-original"
           baseline="$(shasum -a 256 "$receipt/wasm-original" | cut -d' ' -f1)"
@@ -308,7 +316,7 @@ jobs:
   rust:
     needs: wasm
     if: github.event.repository.private == false && github.repository == 'neko233-com/wang-mig'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 240
     strategy:
       fail-fast: false
@@ -364,7 +372,7 @@ jobs:
           input="$RUNNER_TEMP/final-wasm-input"; manifest_sha="$(shasum -a256 "$input/wang-wasm-input.json" | cut -d' ' -f1)"
           wasm_sha="$(shasum -a256 "$input/wang_wasm.wasm" | cut -d' ' -f1)"
           wasm_bytes="$(stat -f%z "$input/wang_wasm.wasm")"
-          jq -e --arg commit "$COMMIT" --arg tree "$TREE" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg msh "$manifest_sha" --arg sha "$wasm_sha" --argjson bytes "$wasm_bytes" '.format=="wang-final-wasm-custody/1" and .source_commit==$commit and .source_tree==$tree and .run_id==$run and .run_attempt==$attempt and .manifest_sha256==$msh and .runtime_sha256==$sha and .runtime_bytes==$bytes and .host_os=="Darwin" and .host_arch=="arm64" and .rustc_version=="1.100.1"' "$input/wang-wasm-custody.json" >/dev/null
+          jq -e --arg commit "$COMMIT" --arg tree "$TREE" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg msh "$manifest_sha" --arg sha "$wasm_sha" --argjson bytes "$wasm_bytes" '.format=="wang-final-wasm-custody/1" and .source_commit==$commit and .source_tree==$tree and .run_id==$run and .run_attempt==$attempt and .manifest_sha256==$msh and .runtime_sha256==$sha and .runtime_bytes==$bytes and .host_os=="Linux" and .host_arch=="aarch64" and .rustc_version=="1.100.1"' "$input/wang-wasm-custody.json" >/dev/null
           pwsh -NoProfile -File scripts/stage-release-wasm-input.ps1 -InputDirectory "$input" -ExpectedCommit "$COMMIT"
           export CARGO_TARGET_DIR="$RUNNER_TEMP/owned-rust-target"
           cargo fetch --locked --target aarch64-apple-darwin
