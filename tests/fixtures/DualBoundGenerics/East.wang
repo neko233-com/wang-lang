@@ -1,5 +1,5 @@
-import "Rules.wang" as rules;
-pub class Actor implements rules.IAdd, rules.IMul, rules.IScore {
+import "Rules.wang" as Rules;
+pub class Actor implements Rules.IAdd, Rules.IMul, Rules.IScore {
     readonly bias:int32;
     fn Add(value:int32)->int32 { return self.bias+value; }
     fn Mul(value:int32)->int32 { return self.bias*value; }

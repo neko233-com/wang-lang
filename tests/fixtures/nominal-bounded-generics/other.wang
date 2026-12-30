@@ -1,5 +1,5 @@
-import "rules.wang" as rules;
-pub class Actor implements rules.ICounter {
+import "rules.wang" as Rules;
+pub class Actor implements Rules.ICounter {
     readonly bias: int32;
     fn Read(extra: int32) -> int32 { return self.bias + extra; }
 }

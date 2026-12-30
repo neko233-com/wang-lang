@@ -1,7 +1,7 @@
-import "West.wang" as west;
-import "East.wang" as east;
+import "West.wang" as West;
+import "East.wang" as East;
 pub fn Probe()->int64 {
-    AssertEq(east.Probe(),9223372036854775807);
-    return west.Probe();
+    AssertEq(East.Probe(),9223372036854775807);
+    return West.Probe();
 }
 fn main(){AssertEq(Probe(),9007199254740993);}

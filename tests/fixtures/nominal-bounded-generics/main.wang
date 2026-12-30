@@ -1,15 +1,15 @@
-import "rules.wang" as rules;
-import "other.wang" as other;
+import "rules.wang" as Rules;
+import "other.wang" as Other;
 
-fn Score<T: rules.ICounter>(actor: T, extra: int32, boost: bool) -> int32 {
+fn Score<T: Rules.ICounter>(actor: T, extra: int32, boost: bool) -> int32 {
     const base = actor.Read(extra);
     if (boost) { return base + actor.Read(1); }
     return base;
 }
 
 fn main() {
-    const first = new rules.Actor { bias: 10 };
-    const second = new other.Actor { bias: 20 };
+    const first = new Rules.Actor { bias: 10 };
+    const second = new Other.Actor { bias: 20 };
     Io.Println(Score(first, 5, true));
     Io.Println(Score(second, 5, false));
     Io.Println(Score(first, 2, false));

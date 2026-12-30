@@ -1,4 +1,4 @@
-import "Host.wang" as ui;
+import "Host.wang" as EditorHost;
 @Version("1")
 
 @Editor.Inspector("level", typeof(Level))
@@ -23,6 +23,6 @@ class Level {
 }
 
 @Editor.Toolbar("Check", id = "check")
-fn Verify(request: ui.Request) {
+fn Verify(request: EditorHost.Request) {
     Io.Println(request.command + " " + typeof(Level) + "." + nameof(Level.amount));
 }

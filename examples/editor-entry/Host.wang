@@ -1,10 +1,10 @@
-import os;
+import OperatingSystem;
 @Version("1")
 
 // One CLI invocation models one request from the editor.
 @Editor.Host
 pub fn Open() -> Request {
-    const args = os.args();
+    const args = OperatingSystem.args();
     var command = "reset";
     if (args.Len() > 0) { command = args.Get(0); }
     if (command != "list" && command != "edit" && command != "reset" && command != "check") {

@@ -1,8 +1,8 @@
-import "Generic.wang" as generic;
+import "Generic.wang" as Generic;
 struct Capsule {head:int32;signed:int64;scalar:float32;unsigned:uint64;}
 pub fn Probe()->int64 {
     const original=new Capsule {head:4,signed:9223372036854775807,scalar:2.5,unsigned:11};
-    const snapshot=generic.Identity<Capsule>(original);
+    const snapshot=Generic.Identity<Capsule>(original);
     AssertEq(snapshot.head,4);
     return snapshot.signed;
 }
