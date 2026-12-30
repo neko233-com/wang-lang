@@ -1676,6 +1676,10 @@ fn cmd_build_lib_lib2(
         report.skipped_functions,
         contract.wbc_complete,
     );
+    if std::env::var("WANG_WATCH_STATS").as_deref()==Ok("1") {
+        eprintln!("[wang] wbc-lowering final_scalar_reuse={} final_graph_lowering_runs={}",
+            report.reused_scalar_lowering,report.lowered.len()-report.reused_scalar_lowering);
+    }
     Ok(())
 }
 

@@ -1031,7 +1031,7 @@ pub(crate) fn check_ordinary_with_pinned_derive(
 }
 
 mod refactor_qualifiers;
-pub(crate) use refactor_qualifiers::{Evidence as QualifierEvidence, Sites as QualifierSites};
+pub(crate) use refactor_qualifiers::{Evidence as QualifierEvidence, Sites as QualifierSites, ByteReflectionSites};
 /// Refactor-only capture for one exact importing module and alias. Does not
 /// allocate a binding map or tokenize a second time during ordinary checks.
 pub(crate) fn check_for_import_alias(
@@ -7794,6 +7794,22 @@ impl Checker {
                 }
                 for arg in args {
                     self.check_expr(arg, None);
+                }
+                // Refactor-only proof: fixed byte[] runtime label, unrelated local
+                // read and exact checked call ID/source slices. All other reflect
+                // calls remain unproven, never change ordinary checker behavior.
+                if self.refactor_capture.is_some() {
+                    if let [arg]=args {
+                        if let ExprKind::Ident(local)=&arg.kind {
+                            let local_bytes=self.lookup_local(local).is_some_and(|v|v.ty==Type::Bytes)
+                                && self.types.get(arg.id as usize)==Some(&Type::Bytes);
+                            if local_bytes && span.end<=arg.span.start {
+                                if let Some(raw)=self.modules[module].source.text.get(span.start as usize..arg.span.end as usize) {
+                                    if let Some(capture)=self.refactor_capture.as_mut(){capture.record_byte_reflection(id,module,span,arg.span,raw);}
+                                }
+                            }
+                        }
+                    }
                 }
                 Type::Str
             }

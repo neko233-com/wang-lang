@@ -185,8 +185,8 @@ mod unix {
         let rc=unsafe{libc::syscall(libc::SYS_renameat2,parent.as_raw_fd(),a.as_ptr(),parent.as_raw_fd(),b.as_ptr(),libc::RENAME_EXCHANGE)};
         if rc!=0{return Err(std::io::Error::last_os_error());}Ok(())
     }
-    fn exact_input_result(root:&LocalWorkspaceRoot,seen:&Review,builtin:bool)->bool{
-        let Ok(after)=snapshot_mode(root,builtin) else{return false;};
+    fn exact_input_result(root:&LocalWorkspaceRoot,seen:&Review)->bool{
+        let Ok(after)=snapshot_mode(root,true) else{return false;};
         if !after.loaded.manifest.dependencies.is_empty(){return false;}
         let mut expected=BTreeMap::new();
         for input in &seen.inputs {
@@ -200,7 +200,7 @@ mod unix {
         builtin:bool,before_exchange:impl FnOnce())->Result<AliasApplyReceipt,Refusal>{
         // Strict prospective checker/ownership proof before any staged bytes.
         let seen=review(project,file,old,replacement,snapshot,plan,builtin)?;
-        let (root,base)=open_snapshot_mode(project,Some(snapshot),builtin)?;
+        let (root,base)=open_snapshot_mode(project,Some(snapshot),true)?;
         if !base.loaded.manifest.dependencies.is_empty(){return Err(APPLY_SCOPE);}
         let full=root.admit_file(&root.path().join(file)).map_err(|_|APPLY_SCOPE)?;
         let parent_path=full.parent().ok_or(APPLY_SCOPE)?;
@@ -266,7 +266,7 @@ mod unix {
         // the prospective source graph have been verified, not just the target.
         let committed=same_source(&parent,&leaf,new_id,&after,meta)&&same_source(&parent,&stage_name,old_id,&before,meta)
             && hold_dir(&parent_path).and_then(|f|identity(&f)).ok()==Some(parent_id)
-            && exact_input_result(&root,&seen,builtin);
+            && exact_input_result(&root,&seen);
         if committed {
             return Ok(if unlink_exact(&parent,&stage_name,old_id,&before){receipt("applied",None)}
                 else{receipt("applied-backup-retained",Some(relative))});
@@ -342,6 +342,35 @@ mod tests {
         assert!(apply_import_alias(&f.0,"Main.wang","logic","Logic",&p.snapshot_sha256,&p.plan_sha256,false).is_err());
         assert!(!f.0.join(".wang-add.lock").exists());
         assert_eq!(fs::read_dir(&f.0).unwrap().count(),3);
+    }
+    #[test]
+    fn mixed_local_and_embedded_alias_apply_requires_fresh_review(){
+        let f=Fixture::new();
+        let old=r#"import "Logic.wang" as logic;
+import baseenc;
+fn main(){ Io.Println(logic.Value()); Io.Println(baseenc.base64(true).encode(b"f")); }
+"#;
+        fs::write(f.0.join("Main.wang"),old).unwrap();
+        let logic=fs::read(f.0.join("Logic.wang")).unwrap();
+        let local=plan_import_alias(&f.0,"Main.wang","logic","Logic",None).unwrap();
+        assert!(local.inputs.iter().any(|i|i.path=="<wang-stdlib>/BaseEnc.wang"&&i.sha256.is_some()));
+        let old_builtin=plan_builtin_alias_mode(&f.0,"Main.wang","baseenc","BaseEnc",None,true).unwrap();
+        let applied=apply_import_alias(&f.0,"Main.wang","logic","Logic",&local.snapshot_sha256,&local.plan_sha256,false).unwrap();
+        assert_eq!(applied.status,"applied");
+        let middle=fs::read_to_string(f.0.join("Main.wang")).unwrap();
+        assert!(middle.contains("import \"Logic.wang\" as Logic;"));
+        assert!(middle.contains("import baseenc;"));
+        assert!(apply_import_alias(&f.0,"Main.wang","baseenc","BaseEnc",&old_builtin.snapshot_sha256,&old_builtin.plan_sha256,true).is_err());
+        assert_eq!(fs::read_to_string(f.0.join("Main.wang")).unwrap(),middle);
+        let builtin=plan_builtin_alias_mode(&f.0,"Main.wang","baseenc","BaseEnc",None,true).unwrap();
+        let applied=apply_import_alias(&f.0,"Main.wang","baseenc","BaseEnc",&builtin.snapshot_sha256,&builtin.plan_sha256,true).unwrap();
+        assert_eq!(applied.status,"applied");
+        let after=fs::read_to_string(f.0.join("Main.wang")).unwrap();
+        assert!(after.contains("import BaseEnc;"));
+        assert_eq!(fs::read(f.0.join("Logic.wang")).unwrap(),logic);
+        assert_eq!(fs::read_dir(&f.0).unwrap().count(),3);
+        let project=Project::discover(&f.0).unwrap();
+        assert!(crate::driver::build_project(&project,None).is_ok());
     }
     #[test]
     fn meaningful_extended_metadata_refuses_without_rewrite() {

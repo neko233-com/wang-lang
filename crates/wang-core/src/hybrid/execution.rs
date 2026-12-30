@@ -127,6 +127,7 @@ mod tests {
                 .map(|i| UnloweredFunction { key: format!("m0::u{i}"), reason: "test".into() })
                 .collect(),
             skipped_functions: skipped,
+            reused_scalar_lowering: 0,
         }
     }
 

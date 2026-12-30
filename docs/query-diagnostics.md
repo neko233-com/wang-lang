@@ -178,3 +178,33 @@ no-replace directory rename 使完整 pair 同时可见。旧 generation
 `lowering_runs`（执行完整降低的次数），不改变 frame JSON；既有 check/Win64 build frame 行为不变。
 此入口不执行生成产物。实际 Mac 8 帧、4 份完成候选、旧版仍可实际执行，
 及两份普通 cold archive+pack 字节一致见 [编译速度阶段证据](compile-speed.md)。
+
+### 普通 WBC build 的当次图内标量降低复用
+
+普通 `build-lib`、WBC executable 和 workspace `build --all --mode lib`
+的每个新 checked graph 仍单独完成源码、依赖、权限和类型检查。对受限纯
+标量方法，候选 lowering 阶段暂存最多128份、每份最多8192条指令、256项
+数值常量、64项直接调用重定位；当前方法和调用键均不超过256字节。最终
+代码索引只能从同一 checked graph 的最终候选表按完整调用标识重新解析。
+未知指令、host/native/ref/class/exception/opaque 等不进入该复用，仍正常
+降低；未完成重定位不进入可执行镜像。最终全镜像验证不变。
+
+`WANG_WATCH_STATS=1` 普通 CLI 构建 stderr 可报告
+`[wang] wbc-lowering final_scalar_reuse=N final_graph_lowering_runs=M`。
+两者仅统计最终方法阶段，非整个编译耗时、非语义检查命中数。该复用不跨
+工程、成员或进程，不读取前次输出、不缓存权限，也不表示已实现持久 CAS。
+
+实际 Mac 维护者编译器 SHA-256
+`f5377ddd656b20fad5993bbb7d9ddb8c2a462e13c81576277bd6975b880cc688`：
+三项定向 WBC 测试通过（原路径与复用路径全归档字节一致、分支及直接调用、
+候选剔除固定点、缺失/错误/重复重定位、两种图顺序及当前 profile/权限/版本），
+相邻 spill 四项通过。独立五成员本地 diamond 一次 cold、warm、修改 Shared
+各报告 6/0，cold/warm 五份归档 SHA 完全相同；共享函数体修改仅改变
+AppA/AppB/Bridge/Shared，Independent SHA-256 保持
+`f32cd8452a9026b3eba94990305bfe0d3382817e6e69189ee6c7f5f3aadeeb46`。
+独立本地 Git 同仓两个子目录精确旧 pin
+`3b5d1d80a30fbfa012e864d08d7e1250ec2dafe9` 的两次构建为2/0，归档均为
+`49bc5f7065ed03e464168b27155b4906c2357979621154f4eba1a33f33ea3fa6`，
+实际结果42；冲突新 pin 拒绝且旧 lock 字节不变。独立新 pin 构建2/0、
+结果45，归档 `ff5109e2cfa6d80e2ca949d972be37ac7d725bca95560a5501e817a93619a9af`。
+不是大型工程压测，不能由此推算吞吐收益或跨成员编译缓存命中率。

@@ -50,6 +50,8 @@ pub struct BuildReport {
     pub aot_only: Vec<UnloweredFunction>,
     /// 签名超出标量范围、未写入镜像的顶层函数数量。
     pub skipped_functions: usize,
+    /// Number of final methods linked from this same fresh graph's provisional scalar lowering.
+    pub reused_scalar_lowering: usize,
 }
 
 pub(crate) fn scalar_of_type(ty: &Type) -> Option<(TypeRef, AbiType)> {
@@ -314,17 +316,113 @@ fn global_reg_code(ty: &Type) -> Option<u8> {
     })
 }
 
+
+// This template belongs to one fresh CheckedProject/one lower_candidates
+// invocation. The candidate token is NOT a persistent or cross-project symbol.
+struct ScalarTemplate {
+    code: crate::hybrid::bytecode::MethodCode,
+    relocations: Vec<(usize, String)>,
+}
+fn scalar_template_function(f: &FnDef) -> bool {
+    let scalar = |ty: &Type| matches!(ty, Type::Bool | Type::Int(_) | Type::UInt(_) | Type::Float(FloatTy::F64) | Type::Void);
+    top_level_key(f) && f.name != "main" && !f.is_extern && !f.is_async
+        && f.type_params.is_empty() && f.generic_instance.is_none()
+        && f.annotations.is_empty() && f.take_params.is_empty() && f.mutable_params.is_empty()
+        && scalar(&f.ret) && f.params.iter().all(|(_, ty)| scalar(ty))
+}
+impl ScalarTemplate {
+    fn extract(
+        mut code: crate::hybrid::bytecode::MethodCode,
+        expected: &[String],
+        candidates: &[String],
+    ) -> Option<Self> {
+        use crate::hybrid::bytecode::{Op, RegType};
+        let scalar = |ty: &RegType| !matches!(ty, RegType::Ref);
+        if code.code.len() > 8192 || code.pool.len() > 256 || expected.len() > 64
+            || !code.handlers.is_empty() || !scalar(&code.sig.ret)
+            || !code.sig.params.iter().all(scalar)
+            || !code.pool.iter().all(|p| matches!(p, PoolConst::I64(_) | PoolConst::F64(_))) {
+            return None;
+        }
+        let mut relocations = Vec::new();
+        for (pc, ins) in code.code.iter_mut().enumerate() {
+            // Exhaustive allowlist for the method-local numeric/control lane.
+            // Unknown ops, graph-local metadata and host effects never enter.
+            match ins.op {
+                Op::CallLocal => {
+                    let key = candidates.get(ins.imm as usize)?;
+                    if expected.get(relocations.len()) != Some(key) || key.len() > 256 {
+                        return None;
+                    }
+                    relocations.push((pc, key.clone()));
+                    ins.imm = u32::MAX; // non-executable until fresh exact link
+                }
+                Op::Nop | Op::Mov | Op::Const32 | Op::Const64
+                | Op::AddI32 | Op::SubI32 | Op::MulI32 | Op::DivI32
+                | Op::AddI64 | Op::SubI64 | Op::MulI64 | Op::DivI64
+                | Op::AddF64 | Op::SubF64 | Op::MulF64 | Op::DivF64
+                | Op::EqI64 | Op::LtI64 | Op::LeI64 | Op::GtI64 | Op::GeI64
+                | Op::EqI32 | Op::LtI32 | Op::Jmp | Op::Jz | Op::Jnz | Op::Ret
+                | Op::NegI64 | Op::NotI64 | Op::ModI64 | Op::AndI64 | Op::OrI64
+                | Op::WrapI64 | Op::IncI64 | Op::NeI64 | Op::ModI32 | Op::NeI32
+                | Op::LeI32 | Op::GtI32 | Op::GeI32 | Op::NegI32 | Op::IncI32
+                | Op::WrapI32 | Op::TruncI64ToI32 | Op::WidenI32ToI64
+                | Op::XorI64 | Op::ShlI64 | Op::ShrSI64 | Op::ShrUI64
+                | Op::XorI32 | Op::ShlI32
+                | Op::ShrSI32 | Op::ShrUI32
+                | Op::NegF64 | Op::EqF64 | Op::NeF64 | Op::LtF64 | Op::LeF64
+                | Op::GtF64 | Op::GeF64 | Op::ConvertI32ToF64 | Op::ConvertI64ToF64
+                | Op::ConvertF64ToI32 | Op::ConvertF64ToI64 | Op::RemF64
+                | Op::ConvertU32ToF64 | Op::ConvertU64ToF64 | Op::ConvertF64ToU32
+                | Op::ConvertF64ToU64 | Op::LtU32 | Op::LeU32 | Op::GtU32 | Op::GeU32
+                | Op::LtU64 | Op::LeU64 | Op::GtU64 | Op::GeU64
+                | Op::DivU32 | Op::RemU32 | Op::DivU64 | Op::RemU64 => {}
+                _ => return None,
+            }
+        }
+        (relocations.len() == expected.len()).then_some(Self { code, relocations })
+    }
+    fn absent<'a>(&'a self, provision: &BTreeSet<String>) -> Option<&'a str> {
+        self.relocations.iter().find_map(|(_, key)| (!provision.contains(key)).then_some(key.as_str()))
+    }
+    fn link(mut self, indices: &HashMap<&str, u32>) -> Result<crate::hybrid::bytecode::MethodCode, String> {
+        use crate::hybrid::bytecode::Op;
+        let mut rows = self.relocations.into_iter().peekable();
+        for (pc, ins) in self.code.code.iter_mut().enumerate() {
+            if ins.op == Op::CallLocal {
+                let Some((expected_pc, key)) = rows.next() else { return Err("missing scalar relocation".into()); };
+                if expected_pc != pc || ins.imm != u32::MAX {
+                    return Err("scalar relocation preimage mismatch".into());
+                }
+                ins.imm = *indices.get(key.as_str()).ok_or("missing current scalar target")?;
+            } else if rows.peek().is_some_and(|(expected_pc, _)| *expected_pc <= pc) {
+                return Err("scalar relocation targets a different opcode".into());
+            }
+        }
+        if rows.next().is_some() { return Err("extra scalar relocation".into()); }
+        Ok(self.code)
+    }
+}
+
 fn lower_candidates(
     project: &CheckedProject,
     candidates: &[String],
     maps: &LowerMaps<'_>,
     include_main: bool,
-) -> (BTreeSet<String>, HashMap<String, String>) {
+    reuse: bool,
+) -> (BTreeSet<String>, HashMap<String, String>, HashMap<String, ScalarTemplate>) {
     let mut provision: BTreeSet<String> = candidates.iter().cloned().collect();
     let mut failures: HashMap<String, String> = HashMap::new();
+    let mut templates: HashMap<String, ScalarTemplate> = HashMap::new();
     loop {
         let mut newly_failed: Vec<(String, String)> = Vec::new();
         for key in &provision {
+            if let Some(template) = templates.get(key) {
+                if let Some(absent) = template.absent(&provision) {
+                    newly_failed.push((key.clone(), crate::hybrid::lower::LowerError::UnsupportedCall(absent.to_owned()).to_string()));
+                }
+                continue;
+            }
             let f = &project.functions[key];
             let graph = if include_main && f.name == "main" && f.module == project.entry {
                 crate::ir::checked_scalar_register_graph_wbc_entry(project, f)
@@ -335,10 +433,34 @@ fn lower_candidates(
                 newly_failed.push((key.clone(), "not a scalar register graph".into()));
                 continue;
             };
+            let expected = if reuse && templates.len() < 128 && key.len() <= 256 && scalar_template_function(f) {
+                use crate::ir::{ScalarRegisterKind as Kind, ScalarRegisterOp};
+                let scalar = |kind: &Kind| matches!(kind, Kind::Integer(_) | Kind::Float(FloatTy::F64) | Kind::Bool | Kind::Void);
+                let mut calls = Vec::new();
+                let mut admitted = graph.register_kinds().iter().all(scalar) && scalar(&graph.result());
+                if admitted {
+                    for op in graph.instructions() {
+                        if let ScalarRegisterOp::Call { module, name, .. } = op {
+                            let target = format!("m{module}::{name}");
+                            if calls.len() == 64 || target.len() > 256 || !provision.contains(&target)
+                                || !project.functions.get(&target).is_some_and(scalar_template_function) {
+                                admitted = false;
+                                break;
+                            }
+                            calls.push(target);
+                        }
+                    }
+                }
+                admitted.then_some(calls)
+            } else { None };
             let resolve = |module: usize, name: &str| -> Option<CallTarget> {
                 let callee = format!("m{module}::{name}");
                 if provision.contains(&callee) {
-                    return Some(CallTarget::Local(0));
+                    // An ordinary non-template lowering preserves the old 0
+                    // placeholder. Only an admitted template gets symbolic
+                    // tokens, chosen directly from its checked exact calls.
+                    let token = expected.as_ref().and_then(|calls|calls.iter().position(|key|key==&callee)).unwrap_or(0);
+                    return Some(CallTarget::Local(token as u32));
                 }
                 if project.functions.get(&callee).is_some_and(|f| f.is_extern) {
                     return maps
@@ -348,8 +470,15 @@ fn lower_candidates(
                 }
                 None
             };
-            if let Err(err) = lower_scalar_graph_mapped(&graph, &resolve, maps) {
-                newly_failed.push((key.clone(), err.to_string()));
+            match lower_scalar_graph_mapped(&graph, &resolve, maps) {
+                Err(err) => newly_failed.push((key.clone(), err.to_string())),
+                Ok(code) if expected.is_some() => {
+                    let calls=expected.as_ref().expect("admitted bounded template");
+                    if let Some(template) = ScalarTemplate::extract(code,calls,calls) {
+                        templates.insert(key.clone(),template);
+                    }
+                }
+                Ok(_) => {}
             }
         }
         if newly_failed.is_empty() {
@@ -357,10 +486,11 @@ fn lower_candidates(
         }
         for (key, reason) in newly_failed {
             provision.remove(&key);
+            templates.remove(&key);
             failures.insert(key, reason);
         }
     }
-    (provision, failures)
+    (provision, failures, templates)
 }
 
 /// Lexical path of `path` relative to `base`, without touching the filesystem.
@@ -591,7 +721,7 @@ pub fn build_lib2(
     build: &Build,
     target: ArchiveTarget,
 ) -> Result<(Lib2Image, Vec<u8>, BuildReport), String> {
-    build_lib2_inner(build, target, false, None)
+    build_lib2_inner(build, target, false, None, true)
 }
 
 /// Build a self-contained WBC executable image that includes and exports `main`.
@@ -599,7 +729,7 @@ pub fn build_wbc_executable(
     build: &Build,
     target: ArchiveTarget,
 ) -> Result<(Lib2Image, Vec<u8>, BuildReport), String> {
-    build_lib2_inner(build, target, true, None)
+    build_lib2_inner(build, target, true, None, true)
 }
 
 /// Strict local-session lowering input. Root-local declared schema identities
@@ -610,7 +740,7 @@ pub fn build_lib2_checked_local(
     readset: &crate::driver::LocalWbcReadset,
     target: ArchiveTarget,
 ) -> Result<(Lib2Image, Vec<u8>, BuildReport), String> {
-    build_lib2_inner(build, target, false, Some(readset.schema_namespace(build)?))
+    build_lib2_inner(build, target, false, Some(readset.schema_namespace(build)?), true)
 }
 
 fn build_lib2_inner(
@@ -618,6 +748,7 @@ fn build_lib2_inner(
     target: ArchiveTarget,
     include_main: bool,
     consumed: Option<Option<&str>>,
+    reuse_scalar: bool,
 ) -> Result<(Lib2Image, Vec<u8>, BuildReport), String> {
     let project = build.program.as_ref();
     let checked_paths=consumed.is_some();
@@ -1056,14 +1187,14 @@ fn build_lib2_inner(
         }
     }
     let mut globals_enabled = global_init_program.is_some();
-    let (provision, mut failures) = loop {
+    let (provision, mut failures, mut templates) = loop {
         let maps = LowerMaps {
             type_handles: Some(&type_handles),
             field_handles: Some(&field_handles),
             method_handles: Some(&method_handles),
             global_slots: globals_enabled.then_some(&global_slots),
         };
-        let (provision, failures) = lower_candidates(project, &candidates, &maps, include_main);
+        let (provision, failures, templates) = lower_candidates(project, &candidates, &maps, include_main, reuse_scalar);
         if globals_enabled {
             if let Some(graph) = &global_init_program {
                 let resolve = |module: usize, name: &str| -> Option<CallTarget> {
@@ -1081,13 +1212,13 @@ fn build_lib2_inner(
                 };
                 let graph = crate::ir::register::ScalarRegisterGraph::new(graph);
                 if lower_scalar_graph_mapped(&graph, &resolve, &maps).is_ok() {
-                    break (provision, failures);
+                    break (provision, failures, templates);
                 }
             }
             globals_enabled = false;
             continue;
         }
-        break (provision, failures);
+        break (provision, failures, templates);
     };
     if !globals_enabled {
         global_slots.clear();
@@ -1113,6 +1244,12 @@ fn build_lib2_inner(
         .collect();
     let mut methods = Vec::with_capacity(lowered_keys.len());
     for key in &lowered_keys {
+        if let Some(template) = templates.remove(key) {
+            let code = template.link(&index_of).map_err(|e| format!("E_HYBRID_LOWER: {e}"))?;
+            methods.push(code);
+            report.reused_scalar_lowering += 1;
+            continue;
+        }
         let f = &project.functions[key];
         let graph = if include_main && f.name == "main" && f.module == project.entry {
             crate::ir::checked_scalar_register_graph_wbc_entry(project, f)
@@ -1460,6 +1597,150 @@ mod tests {
         fn set_field(&mut self, _o: u64, _f: FieldHandle, _v: Value) -> Result<(), crate::hybrid::bytecode::VmError> {
             Err(crate::hybrid::bytecode::VmError::Native("unexpected".into()))
         }
+    }
+
+
+    #[test]
+    fn provisional_scalar_relocation_is_byte_exact_and_fixed_point_safe() {
+        let entry = "Main.wang";
+        // Same fresh checked graph, compare old lowering with exact template link.
+        let src = "pub fn Leaf(n:int32)->int32 { return n+2; } pub fn Branch(n:int32)->int32 { if(n<0){ return Leaf(0); } return Leaf(n)*2; } fn main() {}";
+        let project = build_sources(entry, &[(entry.into(), src.into())]).unwrap();
+        let build = Build::from_checked(project, PathBuf::from("."), "scalar-relocation", "0.0.0");
+        let (image,bytes,report) = build_lib2_inner(&build, ArchiveTarget::Server, false, None, true).unwrap();
+        let (_,cold,mut old_report) = build_lib2_inner(&build, ArchiveTarget::Server,false,None,false).unwrap();
+        assert_eq!(bytes,cold);
+        assert_eq!(report.reused_scalar_lowering,2);
+        old_report.reused_scalar_lowering=2;
+        assert_eq!(report,old_report);
+        let loaded=Lib2Image::decode(&bytes).unwrap();
+        assert_eq!(loaded,image);
+        let methods=&loaded.code.methods;
+        let branch=loaded.image.methods.iter().find(|m|m.name=="Branch").unwrap().code.unwrap().method as usize;
+        let natives=HashMap::new();
+        let fields=HashMap::new();
+        let ctx=VerifyContext{natives:&natives,fields:&fields};
+        verify_unit(methods,&ctx).unwrap();
+        for (n,result) in [(-1,2),(5,14)] {
+            assert_eq!(crate::hybrid::bytecode::run(&loaded.code,branch,&[Value::I32(n)],&mut NoHost,&ctx).unwrap(),Value::I32(result));
+        }
+        // A removed provisional callee invalidates its cached caller, preserving
+        // the prior fixed point and exact error/bytes. No source fallback is added.
+        let source="fn helper(){ const _=Ptr.Alloc(8); } pub fn Sum(n:int32)->int32 {helper(); return n;} fn main(){}";
+        let project=build_sources(entry,&[(entry.into(),source.into())]).unwrap();
+        let build=Build::from_checked(project,PathBuf::from("."),"scalar-reject","0.0.0");
+        let (_,bytes,report)=build_lib2_inner(&build,ArchiveTarget::Server,false,None,true).unwrap();
+        let (_,cold,old)=build_lib2_inner(&build,ArchiveTarget::Server,false,None,false).unwrap();
+        assert_eq!(bytes,cold);
+        assert_eq!(report,old);
+        assert!(report.aot_only.iter().any(|f|f.key.ends_with("::Sum")));
+    }
+
+    #[test]
+    fn scalar_template_exact_relocation_preimages_and_current_targets() {
+        use crate::hybrid::bytecode::{Instruction,MethodCode,MethodSig,Op,RegType};
+        let candidates=vec!["m0::Branch".to_owned(),"m1::Leaf".to_owned()];
+        let expected=vec![candidates[1].clone()];
+        let code=MethodCode{sig:MethodSig::new(vec![],RegType::I32),num_regs:1,
+            code:vec![Instruction::new(Op::CallLocal,0,0,0,1),Instruction::new(Op::Ret,0,1,0,0)],
+            pool:vec![],handlers:vec![]};
+        let make=||ScalarTemplate::extract(code.clone(),&expected,&candidates).unwrap();
+        let index=HashMap::from([("m1::Leaf",0),("m0::Branch",1)]);
+        assert_eq!(make().link(&index).unwrap().code[0].imm,0);
+        assert!(make().link(&HashMap::from([("m9::Leaf",0)])).is_err());
+        let mut duplicate=make();
+        duplicate.relocations.push(duplicate.relocations[0].clone());
+        assert!(duplicate.link(&index).is_err());
+        let mut stale=make();stale.code.code[0].imm=0;
+        assert!(stale.link(&index).is_err());
+        assert!(ScalarTemplate::extract(code.clone(),&[],&candidates).is_none());
+        let mut bad=code;
+        bad.code[0]=Instruction::new(Op::CallNative,0,0,0,1);
+        assert!(ScalarTemplate::extract(bad,&expected,&candidates).is_none());
+    }
+
+
+    #[test]
+    fn fresh_scalar_templates_link_across_distinct_checked_graph_orders_and_changes(){
+        fn checked(source:&str,shared:&str,independent:bool)->Build{
+            let mut files=vec![
+                ("Main.wang".into(),source.into()),
+                ("Shared.wang".into(),shared.into()),
+                ("Bridge.wang".into(),"import \"Shared.wang\"; pub fn Total(n:int32)->int32{ if(n<0){return Shared.Value(0);} return Shared.Value(n)*2; }".into()),
+            ];
+            if independent{
+                files.push(("Independent.wang".into(),"pub fn Extra(n:int32)->int32{return n-1;}".into()));
+            }
+            let graph=build_sources("Main.wang",&files).unwrap();
+            Build::from_checked(graph,PathBuf::from("."),"scalar-graph-reuse","1.0.0")
+        }
+        let shared="pub fn Value(n:int32)->int32{return n+2;}";
+        let a_src="import \"Bridge.wang\"; import \"Shared.wang\"; pub fn Probe(n:int32)->int32{return Bridge.Total(n)+Shared.Value(n);} fn main(){}";
+        let b_src="import \"Independent.wang\"; import \"Shared.wang\"; import \"Bridge.wang\"; pub fn Probe(n:int32)->int32{return Bridge.Total(n)+Shared.Value(n);} fn main(){}";
+        let a=checked(a_src,shared,false);
+        let b=checked(b_src,shared,true);
+        let read_index=|lib:&Lib2Image,name:&str|lib.image.methods.iter().find(|m|m.name==name).unwrap().code.unwrap().method;
+        let run_probe=|lib:&Lib2Image,n:i32|{
+            let natives=HashMap::new();
+            let fields=HashMap::new();
+            let ctx=VerifyContext{natives:&natives,fields:&fields};
+            verify_unit(&lib.code.methods,&ctx).unwrap();
+            crate::hybrid::bytecode::run(&lib.code,read_index(lib,"Probe") as usize,&[Value::I32(n)],&mut NoHost,&ctx).unwrap()
+        };
+        let build_exact=|build:&Build|{
+            let (image,bytes,report)=build_lib2_inner(build,ArchiveTarget::Server,false,None,true).unwrap();
+            let (_,old,mut old_report)=build_lib2_inner(build,ArchiveTarget::Server,false,None,false).unwrap();
+            assert_eq!(bytes,old);
+            old_report.reused_scalar_lowering=report.reused_scalar_lowering;
+            assert_eq!(report,old_report);
+            let decoded=Lib2Image::decode(&bytes).unwrap();
+            assert_eq!(decoded,image);
+            (decoded,bytes,report)
+        };
+        let (first,a_bytes,a_stats)=build_exact(&a);
+        let (second,b_bytes,b_stats)=build_exact(&b);
+        assert!(a_stats.reused_scalar_lowering>=3);
+        assert!(b_stats.reused_scalar_lowering>=4);
+        // A/B are distinct checked graph orders; the additional independent
+        // module shifts at least one actual code index, not just a source name.
+        assert!(read_index(&first,"Value")!=read_index(&second,"Value")
+            || read_index(&first,"Total")!=read_index(&second,"Total"));
+        for lib in [&first,&second]{assert_eq!(run_probe(lib,5),Value::I32(21));assert_eq!(run_probe(lib,-1),Value::I32(3));}
+        let (_,repeat,repeat_stats)=build_exact(&a);
+        assert_eq!(repeat,a_bytes);
+        assert_eq!(repeat_stats.reused_scalar_lowering,a_stats.reused_scalar_lowering);
+        // A fresh leaf body changes both consumer outputs; independent code
+        // in the second graph is identical. No previous template escapes a
+        // build, so this is not cross-member or persistent artifact reuse.
+        let changed="pub fn Value(n:int32)->int32{return n+3;}";
+        let (edit_a,edit_a_bytes,_)=build_exact(&checked(a_src,changed,false));
+        let (edit_b,edit_b_bytes,_)=build_exact(&checked(b_src,changed,true));
+        assert_ne!(edit_a_bytes,a_bytes);assert_ne!(edit_b_bytes,b_bytes);
+        assert_eq!(run_probe(&edit_a,5),Value::I32(24));
+        assert_eq!(run_probe(&edit_b,5),Value::I32(24));
+        assert_eq!(second.code.methods[read_index(&second,"Extra") as usize],edit_b.code.methods[read_index(&edit_b,"Extra") as usize]);
+        // Actual separate checked profile/version inputs, not policy fields
+        // edited on an already-authorized graph. No template crosses builds.
+        use crate::{manifest::{Manifest,ModuleProfile,Project},parser::ScriptInput};
+        let profiled=|version:&str,body:&str|{
+            let root=PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+            let mut manifest=Manifest::synthetic("scalar-policy","Probe.wang");
+            manifest.package.version=version.into();
+            manifest.modules.profiles.insert("isolated".into(),ModuleProfile::default());
+            let project=Project{entry:root.join("Probe.wang"),root,manifest,single_file:true};
+            crate::driver::build_script(&project,Some("isolated"),body.into(),ScriptInput::None).map(|pair|pair.0)
+        };
+        let scalar="pub fn Probe(n:int32)->int32{return n+2;} fn main(){}";
+        for version in ["1.0.0","1.0.1"]{
+            let build=profiled(version,scalar).unwrap();
+            assert_eq!(build.package_version,version);
+            let (changed_policy,_,policy_stats)=build_exact(&build);
+            assert_eq!(changed_policy.selected_profile.as_deref(),Some("isolated"));
+            assert_eq!(policy_stats.reused_scalar_lowering,1);
+            assert_eq!(run_probe(&changed_policy,5),Value::I32(7));
+        }
+        let errors=profiled("1.0.1","pub fn Probe(n:int32)->int32{Io.Println(n);return n;} fn main(){}").err().unwrap();
+        assert!(errors.iter().any(|d|d.code.as_deref()==Some("E_MODULE_DENIED")));
     }
 
     #[test]

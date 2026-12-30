@@ -9,12 +9,15 @@ pub(super) enum Location { Exact(Span), Constructor(Span), BeforeName(Span) }
 #[derive(Clone,Debug,PartialEq,Eq,PartialOrd,Ord)]
 pub(crate) struct Binding { pub role:&'static str,pub key:String,pub target:usize }
 pub(crate) type Sites=BTreeMap<(u32,u32),BTreeSet<Binding>>;
-pub(crate) struct Evidence { pub valid:bool,pub sites:Sites }
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub(crate) struct ByteReflectionSite { pub module:usize,pub callee:Span,pub argument:Span,pub raw:String }
+pub(crate) type ByteReflectionSites=BTreeMap<ExprId,ByteReflectionSite>;
+pub(crate) struct Evidence { pub valid:bool,pub sites:Sites,pub byte_reflections:ByteReflectionSites }
 #[derive(PartialEq,Eq)]
 enum MarkKind { Ident(String), Dot, New, Other }
 struct Mark { span:Span,kind:MarkKind }
 pub(super) struct Capture {
-    module:usize,alias:String,target:usize,marks:Vec<Mark>,sites:Sites,valid:bool,
+    module:usize,alias:String,target:usize,marks:Vec<Mark>,sites:Sites,valid:bool,byte_reflections:ByteReflectionSites,
 }
 impl Capture {
     pub(super) fn new(module:usize,alias:&str,target:usize,unit:&ModuleUnit)->Self{
@@ -75,7 +78,7 @@ impl Capture {
             at>0&&annotations[at-1].end>=mark.span.end
         }){valid=false;}
         if marks.windows(2).any(|w|w[0].span.start==w[1].span.start){valid=false;}
-        Self{module,alias:alias.to_owned(),target,marks,sites:BTreeMap::new(),valid}
+        Self{module,alias:alias.to_owned(),target,marks,sites:BTreeMap::new(),valid,byte_reflections:BTreeMap::new()}
     }
     fn position(&self,location:Location,member:&str)->Option<Span>{
         let span=match location{Location::Exact(span)|Location::Constructor(span)|Location::BeforeName(span)=>span};
@@ -113,5 +116,10 @@ impl Capture {
         entry.insert(Binding{role,key,target});
         if self.sites.len()>2048{self.valid=false;}
     }
-    pub(super) fn finish(self)->Evidence{Evidence{valid:self.valid,sites:self.sites}}
+    pub(super) fn record_byte_reflection(&mut self,id:ExprId,module:usize,callee:Span,argument:Span,raw:&str){
+        if raw.len()>256||self.byte_reflections.len()>=2048{self.valid=false;return;}
+        let site=ByteReflectionSite{module,callee,argument,raw:raw.to_owned()};
+        if let Some(old)=self.byte_reflections.insert(id,site.clone()){if old!=site{self.valid=false;}}
+    }
+    pub(super) fn finish(self)->Evidence{Evidence{valid:self.valid,sites:self.sites,byte_reflections:self.byte_reflections}}
 }

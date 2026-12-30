@@ -1,11 +1,11 @@
 // Draft child of editor::refactor; no workspace mutation.
-// Explicit local file import + checker-observed nominal and ordinary qualified bindings.
+// Explicit local migration of file import alias/stem + checked qualified bindings.
 // The existing checked snapshot, edit_plan, and final snapshot verification
 // provide exact byte/hash custody. Other alias uses refuse rather than guess.
 use super::*;
 
 pub const ALIAS_FORMAT: &str = "wang-refactor-import-alias/1";
-const ALIAS_SITE: Refusal = Refusal { code: "E_IMPORT_ALIAS_SITE", message: "select one explicit local file import alias" };
+const ALIAS_SITE: Refusal = Refusal { code: "E_IMPORT_ALIAS_SITE", message: "select one exact local file import alias or implicit stem" };
 const ALIAS_SCOPE: Refusal = Refusal { code: "E_IMPORT_ALIAS_SCOPE", message: "an alias occurrence is outside the checked qualified-binding or proven local-binding lane" };
 
 #[derive(Debug, Serialize)]
@@ -24,26 +24,31 @@ pub struct ImportAliasPlan {
     pub file: PlannedFile,
 }
 
-fn explicit_alias_token(unit: &ModuleUnit, alias: &str) -> Result<Span, Refusal> {
+struct FileImportDecl{token:Span,explicit:bool}
+fn file_alias_token(unit:&ModuleUnit,alias:&str)->Result<FileImportDecl,Refusal>{
     use crate::ast::ImportPath;
-    let mut matches = unit.ast.items.iter().filter_map(|item| {
-        let Item::Import(import) = item else { return None; };
-        if import.alias.as_deref() != Some(alias)
-            || !matches!(&import.path, ImportPath::File(_)) { return None; }
-        Some(import)
+    let mut matches=unit.ast.items.iter().filter_map(|item|{
+        let Item::Import(import)=item else{return None;};
+        let ImportPath::File(path)=&import.path else{return None;};
+        let visible=import.alias.as_deref().or_else(||Path::new(path).file_stem().and_then(|stem|stem.to_str()));
+        (visible==Some(alias)).then_some(import)
     });
-    let import = matches.next().ok_or(ALIAS_SITE)?;
-    if matches.next().is_some() { return Err(ALIAS_SITE); }
-    let (tokens, diagnostics) = lexer::lex_range(unit.source.clone(), import.span.start as usize, import.span.end as usize);
-    if has_errors(&diagnostics) { return Err(ALIAS_SITE); }
-    let mut sites = tokens.windows(2).filter_map(|pair| {
-        (matches!(pair[0].kind, TokenKind::As)
-         && matches!(&pair[1].kind, TokenKind::Ident(value) if value == alias))
-            .then_some(pair[1].span)
+    let import=matches.next().ok_or(ALIAS_SITE)?;
+    if matches.next().is_some(){return Err(ALIAS_SITE);}
+    let (tokens,diagnostics)=lexer::lex_range(unit.source.clone(),import.span.start as usize,import.span.end as usize);
+    if has_errors(&diagnostics){return Err(ALIAS_SITE);}
+    if import.alias.is_none(){
+        let [keyword,path,semi,eof]=tokens.as_slice()else{return Err(ALIAS_SITE);};
+        if !matches!(keyword.kind,TokenKind::Import)||!matches!(&path.kind,TokenKind::Str(parts)if parts.iter().all(|p|matches!(p,StrPart::Text(_))))
+            ||!matches!(semi.kind,TokenKind::Semi)||!matches!(eof.kind,TokenKind::Eof){return Err(ALIAS_SITE);}
+        return Ok(FileImportDecl{token:path.span,explicit:false});
+    }
+    let mut sites=tokens.windows(2).filter_map(|pair|{
+        (matches!(pair[0].kind,TokenKind::As)&&matches!(&pair[1].kind,TokenKind::Ident(value)if value==alias)).then_some(pair[1].span)
     });
-    let token = sites.next().ok_or(ALIAS_SITE)?;
-    if sites.next().is_some() { return Err(ALIAS_SITE); }
-    Ok(token)
+    let token=sites.next().ok_or(ALIAS_SITE)?;
+    if sites.next().is_some(){return Err(ALIAS_SITE);}
+    Ok(FileImportDecl{token,explicit:true})
 }
 
 /// A non-edited old identifier must be an actual local binding or a known
@@ -93,32 +98,39 @@ pub(super) fn plan_import_alias_mode(project: &Path,file:&str,old:&str,
     if old == replacement || !validate_name(old) || !validate_name(replacement)
         || !replacement.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
         || !replacement.bytes().all(|b| b.is_ascii_alphanumeric()) { return Err(NAME); }
-    let (root, base) = open_snapshot(project, expected)?;
+    let (root,base)=open_snapshot_mode(project,expected,true)?;
     let owner = base.names.iter().position(|x| x == file).ok_or(ALIAS_SITE)?;
     let modules = &base.loaded.modules;
     let unit = &modules[owner];
     // Conservative initial rule: fresh identifier anywhere in frozen graph.
     // Avoid capture in value/type/namespace and uninstantiated template scope.
-    if modules.iter().any(|unit| used_ident(&unit.source, replacement)) { return Err(NAME); }
-    let token = explicit_alias_token(unit, old)?;
+    if modules.iter().filter(|unit| embedded_descriptor(unit).is_none()).any(|unit| used_ident(&unit.source, replacement)) { return Err(NAME); }
+    let declaration=file_alias_token(unit,old)?;
+    let token=declaration.token;
     let target = *unit.aliases.get(old).ok_or(ALIAS_SITE)?;
-    if target == owner || target >= modules.len() { return Err(ALIAS_SITE); }
+    if embedded_descriptor(unit).is_some() || target == owner || target >= modules.len() || embedded_descriptor(&modules[target]).is_some() { return Err(ALIAS_SITE); }
     if !unit.source_file_aliases.contains(old){return Err(ALIAS_SITE);}
     let (original,evidence) = check_import_alias(modules.clone(), &base.loaded,owner,old,target).map_err(|_| CHECK)?;
     // A string-based reflection contract cannot prove that an alias spelling
     // has no runtime meaning; refuse rather than alter or preserve it blindly.
-    if !evidence.valid||original.resolutions.iter().any(|r| matches!(r, Res::Builtin { name } if name.starts_with("Reflect."))) { return Err(ALIAS_SCOPE); }
+    if !evidence.valid||!exact_byte_reflections(&original,&evidence.byte_reflections) { return Err(ALIAS_SCOPE); }
+    let prior_reflections=evidence.byte_reflections;
     let prior=evidence.sites;
-    let mut edited = BTreeSet::from([(token.start, token.end)]);
+    let mut edited=BTreeSet::new();
+    if declaration.explicit{edited.insert((token.start,token.end));}
     for &span in prior.keys() {
         if !edited.insert(span) { return Err(ALIAS_SCOPE); }
     }
-    if edited.len() > MAX_EDITS { return Err(BOUNDS); }
+    if edited.len()+usize::from(!declaration.explicit)>MAX_EDITS{return Err(BOUNDS);}
     prove_coverage(unit, old, &edited)?;
-    let source_edits = edited.iter().map(|&(start, end)| RawEdit {
-        start: start as usize, end: end as usize,
-        old: old.to_owned(), replacement: replacement.to_owned(),
-    }).collect();
+    let mut source_edits=edited.iter().map(|&(start,end)|RawEdit{
+        start:start as usize,end:end as usize,old:old.to_owned(),replacement:replacement.to_owned()
+    }).collect::<Vec<_>>();
+    if !declaration.explicit{
+        let raw=unit.source.text.get(token.start as usize..token.end as usize).ok_or(ALIAS_SITE)?;
+        source_edits.push(RawEdit{start:token.start as usize,end:token.end as usize,
+            old:raw.to_owned(),replacement:format!("{raw} as {replacement}")});
+    }
     let (file_plan, replaced) = plan_file(file, &unit.source.text, source_edits).map_err(|_| BOUNDS)?;
     let mut overlay = modules.clone();
     let bytes: usize = modules.iter().map(|m| m.source.text.len()).sum();
@@ -134,15 +146,16 @@ pub(super) fn plan_import_alias_mode(project: &Path,file:&str,old:&str,
         || !overlay[owner].source_file_aliases.remove(old)
         || overlay[owner].aliases.insert(replacement.to_owned(), target).is_some()
         || !overlay[owner].source_file_aliases.insert(replacement.to_owned()) { return Err(PATCH); }
-    explicit_alias_token(&overlay[owner], replacement).map_err(|_| PATCH)?;
+    let canonical_decl=file_alias_token(&overlay[owner],replacement).map_err(|_|PATCH)?;
+    if !canonical_decl.explicit{return Err(PATCH);}
     let (after,after_evidence)=check_import_alias(overlay.clone(),&base.loaded,owner,replacement,target).map_err(|_|PATCH)?;
     if strict&&!crate::ownership::check(&after).is_empty(){return Err(PATCH);}
-    if !after_evidence.valid||!same_qualifier_bindings(&prior,&after_evidence.sites){return Err(PATCH);}
+    if !after_evidence.valid||!same_qualifier_bindings(&prior,&after_evidence.sites)||!exact_byte_reflections(&after,&after_evidence.byte_reflections)||!same_byte_reflections(&prior_reflections,&after_evidence.byte_reflections,owner,&file_plan){return Err(PATCH);}
     let after_sites=after_evidence.sites;
     // Since all new identifier tokens were introduced by our edits, verify
     // the edited graph's replacement token inventory too, and refuse any
     // newly unbound reference.
-    let new_decl = explicit_alias_token(&overlay[owner], replacement).map_err(|_| PATCH)?;
+    let new_decl=canonical_decl.token;
     let mut new_edited = BTreeSet::from([(new_decl.start, new_decl.end)]);
     for &span in after_sites.keys(){new_edited.insert(span);}
     prove_coverage(&overlay[owner], replacement, &new_edited).map_err(|_| PATCH)?;
@@ -194,7 +207,7 @@ mod tests {
     }
     impl Drop for Fixture {
         fn drop(&mut self) {
-            for name in ["Main.wang", "Logic.wang", "Other.wang", "wang.toml"] { let _ = fs::remove_file(self.0.join(name)); }
+            for name in ["Main.wang", "Logic.wang", "Other.wang", "legacy.wang", "wang.toml"] { let _ = fs::remove_file(self.0.join(name)); }
             let _ = fs::remove_dir(&self.0);
         }
     }
@@ -273,6 +286,68 @@ pub fn Make() -> Bone { return new Bone {Value:8}; }
         assert!(plan_import_alias(&f.0,"Main.wang","bones","Bone",None).is_err());
     }
 
+    #[test]
+    fn reviewed_implicit_file_alias_migration_preserves_literal_path() {
+        let code="import \"legacy.wang\"; fn main() { Io.Println(legacy.Value()); }\n";
+        let f=Fixture::new(code);
+        fs::write(f.0.join("legacy.wang"),"pub fn Value() -> int32 { return 7; }").unwrap();
+        let project=Project::discover(&f.0).unwrap();
+        let p=plan_import_alias(&f.0,"Main.wang","legacy","Legacy",None).unwrap();
+        assert_eq!(p.checked_qualifier_count,1);
+        assert_eq!(p.file.edits.len(),2);
+        let (_,actual)=plan_file("Main.wang",code,p.file.edits).unwrap();
+        assert_eq!(actual,"import \"legacy.wang\" as Legacy; fn main() { Io.Println(Legacy.Value()); }\n");
+        assert_eq!(fs::read_to_string(f.0.join("Main.wang")).unwrap(),code);
+        // Only the owned tiny unit fixture is changed to prove ordinary source
+        // no longer needs migration after the explicit canonical overlay.
+        fs::write(f.0.join("Main.wang"),actual).unwrap();
+        assert!(crate::driver::build_project(&project,None).is_ok());
+    }
+    #[test]
+    fn explicit_mixed_closed_graph_keeps_builtin_identity_for_reviewed_migration() {
+        let old = r#"import "Logic.wang" as logic;
+import baseenc;
+fn main() { Io.Println(logic.Value()); Io.Println(baseenc.base64(true).encode(b"f")); }
+"#;
+        let fixture=Fixture::new(old);
+        let project=Project::discover(&fixture.0).unwrap();
+        let local=plan_import_alias(&fixture.0,"Main.wang","logic","Logic",None).unwrap();
+        assert!(local.inputs.iter().any(|input|input.path=="<wang-stdlib>/BaseEnc.wang"&&input.sha256.is_some()));
+        assert_eq!(local.target_file,"Logic.wang");
+        assert_eq!(local.file.edits.len(),2);
+        let (_,prepared)=plan_file("Main.wang",old,local.file.edits).unwrap();
+        assert!(prepared.contains("import baseenc;"));
+        fs::write(fixture.0.join("Main.wang"),&prepared).unwrap();
+        let builtin=plan_builtin_alias(&fixture.0,"Main.wang","baseenc","BaseEnc",None).unwrap();
+        let (_,canonical)=plan_file("Main.wang",&prepared,builtin.file.edits).unwrap();
+        fs::write(fixture.0.join("Main.wang"),canonical).unwrap();
+        assert!(crate::driver::build_project(&project,None).is_ok());
+        assert_eq!(fs::read_to_string(fixture.0.join("Logic.wang")).unwrap(),"pub fn Value() -> int32 { return 7; }\n");
+    }
+    #[test]
+    fn static_local_byte_typeof_preserves_unrelated_raw_source_but_dynamic_reflect_refuses() {
+        let text=r#"import "Logic.wang" as logic;
+fn main() {
+ const local:bytes=b"f";
+ Io.Println(logic.Value());
+ AssertEq(Reflect.TypeOf(local),"byte[]");
+}
+"#;
+        let f=Fixture::new(text);
+        let p=plan_import_alias(&f.0,"Main.wang","logic","Logic",None).unwrap();
+        assert_eq!(p.file.edits.len(),2);
+        let (_,out)=plan_file("Main.wang",text,p.file.edits).unwrap();
+        assert!(out.contains("AssertEq(Reflect.TypeOf(local),\"byte[]\");"));
+        assert_eq!(fs::read_to_string(f.0.join("Main.wang")).unwrap(),text);
+        for refused in [
+          r#"import "Logic.wang" as logic; fn main(){const local:any=b"f"; Io.Println(logic.Value()); Io.Println(Reflect.TypeOf(local));}"#,
+          r#"import "Logic.wang" as logic; fn main(){const local:bytes=b"f"; Io.Println(logic.Value()); Io.Println(Reflect.IsType(local,"byte[]"));}"#,
+          r#"import "Logic.wang" as logic; fn main(){Io.Println(logic.Value()); Io.Println(Reflect.TypeOf(b"f"));}"#,
+        ]{
+            let f=Fixture::new(refused);
+            assert!(plan_import_alias(&f.0,"Main.wang","logic","Logic",None).is_err());
+        }
+    }
     #[test]
     fn collision_native_name_wrong_case_and_unsupported_use_refuse() {
         let f = Fixture::new("import \"Logic.wang\" as logic;\nfn main() { const Logic = 1; Io.Println(logic.Value() + Logic); }\n");

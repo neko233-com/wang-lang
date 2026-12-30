@@ -261,6 +261,40 @@ fn check_import_alias(modules:Vec<ModuleUnit>,loaded:&LoadedProject,owner:usize,
     let allowed=(!policy.is_default()).then(||policy.effective_allow(None));
     checker::check_for_import_alias(modules,loaded.entry,allowed.as_ref(),owner,alias,target).map_err(|_|())
 }
+fn exact_byte_reflections(program:&CheckedProject,proof:&checker::ByteReflectionSites)->bool{
+    let mut count=0usize;
+    for (id,res) in program.resolutions.iter().enumerate(){
+        if let Res::Builtin{name}=res{
+            if name.starts_with("Reflect."){
+                if name!="Reflect.TypeOf"||!proof.contains_key(&(id as ExprId)){return false;}
+                count+=1;
+            }
+        }
+    }
+    count==proof.len()
+}
+fn same_byte_reflections(before:&checker::ByteReflectionSites,after:&checker::ByteReflectionSites,owner:usize,file:&PlannedFile)->bool{
+    fn shifted(span:Span,edits:&[RawEdit])->Option<Span>{
+        let mut shift=0i64;
+        for e in edits{
+            if e.end<=span.start as usize {shift=shift.checked_add(e.replacement.len() as i64-e.old.len() as i64)?;}
+            else if e.start<span.end as usize{return None;}
+        }
+        Some(Span{start:u32::try_from(i64::from(span.start)+shift).ok()?,end:u32::try_from(i64::from(span.end)+shift).ok()?})
+    }
+    if before.len()!=after.len(){return false;}
+    for (id,a) in before{
+        let Some(b)=after.get(id)else{return false;};
+        if a.module!=b.module||a.raw!=b.raw{return false;}
+        if a.module==owner {
+            // Protect the entire raw callee-to-argument slice from edits.
+            if shifted(Span{start:a.callee.start,end:a.argument.end},&file.edits).is_none()
+                || shifted(a.callee,&file.edits)!=Some(b.callee)
+                || shifted(a.argument,&file.edits)!=Some(b.argument){return false;}
+        }else if a!=b{return false;}
+    }
+    true
+}
 fn same_qualifier_bindings(before:&checker::QualifierSites,after:&checker::QualifierSites)->bool{
     before.values().eq(after.values())
 }

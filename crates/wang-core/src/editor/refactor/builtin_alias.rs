@@ -98,7 +98,8 @@ pub(super) fn plan_builtin_alias_mode(project:&Path,file:&str,old:&str,
     }
     if unit.source_file_aliases.contains(old){return Err(BUILTIN_SITE);}
     let (original,evidence)=check_import_alias(modules.clone(),&base.loaded,owner,old,target).map_err(|_|CHECK)?;
-    if !evidence.valid||original.resolutions.iter().any(|r|matches!(r,Res::Builtin{name}if name.starts_with("Reflect."))){return Err(SCOPE);}
+    if !evidence.valid||!exact_byte_reflections(&original,&evidence.byte_reflections){return Err(SCOPE);}
+    let prior_reflections=evidence.byte_reflections;
     let prior=evidence.sites;
     let _ = alias_occurrences(unit, old, &decl, &prior)?;
     let mut edits = Vec::new();
@@ -138,7 +139,7 @@ pub(super) fn plan_builtin_alias_mode(project:&Path,file:&str,old:&str,
     let (after,evidence)=check_import_alias(overlay.clone(),&base.loaded,owner,replacement,target).map_err(|_|PATCH)?;
     if strict&&!crate::ownership::check(&after).is_empty(){return Err(PATCH);}
     if !after.modules[owner].package_imports.iter().any(|(name,id)|name==package.name&&*id==target){return Err(PATCH);}
-    if !evidence.valid||!same_qualifier_bindings(&prior,&evidence.sites){return Err(PATCH);}
+    if !evidence.valid||!same_qualifier_bindings(&prior,&evidence.sites)||!exact_byte_reflections(&after,&evidence.byte_reflections)||!same_byte_reflections(&prior_reflections,&evidence.byte_reflections,owner,&file_plan){return Err(PATCH);}
     let after_sites=evidence.sites;
     alias_occurrences(&overlay[owner],replacement,&new_decl,&after_sites).map_err(|_| PATCH)?;
     ensure_current(project,&root,&base)?;
@@ -225,6 +226,22 @@ fn main() {}
         assert!(output.contains("new CsvStream.Batch"));
         assert_eq!(plan.builtin_policy,"package:CsvStream");
         assert_eq!(fs::read_to_string(f.0.join("Main.wang")).unwrap(),code);
+    }
+    #[test]
+    fn builtin_alias_static_byte_typeof_exact_scope() {
+        let text=r#"import baseenc;
+fn main(){
+ const local:bytes=b"f";
+ Io.Println(baseenc.base64(true).encode(local));
+ AssertEq(Reflect.TypeOf(local),"byte[]");
+}
+"#;
+        let f=Fixture::new(text,"");
+        let p=plan_builtin_alias(&f.0,"Main.wang","baseenc","BaseEnc",None).unwrap();
+        assert_eq!(p.file.edits.len(),2);
+        let (_,out)=plan_file("Main.wang",text,p.file.edits).unwrap();
+        assert!(out.contains("AssertEq(Reflect.TypeOf(local),\"byte[]\");"));
+        assert_eq!(fs::read_to_string(f.0.join("Main.wang")).unwrap(),text);
     }
     #[test]
     fn external_policy_collision_wrong_case_and_native_namespace_refuse() {
