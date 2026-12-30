@@ -713,3 +713,31 @@ First-prefix Wine initialization diagnostics only. This is compatibility
 execution, not physical Windows or full all-platform production
 qualification. Optional provider combinations remain explicit, not a
 fallback.
+
+### Windows x64 CPU window and frozen desktop providers
+
+The compiler bundles one checked freestanding COFF companion for typed CPU
+windows, selected only by the nine window imports. The ordinary Wang runtime
+supplies startup and containers. The PE linker resolves dllimport references
+through IAT slots and direct calls through jump thunks, with one import per
+symbol. The old fixed PE template and Zig/MinGW carrier are retired. To
+regenerate the object as a maintainer on Windows use
+`pwsh -NoProfile -File scripts/build-aot-runtime.ps1 -CpuWindowOnly`.
+The two compiler runs must match. Asset validation checks the source list,
+SHA-256, AMD64 COFF, typed exports and exact OS dependencies. User builds
+perform no SDK or C compiler invocation. The provider uses Windows 10 DPI
+APIs. Show policy 0 is a non-activating probe. Policy 1 accepts input.
+
+Release candidate 48f7864c (Wang 1.1.0) passed the four native
+[window fixtures](../tests/fixtures/GuiCpuWindow/README.md), including
+normal close and readback, and the nine VM/WBC unsupported checks. The
+OpenSpine workspace probe validated three 1920 by 1200 owned-client frames.
+CPU is distinct from WARP and hardware D3D12. Combined secure and GPU
+profiles, other visible desktop hosts and physical IME remain unqualified.
+
+Language metadata comes from the compiler, while the 17 existing packaged
+providers retain their original source and image hashes. The stock Linux
+ARM64 secure image additionally validates both RELRO constructor pointers,
+order and relocations before and after layout. The secure-dispatch probe
+ran on Windows x64 and linked for Linux x64/ARM64 and Apple ARM64. These
+checks alone do not validate a network handshake.

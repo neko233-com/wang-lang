@@ -1,6 +1,6 @@
 @Test
 fn runtime_version_and_platform_are_present() {
-    AssertEq(Runtime.Version(), "1.0.11");
+    AssertEq(Runtime.Version(), "1.1.0");
     const platform = Runtime.Platform();
     Assert(Json.AsString(Json.Get(platform, "os")) != "");
     Assert(Json.AsString(Json.Get(platform, "arch")) != "");
@@ -37,8 +37,11 @@ fn runtime_cpu_memory_gpu_disk_info_is_structured() {
     const info = Runtime.Info();
     AssertEq(Json.AsString(Json.Get(info, "version")), Runtime.Version());
     AssertEq(Json.AsString(Json.Get(info, "language")), "wang/" + Runtime.Version());
+    AssertEq(Json.AsString(Json.Get(Json.Get(info, "platform"), "target")), Json.AsString(Json.Get(platform, "target")));
     AssertEq(Json.Type(Json.Get(info, "cpu")), "object");
+    AssertEq(Json.AsI64(Json.Get(Json.Get(info, "cpu"), "logical_cores")), Json.AsI64(Json.Get(cpu, "logical_cores")));
     AssertEq(Json.Type(Json.Get(info, "memory")), "object");
+    Assert(Json.AsI64(Json.Get(Json.Get(info, "memory"), "total_bytes")) > 0);
     AssertEq(Json.Type(Json.Get(info, "gpus")), "array");
     AssertEq(Json.Type(Json.Get(info, "disks")), "array");
 }

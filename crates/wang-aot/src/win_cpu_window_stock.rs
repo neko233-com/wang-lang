@@ -1,11 +1,6 @@
 //! Compiler-owned Windows x64 stock0 CPU window profile (Win32/GDI only).
-use super::win_ed_stock::{self, Profile};
+use super::win_ed_stock;
 use object::{Object, ObjectSymbol};
-const TEMPLATE: &[u8] = include_bytes!("../assets/runtime-x64-windows-cpu-window.exe");
-const SHA: &str = include_str!("../assets/runtime-x64-windows-cpu-window.sha256");
-const EXPORTS: &str = include_str!("CpuWindowExports.txt");
-const IMPORTS: &str = include_str!("CpuWindowImports.txt");
-const NOTICES: &[u8] = include_bytes!("../assets/stock-windows-cpu-window-NOTICES.txt");
 pub(super) const TABLE: &str = include_str!("gui_cpu_window_abi.txt");
 fn declarations() -> impl Iterator<Item = (&'static str, usize)> {
     TABLE.lines().map(|line| {
@@ -68,23 +63,4 @@ pub(super) fn requested(bytes: &[u8]) -> Result<bool, String> {
         );
     }
     Ok(true)
-}
-pub(super) fn prepare(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    if !requested(bytes)? {
-        return Err("missing typed CPU window import".into());
-    }
-    win_ed_stock::prepare_profile(
-        Profile {
-            template: TEMPLATE,
-            sha: SHA,
-            exports: EXPORTS,
-            imports: IMPORTS,
-            notices: NOTICES,
-            capacity: 4 * 1024 * 1024,
-            seed: 4096,
-            scalable: true,
-        },
-        bytes,
-    )
-    .map_err(|e| e.replace("stock Windows Ed25519 PE:", "stock Windows CPU window PE:"))
 }

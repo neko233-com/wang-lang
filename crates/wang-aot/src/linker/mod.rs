@@ -214,7 +214,7 @@ pub(super) fn stock_win_cache_runtime_identity() -> &'static [u8;32] {
             ("d3d12-release",include_bytes!("../../assets/runtime-x64-windows-d3d12.release.json").as_slice()),
             ("cpu-window-sha",include_bytes!("../../assets/runtime-x64-windows-cpu-window.sha256").as_slice()),
             ("cpu-window-sources",include_bytes!("../../assets/runtime-x64-windows-cpu-window.sources").as_slice()),
-            ("cpu-window-release",include_bytes!("../../assets/runtime-x64-windows-cpu-window.release.json").as_slice()),
+            ("cpu-window-object",include_bytes!("../../assets/runtime-x64-windows-cpu-window.obj").as_slice()),
         ] {field(name.as_bytes());field(bytes);}
         input.finalize().into()
     })
@@ -303,7 +303,15 @@ pub(super) struct PreparedWin64Pe {
 pub(super) fn prepare_ordinary_pe(
     code: &[u8], object_label: &Path, subsystem: WindowsSubsystem,
 ) -> Result<PreparedWin64Pe, AotError> {
-    let objects = embedded_objects(code)?;
+    let mut objects = embedded_objects(code)?;
+    // Admit the provider only for a checked CPU-window import. The same
+    // ordinary runtime then serves containers, file I/O and application args.
+    if super::win_cpu_window_stock::requested(code).map_err(AotError::unsupported)? {
+        if let Some(error) = WIN_CPU_WINDOW_STOCK_VALIDATION_ERROR {
+            return Err(AotError::unsupported(format!("invalid CPU window COFF: {error}")));
+        }
+        objects.push(include_bytes!("../../assets/runtime-x64-windows-cpu-window.obj"));
+    }
     let (bytes, stats) = coff::build_pe32plus(&objects, subsystem).map_err(|e| {
         AotError::linker_internal(format!("self-link failed for {}: {}", object_label.display(), e))
     })?;

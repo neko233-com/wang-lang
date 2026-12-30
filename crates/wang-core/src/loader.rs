@@ -64,9 +64,8 @@ pub fn load(project: &Project, profile: Option<&str>) -> Result<LoadedProject, V
     load_inner(project, profile, None, None)
 }
 
-/// Only the selected real filesystem test entry can use its application's
-/// installed package owner graph. Ordinary single-file/script/session/watch
-/// entrypoints keep their existing dependency scope.
+/// Test sources use the selected filesystem test entry. Ordinary .wang
+/// entrypoints share the same held package graph but cannot select a test.
 pub(crate) fn load_test_file(project: &Project, profile: Option<&str>) -> Result<LoadedProject, Vec<Diagnostic>> {
     load_test_file_with_cache(project, profile, None)
 }
@@ -324,7 +323,11 @@ fn load_mode_with_workspace_reader(
     // special held/workspace/script modes keep their existing read boundary.
     let ordinary_application = mode == LoadMode::Ordinary && !project.single_file;
     let selected_test_file = mode == LoadMode::TestFile && project.single_file;
-    let exact_filesystem_scope = (ordinary_application || selected_test_file)
+    let selected_source = mode == LoadMode::Ordinary && project.single_file
+        && failed_watch.is_none() && affected_source_read.is_none()
+        && project.entry.file_name().and_then(|s| s.to_str())
+            .is_some_and(|name| name.ends_with(".wang") && !name.ends_with(".test.wang"));
+    let exact_filesystem_scope = (ordinary_application || selected_test_file || selected_source)
         && workspace.is_none() && script.is_none()
         && explicit_members.is_none() && offline_leaf.is_none();
     let early_root_lock = if !project.manifest.uses_git_packages() && exact_filesystem_scope
@@ -419,7 +422,7 @@ fn load_mode_with_workspace_reader(
     } else {
         let member_entry;
         let entry = if loader.member_root.is_some() {
-            member_entry = if selected_test_file {
+            member_entry = if selected_test_file || selected_source {
                 // Preserve the lexical path within the attached manifest root,
                 // then use the already admitted canonical application root.
                 // Do NOT canonicalize the selected file (which would hide a
@@ -431,7 +434,7 @@ fn load_mode_with_workspace_reader(
                     .filter(|path| !path.as_os_str().is_empty()
                         && path.components().all(|piece| matches!(piece, std::path::Component::Normal(_))))
                     .ok_or_else(|| vec![Diagnostic::error_code(None, Span::default(), "E_GIT_PACKAGE_PATH",
-                        "selected test entry is not an ordinary in-package .wang file")])?;
+                        "selected entry is not an ordinary in-package .wang file")])?;
                 root.join(relative)
             } else {
                 project.manifest.entry_path(&root)

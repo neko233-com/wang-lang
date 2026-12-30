@@ -1,0 +1,13 @@
+// Source VM and WBC must refuse all native operations without opening a window.
+fn main() {
+    Assert(Result.ErrorOr(Sys.GuiCpuWindowOpen(12, 8, "VM", 0), "") == "Unsupported");
+    Assert(Result.ErrorOr(Sys.GuiWindowInfo(1), "") == "Unsupported");
+    Assert(Result.ErrorOr(Sys.GuiWindowPoll(1, 0, 128), "") == "Unsupported");
+    Assert(Result.ErrorOr(Sys.GuiCpuWindowBegin(1, Bytes.New(96)), "") == "Unsupported");
+    Assert(Result.ErrorOr(Sys.GuiCpuWindowWriteTile(1, 1, 1, 0, Bytes.New(4)), "") == "Unsupported");
+    Assert(Result.ErrorOr(Sys.GuiCpuWindowCommit(1, 1, 1), "") == "Unsupported");
+    Assert(Result.ErrorOr(Sys.GuiCpuWindowCancel(1, 1, 1), "") == "Unsupported");
+    Assert(Result.ErrorOr(Sys.GuiCpuWindowReadbackTile(1, 1, 1, 0), "") == "Unsupported");
+    Assert(Result.ErrorOr(Sys.GuiWindowClose(1), "") == "Unsupported");
+    Io.Println("Typed CPU window calls returned Unsupported in the VM");
+}

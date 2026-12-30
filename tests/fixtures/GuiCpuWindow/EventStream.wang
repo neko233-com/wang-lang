@@ -1,0 +1,65 @@
+// Native-only regression fixture. Policy 0 creates a non-activating tool window.
+import Binary;
+
+fn poll(handle: int64, sequence: int64, capacity: int32) -> bytes {
+    const result = Sys.GuiWindowPoll(handle, sequence, capacity);
+    if (!Result.IsOk(result)) { Panic(Result.ErrorOr(result, "")); }
+    const packet = Result.UnwrapOr(result, b"");
+    Assert(packet.Len() >= 48 && packet.Len() <= capacity);
+    Assert(packet[0] == 87 && packet[1] == 71 && packet[2] == 73 && packet[3] == 69);
+    Assert(Binary.read_le(packet, 4, 2) == 1);
+    Assert(Binary.read_le(packet, 6, 2) == 48);
+    Assert(Binary.read_le(packet, 12, 4) == 64);
+    Assert(Binary.read_le(packet, 24, 8) == handle);
+    Assert(Binary.read_le(packet, 32, 8) == sequence);
+    const count = Binary.read_le(packet, 8, 4);
+    const payload = Binary.read_le(packet, 16, 4);
+    Assert(count <= 64 && payload <= 16384);
+    Assert((packet.Len() as int64) == 48 + count * 64 + payload);
+    return packet;
+}
+
+fn main() {
+    const window = Sys.GuiCpuWindowOpen(12, 8, "WGIE probe", 0);
+    if (!Result.IsOk(window)) { Panic(Result.ErrorOr(window, "")); }
+    const handle = Result.UnwrapOr(window, 0 as int64);
+    Assert(handle > 0);
+    AssertEq(Result.ErrorOr(Sys.GuiWindowPoll(handle, -1, 128), ""), "InvalidArgument");
+    AssertEq(Result.ErrorOr(Sys.GuiWindowPoll(handle, 0, 47), ""), "InvalidArgument");
+    AssertEq(Result.ErrorOr(Sys.GuiWindowPoll(handle, 0, 20529), ""), "InvalidArgument");
+    AssertEq(Result.ErrorOr(Sys.GuiWindowPoll(handle, 1000000, 128), ""), "InvalidHandle");
+
+    // A partial read must retain the next queued event, with no implicit reset.
+    const first = poll(handle, 0, 113);
+    if (Binary.read_le(first, 20, 4) != 0) { Panic("unexpected WGIE reset before first event"); }
+    Assert(Binary.read_le(first, 8, 4) == 1);
+    Assert(Binary.read_le(first, 40, 8) == 1);
+    Assert(first[48] == 13 && Binary.read_le(first, 56, 8) == 1);
+    Assert(Binary.read_le(first, 80, 4) == 1);
+
+    // Stale cursors and short buffers cannot consume queued events.
+    AssertEq(Result.ErrorOr(Sys.GuiWindowPoll(handle, 0, 20528), ""), "InvalidHandle");
+    AssertEq(Result.ErrorOr(Sys.GuiWindowPoll(handle, 2, 20528), ""), "InvalidHandle");
+    AssertEq(Result.ErrorOr(Sys.GuiWindowPoll(handle, 1, 48), ""), "InvalidArgument");
+    AssertEq(Result.ErrorOr(Sys.GuiWindowPoll(handle, 1, 111), ""), "InvalidArgument");
+
+    // A capacity exactly equal to the two records is valid.
+    const rest = poll(handle, 1, 176);
+    Assert(Binary.read_le(rest, 20, 4) == 0);
+    Assert(Binary.read_le(rest, 8, 4) == 2);
+    Assert(Binary.read_le(rest, 40, 8) == 3);
+    Assert(rest[48] == 11 && Binary.read_le(rest, 56, 8) == 2);
+    Assert(rest[112] == 10 && Binary.read_le(rest, 120, 8) == 3);
+    const info = Result.UnwrapOr(Sys.GuiWindowInfo(handle), b"");
+    Assert(info.Len() == 80);
+    for index in 0..16 {
+        Assert(rest[80 + index] == info[48 + index]);
+    }
+
+    const empty = poll(handle, 3, 48);
+    Assert(empty.Len() == 48 && Binary.read_le(empty, 20, 4) == 0);
+    Assert(Binary.read_le(empty, 40, 8) == 3);
+    Assert(Result.UnwrapOr(Sys.GuiWindowClose(handle), false));
+    AssertEq(Result.ErrorOr(Sys.GuiWindowPoll(handle, 3, 48), ""), "InvalidHandle");
+    Io.Println("WGIE partial reads, exact capacity and stale cursor checks passed");
+}

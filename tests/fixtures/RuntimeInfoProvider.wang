@@ -1,0 +1,15 @@
+// Cross-link the compiler-owned secure profile with runtime introspection.
+// Invalid handles exercise the actual dispatcher without making network calls.
+fn main() {
+    Assert(Net.TlsStatus(0 as int64) == -2);
+    Assert(Net.H2Status(0 as int64) == -2);
+    Assert(Net.H3Status(0 as int64) == -2);
+    const version = Runtime.Version();
+    const info = Runtime.Info();
+    AssertEq(Json.AsString(Json.Get(info, "version")), version);
+    AssertEq(Json.AsString(Json.Get(info, "language")), "wang/" + version);
+    const target = Json.AsString(Json.Get(Json.Get(info, "platform"), "target"));
+    Assert(target != "");
+    Io.Println(version);
+    Io.Println(target);
+}

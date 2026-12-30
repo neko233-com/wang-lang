@@ -8982,6 +8982,11 @@ fn map_method(
             // A single switch references every platform feature, so even a
             // clock read used to require file, network and sync imports.
             self.emit_fail_loc(builder, state)?;
+            // The standalone program's version is the language version that
+            // compiled it. Do not query a separately frozen provider build.
+            if op == 210 {
+                return self.make_string(builder, env!("CARGO_PKG_VERSION").as_bytes());
+            }
             let symbol = match op {
                 206..=209 => "wang_frame_codec",
                 200..=205 => if windows { "wang_win_server" } else { "wang_posix_server" },
@@ -8992,11 +8997,41 @@ fn map_method(
                 61 if matches!(platform, OperatingSystem::Darwin(_) | OperatingSystem::MacOSX(_)) => "wang_darwin_exec",
                 63 if windows => "wang_win_read_buffer",
                 64 | 73 | 76 | 77 | 78 | 79..=83 | 86..=94 => if windows { "wang_win_fs" } else { "wang_posix_fs" },
-                35..=38 | 40..=45 | 210..=216 => if windows { "wang_win_os" } else { "wang_posix_os" },
+                35..=38 | 40..=45 | 211..=216 => if windows { "wang_win_os" } else { "wang_posix_os" },
                 1..=34 | 39 | 60 | 62 | 63 => if windows { "wang_win_fs" } else { "wang_posix_fs" },
                 _ => return Err(format!("AOT {name} has no hosted POSIX implementation yet")),
             };
             let dispatch = self.hosted_import(symbol, &[types::I64; 4], &[types::I64])?;
+            if op == 216 {
+                // Construct the same ordered JSON object as the VM. Only the
+                // five platform observations come from the OS dispatcher.
+                // No discarded provider object or replaced string payloads.
+                let info = self.call_runtime(builder, self.runtime.map_new, &[])
+                    .ok_or("AOT Runtime.Info could not allocate an object")?;
+                let string_key = builder.ins().iconst(types::I64, 1);
+                for (field, query) in [
+                    ("version", None), ("language", None),
+                    ("platform", Some(211)), ("cpu", Some(212)),
+                    ("memory", Some(213)), ("gpus", Some(215)), ("disks", Some(214)),
+                ] {
+                    let value = if let Some(code) = query {
+                        let which = builder.ins().iconst(types::I64, code);
+                        self.call_runtime(builder, dispatch, &[which, zero, zero, zero])
+                            .ok_or_else(|| format!("AOT Runtime.Info missing {field}"))?
+                    } else {
+                        let text = if field == "language" {
+                            concat!("wang/", env!("CARGO_PKG_VERSION"))
+                        } else {
+                            env!("CARGO_PKG_VERSION")
+                        };
+                        self.make_string(builder, text.as_bytes())?
+                    };
+                    let key = self.make_string(builder, field.as_bytes())?;
+                    self.call_runtime(builder, self.runtime.map_set_copy, &[info, key, value, string_key]);
+                    self.free_rt(builder, key);
+                }
+                return Ok(info);
+            }
             let op_value = builder.ins().iconst(types::I64, op);
             let result = self
                 .call_runtime(builder, dispatch, &[
@@ -11207,8 +11242,9 @@ fn build_bin_impl_symbols(
     let win_gui=stock_win&&!win_cpu_window&&win_d3d12_stock::requested(&object).map_err(AotError::unsupported)?;
     let win_secure=stock_win&&!win_cpu_window&&!win_gui&&win_secure_stock::requested(&object).map_err(AotError::unsupported)?;
     let win_ed=stock_win&&!win_cpu_window&&!win_gui&&!win_secure&&win_ed_stock::requested(&object).map_err(AotError::unsupported)?;
-    if (win_ed||win_gui||win_cpu_window||win_secure)&&(origin.is_some()||plugins||subsystem!=WindowsSubsystem::Console||!matches!(requirement,LinkRequirement::Configured)){return Err(AotError::unsupported("Windows optional stock profile supports ordinary console builds only; no fallback"));}
-    let prepared = if self_link_win64 && !win_ed&&!win_gui&&!win_cpu_window&&!win_secure {
+    if win_cpu_window && (!self_link_win64 || origin.is_some() || plugins) {return Err(AotError::unsupported("Windows CPU window requires ordinary stock0 COFF without plugins"));}
+    if (win_ed||win_gui||win_secure)&&(origin.is_some()||plugins||subsystem!=WindowsSubsystem::Console||!matches!(requirement,LinkRequirement::Configured)){return Err(AotError::unsupported("Windows optional stock profile supports ordinary console builds only; no fallback"));}
+    let prepared = if self_link_win64 && !win_ed&&!win_gui&&!win_secure {
         let start = std::time::Instant::now();
         let prepared = if origin.is_some() {
             linker::prepare_typed_pe(&object, &obj_path, typed_frame)?
@@ -11224,8 +11260,8 @@ fn build_bin_impl_symbols(
     } else {
         None
     };
-    let stock_image=if stock_win_arm64||stock_linux||stock_apple||win_ed||win_gui||win_cpu_window||win_secure {
-        let image=if stock_win_arm64{win_arm64_stock::prepare_selected(&object,qualification.as_ref().ok_or_else(||AotError::unsupported("missing Windows ARM64 actual unwind proof"))?,arm64_secure_selected)}else if stock_linux {elf_stock::prepare_for_target(&object,&triple)} else if stock_apple {macho_stock::prepare(&object)} else if win_cpu_window{win_cpu_window_stock::prepare(&object)} else if win_gui{win_d3d12_stock::prepare(&object)} else if win_secure{win_secure_stock::prepare(&object)} else {win_ed_stock::prepare(&object)}.map_err(AotError::unsupported)?;
+    let stock_image=if stock_win_arm64||stock_linux||stock_apple||win_ed||win_gui||win_secure {
+        let image=if stock_win_arm64{win_arm64_stock::prepare_selected(&object,qualification.as_ref().ok_or_else(||AotError::unsupported("missing Windows ARM64 actual unwind proof"))?,arm64_secure_selected)}else if stock_linux {elf_stock::prepare_for_target(&object,&triple)} else if stock_apple {macho_stock::prepare(&object)} else if win_gui{win_d3d12_stock::prepare(&object)} else if win_secure{win_secure_stock::prepare(&object)} else {win_ed_stock::prepare(&object)}.map_err(AotError::unsupported)?;
         create_output()?;
         Some(image)
     } else {None};
@@ -11428,10 +11464,10 @@ fn build_selected_tests_impl(
     let win_gui=stock_win&&!win_cpu_window&&win_d3d12_stock::requested(&object).map_err(AotError::unsupported)?;
     let win_secure=stock_win&&!win_cpu_window&&!win_gui&&win_secure_stock::requested(&object).map_err(AotError::unsupported)?;
     let win_ed=stock_win&&!win_cpu_window&&!win_gui&&!win_secure&&win_ed_stock::requested(&object).map_err(AotError::unsupported)?;
-    let prepared = (self_link_win64&&!win_cpu_window&&!win_ed&&!win_gui&&!win_secure).then(|| {
+    let prepared = (self_link_win64&&!win_ed&&!win_gui&&!win_secure).then(|| {
         linker::prepare_ordinary_pe(&object, &obj_path, WindowsSubsystem::Console)
     }).transpose()?;
-    let stock_image=if stock_win_arm64||stock_linux||stock_apple||win_ed||win_gui||win_cpu_window||win_secure {Some(if stock_win_arm64{win_arm64_stock::prepare_selected(&object,qualification.as_ref().ok_or_else(||AotError::unsupported("missing Windows ARM64 actual unwind proof"))?,arm64_secure_selected)}else if stock_linux {elf_stock::prepare_for_target(&object,&triple)} else if stock_apple {macho_stock::prepare(&object)} else if win_cpu_window{win_cpu_window_stock::prepare(&object)} else if win_gui{win_d3d12_stock::prepare(&object)} else if win_secure{win_secure_stock::prepare(&object)} else {win_ed_stock::prepare(&object)}.map_err(AotError::unsupported)?)} else {None};
+    let stock_image=if stock_win_arm64||stock_linux||stock_apple||win_ed||win_gui||win_secure {Some(if stock_win_arm64{win_arm64_stock::prepare_selected(&object,qualification.as_ref().ok_or_else(||AotError::unsupported("missing Windows ARM64 actual unwind proof"))?,arm64_secure_selected)}else if stock_linux {elf_stock::prepare_for_target(&object,&triple)} else if stock_apple {macho_stock::prepare(&object)} else if win_gui{win_d3d12_stock::prepare(&object)} else if win_secure{win_secure_stock::prepare(&object)} else {win_ed_stock::prepare(&object)}.map_err(AotError::unsupported)?)} else {None};
     fs::create_dir_all(out_dir)
         .map_err(|e| AotError::config(format!("cannot create {}: {}", out_dir.display(), e)))?;
     if !whm.is_empty() {

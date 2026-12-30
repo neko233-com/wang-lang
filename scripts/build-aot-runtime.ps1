@@ -27,7 +27,8 @@
 param(
     [Parameter(ParameterSetName = 'All')][switch]$Force,
     [Parameter(ParameterSetName = 'All')][switch]$Verify,
-    [Parameter(ParameterSetName = 'Types')][switch]$TypesOnly
+    [Parameter(ParameterSetName = 'Types')][switch]$TypesOnly,
+    [Parameter(ParameterSetName = 'CpuWindow')][switch]$CpuWindowOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -205,6 +206,39 @@ function Invoke-RuntimeCompiler($entry, [string]$entryFlags) {
             Remove-Item -LiteralPath $bat -Force -ErrorAction SilentlyContinue
         }
     }
+}
+
+if ($CpuWindowOnly) {
+    # Maintainer-only. The Wang CLI embeds this exact COFF and verifies its
+    # source closure and import set. Never discover a compiler at app build time.
+    $name = 'runtime-x64-windows-cpu-window'
+    $stage = Join-Path $assetDir ".$name.stage"
+    $entry = [pscustomobject]@{ Source = Join-Path $srcDir 'GuiCpuWindowTypes.c'; Object = $stage }
+    $inputs = 'GuiCpuWindowTypes.c','GuiCpuWindowProvider.c','GuiCpuWindowProvider.h',
+              'GuiCpuWindowRuntime.inc','gui_cpu_window_abi.txt','CpuWindowImports.txt'
+    $snapshot = {
+        foreach ($file in $inputs) {
+            $digest = (Get-FileHash -LiteralPath (Join-Path $srcDir $file)).Hash.ToLowerInvariant()
+            "$digest  $file"
+        }
+    }
+    $before = (& $snapshot) -join "`n"
+    [IO.File]::Open($stage, 'CreateNew', 'Write', 'None').Dispose()
+    try {
+        Invoke-RuntimeCompiler $entry "$clFlags /std:c11"
+        $hash = (Get-FileHash -LiteralPath $stage).Hash.ToLowerInvariant()
+        Invoke-RuntimeCompiler $entry "$clFlags /std:c11"
+        if ((Get-FileHash -LiteralPath $stage).Hash -ne $hash -or ((& $snapshot) -join "`n") -cne $before) {
+            throw 'Windows CPU window build is not reproducible or inputs changed.'
+        }
+        [IO.File]::Move($stage, (Join-Path $assetDir "$name.obj"), $true)
+        [IO.File]::WriteAllText((Join-Path $assetDir "$name.sources"), "$before`n")
+        [IO.File]::WriteAllText((Join-Path $assetDir "$name.sha256"), "$hash`n")
+        Write-Host "Win64 CPU window COFF sha256=$hash"
+    } finally {
+        if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage }
+    }
+    return
 }
 
 function Build-Types($entry) {

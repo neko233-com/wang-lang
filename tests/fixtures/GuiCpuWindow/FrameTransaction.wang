@@ -1,0 +1,194 @@
+// Exercise the actual non-activating CPU window and partial edge tiles.
+import Binary;
+
+fn open_window() -> int64 {
+    const result = Sys.GuiCpuWindowOpen(260, 9, "WGCP probe", 0);
+    if (!Result.IsOk(result)) { Panic(Result.ErrorOr(result, "")); }
+    const handle = Result.UnwrapOr(result, 0 as int64);
+    Assert(handle > 0);
+    return handle;
+}
+
+fn info(handle: int64, active: int64, issued: int64) -> bytes {
+    const packet = Result.UnwrapOr(Sys.GuiWindowInfo(handle), b"");
+    Assert(packet.Len() == 80);
+    Assert(packet[0] == 87 && packet[1] == 71 && packet[2] == 87 && packet[3] == 49);
+    Assert(Binary.read_le(packet, 4, 2) == 1);
+    Assert(Binary.read_le(packet, 6, 2) == 80);
+    Assert(Binary.read_le(packet, 8, 4) == 5);
+    const flags = Binary.read_le(packet, 12, 4);
+    Assert((active == 0 && flags == 5) || (active > 0 && flags == 13));
+    Assert(Binary.read_le(packet, 16, 8) == handle);
+    Assert(Binary.read_le(packet, 24, 8) == 1);
+    Assert(Binary.read_le(packet, 32, 8) == active);
+    Assert(Binary.read_le(packet, 40, 8) == issued);
+    Assert(Binary.read_le(packet, 64, 4) == 128);
+    Assert(Binary.read_le(packet, 68, 4) == 0);
+    const painted = Binary.read_le(packet, 72, 8);
+    Assert(painted == 0 || painted == active);
+    return packet;
+}
+
+// Use the provider's physical dimensions even when Windows scales the logical window.
+fn tile_count(view: bytes) -> int32 {
+    const width = Binary.read_le(view, 48, 4) as int32;
+    const height = Binary.read_le(view, 52, 4) as int32;
+    Assert(width >= 130 && width <= 2600 && height >= 1 && height <= 90);
+    return (width + 127) / 128;
+}
+
+fn manifest(view: bytes, candidate: int64, dirty: int32) -> bytes {
+    const total = tile_count(view);
+    Assert(dirty >= 0 && dirty <= total);
+    const raw = Bytes.New(96);
+    raw[0] = 87;
+    raw[1] = 71;
+    raw[2] = 67;
+    raw[3] = 80;
+    raw[4] = 1;
+    raw[6] = 96;
+    for index in 0..8 {
+        raw[8 + index] = view[48 + index];
+    }
+    raw[16] = 128;
+    raw[20] = total;
+    raw[24] = dirty;
+    for index in 0..24 {
+        raw[32 + index] = view[16 + index];
+    }
+    Binary.write_le(raw, 56, 8, candidate);
+    for index in 0..dirty {
+        const cell = 64 + index / 8;
+        raw[cell] = (raw[cell] as int32) * 2 + 1;
+    }
+    return raw;
+}
+
+fn tile(view: bytes, index: int32, blue: int32) -> bytes {
+    var width = (Binary.read_le(view, 48, 4) as int32) - 128 * index;
+    if (width > 128) { width = 128; }
+    const height = Binary.read_le(view, 52, 4) as int32;
+    const rgba = Bytes.New(width * height * 4);
+    for pixel in 0..width * height {
+        rgba[pixel * 4] = (pixel + index) % 256;
+        rgba[pixel * 4 + 1] = pixel / width;
+        rgba[pixel * 4 + 2] = blue;
+        rgba[pixel * 4 + 3] = 255;
+    }
+    return rgba;
+}
+
+fn verify_tile(handle: int64, revision: int64, index: int32, expected: bytes) {
+    const pixelData = Result.UnwrapOr(Sys.GuiCpuWindowReadbackTile(handle, 1, revision, index), b"");
+    Assert(pixelData.Len() == expected.Len());
+    for offset in 0..pixelData.Len() {
+        Assert(pixelData[offset] == expected[offset]);
+    }
+}
+
+fn first_frame(handle: int64, other: int64) {
+    const view = info(handle, 0, 0);
+    const count = tile_count(view);
+    const full = manifest(view, 1, count);
+    const corrupt = manifest(view, 1, count);
+    corrupt[95] = 128;
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowBegin(handle, corrupt), ""), "InvalidArgument");
+    corrupt[95] = 0;
+    corrupt[28] = 1;
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowBegin(handle, corrupt), ""), "InvalidArgument");
+    corrupt[28] = 0;
+    corrupt[24] = count - 1;
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowBegin(handle, corrupt), ""), "InvalidArgument");
+    corrupt[24] = count;
+    corrupt[40] = 2;
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowBegin(handle, corrupt), ""), "StaleRevision");
+    const wrongGrid = manifest(view, 1, 0);
+    Binary.write_le(wrongGrid, 16, 4, 256);
+    wrongGrid[20] = (count + 1) / 2;
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowBegin(handle, wrongGrid), ""), "InvalidArgument");
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowBegin(other, full), ""), "InvalidArgument");
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowBegin(handle, manifest(view, 1, 1)), ""), "NoFrame");
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowReadbackTile(handle, 1, 0, 0), ""), "NoFrame");
+    Assert(Result.UnwrapOr(Sys.GuiCpuWindowBegin(handle, full), false));
+    info(handle, 0, 1);
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowBegin(handle, manifest(view, 2, count)), ""), "InvalidArgument");
+    const pixels = tile(view, 0, 31);
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowWriteTile(handle, 2, 1, 0, pixels), ""), "StaleRevision");
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowWriteTile(handle, 1, 1, -1, pixels), ""), "InvalidArgument");
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowWriteTile(handle, 1, 1, count, pixels), ""), "InvalidArgument");
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowWriteTile(handle, 1, 1, 0, b"x"), ""), "InvalidArgument");
+    pixels[pixels.Len() - 1] = 254;
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowWriteTile(handle, 1, 1, 0, pixels), ""), "InvalidArgument");
+    pixels[pixels.Len() - 1] = 255;
+    Assert(Result.UnwrapOr(Sys.GuiCpuWindowWriteTile(handle, 1, 1, 0, pixels), false));
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowWriteTile(handle, 1, 1, 0, pixels), ""), "InvalidArgument");
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowCommit(handle, 1, 1), ""), "NoFrame");
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowReadbackTile(handle, 1, 1, 0), ""), "NoFrame");
+    for index in 1..count {
+        Assert(Result.UnwrapOr(Sys.GuiCpuWindowWriteTile(handle, 1, 1, index, tile(view, index, 31)), false));
+    }
+    // The native pending buffer must own an immutable copy.
+    pixels[0] = 99;
+    Assert(Result.UnwrapOr(Sys.GuiCpuWindowCommit(handle, 1, 1), false));
+    for index in 0..count {
+        verify_tile(handle, 1, index, tile(view, index, 31));
+    }
+}
+
+fn update_frame(handle: int64) {
+    const active = info(handle, 1, 1);
+    const next = tile(active, 0, 113);
+    const canceled = manifest(active, 2, 1);
+    Assert(Result.UnwrapOr(Sys.GuiCpuWindowBegin(handle, canceled), false));
+    Assert(Result.UnwrapOr(Sys.GuiCpuWindowWriteTile(handle, 1, 2, 0, next), false));
+    verify_tile(handle, 1, 0, tile(active, 0, 31));
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowCancel(handle, 1, 1), ""), "StaleRevision");
+    Assert(Result.UnwrapOr(Sys.GuiCpuWindowCancel(handle, 1, 2), false));
+    info(handle, 1, 2);
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowCommit(handle, 1, 2), ""), "NoFrame");
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowBegin(handle, canceled), ""), "StaleRevision");
+    verify_tile(handle, 1, 0, tile(active, 0, 31));
+
+    const stale = manifest(active, 3, 1);
+    Binary.write_le(stale, 48, 8, 0);
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowBegin(handle, stale), ""), "StaleRevision");
+    Assert(Result.UnwrapOr(Sys.GuiCpuWindowBegin(handle, manifest(active, 3, 1)), false));
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowWriteTile(handle, 1, 3, 1, next), ""), "InvalidArgument");
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowCommit(handle, 1, 2), ""), "StaleRevision");
+    Assert(Result.UnwrapOr(Sys.GuiCpuWindowWriteTile(handle, 1, 3, 0, next), false));
+    Assert(Result.UnwrapOr(Sys.GuiCpuWindowCommit(handle, 1, 3), false));
+    const current = info(handle, 3, 3);
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowReadbackTile(handle, 1, 1, 0), ""), "StaleRevision");
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowReadbackTile(handle, 1, 3, tile_count(current)), ""), "InvalidArgument");
+    verify_tile(handle, 3, 0, next);
+    verify_tile(handle, 3, 1, tile(current, 1, 31));
+    Assert(Result.UnwrapOr(Sys.GuiCpuWindowBegin(handle, manifest(current, 4, 0)), false));
+    Assert(Result.UnwrapOr(Sys.GuiCpuWindowCommit(handle, 1, 4), false));
+    verify_tile(handle, 4, 0, next);
+    verify_tile(handle, 4, 1, tile(current, 1, 31));
+}
+
+fn main() {
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowOpen(0, 1, "", 0), ""), "InvalidArgument");
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowOpen(1, 4097, "", 0), ""), "InvalidArgument");
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowOpen(1, 1, "", 2), ""), "InvalidArgument");
+    const handle = open_window();
+    const other = open_window();
+    Assert(handle != other);
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowOpen(2, 2, "", 0), ""), "CapacityExceeded");
+    first_frame(handle, other);
+    update_frame(handle);
+    info(other, 0, 0);
+    const current = info(handle, 4, 4);
+    Assert(Result.UnwrapOr(Sys.GuiCpuWindowBegin(handle, manifest(current, 5, 1)), false));
+    Assert(Result.UnwrapOr(Sys.GuiWindowClose(handle), false));
+    const reopened = open_window();
+    Assert(reopened != handle && reopened != other);
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowCommit(handle, 1, 5), ""), "InvalidHandle");
+    AssertEq(Result.ErrorOr(Sys.GuiWindowInfo(handle), ""), "InvalidHandle");
+    AssertEq(Result.ErrorOr(Sys.GuiWindowClose(handle), ""), "InvalidHandle");
+    info(reopened, 0, 0);
+    Assert(Result.UnwrapOr(Sys.GuiWindowClose(reopened), false));
+    Assert(Result.UnwrapOr(Sys.GuiWindowClose(other), false));
+    Io.Println("WGCP transactions, exact client readback and handle retirement passed");
+}

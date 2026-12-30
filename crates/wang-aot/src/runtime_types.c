@@ -17,7 +17,7 @@
  *   0 = scalar int, 1 = string, 2 = opaque handle, 3 = floating-point equality
  */
 
-#define WANG_LANGUAGE_VERSION "1.1.0"
+#define WANG_LANGUAGE_VERSION "1.0.11"
 #if defined(__linux__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE
 #endif

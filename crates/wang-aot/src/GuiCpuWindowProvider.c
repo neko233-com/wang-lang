@@ -65,7 +65,8 @@ typedef struct Win {
     uint32_t pe_written[8];
     int overflow;
     int64_t overflow_last;
-    int64_t next_seq;
+    int64_t next_seq, delivered;
+    uint32_t buttons;
     int64_t last_time_us;
     QEvent queue[WG_MAX_QUEUE];
     int qcount;
@@ -79,7 +80,9 @@ static Win g_wins[WG_MAX_WINDOWS];
 static uint64_t g_serial = 0;
 static uint64_t g_owner_serial = 0;
 static DWORD g_owner_tls = TLS_OUT_OF_INDEXES;
-static uint64_t g_backing_bytes = 0;
+/* Creation is serialized by g_lock. Owner-thread resize can retire a DIB
+ * during dispatch without that lock, so charge and retire atomically. */
+static volatile LONG64 g_backing_bytes = 0;
 static int g_class_ready = 0;
 
 static uint64_t owner_token(int create) {
@@ -93,7 +96,7 @@ static uint64_t owner_token(int create) {
     if (v == 0 && create) {
         v = ++g_owner_serial;
         if (v == 0) v = ++g_owner_serial;
-        TlsSetValue(g_owner_tls, (LPVOID)(uintptr_t)v);
+        if (!TlsSetValue(g_owner_tls, (LPVOID)(uintptr_t)v)) return 0;
     }
     return v;
 }
@@ -143,19 +146,12 @@ static int valid_utf8(const uint8_t *s, size_t n) {
     return 1;
 }
 
-static size_t utf8_boundary(const char *s, size_t n, size_t limit) {
-    if (n <= limit) return n;
-    size_t cut = limit;
-    while (cut > 0 && ((uint8_t)s[cut] & 0xc0) == 0x80) cut--;
-    return cut;
-}
-
 static void destroy_backing(Backing *b) {
     if (!b->valid && !b->bmp && !b->dc) { b->bits = NULL; b->w = b->h = 0; b->bytes = 0; return; }
     if (b->dc && b->old) SelectObject(b->dc, b->old);
     if (b->bmp) DeleteObject(b->bmp);
     if (b->dc) DeleteDC(b->dc);
-    if (g_backing_bytes >= b->bytes) g_backing_bytes -= b->bytes; else g_backing_bytes = 0;
+    if (b->bytes) InterlockedExchangeAdd64(&g_backing_bytes, -(LONG64)b->bytes);
     memset(b, 0, sizeof(*b));
 }
 
@@ -164,7 +160,7 @@ static int make_backing(Backing *b, uint32_t w, uint32_t h, Backing *copy_from) 
     uint64_t px = (uint64_t)w * (uint64_t)h;
     uint64_t bytes = px * 4ULL;
     if (px > WG_MAX_BACKING_PIXELS || bytes > WG_MAX_BACKING_BYTES) return WG_LIMIT;
-    if (g_backing_bytes + bytes > WG_MAX_BACKING_BYTES) return WG_LIMIT;
+    if ((uint64_t)InterlockedExchangeAdd64(&g_backing_bytes, 0) + bytes > WG_MAX_BACKING_BYTES) return WG_LIMIT;
     memset(b, 0, sizeof(*b));
     BITMAPINFO bmi;
     memset(&bmi, 0, sizeof(bmi));
@@ -183,7 +179,7 @@ static int make_backing(Backing *b, uint32_t w, uint32_t h, Backing *copy_from) 
     b->old = SelectObject(b->dc, b->bmp);
     if (!b->old) { DeleteDC(b->dc); DeleteObject(b->bmp); memset(b, 0, sizeof(*b)); return WG_DEVICE; }
     b->w = w; b->h = h; b->bytes = (size_t)bytes; b->valid = 1;
-    g_backing_bytes += bytes;
+    InterlockedExchangeAdd64(&g_backing_bytes, (LONG64)bytes);
     if (copy_from && copy_from->valid && copy_from->w == w && copy_from->h == h) {
         memcpy(b->bits, copy_from->bits, b->bytes);
     } else {
@@ -202,17 +198,22 @@ static void cancel_pending(Win *w) {
     w->pe_dirty = 0;
 }
 
+static void reset_stream(Win *w, int64_t seq) {
+    w->overflow = 1;
+    w->overflow_last = seq;
+    w->qcount = 0;
+    w->qpayload = 0;
+}
+
 static void enqueue_event(Win *w, uint8_t kind, uint8_t flags, uint16_t mods,
                           int32_t xq8, int32_t yq8, int32_t a, int32_t b,
                           int32_t c, int32_t d, const char *text, size_t text_len) {
+    if (w->next_seq == INT64_MAX) return; /* Poll fails closed on exhaustion. */
     int64_t seq = w->next_seq++;
     if (w->overflow) { w->overflow_last = seq; return; }
     if (text_len > WG_MAX_TEXT || !valid_utf8((const uint8_t *)text, text_len) ||
         w->qcount >= WG_MAX_QUEUE || w->qpayload + (uint32_t)text_len > 16384) {
-        w->overflow = 1;
-        w->overflow_last = seq;
-        w->qcount = 0;
-        w->qpayload = 0;
+        reset_stream(w, seq);
         return;
     }
     int64_t t = now_micros();
@@ -227,26 +228,19 @@ static void enqueue_event(Win *w, uint8_t kind, uint8_t flags, uint16_t mods,
     w->qpayload += (uint32_t)text_len;
 }
 
-static void enqueue_text_split(Win *w, uint8_t kind, const char *text, size_t len, int32_t a, int32_t b) {
-    if (len == 0) {
-        if (kind == 8) enqueue_event(w, kind, 0, 0, 0, 0, a, b, 0, 0, "", 0);
-        return;
-    }
-    size_t off = 0;
-    while (off < len) {
-        size_t remain = len - off;
-        size_t take = remain > WG_MAX_TEXT ? WG_MAX_TEXT : remain;
-        if (take < remain) take = utf8_boundary(text + off, remain, take);
-        if (take == 0) break;
-        int32_t aa = a, bb = b;
-        if (kind == 7) { aa = 0; bb = 0; }
-        else {
-            aa = a - (int32_t)off; if (aa < 0) aa = 0; if (aa > (int32_t)take) aa = (int32_t)take;
-            bb = 0;
-        }
-        enqueue_event(w, kind, 0, 0, 0, 0, aa, bb, 0, 0, text + off, take);
-        off += take;
-        if (kind == 8) break; /* composition update stays a single event when possible */
+static void cancel_pointer(Win *w) {
+    if (!w->buttons) return;
+    w->buttons = 0;
+    if (GetCapture() == w->hwnd) ReleaseCapture();
+    enqueue_event(w, 14, 0, 0, 0, 0, 0, 0, 0, 0, "", 0);
+}
+
+static void cancel_interaction(Win *w) {
+    cancel_pointer(w);
+    w->high_surrogate = 0;
+    if (w->ime_preedit) {
+        w->ime_preedit = 0;
+        enqueue_event(w, 9, 0, 0, 0, 0, 0, 0, 0, 0, "", 0);
     }
 }
 
@@ -254,7 +248,6 @@ static void enqueue_reset_snapshot(Win *w) {
     w->overflow = 0;
     w->qcount = 0;
     w->qpayload = 0;
-    w->last_time_us = now_micros();
     if (w->metrics_valid) {
         enqueue_event(w, 11, 0, 0, 0, 0, (int32_t)w->w, (int32_t)w->h,
                       (int32_t)w->lw_q8, (int32_t)w->lh_q8, "", 0);
@@ -273,103 +266,74 @@ static uint16_t query_modifiers(void) {
     return m;
 }
 
-static int clampi32(int64_t v) {
-    if (v < -2147483647LL) return -2147483647;
-    if (v > 2147483647LL) return 2147483647;
-    return (int32_t)v;
-}
-
-static int32_t key_hid(uint32_t vk) {
-    if (vk >= 'A' && vk <= 'Z') return 4 + (int32_t)(vk - 'A');
-    if (vk >= '1' && vk <= '9') return 30 + (int32_t)(vk - '1');
-    if (vk == '0') return 39;
-    if (vk >= VK_F1 && vk <= VK_F12) return 58 + (int32_t)(vk - VK_F1);
-    switch (vk) {
-        case VK_RETURN: return 40; case VK_ESCAPE: return 41; case VK_BACK: return 42;
-        case VK_TAB: return 43; case VK_SPACE: return 44; case VK_CAPITAL: return 57;
-        case VK_LEFT: return 80; case VK_RIGHT: return 79; case VK_UP: return 82; case VK_DOWN: return 81;
-        case VK_INSERT: return 73; case VK_DELETE: return 76; case VK_HOME: return 74;
-        case VK_END: return 77; case VK_PRIOR: return 75; case VK_NEXT: return 78;
-        case VK_LSHIFT: return 225; case VK_RSHIFT: return 229; case VK_LCONTROL: return 224; case VK_RCONTROL: return 228;
-        case VK_LMENU: return 226; case VK_RMENU: return 230; case VK_LWIN: return 227; case VK_RWIN: return 231;
-        case VK_OEM_MINUS: return 45; case VK_OEM_PLUS: return 46; case VK_OEM_4: return 47; case VK_OEM_6: return 48;
-        case VK_OEM_5: return 49; case VK_OEM_1: return 51; case VK_OEM_7: return 52; case VK_OEM_3: return 53;
-        case VK_OEM_COMMA: return 54; case VK_OEM_PERIOD: return 55; case VK_OEM_2: return 56;
+/* WGIE A is USB HID physical position, independent of active layout. B
+ * carries the original virtual key for diagnostics, never text. */
+static int32_t key_hid(LPARAM lp) {
+    static const uint8_t set1[] = {
+         0,41,30,31,32,33,34,35,36,37,38,39,45,46,42,43,
+        20,26, 8,21,23,28,24,12,18,19,47,48,40,224,4,22,
+         7, 9,10,11,13,14,15,51,52,53,225,49,29,27,6,25,
+         5,17,16,54,55,56,229,85,226,44,57,58,59,60,61,62,
+        63,64,65,66,67,83,71,95,96,97,86,92,93,94,87,89,
+        90,91,98,99,0,0,100,68,69
+    };
+    unsigned scan = ((uintptr_t)lp >> 16) & 0xff;
+    if (!(lp & (1L << 24))) return scan < sizeof(set1) ? set1[scan] : 0;
+    switch (scan) {
+        case 0x1c: return 88; case 0x1d: return 228;
+        case 0x35: return 84; case 0x37: return 70; case 0x38: return 230;
+        case 0x45: return 83; case 0x47: return 74; case 0x48: return 82;
+        case 0x49: return 75; case 0x4b: return 80; case 0x4d: return 79;
+        case 0x4f: return 77; case 0x50: return 81; case 0x51: return 78;
+        case 0x52: return 73; case 0x53: return 76;
+        case 0x5b: return 227; case 0x5c: return 231; case 0x5d: return 101;
         default: return 0;
     }
 }
 
 static void update_client_metrics(Win *w, int emit_event, int bump_epoch) {
     RECT rc;
-    GetClientRect(w->hwnd, &rc);
-    uint32_t nw = (uint32_t)(rc.right - rc.left);
-    uint32_t nh = (uint32_t)(rc.bottom - rc.top);
+    uint32_t nw = 0, nh = 0, lw = 0, lh = 0, extent = WG_TILE_EXTENT;
+    UINT dpi = GetDpiForWindow(w->hwnd);
     int valid = 0;
-    uint32_t lw = 0, lh = 0;
-    if (nw >= 1 && nh >= 1 && nw <= 4096 && nh <= 4096 &&
-        (uint64_t)nw * (uint64_t)nh <= WG_MAX_BACKING_PIXELS) {
-        UINT dpi = 96;
-        HMONITOR mon = MonitorFromWindow(w->hwnd, MONITOR_DEFAULTTONEAREST);
-        if (mon) {
-            typedef HRESULT (WINAPI *GetDpiForMonitorFn)(HMONITOR, int, UINT *, UINT *);
-            HMODULE shcore = GetModuleHandleW(L"shcore.dll");
-            if (shcore) {
-                GetDpiForMonitorFn fn = (GetDpiForMonitorFn)(void *)GetProcAddress(shcore, "GetDpiForMonitor");
-                UINT dx = 96, dy = 96;
-                if (fn && fn(mon, 0, &dx, &dy) == 0 && dx >= 48 && dx <= 960) dpi = dx;
-            }
-        }
-        if (dpi == 96) {
-            typedef UINT (WINAPI *GetDpiForWindowFn)(HWND);
-            HMODULE user = GetModuleHandleW(L"user32.dll");
-            GetDpiForWindowFn fn = user ? (GetDpiForWindowFn)(void *)GetProcAddress(user, "GetDpiForWindow") : NULL;
-            UINT d = fn ? fn(w->hwnd) : 0;
-            if (d >= 48 && d <= 960) dpi = d;
-        }
-        uint64_t qx = ((uint64_t)nw * 256ULL * 96ULL + (uint64_t)dpi / 2ULL) / (uint64_t)dpi;
-        uint64_t qy = ((uint64_t)nh * 256ULL * 96ULL + (uint64_t)dpi / 2ULL) / (uint64_t)dpi;
-        if (qx >= 1 && qy >= 1 && qx <= 1048576 && qy <= 1048576) {
-            uint32_t ext = w->tile_extent;
-            uint64_t cols = ((uint64_t)nw + ext - 1) / ext;
-            uint64_t rows = ((uint64_t)nh + ext - 1) / ext;
-            if (cols * rows <= 256) {
-                valid = 1; lw = (uint32_t)qx; lh = (uint32_t)qy;
-            }
+    if (!IsIconic(w->hwnd) && GetClientRect(w->hwnd, &rc) && dpi >= 48 && dpi <= 960) {
+        nw = (uint32_t)(rc.right - rc.left);
+        nh = (uint32_t)(rc.bottom - rc.top);
+        if (nw && nh && nw <= 4096 && nh <= 4096 && (uint64_t)nw * nh <= WG_MAX_BACKING_PIXELS) {
+            lw = (uint32_t)(((uint64_t)nw * 256 * 96 + dpi / 2) / dpi);
+            lh = (uint32_t)(((uint64_t)nh * 256 * 96 + dpi / 2) / dpi);
+            if (((nw + 127) / 128) * ((nh + 127) / 128) > 256) extent = 256;
+            valid = lw && lh && lw <= 1048576 && lh <= 1048576;
         }
     }
-    int changed = !w->metrics_valid || valid != w->metrics_valid ||
-                  (valid && (nw != w->w || nh != w->h || lw != w->lw_q8 || lh != w->lh_q8));
-    if (bump_epoch && (changed || valid)) {
+    if (!valid) nw = nh = lw = lh = 0;
+    if (w->metrics_valid == valid && nw == w->w && nh == w->h &&
+        lw == w->lw_q8 && lh == w->lh_q8) return;
+    if (bump_epoch) {
+        cancel_interaction(w);
         cancel_pending(w);
-        w->epoch += 1;
+        destroy_backing(&w->active);
+        /* ActiveRevision remains historical until a complete new commit.
+         * WM_DPICHANGED can synchronously trigger WM_SIZE: only one epoch. */
+        w->epoch++;
         w->frame_ready = 0;
         w->painted_rev = 0;
-        w->metrics_valid = valid ? 1 : 0;
-        if (valid) {
-            w->w = nw; w->h = nh; w->lw_q8 = lw; w->lh_q8 = lh;
-        } else {
-            w->w = w->h = w->lw_q8 = w->lh_q8 = 0;
-            w->active_rev = 0;
-            w->active_rev = 0;
-        }
-        if (emit_event && valid) {
-            enqueue_event(w, 11, 0, 0, 0, 0, (int32_t)nw, (int32_t)nh, (int32_t)lw, (int32_t)lh, "", 0);
-        }
-    } else {
-        w->metrics_valid = valid ? 1 : 0;
-        if (valid) { w->w = nw; w->h = nh; w->lw_q8 = lw; w->lh_q8 = lh; }
-        else { w->w = w->h = w->lw_q8 = w->lh_q8 = 0; w->frame_ready = 0; w->painted_rev = 0; }
     }
+    w->metrics_valid = valid;
+    w->w = nw; w->h = nh; w->lw_q8 = lw; w->lh_q8 = lh;
+    w->tile_extent = extent;
+    if (emit_event && valid)
+        enqueue_event(w, 11, 0, 0, 0, 0, (int32_t)nw, (int32_t)nh, (int32_t)lw, (int32_t)lh, "", 0);
 }
 
-static void paint_client(Win *w, HDC dc) {
+static int paint_client(Win *w, HDC dc) {
     if (!w->active.valid || !w->metrics_valid || !w->frame_ready ||
         w->active.w != w->w || w->active.h != w->h) {
-        PatBlt(dc, 0, 0, (int)w->w, (int)w->h, BLACKNESS);
-        return;
+        RECT rc;
+        if (GetClientRect(w->hwnd, &rc)) PatBlt(dc, 0, 0, rc.right, rc.bottom, BLACKNESS);
+        return 0;
     }
-    BitBlt(dc, 0, 0, (int)w->w, (int)w->h, w->active.dc, 0, 0, SRCCOPY);
-    GdiFlush();
+    return BitBlt(dc, 0, 0, (int)w->w, (int)w->h, w->active.dc, 0, 0, SRCCOPY) && GdiFlush();
 }
 
 static void utf8_from_codepoint(uint32_t cp, char out[4], size_t *n) {
@@ -384,63 +348,47 @@ static void utf8_from_codepoint(uint32_t cp, char out[4], size_t *n) {
     }
 }
 
-static size_t utf16_to_utf8(const uint16_t *src, int u16_len, char *dst, size_t cap) {
-    size_t used = 0;
-    int i = 0;
-    while (i < u16_len) {
-        uint32_t cp = src[i++];
-        if (cp >= 0xd800 && cp <= 0xdbff && i < u16_len) {
-            uint16_t lo = src[i];
-            if (lo >= 0xdc00 && lo <= 0xdfff) {
-                i++;
-                cp = 0x10000 + (((cp - 0xd800) << 10) | (lo - 0xdc00));
-            }
-        }
-        char b[4]; size_t n = 0;
-        utf8_from_codepoint(cp, b, &n);
-        if (used + n > cap) break;
-        memcpy(dst + used, b, n); used += n;
-    }
-    return used;
-}
-
 static void ime_update_preedit(Win *w) {
     HIMC himc = ImmGetContext(w->hwnd);
     if (!himc) return;
-    LONG bytes = ImmGetCompositionStringW(himc, GCS_COMPSTR, NULL, 0);
-    if (bytes > 0) {
-        uint16_t wbuf[512];
-        LONG got = ImmGetCompositionStringW(himc, GCS_COMPSTR, wbuf, (DWORD)sizeof(wbuf));
-        if (got > 0) {
-            char utf8[2048];
-            int chars = (int)(got / 2);
-            if (chars > 512) chars = 512;
-            size_t n = utf16_to_utf8(wbuf, chars, utf8, sizeof(utf8));
-            if (n > WG_MAX_TEXT) n = utf8_boundary(utf8, n, WG_MAX_TEXT);
-            if (n > 0 && valid_utf8((const uint8_t *)utf8, n)) {
-                int32_t cursor_byte = (int32_t)n;
-                LONG cpos = ImmGetCompositionStringW(himc, GCS_CURSORPOS, NULL, 0);
-                if (cpos > 0 && cpos < chars) {
-                    char prefix[2048];
-                    size_t pn = utf16_to_utf8(wbuf, (int)cpos, prefix, sizeof(prefix));
-                    if (pn <= n) cursor_byte = (int32_t)pn;
-                }
-                if (cursor_byte < 0) cursor_byte = 0;
-                if (cursor_byte > (int32_t)n) cursor_byte = (int32_t)n;
-                uint8_t c = (uint8_t)utf8[cursor_byte];
-                if (cursor_byte < (int32_t)n && (c & 0xc0) == 0x80) cursor_byte = 0;
-                enqueue_event(w, 8, 0, 0, 0, 0, 0, cursor_byte, 0, 0, utf8, n);
-                w->ime_preedit = 1;
-                ImmReleaseContext(w->hwnd, himc);
-                return;
-            }
-        }
-    }
-    if (w->ime_preedit) {
-        enqueue_event(w, 9, 0, 0, 0, 0, 0, 0, 0, 0, "", 0);
-        w->ime_preedit = 0;
-    }
+    uint16_t source[WG_MAX_TEXT];
+    char text[WG_MAX_TEXT];
+    LONG count = ImmGetCompositionStringW(himc, GCS_COMPSTR, NULL, 0);
+    LONG cursor = ImmGetCompositionStringW(himc, GCS_CURSORPOS, NULL, 0);
+    LONG got = 0;
+    if (count > 0 && count <= (LONG)sizeof(source) && (count & 1) == 0)
+        got = ImmGetCompositionStringW(himc, GCS_COMPSTR, source, (DWORD)sizeof(source));
     ImmReleaseContext(w->hwnd, himc);
+    if (count == 0) {
+        if (w->ime_preedit) enqueue_event(w, 9, 0, 0, 0, 0, 0, 0, 0, 0, "", 0);
+        w->ime_preedit = 0;
+        return;
+    }
+    /* One preedit update is indivisible. Oversize or malformed text resets
+     * the stream, never reports a truncated selection or a false commit. */
+    int valid = got > 0 && got == count && cursor >= 0 && cursor <= got / 2;
+    int32_t caret = -1;
+    size_t used = 0;
+    for (int i = 0; valid && i < got / 2;) {
+        if (cursor == i) caret = (int32_t)used;
+        uint32_t cp = source[i++];
+        if (cp >= 0xd800 && cp <= 0xdbff && i < got / 2 &&
+            source[i] >= 0xdc00 && source[i] <= 0xdfff) {
+            cp = 0x10000 + ((cp - 0xd800) << 10) + (source[i++] - 0xdc00);
+        }
+        if ((cp >= 0xd800 && cp <= 0xdfff) || cp == 127 ||
+            (cp < 32 && cp != 9 && cp != 10 && cp != 13)) { valid = 0; break; }
+        char b[4]; size_t n;
+        utf8_from_codepoint(cp, b, &n);
+        if (used + n > sizeof(text)) { valid = 0; break; }
+        memcpy(text + used, b, n);
+        used += n;
+    }
+    if (cursor == got / 2) caret = (int32_t)used;
+    if (valid && caret >= 0) {
+        enqueue_event(w, 8, 0, 0, 0, 0, caret, 0, 0, 0, text, used);
+        w->ime_preedit = 1;
+    } else if (w->next_seq < INT64_MAX) reset_stream(w, w->next_seq++);
 }
 
 static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -459,9 +407,15 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CLOSE:
             enqueue_event(w, 12, 0, 0, 0, 0, 0, 0, 0, 0, "", 0);
             return 0;
-        case WM_SIZE:
+        case WM_SIZE: {
+            int visible = wp != SIZE_MINIMIZED && IsWindowVisible(hwnd);
+            if (visible != w->visible) {
+                w->visible = visible;
+                enqueue_event(w, 13, 0, 0, 0, 0, visible, 0, 0, 0, "", 0);
+            }
             update_client_metrics(w, 1, 1);
             return 0;
+        }
         case WM_DPICHANGED: {
             RECT *sug = (RECT *)(void *)lp;
             if (sug) SetWindowPos(hwnd, NULL, sug->left, sug->top,
@@ -471,12 +425,10 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_SHOWWINDOW:
-            if (!wp) {
-                w->visible = 0;
-                enqueue_event(w, 13, 0, 0, 0, 0, 0, 0, 0, 0, "", 0);
-            } else {
-                w->visible = 1;
-                enqueue_event(w, 13, 0, 0, 0, 0, 1, 0, 0, 0, "", 0);
+            if (!wp) cancel_interaction(w);
+            if (w->visible != (wp && !IsIconic(hwnd))) {
+                w->visible = wp && !IsIconic(hwnd);
+                enqueue_event(w, 13, 0, 0, 0, 0, w->visible, 0, 0, 0, "", 0);
             }
             return 0;
         case WM_SETFOCUS:
@@ -485,7 +437,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_KILLFOCUS:
             w->focused = 0;
-            if (w->ime_preedit) { enqueue_event(w, 9, 0, 0, 0, 0, 0, 0, 0, 0, "", 0); w->ime_preedit = 0; }
+            cancel_interaction(w);
             enqueue_event(w, 10, 0, 0, 0, 0, 0, 0, 0, 0, "", 0);
             return 0;
         case WM_GETMINMAXINFO: {
@@ -501,35 +453,52 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_PAINT: {
             PAINTSTRUCT ps;
             HDC dc = BeginPaint(hwnd, &ps);
-            paint_client(w, dc);
+            int painted = dc && paint_client(w, dc);
             EndPaint(hwnd, &ps);
-            if (w->active.valid && w->metrics_valid && w->frame_ready &&
-                w->active.w == w->w && w->active.h == w->h) w->painted_rev = w->active_rev;
-            else w->painted_rev = 0;
+            if (painted) w->painted_rev = w->active_rev;
             return 0;
         }
         case WM_PRINTCLIENT:
-            if ((lp & PRF_CLIENT) != 0 || lp == 0) paint_client(w, (HDC)(uintptr_t)wp);
+            if ((lp & PRF_CLIENT) != 0 || lp == 0) return paint_client(w, (HDC)(uintptr_t)wp);
             return 0;
+        case WM_CAPTURECHANGED:
+        case WM_CANCELMODE:
+            cancel_pointer(w);
+            return DefWindowProcW(hwnd, msg, wp, lp);
+        case WM_NCHITTEST:
+            if (!w->show_policy) return HTTRANSPARENT;
+            return DefWindowProcW(hwnd, msg, wp, lp);
         case WM_MOUSEMOVE:
         case WM_LBUTTONDOWN: case WM_LBUTTONUP:
         case WM_RBUTTONDOWN: case WM_RBUTTONUP:
         case WM_MBUTTONDOWN: case WM_MBUTTONUP:
         case WM_XBUTTONDOWN: case WM_XBUTTONUP: {
-            RECT rc;
-            GetClientRect(hwnd, &rc);
+            if (!w->show_policy || !w->metrics_valid || !w->visible) return 0;
             int x = (int16_t)(short)LOWORD(lp), y = (int16_t)(short)HIWORD(lp);
             int32_t xq8 = (int32_t)((int64_t)x * 256);
             int32_t yq8 = (int32_t)((int64_t)y * 256);
             if (msg == WM_MOUSEMOVE) {
-                enqueue_event(w, 1, 0, 0, xq8, yq8, 0, 0, 0, 0, "", 0);
+                enqueue_event(w, 1, 0, query_modifiers(), xq8, yq8, 0, 0, 0, 0, "", 0);
             } else {
                 int down = (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN || msg == WM_XBUTTONDOWN);
                 int32_t button = 1;
                 if (msg == WM_RBUTTONDOWN || msg == WM_RBUTTONUP) button = 2;
                 else if (msg == WM_MBUTTONDOWN || msg == WM_MBUTTONUP) button = 3;
                 else if (msg == WM_XBUTTONDOWN || msg == WM_XBUTTONUP) button = (HIWORD(wp) == XBUTTON2) ? 5 : 4;
-                enqueue_event(w, (uint8_t)(down ? 2 : 3), 0, 0, xq8, yq8, button, 0, 0, 0, "", 0);
+                uint32_t bit = 1u << (button - 1);
+                if (down) {
+                    if (!w->buttons) SetCapture(hwnd);
+                    if (GetCapture() != hwnd) {
+                        enqueue_event(w, 14, 0, 0, 0, 0, 0, 0, 0, 0, "", 0);
+                        return 0;
+                    }
+                    w->buttons |= bit;
+                } else {
+                    if (!(w->buttons & bit)) return 0;
+                    w->buttons &= ~bit;
+                    if (!w->buttons && GetCapture() == hwnd) ReleaseCapture();
+                }
+                enqueue_event(w, (uint8_t)(down ? 2 : 3), 0, query_modifiers(), xq8, yq8, button, 0, 0, 0, "", 0);
             }
             return 0;
         }
@@ -537,28 +506,34 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_MOUSEHWHEEL: {
             int delta = (int16_t)(short)HIWORD(wp);
             POINT pt; pt.x = (int16_t)(short)LOWORD(lp); pt.y = (int16_t)(short)HIWORD(lp);
-            ScreenToClient(hwnd, &pt);
+            if (!w->show_policy || !w->metrics_valid || !w->visible || !delta || !ScreenToClient(hwnd, &pt)) return 0;
+            if (pt.x < -1000000 || pt.x > 1000000 || pt.y < -1000000 || pt.y > 1000000) return 0;
             int32_t xq8 = (int32_t)((int64_t)pt.x * 256);
             int32_t yq8 = (int32_t)((int64_t)pt.y * 256);
             int32_t q = (int32_t)((int64_t)delta * 256 * 3 / 4);
-            if (msg == WM_MOUSEWHEEL) enqueue_event(w, 4, 0, 0, xq8, yq8, 0, -q, 0, 0, "", 0);
-            else enqueue_event(w, 4, 0, 0, xq8, yq8, q, 0, 0, 0, "", 0);
+            if (msg == WM_MOUSEWHEEL) enqueue_event(w, 4, 0, query_modifiers(), xq8, yq8, 0, -q, 0, 0, "", 0);
+            else enqueue_event(w, 4, 0, query_modifiers(), xq8, yq8, q, 0, 0, 0, "", 0);
             return 0;
         }
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN: {
             uint32_t vk = (uint32_t)wp;
             uint8_t flags = (lp & (1LL << 30)) ? 1 : 0;
-            enqueue_event(w, 5, flags, query_modifiers(), 0, 0, key_hid(vk), (int32_t)vk, 0, 0, "", 0);
+            if (w->show_policy && w->focused && vk <= 65535)
+                enqueue_event(w, 5, flags, query_modifiers(), 0, 0, key_hid(lp), (int32_t)vk, 0, 0, "", 0);
+            if (msg == WM_SYSKEYDOWN) return DefWindowProcW(hwnd, msg, wp, lp);
             return 0;
         }
         case WM_KEYUP:
         case WM_SYSKEYUP: {
             uint32_t vk = (uint32_t)wp;
-            enqueue_event(w, 6, 0, query_modifiers(), 0, 0, key_hid(vk), (int32_t)vk, 0, 0, "", 0);
+            if (w->show_policy && w->focused && vk <= 65535)
+                enqueue_event(w, 6, 0, query_modifiers(), 0, 0, key_hid(lp), (int32_t)vk, 0, 0, "", 0);
+            if (msg == WM_SYSKEYUP) return DefWindowProcW(hwnd, msg, wp, lp);
             return 0;
         }
         case WM_CHAR: {
+            if (!w->show_policy || !w->focused) return 0;
             uint32_t unit = (uint32_t)wp & 0xffffu;
             if (unit >= 0xd800 && unit <= 0xdbff) {
                 w->high_surrogate = (uint16_t)unit;
@@ -581,7 +556,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             w->ime_preedit = 0;
             return DefWindowProcW(hwnd, msg, wp, lp);
         case WM_IME_COMPOSITION:
-            if (lp & GCS_COMPSTR) ime_update_preedit(w);
+            if (w->show_policy && w->focused && (lp & GCS_COMPSTR)) ime_update_preedit(w);
             return DefWindowProcW(hwnd, msg, wp, lp);
         case WM_IME_ENDCOMPOSITION:
             if (w->ime_preedit) {
@@ -627,7 +602,7 @@ int32_t wg_cpu_window_open(int32_t logical_width, int32_t logical_height,
     if (!owner) { ReleaseSRWLockExclusive(&g_lock); return WG_OWNER; }
     int slot = -1;
     for (int i = 0; i < WG_MAX_WINDOWS; i++) if (!g_wins[i].used) { slot = i; break; }
-    if (slot < 0) { ReleaseSRWLockExclusive(&g_lock); return WG_LIMIT; }
+    if (slot < 0 || g_serial >= UINT32_MAX) { ReleaseSRWLockExclusive(&g_lock); return WG_LIMIT; }
     Win *w = &g_wins[slot];
     memset(w, 0, sizeof(*w));
     w->used = 1;
@@ -640,14 +615,6 @@ int32_t wg_cpu_window_open(int32_t logical_width, int32_t logical_height,
     w->next_seq = 1;
     w->initializing = 1;
 
-    static int dpi_set = 0;
-    if (!dpi_set) {
-        typedef BOOL (WINAPI *SetDpiCtxFn)(HANDLE);
-        HMODULE user = GetModuleHandleW(L"user32.dll");
-        SetDpiCtxFn fn = user ? (SetDpiCtxFn)(void *)GetProcAddress(user, "SetProcessDpiAwarenessContext") : NULL;
-        if (fn) fn((HANDLE)(intptr_t)-4); /* PER_MONITOR_AWARE_V2 */
-        dpi_set = 1;
-    }
     if (!g_class_ready) {
         WNDCLASSEXW wc;
         memset(&wc, 0, sizeof(wc));
@@ -660,56 +627,48 @@ int32_t wg_cpu_window_open(int32_t logical_width, int32_t logical_height,
         if (!RegisterClassExW(&wc)) { clear_window(w); ReleaseSRWLockExclusive(&g_lock); return WG_DEVICE; }
         g_class_ready = 1;
     }
-    UINT dpi = 96;
-    typedef UINT (WINAPI *GetDpiForSystemFn)(void);
-    HMODULE user = GetModuleHandleW(L"user32.dll");
-    GetDpiForSystemFn sysfn = user ? (GetDpiForSystemFn)(void *)GetProcAddress(user, "GetDpiForSystem") : NULL;
-    if (sysfn) { UINT d = sysfn(); if (d >= 48 && d <= 960) dpi = d; }
-    uint64_t pxw = ((uint64_t)logical_width * (uint64_t)dpi + 48ULL) / 96ULL;
-    uint64_t pxh = ((uint64_t)logical_height * (uint64_t)dpi + 48ULL) / 96ULL;
-    if (pxw < 1 || pxh < 1 || pxw > 4096 || pxh > 4096 ||
-        pxw * pxh > WG_MAX_BACKING_PIXELS) { clear_window(w); ReleaseSRWLockExclusive(&g_lock); return WG_LIMIT; }
-    DWORD style = show_policy == 1 ? WS_OVERLAPPEDWINDOW : WS_POPUP;
-    DWORD ex = show_policy == 1 ? WS_EX_APPWINDOW : (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
-    RECT rc;
-    rc.left = 0; rc.top = 0; rc.right = (LONG)pxw; rc.bottom = (LONG)pxh;
-    typedef BOOL (WINAPI *AdjustForDpiFn)(LPRECT, DWORD, BOOL, DWORD, UINT);
-    AdjustForDpiFn adj = user ? (AdjustForDpiFn)(void *)GetProcAddress(user, "AdjustWindowRectExForDpi") : NULL;
-    if (adj) adj(&rc, style, FALSE, ex, dpi);
-    else AdjustWindowRectEx(&rc, style, FALSE, ex);
     wchar_t wtitle[1025];
     int wn = 0;
     if (title_len) {
-        int got = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, title, (int)title_len, wtitle, 1024);
-        if (got < 0 || got > 1024) { clear_window(w); ReleaseSRWLockExclusive(&g_lock); return WG_INVALID; }
-        wn = got;
+        wn = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, title, (int)title_len, wtitle, 1024);
+        if (wn <= 0 || wn > 1024) { clear_window(w); ReleaseSRWLockExclusive(&g_lock); return WG_INVALID; }
     }
-    if (wn == 0) { wtitle[0] = L'W'; wtitle[1] = L'a'; wtitle[2] = L'n'; wtitle[3] = L'g'; wn = 4; }
+    if (!wn) { wtitle[0] = L'W'; wtitle[1] = L'a'; wtitle[2] = L'n'; wtitle[3] = L'g'; wn = 4; }
     wtitle[wn] = 0;
-    int x = 80, y = 80;
-    if (show_policy == 0) { y = 500; }
-    HWND hwnd = CreateWindowExW(ex, L"WangCpuWindow1", wtitle, style, x, y,
-                                rc.right - rc.left, rc.bottom - rc.top,
-                                NULL, NULL, GetModuleHandleW(NULL), w);
-    if (!hwnd) { clear_window(w); ReleaseSRWLockExclusive(&g_lock); return WG_DEVICE; }
-    RECT client;
-    GetClientRect(hwnd, &client);
-    uint32_t cw = (uint32_t)(client.right - client.left), ch = (uint32_t)(client.bottom - client.top);
-    if (cw < 1 || ch < 1 || cw > 4096 || ch > 4096 || (uint64_t)cw * (uint64_t)ch > WG_MAX_BACKING_PIXELS) {
-        DestroyWindow(hwnd); clear_window(w); ReleaseSRWLockExclusive(&g_lock); return WG_LIMIT;
+
+    /* Windows 10 1607+: scope awareness to creation. An HWND retains its
+     * creation context and USER32 restores it for each window callback. */
+    DPI_AWARENESS_CONTEXT previous = SetThreadDpiAwarenessContext((DPI_AWARENESS_CONTEXT)(intptr_t)-4);
+    if (!previous) previous = SetThreadDpiAwarenessContext((DPI_AWARENESS_CONTEXT)(intptr_t)-3);
+    if (!previous) { clear_window(w); ReleaseSRWLockExclusive(&g_lock); return WG_UNSUPPORTED; }
+    UINT dpi = GetDpiForSystem();
+    uint64_t pxw = ((uint64_t)logical_width * dpi + 48) / 96;
+    uint64_t pxh = ((uint64_t)logical_height * dpi + 48) / 96;
+    if (!pxw || !pxh || pxw > 4096 || pxh > 4096 || pxw * pxh > WG_MAX_BACKING_PIXELS) {
+        SetThreadDpiAwarenessContext(previous);
+        clear_window(w); ReleaseSRWLockExclusive(&g_lock); return WG_LIMIT;
     }
-    UINT wdpi = dpi;
-    typedef UINT (WINAPI *GetDpiForWindowFn)(HWND);
-    GetDpiForWindowFn wfn = user ? (GetDpiForWindowFn)(void *)GetProcAddress(user, "GetDpiForWindow") : NULL;
-    if (wfn) { UINT d = wfn(hwnd); if (d >= 48 && d <= 960) wdpi = d; }
-    uint64_t qx = ((uint64_t)cw * 256ULL * 96ULL + (uint64_t)wdpi / 2ULL) / (uint64_t)wdpi;
-    uint64_t qy = ((uint64_t)ch * 256ULL * 96ULL + (uint64_t)wdpi / 2ULL) / (uint64_t)wdpi;
-    w->metrics_valid = 1;
-    w->w = cw; w->h = ch; w->lw_q8 = (uint32_t)qx; w->lh_q8 = (uint32_t)qy;
-    w->frame_ready = 0; w->active_rev = 0; w->last_issued = 0; w->painted_rev = 0;
+    DWORD style = show_policy == 1 ? WS_OVERLAPPEDWINDOW : WS_POPUP;
+    DWORD ex = show_policy == 1 ? WS_EX_APPWINDOW : (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
+    RECT rc = {0, 0, (LONG)pxw, (LONG)pxh};
+    HWND hwnd = NULL;
+    if (AdjustWindowRectExForDpi(&rc, style, FALSE, ex, dpi)) {
+        hwnd = CreateWindowExW(ex, L"WangCpuWindow1", wtitle, style, 80, show_policy ? 80 : 500,
+                               rc.right - rc.left, rc.bottom - rc.top,
+                               NULL, NULL, GetModuleHandleW(NULL), w);
+    }
+    if (!hwnd) {
+        SetThreadDpiAwarenessContext(previous);
+        clear_window(w); ReleaseSRWLockExclusive(&g_lock); return WG_DEVICE;
+    }
     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     if (show_policy == 0) SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     else SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    update_client_metrics(w, 0, 0);
+    SetThreadDpiAwarenessContext(previous);
+    if (!w->metrics_valid) {
+        DestroyWindow(hwnd); clear_window(w); ReleaseSRWLockExclusive(&g_lock); return WG_LIMIT;
+    }
     w->initializing = 0;
     w->visible = IsWindowVisible(hwnd) ? 1 : 0;
     w->focused = (GetFocus() == hwnd) ? 1 : 0;
@@ -759,22 +718,30 @@ int32_t wg_cpu_window_poll(int64_t handle, int64_t expected_sequence,
     int32_t err;
     Win *w = find_window(handle, owner_token(0), &err);
     if (!w) { ReleaseSRWLockExclusive(&g_lock); return err; }
-    int64_t last_seq = w->next_seq - 1;
-    if (expected_sequence > last_seq) { ReleaseSRWLockExclusive(&g_lock); return WG_STALE; }
-    int need_reset = w->overflow || expected_sequence < last_seq;
-    if (need_reset && w->overflow) {
-        need_reset = 1;
-    } else if (expected_sequence < last_seq) {
-        if (w->qcount > 0 && w->queue[0].seq != expected_sequence + 1) need_reset = 1;
-        else if (w->qcount == 0) need_reset = 1;
-    }
-    if (need_reset) {
-        int64_t reset_last = w->overflow ? w->overflow_last : last_seq;
-        if (reset_last <= expected_sequence) {
-            if (w->overflow_last > expected_sequence) reset_last = w->overflow_last;
-            else if (last_seq > expected_sequence) reset_last = last_seq;
-            else { ReleaseSRWLockExclusive(&g_lock); return WG_STALE; }
+    if (expected_sequence != w->delivered) { ReleaseSRWLockExclusive(&g_lock); return WG_STALE; }
+    /* A stale poll cannot consume observations. Dispatch only this owner's
+     * HWND, never through a process-wide lock (move/size can be modal).
+     * Throttle on queued records to preserve edges under backpressure. */
+    HWND hwnd = w->hwnd;
+    ReleaseSRWLockExclusive(&g_lock);
+    MSG msg;
+    for (unsigned i = 0; i < 32 && !w->overflow && w->qcount < 48; ++i) {
+        if (!PeekMessageW(&msg, hwnd, 0, 0, PM_REMOVE)) break;
+        if (msg.message == WM_QUIT) {
+            PostQuitMessage((int)msg.wParam);
+            break;
         }
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    if (w->overflow) cancel_interaction(w);
+    AcquireSRWLockExclusive(&g_lock);
+    w = find_window(handle, owner_token(0), &err);
+    if (!w) { ReleaseSRWLockExclusive(&g_lock); return err; }
+    if (expected_sequence != w->delivered) { ReleaseSRWLockExclusive(&g_lock); return WG_STALE; }
+    if (w->next_seq == INT64_MAX) { ReleaseSRWLockExclusive(&g_lock); return WG_LIMIT; }
+    if (w->overflow) {
+        int64_t reset_last = w->overflow_last;
         memset(out, 0, 48);
         out[0] = 'W'; out[1] = 'G'; out[2] = 'I'; out[3] = 'E';
         wr16(out + 4, 1); wr16(out + 6, 48);
@@ -783,6 +750,7 @@ int32_t wg_cpu_window_poll(int64_t handle, int64_t expected_sequence,
         wr64(out + 32, expected_sequence);
         wr64(out + 40, reset_last);
         *written = 48;
+        w->delivered = reset_last;
         enqueue_reset_snapshot(w);
         ReleaseSRWLockExclusive(&g_lock);
         return WG_OK;
@@ -793,12 +761,13 @@ int32_t wg_cpu_window_poll(int64_t handle, int64_t expected_sequence,
     const size_t header_and_records_base = 48;
     while (used < (size_t)w->qcount && count < WG_MAX_QUEUE) {
         QEvent *e = &w->queue[used];
-        size_t add = 64 + e->text_len;
+        if (e->seq != expected_sequence + count + 1) { ReleaseSRWLockExclusive(&g_lock); return WG_STALE; }
         if (header_and_records_base + (count + 1) * 64 + payload + e->text_len > (size_t)max_bytes) break;
         payload += e->text_len;
         count++;
         used++;
     }
+    if (!count && w->qcount) { ReleaseSRWLockExclusive(&g_lock); return WG_CAP; }
     size_t total = 48 + (size_t)count * 64 + payload;
     if (total > cap) { ReleaseSRWLockExclusive(&g_lock); return WG_INVALID; }
     memset(out, 0, total);
@@ -825,6 +794,8 @@ int32_t wg_cpu_window_poll(int64_t handle, int64_t expected_sequence,
     if (used > 0) {
         memmove(&w->queue[0], &w->queue[used], (size_t)(w->qcount - used) * sizeof(QEvent));
         w->qcount -= (int)used;
+        w->qpayload -= payload;
+        w->delivered += count;
     }
     *written = total;
     ReleaseSRWLockExclusive(&g_lock);
@@ -880,7 +851,9 @@ int32_t wg_cpu_window_begin(int64_t handle, const uint8_t *manifest, size_t leng
     Win *win = find_window(handle, owner_token(0), &err);
     if (!win) { ReleaseSRWLockExclusive(&g_lock); return err; }
     if (!win->metrics_valid || win->w == 0) { ReleaseSRWLockExclusive(&g_lock); return WG_NO_FRAME; }
-    if (ww != win->w || wh != win->h) { ReleaseSRWLockExclusive(&g_lock); return WG_INVALID; }
+    if (ww != win->w || wh != win->h || extent != win->tile_extent) {
+        ReleaseSRWLockExclusive(&g_lock); return WG_INVALID;
+    }
     if (epoch != win->epoch || expected != win->active_rev || candidate <= win->last_issued ||
         candidate <= expected) { ReleaseSRWLockExclusive(&g_lock); return WG_STALE_REV; }
     if (win->pending_valid) { ReleaseSRWLockExclusive(&g_lock); return WG_INVALID; }
@@ -895,7 +868,7 @@ int32_t wg_cpu_window_begin(int64_t handle, const uint8_t *manifest, size_t leng
     if (dirty == 0) {
         if (!win->frame_ready) { ReleaseSRWLockExclusive(&g_lock); return WG_NO_FRAME; }
     } else {
-        rc = make_backing(pending, win->w, win->h, win->frame_ready ? &win->active : NULL);
+        rc = make_backing(pending, win->w, win->h, dirty < tiles ? &win->active : NULL);
         if (rc != WG_OK) { ReleaseSRWLockExclusive(&g_lock); return rc; }
     }
     win->pending_valid = 1;
@@ -1028,42 +1001,22 @@ int32_t wg_cpu_window_readback_tile(int64_t handle, int64_t epoch, int64_t revis
     uint32_t th = w->h - ty; if (th > extent) th = extent;
     size_t need = (size_t)tw * th * 4;
     if (cap < need) { ReleaseSRWLockExclusive(&g_lock); return WG_LIMIT; }
-    void *bits = NULL;
-    BITMAPINFO bmi;
-    memset(&bmi, 0, sizeof(bmi));
-    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth = (LONG)w->w;
-    bmi.bmiHeader.biHeight = -(LONG)w->h;
-    bmi.bmiHeader.biPlanes = 1;
-    bmi.bmiHeader.biBitCount = 32;
-    bmi.bmiHeader.biCompression = BI_RGB;
-    HDC memdc = CreateCompatibleDC(NULL);
-    HGDIOBJ old = NULL;
-    HBITMAP bmp = CreateDIBSection(NULL, &bmi, DIB_RGB_COLORS, &bits, NULL, 0);
-    int ok = 0;
-    if (memdc && bmp && bits) {
-        old = SelectObject(memdc, bmp);
-        memset(bits, 0, (size_t)w->w * w->h * 4);
-        SendMessageW(w->hwnd, WM_PRINTCLIENT, (WPARAM)(uintptr_t)memdc, PRF_CLIENT);
-        GdiFlush();
-        uint32_t stride = w->w * 4;
-        for (uint32_t row = 0; row < th; row++) {
-            const uint8_t *src = (const uint8_t *)bits + (size_t)(ty + row) * stride + (size_t)tx * 4;
-            uint8_t *dst = out + (size_t)row * tw * 4;
-            for (uint32_t x = 0; x < tw; x++) {
-                dst[x * 4 + 0] = src[x * 4 + 2];
-                dst[x * 4 + 1] = src[x * 4 + 1];
-                dst[x * 4 + 2] = src[x * 4 + 0];
-                dst[x * 4 + 3] = src[x * 4 + 3];
-            }
+    /* Clip the real owned WM_PRINTCLIENT path into a single bounded tile.
+     * Do not allocate another full-window buffer for every readback. */
+    Backing tile;
+    int rc = make_backing(&tile, tw, th, NULL);
+    if (rc != WG_OK) { ReleaseSRWLockExclusive(&g_lock); return rc; }
+    int ok = SetViewportOrgEx(tile.dc, -(int)tx, -(int)ty, NULL) &&
+             SendMessageW(w->hwnd, WM_PRINTCLIENT, (WPARAM)(uintptr_t)tile.dc, PRF_CLIENT);
+    if (ok) {
+        for (size_t at = 0; at < need; at += 4) {
+            out[at + 0] = tile.bits[at + 2];
+            out[at + 1] = tile.bits[at + 1];
+            out[at + 2] = tile.bits[at + 0];
+            out[at + 3] = 255; /* BI_RGB is BGRX. WGCP admits opaque pixels only. */
         }
-        ok = 1;
     }
-    if (memdc) {
-        if (old) SelectObject(memdc, old);
-        DeleteDC(memdc);
-    }
-    if (bmp) DeleteObject(bmp);
+    destroy_backing(&tile);
     ReleaseSRWLockExclusive(&g_lock);
     if (!ok) return WG_DEVICE;
     *written = need;

@@ -1,0 +1,31 @@
+// Metadata only. No large pixel buffer, tile data or backing frame is allocated.
+import Binary;
+
+fn metrics(edge: int32) -> bytes {
+    const handle = Result.UnwrapOr(Sys.GuiCpuWindowOpen(edge, edge, "WGW1 grid", 0), 0 as int64);
+    Assert(handle > 0);
+    const info = Result.UnwrapOr(Sys.GuiWindowInfo(handle), b"");
+    Assert(Result.UnwrapOr(Sys.GuiWindowClose(handle), false));
+    Assert(info.Len() == 80 && Binary.read_le(info, 12, 4) == 5);
+    Assert(Binary.read_le(info, 16, 8) == handle);
+    Assert(Binary.read_le(info, 32, 8) == 0 && Binary.read_le(info, 40, 8) == 0);
+    return info;
+}
+
+fn main() {
+    // A 96-point policy-0 client directly measures the host's scaling.
+    const sample = metrics(96);
+    const scale = Binary.read_le(sample, 48, 4) as int32;
+    Assert(scale >= 48 && scale <= 960);
+    Assert(Binary.read_le(sample, 64, 4) == 128);
+    const edge = 2112 * 96 / scale;
+    Assert(edge >= 1 && edge <= 4096);
+    const large = metrics(edge);
+    const width = Binary.read_le(large, 48, 4) as int32;
+    const height = Binary.read_le(large, 52, 4) as int32;
+    Assert(width > 2048 && height > 2048 && width <= 2112 && height <= 2112);
+    const extent = Binary.read_le(large, 64, 4) as int32;
+    if (extent != 256) { Panic("WGW1 tile extent cannot represent the full backing in 256 tiles"); }
+    Assert(((width + extent - 1) / extent) * ((height + extent - 1) / extent) <= 256);
+    Io.Println("WGW1 bounded large-window grid selected 256-pixel tiles");
+}

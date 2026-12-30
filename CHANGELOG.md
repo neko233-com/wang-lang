@@ -6,6 +6,16 @@
 
 ## [Unreleased]
 
+- Windows x64 stock0 CPU windows now link with the ordinary Wang runtime.
+  Programs can combine the window with collections, file I/O and CLI arguments.
+  The owner pumps Win32 events and preserves partial poll cursors, cancel,
+  capture and resize state. See the [native fixtures](tests/fixtures/GuiCpuWindow/README.md).
+- AOT reports the compiling language version independently of the frozen
+  runtime build. Linux ARM64 secure startup checks the two actual compiler
+  feature initializers against the runtime's executable mapping.
+- Installed v3 Git projects accept additional ordinary in-package source
+  entries through the same checked graph. Test files still use `wang test`.
+
 ## [1.1.0] - 2026-12-30
 
 ### Added

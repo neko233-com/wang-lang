@@ -1,0 +1,35 @@
+// The harness requests normal closure only on this process's own HWND.
+// This test does not generate key, mouse, or IME input.
+import Binary;
+
+fn main() {
+    const handle = Result.UnwrapOr(Sys.GuiCpuWindowOpen(16, 12, "WGIE close request", 0), 0 as int64);
+    Assert(handle > 0);
+    var cursor: int64 = 0;
+    for pass in 0..300 {
+        const events = Result.UnwrapOr(Sys.GuiWindowPoll(handle, cursor, 20528), b"");
+        Assert(events.Len() >= 48);
+        Assert(Binary.read_le(events, 20, 4) == 0);
+        Assert(Binary.read_le(events, 24, 8) == handle);
+        Assert(Binary.read_le(events, 32, 8) == cursor);
+        const count = Binary.read_le(events, 8, 4);
+        Assert(count <= 64 && events.Len() == 48 + (count as int32) * 64);
+        for index in 0..(count as int32) {
+            const offset = 48 + 64 * index;
+            cursor += 1;
+            Assert(Binary.read_le(events, offset + 8, 8) == cursor);
+            if (events[offset] == 12) {
+                // The host must let the application decide when to destroy the window.
+                Assert(Result.IsOk(Sys.GuiWindowInfo(handle)));
+                Assert(Result.UnwrapOr(Sys.GuiWindowClose(handle), false));
+                AssertEq(Result.ErrorOr(Sys.GuiWindowInfo(handle), ""), "InvalidHandle");
+                Io.Println("WGIE native close request remained advisory until explicit close");
+                return;
+            }
+        }
+        Assert(Binary.read_le(events, 40, 8) == cursor);
+        Time.SleepMs(10);
+    }
+    Assert(Result.UnwrapOr(Sys.GuiWindowClose(handle), false));
+    Panic("expected WM_CLOSE from the owning test process within three seconds");
+}

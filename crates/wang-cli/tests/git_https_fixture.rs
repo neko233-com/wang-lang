@@ -1252,6 +1252,12 @@ fn https_explicit_multi_source_cold_root_and_member_graph_is_atomic() {
     fs::write(app.join("tests/nested/Installed.test.wang"), "import Jobs; import Base; import \"../Helper.wang\" as Helper;\n@Test fn InstalledExact() { AssertEq(Jobs.value()+Helper.local_value(),43); AssertEq(Base.answer(),42); }\n").unwrap();
     let ordinary_file=wang(&app,&home,&offline,&["check","tests/nested/Installed.test.wang"]);
     assert!(!ordinary_file.status.success() && String::from_utf8_lossy(&ordinary_file.stderr).contains("E_GIT_PACKAGE_SCOPE"),"{ordinary_file:?}");
+    fs::write(app.join("tests/nested/Tool.wang"), "import Jobs; import \"../Helper.wang\" as Helper;\nfn main(){Io.Println(Jobs.value()+Helper.local_value());}\n").unwrap();
+    let tool=wang(&app,&home,&offline,&["run","tests/nested/Tool.wang"]);
+    assert!(tool.status.success(),"{tool:?}");
+    assert_eq!(tool.stdout,b"43\n");
+    assert_eq!(fs::read(app.join("wang.lock")).unwrap(),lock);
+    assert_eq!(server.requests.load(Ordering::SeqCst),before);
     let listed=wang(&app,&home,&offline,&["test","tests/nested","--list","--json"]);
     assert!(listed.status.success(),"{listed:?}");
     let doc:serde_json::Value=serde_json::from_slice(&listed.stdout).unwrap();

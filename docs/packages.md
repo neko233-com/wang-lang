@@ -635,3 +635,12 @@ Ordinary checked `wang test` now admits a selected real in-package `.wang` test 
 Actual Mac arm64 compiler SHA256 `b0f1664c7dc80e63d75d9bc056843f7ec85a7c25c75868f59c0381fcb2a8baed`: local HTTPS exact mixed and historical root-only v3 fixtures plus adjacent reachable-branch fixture 3/3; nested installed test with relative helper, VM, native, WBC, list JSON and executed VM JSON, rejected ordinary direct-file check, symlink/outside import, undeclared dependency, tampered lock; no Git requests during offline checks, lock unchanged. Separate fresh public ORM child applications acquired exact root/member `9d2da5374b0fdc409d0eb9b0e285247a8ea58494` and historical driver roots PG01ce1b73/MySQL524e6747, then disabled Git transport: real `wang test --list --json` each three cases, actual VM/native3/3 each on nested test file, exact lock SHA256 PG `3f2b2b81138a892d69d8c0418ccee5980aeb32bfd5cd1e5a0ce095537c23dd8f`, MySQL `89b658117103c5e7998848cfe92b53df7dae496a5790bb9a46b3563b6f3f9aea`, unchanged. Owned scratch removed. These execute deterministic in-memory DB protocol fixtures, not a live DB or all-platform test guarantee.
 
 普通已安装 Git v3 应用的 `wang test` 现在支持真实包内嵌套测试文件，共用原应用精确锁及验证后的所有权边；不放宽直接单文件 check/run、脚本、watch 或显式本地成员作用域。拒绝链接/越界及跨包文件导入、未声明依赖和篡改锁，测试执行不联网或重写锁。上述真实 HTTPS 与两个独立公开子包冷安装测试证明特定 Mac arm64 受影响入口，不是全平台或真实数据库验收。
+
+### Additional filesystem entries with installed v3 packages
+
+A regular in-package `.wang` file such as `src/EditorMain.wang` can be selected
+by check, run and build-bin. The nearest real manifest supplies the same
+offline lock, canonical root and exact package owners. The selected relative
+path must contain only normal in-root components. File redirection, undeclared
+imports, scripts and workspace/session shortcuts get no additional authority.
+Use the test runner to select `.test.wang` files.

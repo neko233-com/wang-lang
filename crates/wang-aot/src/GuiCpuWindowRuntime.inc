@@ -48,7 +48,7 @@ int64_t wang_gui_window_poll(int64_t handle,int64_t expected_sequence,int64_t ma
     b->len=0;b->cap=(size_t)max_bytes;b->owner_len=0;b->owner=b;b->data[max_bytes]=0;
     size_t got=0;
     int32_t code=wg_cpu_window_poll(handle,expected_sequence,(int32_t)max_bytes,(uint8_t *)b->data,(size_t)max_bytes,&got);
-    if(code!=WG_OK||got>=(size_t)max_bytes||got<48){t_free(b->data);t_free(b);return gui_cpu_window_error(code==WG_OK?WG_LIMIT:code);}
+    if(code!=WG_OK||got>(size_t)max_bytes||got<48){t_free(b->data);t_free(b);return gui_cpu_window_error(code==WG_OK?WG_LIMIT:code);}
     b->len=got;b->data[got]=0;
     return wang_result_new(0,(slot_t)(intptr_t)b);
 }

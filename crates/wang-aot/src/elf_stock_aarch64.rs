@@ -1,4 +1,4 @@
-//! Private AArch64 Linux static PIE writer draft; no target admission or embedded assets yet.
+//! AArch64 Linux static PIE writer for the validated ordinary and secure profiles.
 //! Static PIE (ET_DYN) with bounded musl RELATIVE-only relocation and pre-libc RO sealing.
 //! Physical ASLR diversity remains a separate qualification gate.
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -102,6 +102,8 @@ const PT_GNU_RELRO:u32=0x6474e552;
 const DT_RELA:u64=7;
 const DT_RELASZ:u64=8;
 const DT_RELACOUNT:u64=0x6ffffff9;
+const DT_INIT_ARRAY: u64 = 25;
+const DT_INIT_ARRAYSZ: u64 = 27;
 const MAX_RELATIVE:usize=262144;
 fn uniquely_mapped(ph:&[Ph],addr:u64,len:u64,flags:Option<u32>,file:bool)->Result<Ph,String>{
     if len==0{return Err(bad("empty mapped range"));}
@@ -127,10 +129,36 @@ struct Dynamic{
     tags:BTreeMap<u64,(usize,u64)>,
     relative:BTreeMap<u64,u64>,
 }
-fn dynamic_map(image:&[u8],ph:&[Ph],final_image:bool)->Result<Dynamic,String>{
+// The secure musl template carries two compiler-rt CPU feature constructors.
+// Resolve their actual entries before stripping the template symbol table.
+// The generated object never contributes startup routines.
+fn secure_initializers(template: &object::File<'_>, ph: &[Ph]) -> Result<[u64; 2], String> {
+    let mut entries = [0; 2];
+    for (slot, name) in entries.iter_mut().zip(["init_have_lse_atomics", "__init_cpu_features"]) {
+        let mut symbols = template.symbols().filter(|s| s.name().ok() == Some(name));
+        let symbol = symbols.next().ok_or_else(|| bad("missing secure CPU initializer"))?;
+        if symbols.next().is_some() || !symbol.is_definition() || symbol.kind() != object::SymbolKind::Text
+            || symbol.address() % 4 != 0 || symbol.size() == 0
+        {
+            return Err(bad("invalid secure CPU initializer symbol"));
+        }
+        let owner = uniquely_mapped(ph, symbol.address(), symbol.size(), Some(5), true)?;
+        if VA.contains(&owner.addr) {
+            return Err(bad("secure CPU initializer outside runtime text"));
+        }
+        *slot = symbol.address();
+    }
+    if entries[0] == entries[1] {
+        return Err(bad("aliased secure CPU initializers"));
+    }
+    Ok(entries)
+}
+
+fn dynamic_map(image:&[u8],ph:&[Ph],final_image:bool,init:Option<[u64; 2]>)->Result<Dynamic,String>{
     let dp=one_kind(ph,PT_DYNAMIC)?;
     let rp=one_kind(ph,PT_GNU_RELRO)?;
-    if dp.flags!=6||dp.files!=dp.mem||dp.files!=16*16||rp.flags!=4||rp.files==0||rp.mem==0||
+    let entries: usize = if init.is_some() { 18 } else { 16 };
+    if dp.flags!=6||dp.files!=dp.mem||dp.files!=16*entries as u64||rp.flags!=4||rp.files==0||rp.mem==0||
         dp.addr<rp.addr||end(dp.addr,dp.mem)?>end(rp.addr,rp.mem)?||
         rp.addr%PAGE as u64!=0||rp.mem%PAGE as u64!=0{return Err(bad("invalid static PIE dynamic/RELRO layout"));}
     let rp_owner=uniquely_mapped(ph,rp.addr,rp.mem,Some(6),false)?;
@@ -138,13 +166,14 @@ fn dynamic_map(image:&[u8],ph:&[Ph],final_image:bool)->Result<Dynamic,String>{
     let owner=uniquely_mapped(ph,dp.addr,dp.files,Some(6),true)?;
     if file_offset(owner,dp.addr)?!=as_usize(dp.off)?{return Err(bad("dynamic file owner mismatch"));}
     let mut tags=BTreeMap::new();
-    for i in 0..16{
+    for i in 0..entries{
         let at=as_usize(dp.off)?+i*16;
         let tag=u64at(image,at)?;
         let v=u64at(image,at+8)?;
-        if (tag==0)!=(i==15)||tags.insert(tag,(at+8,v)).is_some(){return Err(bad("invalid/duplicate dynamic tag"));}
+        if (tag==0)!=(i+1==entries)||tags.insert(tag,(at+8,v)).is_some(){return Err(bad("invalid/duplicate dynamic tag"));}
     }
-    let expected:BTreeSet<u64>=[0,4,5,6,7,8,9,10,11,12,13,21,30,0x6ffffef5,0x6ffffff9,0x6ffffffb].into_iter().collect();
+    let mut expected:BTreeSet<u64>=[0,4,5,6,7,8,9,10,11,12,13,21,30,0x6ffffef5,0x6ffffff9,0x6ffffffb].into_iter().collect();
+    if init.is_some() { expected.extend([DT_INIT_ARRAY, DT_INIT_ARRAYSZ]); }
     if tags.keys().copied().collect::<BTreeSet<_>>()!=expected{return Err(bad("unsupported dynamic tags (no external loader or symbols)"));}
     let value=|tag|tags[&tag].1;
     if value(0)!=0||value(30)!=8||value(0x6ffffffb)!=0x08000001||value(21)!=0||
@@ -168,6 +197,23 @@ fn dynamic_map(image:&[u8],ph:&[Ph],final_image:bool)->Result<Dynamic,String>{
         }
         if addend!=0{uniquely_mapped(ph,addend,1,None,false)?;}
     }
+    if let Some(constructors) = init {
+        let start = value(DT_INIT_ARRAY);
+        let size = value(DT_INIT_ARRAYSZ);
+        if size != 16 || start % 8 != 0 || start < rp.addr || end(start, size)? != dp.addr
+            || end(start, size)? > end(rp.addr, rp.files)?
+        {
+            return Err(bad("invalid secure initializer table in RELRO"));
+        }
+        let data = uniquely_mapped(ph, start, size, Some(6), true)?;
+        let offset = file_offset(data, start)?;
+        for (index, entry) in constructors.into_iter().enumerate() {
+            let cell = end(start, index as u64 * 8)?;
+            if u64at(image, offset + index * 8)? != 0 || relative.get(&cell) != Some(&entry) {
+                return Err(bad("unexpected secure initializer relocation"));
+            }
+        }
+    }
     Ok(Dynamic{tags,relative})
 }
 
@@ -180,7 +226,9 @@ struct RuntimeSymbol {address:u64,size:u64,executable:bool}
 pub fn prepare_arm64_with(template:&[u8], bytes:&[u8], notices:&[u8],allowed:Option<&BTreeSet<String>>,public:&BTreeSet<String>)->Result<Vec<u8>,String> {
     let tf=bounded_file(template,3)?;
     let ph=headers(template)?;
-    let mut dm=dynamic_map(template,&ph,false)?;
+    // Only the independently verified secure profile supplies an export allowlist.
+    let init = if allowed.is_some() { Some(secure_initializers(&tf, &ph)?) } else { None };
+    let mut dm=dynamic_map(template,&ph,false,init)?;
     let old_relative=dm.relative.len();
     let f=bounded_file(bytes,1)?;
     let mut runtime=BTreeMap::new();
@@ -362,7 +410,7 @@ pub fn prepare_arm64_with(template:&[u8], bytes:&[u8], notices:&[u8],allowed:Opt
     put(&mut out,40,&0u64.to_le_bytes())?;
     put(&mut out,58,&[0;6])?;
     let final_ph=headers(&out)?;
-    let final_dm=dynamic_map(&out,&final_ph,true)?;
+    let final_dm=dynamic_map(&out,&final_ph,true,init)?;
     if final_dm.relative!=dm.relative{return Err(bad("final relative table differs"));}
     Ok(out)
 }
@@ -370,6 +418,44 @@ pub fn prepare_arm64_with(template:&[u8], bytes:&[u8], notices:&[u8],allowed:Opt
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn arm64_secure_constructor_table_is_profile_bound() {
+        let template = include_bytes!("../assets/runtime-arm64-linux-secure-musl.elf");
+        let ph = headers(template).unwrap();
+        let init = secure_initializers(&bounded_file(template, 3).unwrap(), &ph).unwrap();
+        assert!(dynamic_map(template, &ph, false, None).is_err());
+        let dm = dynamic_map(template, &ph, false, Some(init)).unwrap();
+        let (offset, address) = dm.tags[&DT_INIT_ARRAY];
+        for (at, value) in [
+            (offset, address - 8),
+            (offset, u64::MAX - 7),
+            (dm.tags[&DT_INIT_ARRAYSZ].0, 8),
+            (offset - 8, DT_RELA),
+        ] {
+            let mut changed = template.to_vec();
+            put(&mut changed, at, &value.to_le_bytes()).unwrap();
+            assert!(dynamic_map(&changed, &ph, false, Some(init)).is_err());
+        }
+        let table = dm.tags[&DT_RELA].1;
+        let owner = uniquely_mapped(&ph, table, dm.tags[&DT_RELASZ].1, Some(4), true).unwrap();
+        let start = file_offset(owner, table).unwrap();
+        let limit = start + as_usize(dm.tags[&DT_RELASZ].1).unwrap();
+        let entry = (start..limit).step_by(24).find(|&at| u64at(template, at).unwrap() == address).unwrap();
+        for target in [0, init[0] + 4, init[1]] {
+            let mut changed = template.to_vec();
+            put(&mut changed, entry + 16, &target.to_le_bytes()).unwrap();
+            assert!(dynamic_map(&changed, &ph, false, Some(init)).is_err());
+        }
+
+        let build = crate::tests::in_memory_build("fn main(){Io.Println(Net.TlsStatus(0 as int64));}");
+        let mut compiler = crate::AotCompiler::new(&build, false, Some("aarch64-unknown-linux-musl"), Vec::new(), false).unwrap();
+        compiler.stock_no_external_ffi = true;
+        let (obj, _, _) = compiler.compile().unwrap();
+        let linked = super::super::elf_stock_aarch64_profile::prepare(&obj).unwrap();
+        let final_dm = dynamic_map(&linked, &headers(&linked).unwrap(), true, Some(init)).unwrap();
+        assert_eq!(final_dm.tags[&DT_INIT_ARRAY].1, address);
+    }
+
     #[test]
     fn arm64_external_runtime_addend_exact_entry() {
         let build=crate::tests::in_memory_build("fn Helper()->int64{return 7;} fn main(){Io.Println(Helper());}");

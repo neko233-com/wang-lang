@@ -298,6 +298,7 @@ struct OutSec {
 enum Resolved {
     Defined(u32),
     Import(usize),
+    ImportSlot(usize),
 }
 
 struct Import {
@@ -1207,9 +1208,13 @@ fn link_image_inner(
         if builtin_stub(&name).is_some() {
             builtins.push(name);
         } else {
-            let dll = external_dll(&name).map_err(AotError::linker_internal)?;
-            import_index.insert(name.clone(), imports.len());
-            imports.push(Import { name, dll, iat_rva: 0, thunk_rva: 0 });
+            // A COFF dllimport reference names a slot, never a DLL export.
+            let export = name.strip_prefix("__imp_").unwrap_or(&name);
+            let dll = external_dll(export).map_err(AotError::linker_internal)?;
+            if !import_index.contains_key(export) {
+                import_index.insert(export.to_owned(), imports.len());
+                imports.push(Import { name: export.to_owned(), dll, iat_rva: 0, thunk_rva: 0 });
+            }
         }
     }
 
@@ -1417,6 +1422,8 @@ fn resolve_sym(
     } else if sym.section == 0 {
         if let Some(rva) = globals.get(&sym.name) {
             Ok(Resolved::Defined(*rva))
+        } else if let Some(&ii) = sym.name.strip_prefix("__imp_").and_then(|n| import_index.get(n)) {
+            Ok(Resolved::ImportSlot(ii))
         } else if let Some(&ii) = import_index.get(&sym.name) {
             Ok(Resolved::Import(ii))
         } else {
@@ -1479,7 +1486,7 @@ fn apply_reloc(
     }
     let def_rva = match target {
         Resolved::Defined(rva) => rva,
-        Resolved::Import(ii) => imports[ii].iat_rva,
+        Resolved::Import(ii) | Resolved::ImportSlot(ii) => imports[ii].iat_rva,
     };
     // COFF stores the addend inside the field being relocated. MSVC leans on
     // it heavily: .pdata records EndAddress as func + size, and static arrays
@@ -1514,7 +1521,7 @@ fn apply_reloc(
                 data[off..off + 4].copy_from_slice(&(adj_rva as u32).to_le_bytes());
             } else {
                 let target_rva = match target {
-                    Resolved::Defined(_) => adj_rva,
+                    Resolved::Defined(_) | Resolved::ImportSlot(_) => adj_rva,
                     Resolved::Import(ii) => imports[ii].thunk_rva as i64 + addend,
                 };
                 // IMAGE_REL_AMD64_REL32_N measures from N bytes past the end of
@@ -1937,12 +1944,32 @@ fn external_dll(symbol: &str) -> Result<&'static str, String> {
             "unresolved internal runtime symbol `{symbol}`; run pwsh -NoProfile -File scripts/build-aot-runtime.ps1 and rebuild wang-cli"
         ));
     }
+    for row in include_str!("../CpuWindowImports.txt").lines() {
+        if let Some((dll, name)) = row.split_once('!') {
+            if name == symbol {
+                return Ok(dll);
+            }
+        }
+    }
     Ok(dll_for(symbol))
 }
 
 #[cfg(test)]
 mod dll_classify_test {
     use super::dll_for;
+
+    #[test]
+    fn dllimport_is_indirect_and_direct_calls_use_the_thunk() {
+        use super::{apply_reloc, external_dll, Import, Resolved, IMAGE_REL_AMD64_REL32};
+        assert_eq!(external_dll("BitBlt").unwrap(), "gdi32.dll");
+        assert_eq!(external_dll("PeekMessageW").unwrap(), "user32.dll");
+        let imports = [Import { name: "BitBlt".into(), dll: "gdi32.dll", iat_rva: 0x4000, thunk_rva: 0x2222 }];
+        for (symbol, expected) in [(Resolved::ImportSlot(0), 0x4000), (Resolved::Import(0), 0x2222)] {
+            let mut disp = [0; 4];
+            apply_reloc(&mut disp, 0, 0x1000, IMAGE_REL_AMD64_REL32, symbol, &imports, false, ".text").unwrap();
+            assert_eq!(i32::from_le_bytes(disp) + 0x1004, expected);
+        }
+    }
 
     #[test]
     fn missing_runtime_is_not_a_windows_import() {
