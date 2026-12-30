@@ -955,6 +955,17 @@ pub const BUILTIN_FONT_FACE_OUTLINE:u32=930;
 pub const BUILTIN_FONT_FACE_RASTER_REGION:u32=931;
 pub const BUILTIN_FONT_FACE_SHAPE_AT_SIZE:u32=932;
 const _:()=assert!(BUILTIN_NET_TLS_RAW_CLIENT_CONFIG==BUILTIN_SCALAR_SUM_END_TEMPS+1);
+// Compiler-owned typed visible CPU window capability (Windows stock0 Win32/GDI).
+pub const BUILTIN_GUI_CPU_WINDOW_OPEN:u32=933;
+pub const BUILTIN_GUI_WINDOW_INFO:u32=934;
+pub const BUILTIN_GUI_WINDOW_POLL:u32=935;
+pub const BUILTIN_GUI_WINDOW_CLOSE:u32=936;
+pub const BUILTIN_GUI_CPU_WINDOW_BEGIN:u32=937;
+pub const BUILTIN_GUI_CPU_WINDOW_WRITE_TILE:u32=938;
+pub const BUILTIN_GUI_CPU_WINDOW_COMMIT:u32=939;
+pub const BUILTIN_GUI_CPU_WINDOW_CANCEL:u32=940;
+pub const BUILTIN_GUI_CPU_WINDOW_READBACK_TILE:u32=941;
+const _:()=assert!(BUILTIN_GUI_CPU_WINDOW_OPEN==BUILTIN_FONT_FACE_SHAPE_AT_SIZE+1&&BUILTIN_GUI_CPU_WINDOW_READBACK_TILE==941);
 pub(crate) fn raw_tls_builtin(name:&str)->Option<(u32,bool)>{
     Some(match name{
         "Net.TlsRawClientConfig"=>(BUILTIN_NET_TLS_RAW_CLIENT_CONFIG,true),
@@ -1389,6 +1400,14 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_GUI_SURFACE_CLOSE => BuiltinSig { params:&[I64],ret:R },
         BUILTIN_GUI_TEXTURE_UPLOAD => BuiltinSig { params:&[I64,I32,I32,R],ret:R },
         BUILTIN_GUI_TEXTURE_CLOSE => BuiltinSig { params:&[I64,I64],ret:R },
+        BUILTIN_GUI_CPU_WINDOW_OPEN => BuiltinSig { params:&[I32,I32,R,I32],ret:R },
+        BUILTIN_GUI_WINDOW_INFO => BuiltinSig { params:&[I64],ret:R },
+        BUILTIN_GUI_WINDOW_POLL => BuiltinSig { params:&[I64,I64,I32],ret:R },
+        BUILTIN_GUI_WINDOW_CLOSE => BuiltinSig { params:&[I64],ret:R },
+        BUILTIN_GUI_CPU_WINDOW_BEGIN => BuiltinSig { params:&[I64,R],ret:R },
+        BUILTIN_GUI_CPU_WINDOW_WRITE_TILE => BuiltinSig { params:&[I64,I64,I64,I32,R],ret:R },
+        BUILTIN_GUI_CPU_WINDOW_COMMIT|BUILTIN_GUI_CPU_WINDOW_CANCEL => BuiltinSig { params:&[I64,I64,I64],ret:R },
+        BUILTIN_GUI_CPU_WINDOW_READBACK_TILE => BuiltinSig { params:&[I64,I64,I64,I32],ret:R },
         BUILTIN_FONT_FACE_BEGIN => BuiltinSig {params:&[I64,R,I32],ret:R},
         BUILTIN_FONT_FACE_APPEND => BuiltinSig {params:&[I64,I64,R],ret:R},
         BUILTIN_FONT_FACE_FINISH => BuiltinSig {params:&[I64],ret:R},

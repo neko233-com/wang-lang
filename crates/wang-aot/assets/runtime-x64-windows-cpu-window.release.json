@@ -1,0 +1,19 @@
+{
+  "asset_bytes": 75264,
+  "asset_sha256": "11e5ee6cf9de315bc0df63ee31afc0a137bc25b20b7b77b4c5a2d7ef788a1fe9",
+  "common_c_sha256": "108b688d4e6849b64dc0b8d8f609ae3e9a828154ab9996e578a8f204c325956f",
+  "exports_sha256": "48df044d0f496f8b883cadd5ca14db59a9fb8f6b7e4ffa1f48ab62b8c209bade",
+  "format": "PE32+/AMD64",
+  "imports_sha256": "b00dac63f0e37b5246e186a9d0f35c6cce229e61cf62f0dd2ef026c6984b4b84",
+  "kind": "official-win64-cpu-window-template",
+  "notices_sha256": "54b75baca664403c3ff28cdb9600d21b3a9b908348d14f76dc6dc00371bebabc",
+  "physical_windows_runtime": "CPU window provider: structural and native typed fixture qualified",
+  "provider_abi": "WGW1/1+WGCP/1+WGIE/1 CPU window",
+  "raw_seed_bytes_each": 4096,
+  "repeat_link_equal": true,
+  "runtime_source_head": "9b1d7fada3b1d96965a123b545366109b6a3dfd8",
+  "sdk_stubs_redistributed": false,
+  "slots_bytes_each": 4194304,
+  "source_manifest_sha256": "2a14e3e5d0171b01d8be9793d0ba1ea689861819dd85f951e2a0fe62152d04cc",
+  "target": "x86_64-pc-windows-msvc"
+}

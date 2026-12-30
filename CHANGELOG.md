@@ -6,6 +6,18 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-30
+
+### Added
+
+- Compiler-owned typed CPU window provider for `CWANG=0` Windows x64 stock0 (`Sys.GuiCpuWindowOpen` / `GuiWindowInfo` / `GuiWindowPoll` / `GuiWindowClose` / `GuiCpuWindowBegin` / `WriteTile` / `Commit` / `Cancel` / `ReadbackTile`). The embedded Win32/GDI template uses no D3D, GPU, browser, or external runtime dependency.
+- CPU window manifest/frame-transaction contract (`WGCP/1`, `WGW1/1`, `WGIE/1`) validated by build-time asset closure and source hashes.
+
+### Fixed
+
+- Windows stock0 PE repack keeps virtual slot sizes and chooses page-safe relocation offsets, preventing loader rejection and cross-page base relocation failures.
+- `wang_panic_str` is exported by the CPU window stock template so dynamic-index and loop programs link cleanly.
+
 ## [1.0.11] - 2026-12-30
 
 ### Release

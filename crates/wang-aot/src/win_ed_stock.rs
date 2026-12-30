@@ -418,11 +418,9 @@ fn repack(
             _ => None,
         };
         let data = if let Some(data) = replaced {
-            let virtual_len = align(data.len().max(1), PAGE)?;
-            if virtual_len > cap {
+            if data.len() > cap {
                 return Err(bad("scalable virtual slot capacity"));
             }
-            p32(&mut out, at + 8, virtual_len)?;
             data
         } else {
             rng(p.b, s.raw, s.len)?
@@ -530,6 +528,19 @@ pub(super) fn prepare_profile(profile: Profile<'_>, bytes: &[u8]) -> Result<Vec<
     let mut payloads: [Vec<u8>; 3] = [vec![0; 16], Vec::new(), Vec::new()];
     let mut layouts = HashMap::<SectionIndex, Place>::new();
     let mut cursor = [16usize, 0, 0];
+    let mut type1_offsets = HashMap::<SectionIndex, Vec<usize>>::new();
+    for s in f.sections() {
+        for (offset, rel) in s.relocations() {
+            if let RelocationFlags::Coff { typ } = rel.flags() {
+                if typ.0 == 1 {
+                    type1_offsets
+                        .entry(s.index())
+                        .or_default()
+                        .push(usize::try_from(offset).map_err(|_| bad("relocation offset"))?);
+                }
+            }
+        }
+    }
     for s in f.sections() {
         if layouts.len() >= 128 {
             return Err(bad("section count"));
@@ -549,7 +560,24 @@ pub(super) fn prepare_profile(profile: Profile<'_>, bytes: &[u8]) -> Result<Vec<
         if a > PAGE {
             return Err(bad("section alignment exceeds page"));
         }
-        let start = align(cursor[kind], a)?;
+        let mut start = align(cursor[kind], a)?;
+        if let Some(offsets) = type1_offsets.get(&s.index()) {
+            let step = a.max(1);
+            let base = slots[kind].va;
+            let mut placed = false;
+            for _ in 0..=(PAGE / step) {
+                if offsets.iter().all(|off| {
+                    (base + start + *off) % PAGE + 8 <= PAGE
+                }) {
+                    placed = true;
+                    break;
+                }
+                start = add(start, step)?;
+            }
+            if !placed {
+                return Err(bad("no page-safe placement for absolute relocations"));
+            }
+        }
         let size = usize::try_from(s.size()).map_err(|_| bad("section size"))?;
         let data = s.data().map_err(|e| bad(e.to_string()))?;
         if size != data.len() || add(start, size)? > capacity {
@@ -669,7 +697,7 @@ pub(super) fn prepare_profile(profile: Profile<'_>, bytes: &[u8]) -> Result<Vec<
                             .or_default()
                             .insert(at & (PAGE - 1))
                     {
-                        return Err(bad("base relocation crossing/duplicate"));
+                        return Err(bad(format!("base relocation crossing/duplicate at RVA 0x{at:x}")));
                     }
                     put(payload, loc, &v.to_le_bytes())?
                 }

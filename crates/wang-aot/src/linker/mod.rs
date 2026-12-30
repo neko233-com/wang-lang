@@ -212,6 +212,9 @@ pub(super) fn stock_win_cache_runtime_identity() -> &'static [u8;32] {
             ("d3d12-sha",include_bytes!("../../assets/runtime-x64-windows-d3d12.sha256").as_slice()),
             ("d3d12-sources",include_bytes!("../../assets/runtime-x64-windows-d3d12.sources").as_slice()),
             ("d3d12-release",include_bytes!("../../assets/runtime-x64-windows-d3d12.release.json").as_slice()),
+            ("cpu-window-sha",include_bytes!("../../assets/runtime-x64-windows-cpu-window.sha256").as_slice()),
+            ("cpu-window-sources",include_bytes!("../../assets/runtime-x64-windows-cpu-window.sources").as_slice()),
+            ("cpu-window-release",include_bytes!("../../assets/runtime-x64-windows-cpu-window.release.json").as_slice()),
         ] {field(name.as_bytes());field(bytes);}
         input.finalize().into()
     })

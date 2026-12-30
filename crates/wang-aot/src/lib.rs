@@ -59,6 +59,7 @@ mod elf_stock_aarch64_profile;
 mod win_ed_stock;
 mod win_secure_stock;
 mod win_d3d12_stock;
+mod win_cpu_window_stock;
 mod secure_stock_abi;
 mod gui_stock_abi;
 mod font_stock_abi;
@@ -8802,6 +8803,27 @@ fn map_method(
             let entry=self.hosted_import(symbol,&vec![types::I64;args.len()],&[types::I64])?;
             return self.call_runtime(builder,entry,&operands).ok_or_else(||"invalid GUI provider result".into());
         }
+        if matches!(name,"Sys.GuiCpuWindowOpen"|"Sys.GuiWindowInfo"|"Sys.GuiWindowPoll"|"Sys.GuiWindowClose"|"Sys.GuiCpuWindowBegin"|"Sys.GuiCpuWindowWriteTile"|"Sys.GuiCpuWindowCommit"|"Sys.GuiCpuWindowCancel"|"Sys.GuiCpuWindowReadbackTile") {
+            let target=self.module.isa().triple();
+            if !self.stock_no_external_ffi||!targets::is_win64_msvc(target){return Err(GUI_CPU_WINDOW_UNSUPPORTED.into());}
+            let i32ty=Type::Int(wang_core::types::IntTy::I32);let i64ty=Type::Int(wang_core::types::IntTy::I64);
+            let (symbol,expected)=match name{
+                "Sys.GuiCpuWindowOpen"=>("wang_gui_cpu_window_open",vec![i32ty.clone(),i32ty.clone(),Type::Str,i32ty]),
+                "Sys.GuiWindowInfo"=>("wang_gui_window_info",vec![i64ty]),
+                "Sys.GuiWindowPoll"=>("wang_gui_window_poll",vec![i64ty.clone(),i64ty.clone(),i32ty]),
+                "Sys.GuiWindowClose"=>("wang_gui_window_close",vec![i64ty]),
+                "Sys.GuiCpuWindowBegin"=>("wang_gui_cpu_window_begin",vec![i64ty,Type::Bytes]),
+                "Sys.GuiCpuWindowWriteTile"=>("wang_gui_cpu_window_write_tile",vec![i64ty.clone(),i64ty.clone(),i64ty.clone(),i32ty,Type::Bytes]),
+                "Sys.GuiCpuWindowCommit"=>("wang_gui_cpu_window_commit",vec![i64ty.clone(),i64ty.clone(),i64ty]),
+                "Sys.GuiCpuWindowCancel"=>("wang_gui_cpu_window_cancel",vec![i64ty.clone(),i64ty.clone(),i64ty]),
+                _=>("wang_gui_cpu_window_readback_tile",vec![i64ty.clone(),i64ty.clone(),i64ty,i32ty]),
+            };
+            if args.len()!=expected.len(){return Err("invalid CPU window provider arity".into());}
+            for(arg,ty)in args.iter().zip(expected){if self.expr_type(arg.id)?!=ty{return Err("invalid CPU window provider exact argument type".into());}}
+            let values=self.eval_args(builder,state,args)?;let mut operands=Vec::with_capacity(values.len());for value in values{operands.push(self.coerce_sig_arg(builder,value,types::I64));}
+            let entry=self.hosted_import(symbol,&vec![types::I64;args.len()],&[types::I64])?;
+            return self.call_runtime(builder,entry,&operands).ok_or_else(||"invalid CPU window provider result".into());
+        }
         let syscall = if name == "Sys.FsReadByteBuf" { Some((63, 1)) } else { sys_op(name) };
         if let Some((op, arity)) = syscall {
             let ordered_atomic = wang_core::ir::OrderedAtomicOp::from_builtin(name).is_some();
@@ -10967,6 +10989,14 @@ impl LinkRequirement {
 }
 
 const GUI_NATIVE_UNSUPPORTED:&str="Sys.Gui typed native surface provider needs CWANG=0 Apple arm64 Metal or Windows x64 D3D12 v1/v2 offscreen; other targets unsupported; no fallback";
+const GUI_CPU_WINDOW_UNSUPPORTED:&str="Sys.GuiCpuWindow* / Sys.GuiWindow* typed CPU window provider needs CWANG=0 Windows x64 stock Win32/GDI; other targets unsupported; no fallback";
+fn require_gui_cpu_window_target(program:&CheckedProject,stock_win:bool)->Result<(),AotError>{
+    if !stock_win&&program.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if matches!(name.as_str(),
+        "Sys.GuiCpuWindowOpen"|"Sys.GuiWindowInfo"|"Sys.GuiWindowPoll"|"Sys.GuiWindowClose"|"Sys.GuiCpuWindowBegin"|"Sys.GuiCpuWindowWriteTile"|"Sys.GuiCpuWindowCommit"|"Sys.GuiCpuWindowCancel"|"Sys.GuiCpuWindowReadbackTile"))){
+        return Err(AotError::unsupported(GUI_CPU_WINDOW_UNSUPPORTED));
+    }
+    Ok(())
+}
 fn require_gui_native_target(program:&CheckedProject,stock_apple:bool,stock_win:bool)->Result<(),AotError>{
     if program.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if match name.as_str(){
         "Sys.GuiSurfaceOpen"|"Sys.GuiSubmitFrame"|"Sys.GuiReadback"|"Sys.GuiSurfaceClose"=>!stock_apple&&!stock_win,
@@ -11006,6 +11036,11 @@ fn require_stock_official_provider(object:&[u8],stock_linux:bool,stock_linux_arm
     }
 
     if msi_stock_abi::provider_imports(object).map_err(AotError::unsupported)?&&!stock_win{return Err(AotError::unsupported(MSI_NATIVE_UNSUPPORTED));}
+    if win_cpu_window_stock::requested(object).map_err(AotError::unsupported)? {
+        if !stock_win { return Err(AotError::unsupported(GUI_CPU_WINDOW_UNSUPPORTED)); }
+        if let Some(e)=linker::WIN_CPU_WINDOW_STOCK_VALIDATION_ERROR{return Err(AotError::unsupported(format!("CWANG=0 official CPU window provider asset invalid: {e}")));}
+        return Ok(());
+    }
     let gui=gui_stock_abi::provider_imports(object).map_err(AotError::unsupported)?;
     if gui&&stock_win {
         if !win_d3d12_stock::requested(object).map_err(AotError::unsupported)?{return Err(AotError::unsupported(GUI_NATIVE_UNSUPPORTED));}
@@ -11075,6 +11110,7 @@ fn build_bin_impl_symbols(
     let stock_win_arm64=mode==targets::CwangMode::Stock&&targets::is_stock_win_arm64(&triple);
     require_ed25519_native_target(&build.program,stock_linux||stock_apple||stock_win||stock_win_arm64)?;
     require_gui_native_target(&build.program,stock_apple,stock_win)?;
+    require_gui_cpu_window_target(&build.program,stock_win)?;
     require_font_native_target(&build.program,stock_apple)?;
     require_msi_native_target(&build.program,stock_win)?;
     if stock_win_arm64&&(origin.is_some()||plugins||subsystem!=WindowsSubsystem::Console||!matches!(requirement,LinkRequirement::Configured)){return Err(AotError::unsupported("Windows ARM64 stock base supports ordinary console only"));}
@@ -11167,11 +11203,12 @@ fn build_bin_impl_symbols(
         format!("{}.o", stem)
     };
     let obj_path = dir.join(obj_name);
-    let win_gui=stock_win&&win_d3d12_stock::requested(&object).map_err(AotError::unsupported)?;
-    let win_secure=stock_win&&!win_gui&&win_secure_stock::requested(&object).map_err(AotError::unsupported)?;
-    let win_ed=stock_win&&!win_gui&&!win_secure&&win_ed_stock::requested(&object).map_err(AotError::unsupported)?;
-    if (win_ed||win_gui||win_secure)&&(origin.is_some()||plugins||subsystem!=WindowsSubsystem::Console||!matches!(requirement,LinkRequirement::Configured)){return Err(AotError::unsupported("Windows optional stock profile supports ordinary console builds only; no fallback"));}
-    let prepared = if self_link_win64 && !win_ed&&!win_gui&&!win_secure {
+    let win_cpu_window=stock_win&&win_cpu_window_stock::requested(&object).map_err(AotError::unsupported)?;
+    let win_gui=stock_win&&!win_cpu_window&&win_d3d12_stock::requested(&object).map_err(AotError::unsupported)?;
+    let win_secure=stock_win&&!win_cpu_window&&!win_gui&&win_secure_stock::requested(&object).map_err(AotError::unsupported)?;
+    let win_ed=stock_win&&!win_cpu_window&&!win_gui&&!win_secure&&win_ed_stock::requested(&object).map_err(AotError::unsupported)?;
+    if (win_ed||win_gui||win_cpu_window||win_secure)&&(origin.is_some()||plugins||subsystem!=WindowsSubsystem::Console||!matches!(requirement,LinkRequirement::Configured)){return Err(AotError::unsupported("Windows optional stock profile supports ordinary console builds only; no fallback"));}
+    let prepared = if self_link_win64 && !win_ed&&!win_gui&&!win_cpu_window&&!win_secure {
         let start = std::time::Instant::now();
         let prepared = if origin.is_some() {
             linker::prepare_typed_pe(&object, &obj_path, typed_frame)?
@@ -11187,8 +11224,8 @@ fn build_bin_impl_symbols(
     } else {
         None
     };
-    let stock_image=if stock_win_arm64||stock_linux||stock_apple||win_ed||win_gui||win_secure {
-        let image=if stock_win_arm64{win_arm64_stock::prepare_selected(&object,qualification.as_ref().ok_or_else(||AotError::unsupported("missing Windows ARM64 actual unwind proof"))?,arm64_secure_selected)}else if stock_linux {elf_stock::prepare_for_target(&object,&triple)} else if stock_apple {macho_stock::prepare(&object)} else if win_gui{win_d3d12_stock::prepare(&object)} else if win_secure{win_secure_stock::prepare(&object)} else {win_ed_stock::prepare(&object)}.map_err(AotError::unsupported)?;
+    let stock_image=if stock_win_arm64||stock_linux||stock_apple||win_ed||win_gui||win_cpu_window||win_secure {
+        let image=if stock_win_arm64{win_arm64_stock::prepare_selected(&object,qualification.as_ref().ok_or_else(||AotError::unsupported("missing Windows ARM64 actual unwind proof"))?,arm64_secure_selected)}else if stock_linux {elf_stock::prepare_for_target(&object,&triple)} else if stock_apple {macho_stock::prepare(&object)} else if win_cpu_window{win_cpu_window_stock::prepare(&object)} else if win_gui{win_d3d12_stock::prepare(&object)} else if win_secure{win_secure_stock::prepare(&object)} else {win_ed_stock::prepare(&object)}.map_err(AotError::unsupported)?;
         create_output()?;
         Some(image)
     } else {None};
@@ -11366,6 +11403,7 @@ fn build_selected_tests_impl(
     let stock_win_arm64=mode==targets::CwangMode::Stock&&targets::is_stock_win_arm64(&triple);
     require_ed25519_native_target(&build.program,stock_linux||stock_apple||stock_win||stock_win_arm64)?;
     require_gui_native_target(&build.program,stock_apple,stock_win)?;
+    require_gui_cpu_window_target(&build.program,stock_win)?;
     require_font_native_target(&build.program,stock_apple)?;
     require_msi_native_target(&build.program,stock_win)?;
     let target=triple.to_string();
@@ -11386,13 +11424,14 @@ fn build_selected_tests_impl(
         format!("{stem}.o")
     };
     let obj_path = out_dir.join(obj_name);
-    let win_gui=stock_win&&win_d3d12_stock::requested(&object).map_err(AotError::unsupported)?;
-    let win_secure=stock_win&&!win_gui&&win_secure_stock::requested(&object).map_err(AotError::unsupported)?;
-    let win_ed=stock_win&&!win_gui&&!win_secure&&win_ed_stock::requested(&object).map_err(AotError::unsupported)?;
-    let prepared = (self_link_win64&&!win_ed&&!win_gui&&!win_secure).then(|| {
+    let win_cpu_window=stock_win&&win_cpu_window_stock::requested(&object).map_err(AotError::unsupported)?;
+    let win_gui=stock_win&&!win_cpu_window&&win_d3d12_stock::requested(&object).map_err(AotError::unsupported)?;
+    let win_secure=stock_win&&!win_cpu_window&&!win_gui&&win_secure_stock::requested(&object).map_err(AotError::unsupported)?;
+    let win_ed=stock_win&&!win_cpu_window&&!win_gui&&!win_secure&&win_ed_stock::requested(&object).map_err(AotError::unsupported)?;
+    let prepared = (self_link_win64&&!win_cpu_window&&!win_ed&&!win_gui&&!win_secure).then(|| {
         linker::prepare_ordinary_pe(&object, &obj_path, WindowsSubsystem::Console)
     }).transpose()?;
-    let stock_image=if stock_win_arm64||stock_linux||stock_apple||win_ed||win_gui||win_secure {Some(if stock_win_arm64{win_arm64_stock::prepare_selected(&object,qualification.as_ref().ok_or_else(||AotError::unsupported("missing Windows ARM64 actual unwind proof"))?,arm64_secure_selected)}else if stock_linux {elf_stock::prepare_for_target(&object,&triple)} else if stock_apple {macho_stock::prepare(&object)} else if win_gui{win_d3d12_stock::prepare(&object)} else if win_secure{win_secure_stock::prepare(&object)} else {win_ed_stock::prepare(&object)}.map_err(AotError::unsupported)?)} else {None};
+    let stock_image=if stock_win_arm64||stock_linux||stock_apple||win_ed||win_gui||win_cpu_window||win_secure {Some(if stock_win_arm64{win_arm64_stock::prepare_selected(&object,qualification.as_ref().ok_or_else(||AotError::unsupported("missing Windows ARM64 actual unwind proof"))?,arm64_secure_selected)}else if stock_linux {elf_stock::prepare_for_target(&object,&triple)} else if stock_apple {macho_stock::prepare(&object)} else if win_cpu_window{win_cpu_window_stock::prepare(&object)} else if win_gui{win_d3d12_stock::prepare(&object)} else if win_secure{win_secure_stock::prepare(&object)} else {win_ed_stock::prepare(&object)}.map_err(AotError::unsupported)?)} else {None};
     fs::create_dir_all(out_dir)
         .map_err(|e| AotError::config(format!("cannot create {}: {}", out_dir.display(), e)))?;
     if !whm.is_empty() {

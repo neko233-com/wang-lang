@@ -8512,6 +8512,26 @@ impl Checker {
                     }if valid{Type::InlineSum(InlineSum::Result(payload,SumPayload::OwnedStr))}else{Type::Error}
                 }
             }
+            "Sys.GuiCpuWindowOpen" | "Sys.GuiWindowInfo" | "Sys.GuiWindowPoll" | "Sys.GuiWindowClose" | "Sys.GuiCpuWindowBegin" | "Sys.GuiCpuWindowWriteTile" | "Sys.GuiCpuWindowCommit" | "Sys.GuiCpuWindowCancel" | "Sys.GuiCpuWindowReadbackTile" => {
+                let i32ty=Type::Int(IntTy::I32);let i64ty=Type::Int(IntTy::I64);
+                let (expected,payload)=match name {
+                    "Sys.GuiCpuWindowOpen"=>(vec![i32ty.clone(),i32ty.clone(),Type::Str,i32ty],SumPayload::Signed(SumWidth::W64)),
+                    "Sys.GuiWindowInfo"=>(vec![i64ty.clone()],SumPayload::OwnedBytes),
+                    "Sys.GuiWindowPoll"=>(vec![i64ty.clone(),i64ty.clone(),i32ty],SumPayload::OwnedBytes),
+                    "Sys.GuiWindowClose"=>(vec![i64ty.clone()],SumPayload::Bool),
+                    "Sys.GuiCpuWindowBegin"=>(vec![i64ty.clone(),Type::Bytes],SumPayload::Bool),
+                    "Sys.GuiCpuWindowWriteTile"=>(vec![i64ty.clone(),i64ty.clone(),i64ty.clone(),i32ty,Type::Bytes],SumPayload::Bool),
+                    "Sys.GuiCpuWindowCommit"|"Sys.GuiCpuWindowCancel"=>(vec![i64ty.clone(),i64ty.clone(),i64ty.clone()],SumPayload::Bool),
+                    "Sys.GuiCpuWindowReadbackTile"=>(vec![i64ty.clone(),i64ty.clone(),i64ty,i32ty],SumPayload::OwnedBytes),
+                    _=>unreachable!(),
+                };
+                if args.len()!=expected.len(){simple(self,args,&expected,Type::Error)}else{
+                    let mut valid=true;for(arg,ty)in args.iter().zip(expected){let actual=self.check_expr(arg,None);
+                        if matches!(ty,Type::Int(_))&&matches!(&actual,Type::LitInt(_)){valid &= !self.coerce(arg,actual,&ty).is_error();}
+                        else if actual!=ty{if !actual.is_error(){self.error_code(module,arg.span,"E_GUI_CPU_WINDOW_TYPE","typed CPU window requires exact signed int32 dimensions/index/max bytes, signed int64 handle/epoch/revision, string title and owned bytes");}valid=false;}
+                    }if valid{Type::InlineSum(InlineSum::Result(payload,SumPayload::OwnedStr))}else{Type::Error}
+                }
+            }
             "Sys.GuiSurfaceOpen" | "Sys.GuiSubmitFrame" | "Sys.GuiReadback" | "Sys.GuiSurfaceClose" | "Sys.GuiTextureUpload" | "Sys.GuiTextureClose" => {
                 let i32ty=Type::Int(IntTy::I32);let i64ty=Type::Int(IntTy::I64);
                 let (expected,payload)=match name {
