@@ -20,13 +20,27 @@ if ($IsMacOS -and !(Test-Path -LiteralPath $productInfo)) { $productInfo = "$Ide
 $ide = Get-Content -LiteralPath $productInfo -Raw | ConvertFrom-Json
 Write-Host "Wang $version / $($ide.name) $($ide.version) ($($ide.buildNumber))"
 $null = New-Item -ItemType Directory -Force -Path $stage, $out
-function Pack([string]$folder, [string]$name, [string[]]$required) {
+function Pack([string]$folder, [string]$name, [string[]]$required, [switch]$ExactInventory) {
     $file = "$stage/$name"
     if ($folder) { [IO.Compression.ZipFile]::CreateFromDirectory($folder, $file) }
     $archive = [IO.Compression.ZipFile]::OpenRead($file)
     try {
         foreach ($entry in $required) {
             if (!$archive.GetEntry($entry).Length) { throw "Missing $entry in $name" }
+        }
+        if ($ExactInventory) {
+            if (!$folder -or $archive.Entries.Count -ne $required.Count) { throw "Unexpected inventory in $name" }
+            $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            foreach ($entry in $archive.Entries) {
+                $leaf = $entry.FullName
+                if ($required -cnotcontains $leaf -or !$seen.Add($leaf) -or !$entry.Length) { throw "Unexpected or duplicate $leaf in $name" }
+                $source = Get-Item -LiteralPath (Join-Path $folder $leaf) -Force
+                if ($source.PSIsContainer -or $source.LinkType -or $source.Length -ne $entry.Length) { throw "Unexpected source $leaf in $name" }
+                $stream = $entry.Open()
+                try {
+                    if ((Get-FileHash -InputStream $stream -Algorithm SHA256).Hash -cne (Get-FileHash -LiteralPath $source.FullName -Algorithm SHA256).Hash) { throw "Archive bytes differ: $leaf in $name" }
+                } finally { $stream.Dispose() }
+            }
         }
     } finally { $archive.Dispose() }
     Copy-Item -LiteralPath $file -Destination $out -Force
@@ -154,7 +168,20 @@ if (!(Test-Path "$sdk/$rev.ready")) {
     $null = New-Item -ItemType Directory -Path $sdk -Force
     Expand-Archive -LiteralPath $archive -DestinationPath "$stage/sdk"
     Copy-Item "$stage/sdk/openidea-$rev/sdk" $sdk -Force -Recurse
+    Copy-Item -LiteralPath "$stage/sdk/openidea-$rev/LICENSE","$stage/sdk/openidea-$rev/NOTICE" -Destination $sdk
     New-Item -ItemType File "$sdk/$rev.ready" | Out-Null
+}
+# The plugin includes the pinned Apache-2.0 SDK. A ready cache must contain
+# the exact original license and notice, not generated or substituted text.
+$sdkLicensePins = @{
+    LICENSE = 'CFC7749B96F63BD31C3C42B5C471BF756814053E847C10F3EB003417BC523D30'
+    NOTICE = 'A8B1E455AFA14CE149CE8A839CE1C793BEADBF01CB3D853783E9B5395D1D9026'
+}
+foreach ($leaf in $sdkLicensePins.Keys) {
+    $input = Get-Item -LiteralPath "$sdk/$leaf" -Force
+    if ($input.PSIsContainer -or $input.LinkType -or (Get-FileHash -LiteralPath $input.FullName -Algorithm SHA256).Hash -cne $sdkLicensePins[$leaf]) {
+        throw "Pinned OpenIDEA SDK $leaf is missing or invalid; use a verified SDK cache for $rev"
+    }
 }
 $env:CARGO_TARGET_DIR = "$root/target/editor-cargo"
 $openidea = New-EditorInput 'openidea' @('Cargo.toml','Cargo.lock','src/lib.rs')
@@ -166,5 +193,10 @@ $null = New-Item -ItemType Directory -Path $oi
 (Get-Content editors/openidea/plugin.toml -Raw).Replace('@VERSION@', $version) | Set-Content "$oi/plugin.toml"
 Copy-Item editors/openidea/languages $oi -Recurse
 Copy-Item "$env:CARGO_TARGET_DIR/wasm32-wasip2/release/wang_openidea.wasm" "$oi/plugin.wasm"
-Pack $oi "neko233-com.wang-$version.oiplugin" @('plugin.toml','plugin.wasm','languages/wang.toml')
+$pluginLicense = Get-Item -LiteralPath editors/openidea/LICENSE -Force
+if ($pluginLicense.PSIsContainer -or $pluginLicense.LinkType -or !$pluginLicense.Length) { throw 'Invalid OpenIDEA plugin MIT LICENSE' }
+Copy-Item -LiteralPath $pluginLicense.FullName -Destination "$oi/LICENSE"
+Copy-Item -LiteralPath "$sdk/LICENSE" -Destination "$oi/OPENIDEA-SDK-LICENSE"
+Copy-Item -LiteralPath "$sdk/NOTICE" -Destination "$oi/OPENIDEA-SDK-NOTICE"
+Pack $oi "neko233-com.wang-$version.oiplugin" @('plugin.toml','plugin.wasm','languages/wang.toml','LICENSE','OPENIDEA-SDK-LICENSE','OPENIDEA-SDK-NOTICE') -ExactInventory
 Write-Host "Editor packages: $out"
