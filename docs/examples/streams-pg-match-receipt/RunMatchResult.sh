@@ -3,6 +3,11 @@
 set -euo pipefail
 umask 077
 compiler="$1"; source_dir=$(cd "$(dirname "$0")" && pwd)
+# Historical receipt: refuse before any acquisition, cache or service activity.
+if [[ "$compiler" != /* ]]; then compiler=$(command -v "$compiler"); fi
+[[ -f "$compiler" ]] || { echo "exact historical Wang compiler required" >&2; exit 2; }
+actual_compiler=$(shasum -a256 "$compiler" | cut -d' ' -f1)
+[[ "$actual_compiler" == "b0f1664c7dc80e63d75d9bc056843f7ec85a7c25c75868f59c0381fcb2a8baed" ]] || { echo "historical graph receipt only; migrate external pins before current canonical execution" >&2; exit 2; }
 scratch=$(mktemp -d /tmp/wang-match-reconcile.XXXXXX); redis_pid=""; pg_cid=""
 cleanup(){ if [[ -n "$pg_cid" ]] && [[ $(docker --context kiri inspect --format '{{index .Config.Labels "wang.fixture"}}' "$pg_cid" 2>/dev/null || true) == match-reconcile ]]; then docker --context kiri stop --time 3 "$pg_cid" >/dev/null 2>&1 || true; fi; if [[ -n "$redis_pid" ]] && jobs -pr | grep -qx "$redis_pid"; then kill -TERM "$redis_pid"; wait "$redis_pid" || true; fi; rm -rf "$scratch"; }
 trap cleanup EXIT HUP INT TERM

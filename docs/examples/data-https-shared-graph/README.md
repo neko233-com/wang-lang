@@ -1,5 +1,16 @@
 # Exact Flink and Doris HTTPS graph / 双数据服务精确依赖图
 
+**Historical pinned receipt, not a current canonical-source acceptance gate.**
+The exact dependency commits below contain retired lowercase source imports.
+The no-legacy compiler intentionally refuses those unchanged source trees;
+renaming only the application aliases would not establish a valid transitive
+graph. Keep the exact historical versions, pins, lock hashes and observed
+results as evidence. After the external libraries are migrated and newly
+pinned, rerun the current canonical graph as a separate acceptance gate.
+The archived reproduction script requires its exact historical compiler
+and otherwise refuses before acquisition or execution. Do not substitute
+an older compiler as a normal workaround for current projects.
+
 A small cold package acquisition and compile/check fixture, not a running data
 pipeline. The root application requests distinct `flink_https` and
 `doris_https` aliases. Each uses its own repository root at the same exact
@@ -8,7 +19,7 @@ rows resolve to three source repositories. The check exercises both typed
 adapter signatures; the network code is never executed.
 
 ```sh
-WANG_GATE_COMPILER=wang bash docs/examples/data-https-shared-graph/RunColdGraph.sh
+WANG_GATE_COMPILER=/path/to/exact/historical/wang bash docs/examples/data-https-shared-graph/RunColdGraph.sh
 ```
 
 Explicit named-branch reachable pins: Flink

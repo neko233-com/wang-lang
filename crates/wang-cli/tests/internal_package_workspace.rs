@@ -558,13 +558,13 @@ fn same_checkout_declared_siblings_work_offline_in_stock_check_run_and_native() 
 
     let denied = only_error(&scratch.cli(".", "check apps/demo --profile restricted --error-format json", 1));
     assert_eq!(denied["code"], "E_MODULE_DENIED");
-    assert!(denied["message"].as_str().unwrap().contains("module `tuning`"), "{denied}");
+    assert!(denied["message"].as_str().unwrap().contains("module `Tuning`"), "{denied}");
     assert!(denied["file"].as_str().unwrap().replace('\\', "/").ends_with("/libs/workbench/src/Lib.wang"));
 
     // The package is already loaded through workbench and is allowed by the
     // application profile. Neither fact creates an undeclared direct edge.
     fs::write(scratch.path("apps/demo/src/undeclared.wang"),
-        "import workbench; import tuning; fn main() {}").unwrap();
+        "import Workbench; import Tuning; fn main() {}").unwrap();
     let undeclared = only_error(&scratch.cli(".",
         "check apps/demo/src/undeclared.wang --profile offline --error-format json", 1));
     assert!(undeclared["message"].as_str().unwrap().contains("not declared in wang.toml [dependencies]"),
@@ -609,8 +609,8 @@ fn stock_explicit_workspace_requires_compatible_local_member_versions() {
     let tuning = fixture.path("libs/tuning/wang.toml");
     let workbench_original = fs::read_to_string(&workbench).unwrap();
     let tuning_original = fs::read_to_string(&tuning).unwrap();
-    let edge = "tuning = { path = \"../tuning\" }";
-    let pin = "tuning = { local_package = { path = \"../tuning\", require = \"^1.2.0\" } }";
+    let edge = "Tuning = { path = \"../tuning\" }";
+    let pin = "Tuning = { local_package = { path = \"../tuning\", require = \"^1.2.0\" } }";
     let pinned = workbench_original.replace(edge, pin);
     assert_ne!(pinned, workbench_original);
     fs::write(&workbench, &pinned).unwrap();
@@ -623,7 +623,7 @@ fn stock_explicit_workspace_requires_compatible_local_member_versions() {
     assert_eq!(plan["format"], "wang-workspace-plan/1");
     let members = plan["plan"]["members"].as_array().unwrap();
     let work = members.iter().find(|member| member["path"] == "libs/workbench").unwrap();
-    assert_eq!(work["dependencies"]["tuning"], "libs/tuning");
+    assert_eq!(work["dependencies"]["Tuning"], "libs/tuning");
 
     const RUN: &str = "run . --workspace-member=apps/demo --profile=offline --error-format=json";
     let pass = fixture.cli(".", RUN, 0);
@@ -659,7 +659,7 @@ fn stock_explicit_workspace_requires_compatible_local_member_versions() {
     let message = std::str::from_utf8(&get.stderr).unwrap();
     assert!(message.contains("E_WORKSPACE_LOCAL_SCOPE"), "{message}");
 
-    fs::write(&workbench, pinned.replace("tuning = { local_package", "tuning = { path = \"../tuning\", local_package")).unwrap();
+    fs::write(&workbench, pinned.replace("Tuning = { local_package", "Tuning = { path = \"../tuning\", local_package")).unwrap();
     let mixed = fixture.cli(".", "workspace-plan . --profile offline", 1);
     let mixed: serde_json::Value = serde_json::from_slice(&mixed.stdout).unwrap();
     assert_eq!(mixed["diagnostics"][0]["code"], "E_WORKSPACE_PLAN_SELECTOR");

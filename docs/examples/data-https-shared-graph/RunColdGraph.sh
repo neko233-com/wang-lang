@@ -5,6 +5,11 @@ umask 077
 cd "$(dirname "$0")"
 compiler="${WANG_GATE_COMPILER:-wang}"
 if [[ "$compiler" != /* ]]; then compiler=$(command -v "$compiler"); fi
+# Historical receipt: refuse before any acquisition, cache or service activity.
+if [[ "$compiler" != /* ]]; then compiler=$(command -v "$compiler"); fi
+[[ -f "$compiler" ]] || { echo "exact historical Wang compiler required" >&2; exit 2; }
+actual_compiler=$(shasum -a256 "$compiler" | cut -d' ' -f1)
+[[ "$actual_compiler" == "b0f1664c7dc80e63d75d9bc056843f7ec85a7c25c75868f59c0381fcb2a8baed" ]] || { echo "historical graph receipt only; migrate external pins before current canonical execution" >&2; exit 2; }
 scratch=$(mktemp -d /tmp/wang-data-graph.XXXXXX)
 trap 'rm -rf -- "$scratch"' EXIT HUP INT TERM
 cp -R app "$scratch/app"

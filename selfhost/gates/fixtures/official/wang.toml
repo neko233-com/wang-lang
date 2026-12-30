@@ -3,5 +3,5 @@ name = "cache-guava"
 entry = "Main.wang"
 
 [dependencies]
-cache = { path = "../../../../libraries/wang-cache" }
-guava = { path = "../../../../libraries/wang-guava" }
+Cache = { path = "../../../../libraries/wang-cache" }
+Guava = { path = "../../../../libraries/wang-guava" }

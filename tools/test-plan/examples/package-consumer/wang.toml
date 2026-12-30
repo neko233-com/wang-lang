@@ -4,4 +4,4 @@ version = "0.1.0"
 entry = "Main.wang"
 
 [dependencies]
-test_plan = { path = "../.." }
+TestPlan = { path = "../.." }

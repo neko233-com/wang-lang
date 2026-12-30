@@ -8,20 +8,20 @@ authors = [
 ]
 
 [dependencies]
-left = { path = "left" }
-local = { path = "./top" }
-unused = { path = "missing" }
+Left = { path = "left" }
+Local = { path = "./top" }
+Unused = { path = "missing" }
 
 [modules]
-allow = ["Assert", "AssertEq", "Panic", "Io", "Bytes", "local", "left", "Time", "Map", "Set"]
+allow = ["Assert", "AssertEq", "Panic", "Io", "Bytes", "Local", "Left", "Time", "Map", "Set", "package:Binary", "List", "Simd"]
 deny = ["Time"]
 
 [modules.profiles.small]
-allow = ["Assert", "AssertEq", "Panic", "Bytes", "local", "left", "Io", "Time", "Set", "Map"]
+allow = ["Assert", "AssertEq", "Panic", "Bytes", "Local", "Left", "Io", "Time", "Set", "Map", "package:Binary", "List", "Simd"]
 
 [modules.profiles.quiet]
-allow = ["Assert", "AssertEq", "Panic", "Bytes", "local", "left", "Io", "Map", "Set"]
+allow = ["Assert", "AssertEq", "Panic", "Bytes", "Local", "Left", "Io", "Map", "Set", "package:Binary", "List", "Simd"]
 deny = ["Io"]
 
 [modules.profiles.isolated]
-allow = ["Assert", "AssertEq", "Panic", "Io", "Bytes", "left", "Map", "Set"]
+allow = ["Assert", "AssertEq", "Panic", "Io", "Bytes", "Left", "Map", "Set", "package:Binary", "List", "Simd"]

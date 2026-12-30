@@ -1,6 +1,6 @@
-import left as child;
-import local as outer;
-import binary as codec;
+import Left as Child;
+import Local as Outer;
+import Binary as Codec;
 
 fn main() {
     const labels: Set<string> = Set.New();
@@ -11,14 +11,14 @@ fn main() {
     Assert(!labels.Remove("shared"));
     AssertEq(keys[0], "shared");
     const values: Map<string, int64> = Map.New();
-    values.Set("first", child.value());
-    values.Set("second", outer.value());
+    values.Set("first", Child.value());
+    values.Set("second", Outer.value());
     const snapshot = values.Values();
     AssertEq(values.Remove("first"), 40);
     values.Clear();
     AssertEq(values.GetOr("first", 7), 7);
     const answer = snapshot[0] + snapshot[1];
     const data = Bytes.New(2);
-    codec.write_be(data, 0, 2, answer);
-    Io.Println(codec.read_be(data, 0, 2));
+    Codec.write_be(data, 0, 2, answer);
+    Io.Println(Codec.read_be(data, 0, 2));
 }

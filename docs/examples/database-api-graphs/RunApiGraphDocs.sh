@@ -4,6 +4,11 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")"; example="$PWD"; tool="$(cd ../../.. && pwd)"; workspace="${WANG_LIBRARY_WORKSPACE:-$(dirname "$tool")}"; compiler="${WANG_GATE_COMPILER:-wang}"; if [[ "$compiler" != /* ]]; then compiler=$(command -v "$compiler"); fi
+# Historical receipt: refuse before any acquisition, cache or service activity.
+if [[ "$compiler" != /* ]]; then compiler=$(command -v "$compiler"); fi
+[[ -f "$compiler" ]] || { echo "exact historical Wang compiler required" >&2; exit 2; }
+actual_compiler=$(shasum -a256 "$compiler" | cut -d' ' -f1)
+[[ "$actual_compiler" == "2dcb5f22773f6d4a134db167619eaa9b3b5f58f4fabc22b122f50b03136f3882" ]] || { echo "historical graph receipt only; migrate external pins before current canonical execution" >&2; exit 2; }
 mode="${1:---check}"; [[ "$mode" == --check || "$mode" == --write ]] || exit 2
 scratch=$(mktemp -d /tmp/wang-db-api-graphs.XXXXXX);trap 'rm -rf -- "$scratch"' EXIT HUP INT TERM
 cp -R "$example/direct" "$example/orm" "$scratch/"

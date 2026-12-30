@@ -2,5 +2,5 @@
 name = "child"
 entry = 'Api.wang'
 
-[dependencies.local]
+[dependencies.Local]
 path = "../inner"

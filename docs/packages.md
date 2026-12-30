@@ -184,12 +184,28 @@ wang build-bin apps/demo --profile offline --no-plugins -o native
 
 `path` 使用当前工作树源码（包括未提交更改），不锁定单独版本。同仓库的复现靠仓库自己的提交。路径必须指到库的实际包目录，不能只指到有上层清单的 `src/`；引入包请用 `import 包名;`，不要用跨包的源码文件导入替代依赖声明。普通 `path` 是对已信任本机路径的声明；工作区成员清单不是普通 CLI 的文件系统沙箱，也不承诺拦住所有包外路径或重解析点。需要从远程仓库直接选择其中某个子目录包时，不要把这个本机 `path` 写法当作远程包选择器。
 
+当前 PascalCase 迁移的限定证据（Mac arm64，编译器 SHA-256
+`f01e7e2e9dde28981d1f7188a37dbe696f19d0f062085160ce83bcd09e58e457`）：
+本地三成员 `check --all --ownership --profile offline` 全部通过，显式
+`apps/demo` 源码运行实际输出 `42`；restricted profile 仍拒绝传递
+`Tuning`。同一轮独立五成员 diamond 的 Shared 改动计划只覆盖 Shared、
+Apps/B、Bridge、Apps/A，Independent 不受影响。独立本地 Git 合成库已安装的
+两个同源子目录精确锁定同一 commit，关闭外部 Git transport 后实际检查与运行
+输出 42；另一个 tag range 输出 14；冲突 pin 被拒绝且锁不变。
+这些是当前源码/依赖图结果，不是新 strict-retirement 编译器或 native 性能验收。
+
+另一个纯内部 selfhost 示例只为测试 fixture 显式补足自身 Binary 导入的
+`package:Binary`、List、Simd 执行所需权限：default/small 严格检查
+6 模块/54 函数/4 结构，源运行输出 42，quiet 仍拒绝 Io，isolated 仍拒绝 Local。
+未改变生产策略。旧 optional external cache/guava 示例的历史源仍有旧绑定语法，
+未冒充当前通过；外部库迁移与 Windows 自举脚本需另行验证。
+
 ### 2.2 校验本地工作区成员的版本
 
-沿用上面的三成员工作区。在 `libs/workbench/wang.toml` 的 `[dependencies]` 中，把原 `tuning` 项替换为：
+沿用上面的三成员工作区。在 `libs/workbench/wang.toml` 的 `[dependencies]` 中，把原 `Tuning` 项替换为：
 
 ```toml
-tuning = { local_package = { path = "../tuning", require = "^1.2.0" } }
+Tuning = { local_package = { path = "../tuning", require = "^1.2.0" } }
 ```
 
 在 `libs/tuning/wang.toml` 已有的 `[package]` 中显式写入 `version = "1.3.0"`。`path` 相对声明这条依赖的包，只能指向此工作区已声明的成员。`^1.2.0` 接受这个 `1.3.0`，拒绝 `2.0.0`；缺省版本不能代替填写。只接受稳定的规范 `大版本.小版本.补丁`，不接受预发布或构建元数据。该依赖项不能再写旧式 `path`、`git`、`tag`、`branch` 或 `git_package`。

@@ -68,8 +68,8 @@ function Write-ProjectFailures([string]$sandbox) {
     Set-Content "$sandbox/$fixture/dead.wang" 'fn unused() { Time.NowMs(); } fn main() {}'
     Set-Content "$sandbox/duplicate.toml" "[package]`nname='x'`nname='y'"
     Set-Content "$sandbox/hook.toml" "[package]`nname='x'`n[build]`nbefore='task.wang'"
-    Set-Content "$sandbox/git.toml" "[package]`nname='x'`nentry='git.wang'`n[dependencies]`nremote={git='unavailable'}"
-    Set-Content "$sandbox/git.wang" 'import remote; fn main() {}'
+    Set-Content "$sandbox/git.toml" "[package]`nname='x'`nentry='git.wang'`n[dependencies]`nRemote={git='unavailable'}"
+    Set-Content "$sandbox/git.wang" 'import Remote; fn main() {}'
     Set-Content "$sandbox/globals.toml" "[package]`nname='x'`nentry='globals.wang'`n[modules]`nallow=['Io']"
     Set-Content "$sandbox/globals.wang" 'fn main() { Assert(true); }'
     Set-Content "$sandbox/duplicate-dep.toml" "[package]`nname='x'`n[dependencies]`nlib={path='a',path='b'}"
@@ -78,12 +78,13 @@ function Write-ProjectFailures([string]$sandbox) {
     Set-Content "$sandbox/invalid-lib.wang" 'fn dead() { const incompatible: bool = 0; }'
     foreach ($node in 'one','two') {
         $dep = if ($node -eq 'one') { 'two' } else { 'one' }
+        $depKey = if ($node -eq 'one') { 'Two' } else { 'One' }
         [void][IO.Directory]::CreateDirectory("$sandbox/$node")
-        $manifest = "[package]`nname='$node'`nentry='lib.wang'`n[dependencies]`n$dep={path='../$dep'}"
+        $manifest = "[package]`nname='$node'`nentry='lib.wang'`n[dependencies]`n$depKey={path='../$dep'}"
         Set-Content "$sandbox/$node/wang.toml" $manifest
-        Set-Content "$sandbox/$node/lib.wang" "import $dep; pub fn x() {}"
+        Set-Content "$sandbox/$node/lib.wang" "import $depKey; pub fn x() {}"
         if ($node -eq 'one') {
-            Set-Content "$sandbox/one/restricted.toml" "$manifest`n[modules]`nallow=['two']"
+            Set-Content "$sandbox/one/restricted.toml" "$manifest`n[modules]`nallow=['Two']"
         }
     }
 }
@@ -107,20 +108,20 @@ function Test-Projects([string]$stage) {
         'E_MODULE_DENIED: Sys' = @($fixture,'check','--entry','service.wang')
         'E_MODULE_DENIED: Json' = @($fixture,'check','--entry','forbidden.wang')
         'E_MODULE_DENIED: Io' = @($fixture,'check','--stdlib',$stdlib,'--profile','quiet')
-        'E_MODULE_DENIED: local' = @($fixture,'check','--stdlib',$stdlib,'--profile','isolated')
+        'E_MODULE_DENIED: Local' = @($fixture,'check','--stdlib',$stdlib,'--profile','isolated')
         'E_MODULE_DENIED: Time' = @($fixture,'check','--entry','dead.wang','--profile','small')
         'E_MODULE_DENIED: Assert' = @('globals.toml','check')
         'unknown profile' = @($fixture,'check','--profile','absent')
         'expected a .wang entry' = @($fixture,'check','--entry','wang.toml')
         'duplicate key package.name' = @('duplicate.toml','check')
         'unsupported section build' = @('hook.toml','check')
-        'offline compiler cannot fetch git dependency remote' = @('git.toml','check')
-        'ambiguous package link left' = @($fixture,'check','--package','left','git.wang')
+        'offline compiler cannot fetch git dependency Remote' = @('git.toml','check')
+        'ambiguous package link Left' = @($fixture,'check','--package','Left','git.wang')
         'duplicate dependency key path' = @('duplicate-dep.toml','check')
         'invalid control character' = @('unterminated.toml','check')
         'expected bool' = @('invalid-lib.toml','check')
         'import cycle:' = @('one','check')
-        'E_MODULE_DENIED: one' = @('one/restricted.toml','check')
+        'E_MODULE_DENIED: One' = @('one/restricted.toml','check')
     }
     foreach ($failure in $denials.GetEnumerator()) {
         Capture "$log-policy" (@($stage) + $failure.Value) $failure.Key -Isolated

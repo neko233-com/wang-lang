@@ -3,10 +3,10 @@ name = "demo"
 entry = "src/Main.wang"
 
 [dependencies]
-workbench = { path = "../../libs/workbench" }
+Workbench = { path = "../../libs/workbench" }
 
 [modules.profiles.offline]
-allow = ["Io", "workbench", "tuning"]
+allow = ["Io", "Workbench", "Tuning"]
 
 [modules.profiles.restricted]
-allow = ["Io", "workbench"]
+allow = ["Io", "Workbench"]

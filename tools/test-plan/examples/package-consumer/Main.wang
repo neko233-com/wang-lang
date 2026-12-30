@@ -1,4 +1,4 @@
-import test_plan;
+import TestPlan;
 
 fn main() {
     const discovery = Json.Parse(r#"{
@@ -12,19 +12,19 @@ fn main() {
         "vm_passed":["core.test.wang::roundtrip"],"vm_skipped":[],
         "native_passed":["core.test.wang::roundtrip"]
     }"#);
-    const equal = test_plan.case_parity_report(discovery, receipt);
+    const equal = TestPlan.case_parity_report(discovery, receipt);
     Assert(Json.AsBool(Json.Get(equal, "ok")));
     Assert(Json.AsBool(Json.Get(equal, "allowed")));
     AssertEq(Json.AsString(Json.Get(equal, "value.format")), "wang-test-case-parity/1");
 
     Json.Put(receipt, "native_passed", Json.Parse(r#"["core.test.wang::another"]"#));
-    const mismatch = test_plan.case_parity_report(discovery, receipt);
+    const mismatch = TestPlan.case_parity_report(discovery, receipt);
     Assert(Json.AsBool(Json.Get(mismatch, "ok")));
     Assert(!Json.AsBool(Json.Get(mismatch, "allowed")));
     Assert(!Json.AsBool(Json.Get(mismatch, "value.native_exact")));
 
     Json.Put(receipt, "host", Json.FromString("linux"));
-    const refused = test_plan.case_parity_report(discovery, receipt);
+    const refused = TestPlan.case_parity_report(discovery, receipt);
     Assert(!Json.AsBool(Json.Get(refused, "ok")));
     Assert(!Json.AsBool(Json.Get(refused, "allowed")));
     AssertEq(Json.Type(Json.Get(refused, "value")), "null");

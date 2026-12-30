@@ -3,7 +3,7 @@ name = "workbench"
 entry = "src/Lib.wang"
 
 [dependencies]
-tuning = { path = "../tuning" }
+Tuning = { path = "../tuning" }
 
 [modules.profiles.offline]
-allow = ["tuning"]
+allow = ["Tuning"]

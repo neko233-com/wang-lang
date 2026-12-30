@@ -1,5 +1,5 @@
-import workbench as tools;
+import Workbench as Tools;
 
 fn main() {
-    Io.Println(tools.Adjust(40));
+    Io.Println(Tools.Adjust(40));
 }

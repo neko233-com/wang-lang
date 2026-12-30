@@ -1,5 +1,16 @@
 # Reviewed database API documentation graphs
 
+**Historical pinned receipt, not a current canonical-source acceptance gate.**
+The exact dependency commits below contain retired lowercase source imports.
+The no-legacy compiler intentionally refuses those unchanged source trees;
+renaming only the application aliases would not establish a valid transitive
+graph. Keep the exact historical versions, pins, lock hashes and observed
+results as evidence. After the external libraries are migrated and newly
+pinned, rerun the current canonical graph as a separate acceptance gate.
+The archived reproduction script requires its exact historical compiler
+and otherwise refuses before acquisition or execution. Do not substitute
+an older compiler as a normal workaround for current projects.
+
 Reproduce the checked source-only bilingual API pages for existing reviewed
 sibling repositories wang-pg, wang-mysql and wang-orm using exact public
 commits. No application is executed. Root entries are checked directly;
