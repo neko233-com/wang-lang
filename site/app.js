@@ -2,8 +2,8 @@
   "use strict";
 
   const REPO = "neko233-com/wang-mig";
-  const API = `https://api.github.com/repos/${REPO}/releases?per_page=30`;
-  const CACHE_KEY = "wang.releases.v2";
+  const API = `https://api.github.com/repos/${REPO}/releases/latest`;
+  const STABLE_TAG = /^v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/;
   const MIRROR_KEY = "wang.mirror.v1";
   const FALLBACK_VERSION = "v1.0.10";
 
@@ -34,6 +34,8 @@
     arch: initialOS === "macos" ? "arm64" : preferredDesktopArch,
     version: FALLBACK_VERSION,
     versionChosen: false,
+    defaultTag: null,
+    staleSnapshot: false,
     releases: [],
     release: null,
     asset: null,
@@ -68,14 +70,38 @@
     return "x64";
   }
 
+  function exactAsset(release, name) {
+    const matches = (release.assets || []).filter(a => a && a.name === name);
+    if (matches.length !== 1) return null;
+    const a = matches[0];
+    return Number.isSafeInteger(a.size) && a.size > 0 &&
+      a.browser_download_url === `https://github.com/${REPO}/releases/download/${release.tag_name}/${name}` ? a : null;
+  }
+
   function releaseAssets(release) {
-    return (release.assets || []).map((asset) => {
-      const m = /^wang-(v?\d+\.\d+\.\d+)-(.+?)\.(msi|zip|tar\.gz)$/.exec(asset.name);
-      // Old releases and cached API data can contain retired Mac builds.
-      // Exclude them here so they never surface under the Wasm fallback.
-      if (!m || (m[2].endsWith("-apple-darwin") && m[2] !== TARGETS.macos.arm64)) return null;
-      return { ...asset, version: `v${normalizeVersion(m[1])}`, target: m[2], ext: m[3] };
-    }).filter(Boolean);
+    if (!release || !STABLE_TAG.test(release.tag_name) || !Array.isArray(release.assets)) return [];
+    if (!exactAsset(release, "SHA256SUMS")) return [];
+    return Object.values(TARGETS).flatMap(map => Object.values(map)).flatMap(target => {
+      const ext = target.endsWith("-windows-msvc") ? "msi" : "tar.gz";
+      const name = `wang-${normalizeVersion(release.tag_name)}-${target}.${ext}`;
+      const asset = exactAsset(release, name);
+      return asset ? [{ ...asset, version: release.tag_name, target, ext }] : [];
+    });
+  }
+
+  function releaseRecord(release, channel) {
+    if (!release || release.draft !== false || release.prerelease !== false || !STABLE_TAG.test(release.tag_name)) return null;
+    const assets = releaseAssets(release);
+    if (channel === "global" && assets.length !== 5) return null;
+    if (channel === "history" && assets.length === 0) return null;
+    if (channel === "macos-arm64") {
+      if (assets.length !== 1 || assets[0].target !== TARGETS.macos.arm64) return null;
+      const blocked = Object.values(TARGETS).flatMap(map => Object.values(map)).filter(t => t !== TARGETS.macos.arm64)
+        .map(t => `wang-${normalizeVersion(release.tag_name)}-${t}.${t.endsWith("-windows-msvc") ? "msi" : "tar.gz"}`);
+      if (release.assets.some(a => blocked.includes(a?.name))) return null;
+    }
+    if (!["global", "history", "macos-arm64"].includes(channel)) return null;
+    return { ...release, channel, version: release.tag_name };
   }
 
   function assetFor(os, arch, release) {
@@ -113,88 +139,71 @@
     el.className = `mirror-status ${kind}`.trim();
   }
 
-  function normalizeReleases(data) {
-    return (Array.isArray(data) ? data : [])
-      .filter((r) => !r.draft)
-      .map((r) => ({ ...r, version: displayVersion(r.tag_name) }))
-      .filter((r) => releaseAssets(r).length > 0 || r.tag_name);
-  }
-
-  async function fetchStaticReleases() {
-    const res = await fetch("releases.json", { cache: "no-store" });
-    if (!res.ok) throw new Error(`releases.json ${res.status}`);
-    return normalizeReleases(await res.json());
+  function normalizeCatalogue(data) {
+    if (!Array.isArray(data)) throw new Error("invalid release catalogue");
+    const seen = new Set();
+    const rows = data.map(row => {
+      const release = releaseRecord(row, row?.channel);
+      if (!release || seen.has(release.tag_name)) throw new Error("invalid or duplicate release record");
+      seen.add(release.tag_name);
+      return release;
+    });
+    const defaults = rows.filter(row => row.channel === "global");
+    if (defaults.length !== 1) throw new Error("missing or ambiguous global release");
+    return { defaultTag: defaults[0].tag_name, records: [defaults[0], ...rows.filter(r => r !== defaults[0])] };
   }
 
   async function loadReleases() {
-    const cached = readCache();
-    if (cached) {
-      state.releases = cached;
-      state.loading = false;
-      hydrateVersions();
-    }
+    let catalogue = null;
     try {
-      const res = await fetch(API, { headers: { Accept: "application/vnd.github+json" } });
-      if (!res.ok) throw new Error(`GitHub API ${res.status}`);
-      const data = await res.json();
-      const releases = normalizeReleases(data);
-      if (!releases.length) throw new Error("no releases");
-      state.releases = releases;
-      state.loading = false;
-      writeCache(releases);
-      hydrateVersions();
-    } catch (err) {
+      const res = await fetch("releases.json", { cache: "no-store" });
+      if (res.ok) catalogue = normalizeCatalogue(await res.json());
+    } catch { /* no accepted static snapshot */ }
+    let response;
+    try {
+      response = await fetch(API, { headers: { Accept: "application/vnd.github+json" }, cache: "no-store" });
+    } catch { /* transport unavailable */ }
+    if (response?.ok) {
       try {
-        const releases = await fetchStaticReleases();
-        if (releases.length) {
-          state.releases = releases;
-          state.loading = false;
-          writeCache(releases);
-          hydrateVersions();
-          setMirrorStatus("GitHub API 不可读，使用站点缓存的版本列表", "warn");
-          return;
-        }
-      } catch { /* no static manifest either */ }
-      state.loading = false;
-      if (!state.releases.length) {
-        state.releases = [{ tag_name: FALLBACK_VERSION, version: FALLBACK_VERSION, assets: [], fallback: true }];
-        hydrateVersions();
-        setMirrorStatus("Release 列表暂不可读，发布后自动出现", "err");
+        const latest = releaseRecord(await response.json(), "global");
+        if (!latest || catalogue?.records.some(r => r.tag_name === latest.tag_name && r.channel === "macos-arm64")) throw new Error("official Latest is not a complete unscoped desktop release");
+        const others = (catalogue?.records || []).filter(r => r.tag_name !== latest.tag_name).map(r => r.channel === "global" ? { ...r, channel: "history" } : r);
+        state.defaultTag = latest.tag_name;
+        state.releases = [latest, ...others];
+      } catch {
+        // A successful malformed/partial Latest must not silently select an older version.
+        state.releases = [];
+        state.defaultTag = null;
+        setMirrorStatus("官方 Latest 不是完整稳定版本，暂停默认下载", "err");
       }
+    } else if (catalogue) {
+      state.staleSnapshot = true;
+      state.defaultTag = catalogue.defaultTag;
+      state.releases = catalogue.records;
+      setMirrorStatus("GitHub Latest 不可读，显示站点已同步的历史快照", "warn");
     }
-  }
-
-  function readCache() {
-    try {
-      const raw = localStorage.getItem(CACHE_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      if (!parsed || !Array.isArray(parsed.releases) || Date.now() - parsed.at > 10 * 60 * 1000) return null;
-      return parsed.releases;
-    } catch { return null; }
-  }
-
-  function writeCache(releases) {
-    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), releases })); } catch { /* ignore */ }
+    state.loading = false;
+    if (!state.releases.length) {
+      state.releases = [{ tag_name: FALLBACK_VERSION, assets: [], fallback: true }];
+      state.defaultTag = null;
+    }
+    hydrateVersions();
   }
 
   function hydrateVersions() {
     const select = $("#versionSelect");
     const tags = state.releases.map((r) => r.tag_name);
-    const latest = state.releases[0] ? state.releases[0].tag_name : FALLBACK_VERSION;
+    const latest = state.defaultTag || FALLBACK_VERSION;
     state.version = state.versionChosen && tags.includes(state.version) ? state.version : latest;
     if (select) {
       select.innerHTML = tags.map((tag) => {
         const r = state.releases.find((x) => x.tag_name === tag);
-        const suffix = r && r.fallback ? " · 待发布" : (r && r.tag_name === latest ? " · latest" : "");
+        const suffix = r && r.fallback ? " · 不可下载" : r?.channel === "macos-arm64" ? " · 仅 macOS ARM64" : (r && r.tag_name === state.defaultTag ? (state.staleSnapshot ? " · 全平台快照（未刷新）" : " · 全平台默认") : " · 历史版本");
         return `<option value="${escapeAttr(tag)}">${escapeHtml(displayVersion(tag))}${suffix}</option>`;
       }).join("");
       select.value = state.version;
     }
-    const header = $("#headerVersion");
-    if (header) header.innerHTML = `<span class="dot"></span> ${escapeHtml(displayVersion(state.version))}`;
-    const footer = $("#footerVersion");
-    if (footer) footer.textContent = displayVersion(state.version);
+    // Header/footer identify the site source, not the selected download.
     syncRelease();
   }
 
@@ -286,9 +295,15 @@
       }
     }
     if (install) {
-      install.textContent = state.os === "windows"
-        ? 'powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://wang.neko233.com/install.ps1 -OutFile install.ps1; .\\install.ps1"'
-        : "curl -fsSL https://wang.neko233.com/install.sh | sh";
+      if (!state.asset || !state.release || !STABLE_TAG.test(state.release.tag_name)) {
+        install.textContent = "当前版本未提供此平台安装包";
+      } else {
+        const tag = state.release.tag_name;
+        // All displayed commands are pinned to the selected same-tag asset.
+        install.textContent = state.os === "windows"
+          ? `powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://wang.neko233.com/install.ps1 -OutFile install.ps1; .\\install.ps1 -Version ${tag}"`
+          : `curl -fsSL https://wang.neko233.com/install.sh | sh -s -- --version ${tag}`;
+      }
     }
   }
 

@@ -85,7 +85,8 @@
         "size": 1517155,
         "browser_download_url": "https://github.com/neko233-com/wang-mig/releases/download/v1.0.9/wang-web-embed-sdk-1.0.9-wasm32-unknown-unknown.zip"
       }
-    ]
+    ],
+    "channel": "global"
   },
   {
     "tag_name": "v1.0.7",
@@ -173,7 +174,8 @@
         "size": 1497210,
         "browser_download_url": "https://github.com/neko233-com/wang-mig/releases/download/v1.0.7/wang-web-embed-sdk-1.0.7-wasm32-unknown-unknown.zip"
       }
-    ]
+    ],
+    "channel": "history"
   },
   {
     "tag_name": "v1.0.6",
@@ -261,7 +263,8 @@
         "size": 1496256,
         "browser_download_url": "https://github.com/neko233-com/wang-mig/releases/download/v1.0.6/wang-web-embed-sdk-1.0.6-wasm32-unknown-unknown.zip"
       }
-    ]
+    ],
+    "channel": "history"
   },
   {
     "tag_name": "v1.0.5",
@@ -339,7 +342,8 @@
         "size": 510979,
         "browser_download_url": "https://github.com/neko233-com/wang-mig/releases/download/v1.0.5/wang-lang-1.0.5.vsix"
       }
-    ]
+    ],
+    "channel": "history"
   },
   {
     "tag_name": "v1.0.4",
@@ -417,7 +421,8 @@
         "size": 479136,
         "browser_download_url": "https://github.com/neko233-com/wang-mig/releases/download/v1.0.4/wang-lang-1.0.4.vsix"
       }
-    ]
+    ],
+    "channel": "history"
   },
   {
     "tag_name": "v1.0.3",
@@ -495,7 +500,8 @@
         "size": 479751,
         "browser_download_url": "https://github.com/neko233-com/wang-mig/releases/download/v1.0.3/wang-lang-1.0.3.vsix"
       }
-    ]
+    ],
+    "channel": "history"
   },
   {
     "tag_name": "v1.0.2",
@@ -573,7 +579,8 @@
         "size": 480470,
         "browser_download_url": "https://github.com/neko233-com/wang-mig/releases/download/v1.0.2/wang-lang-1.0.2.vsix"
       }
-    ]
+    ],
+    "channel": "history"
   },
   {
     "tag_name": "v1.0.0",
@@ -651,7 +658,8 @@
         "size": 478502,
         "browser_download_url": "https://github.com/neko233-com/wang-mig/releases/download/v1.0.0/wang-lang-1.0.0.vsix"
       }
-    ]
+    ],
+    "channel": "history"
   },
   {
     "tag_name": "v0.1.0",
@@ -699,6 +707,7 @@
         "size": 1821342,
         "browser_download_url": "https://github.com/neko233-com/wang-mig/releases/download/v0.1.0/wang-0.1.0-x86_64-unknown-linux-musl.tar.gz"
       }
-    ]
+    ],
+    "channel": "history"
   }
 ]

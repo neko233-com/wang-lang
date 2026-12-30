@@ -57,7 +57,7 @@
 - **无 GC 与内存安全**：任何涉及引用计数、热更代际、worker 所有权、Channel/Task 取消、slab 桥接的改动，必须同时覆盖释放/悬垂/重复释放/取消竞态/代际失配的拒绝或安全路径测试；不得用“以后清理”换取通过。
 - **1.0.0 发布门禁**：只有以下证据全部齐备才允许把版本标为 `1.0.0`：无 GC/无 legacy 格式审计通过；WBC lowering/runtime 覆盖清单无未解释缺口；VM/native/AOT/Hybrid 与 host/embed/CLI 全量定向套件通过；Windows/Linux/macOS 目标验证有可复现日志（本机/Kiri/Wine/交叉构建结构检查即可，不要求物理真机或商店签名）；内存/并发/热更/回滚/签名安全用例通过；规格、语言参考、迁移文档与变更日志同步。禁止用本地单测或单平台结果冒充全平台发布验收；不因缺物理设备或商店签名阻塞。
 - **自动提交与发布授权（2026-12-22）**：用户已长期授权 Agent 在本地验证通过后自动执行 `git commit`、`git push`、打标签与发布，无需逐次确认；commit message 使用清晰的 conventional commit，禁止把用户凭据、认证材料或构建临时文件提交入库。仍不得绕过门禁、不得伪造测试结果。
-- **Wang 每次正式发布自动更新官网**：GitHub Release 的 `published` 事件触发 `.github/workflows/publish-site.yml`，同步 `site/releases.json`、重建 Playground、运行站点冒烟并用 `cf` CLI 部署 Cloudflare Worker。仓库 Actions 一次性配置 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID` secrets。发布无需人工提醒或手工修改版本清单。
+- **Wang 正式官网手动部署**：`.github/workflows/publish-site.yml` 仅由 `workflow_dispatch` 指定已发布稳定标签，验证该标签提交、实际全局 Latest、版本清单、Playground 构建及站点冒烟后用 `cf` CLI 部署。同步失败不得部署。平台限定版本不得提升为全局 Latest，须单独明确范围和验证。Cloudflare 凭据要求不变。
 - **分阶段 push 与版本发布规则（2026-12-26）**：验证门禁通过后按功能阶段 push，不攒到最后一次推送。发布必须等到明确的一组功能落地并通过门禁；发布版本号只能是补丁小版本（如 `1.0.1`），中版本（minor）和大版本（major）必须事先获得用户明确确认。
 - 面向用户的变化更新 `CHANGELOG.md`。发布时在 `docs/change-records.md` 集中记录验证命令、覆盖范围和迁移影响。内部修复用测试与提交说明记录。
 - **标准库全量收口与跨平台屏蔽（2026-12-26，发布硬门禁）**：`libraries/libraries.json` 中所有内置标准库必须为 `implemented`（禁止 `partial`）且具备 VM/native/WBC 对应证据后才允许推送发布标签；游戏引擎/Web 等目标对不可用模块必须经显式目标能力矩阵屏蔽或宿主桥接（例如 Web 通过宿主桥接 `fs`，不可用时返回明确 `Unsupported`/编译期拒绝，禁止静默回退）。矩阵与桥接规则见 `docs/platform-capabilities.md`，逐项验收见 `docs/change-records.md`。

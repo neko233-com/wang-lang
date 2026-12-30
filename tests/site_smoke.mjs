@@ -163,67 +163,32 @@ try {
   failed++;
 }
 
-// Exercise the actual picker with stale storage and a mixed-era API response.
-// No network, native browser or third-party DOM package is required.
-async function checkDownloads() {
-  function control(dataset = {}) {
-    return {
-      dataset, classList: { toggle() {}, add() {}, remove() {} },
-      setAttribute() {}, removeAttribute() {}, closest() { return null; },
-      addEventListener(name, fn) { this[name] = fn; },
-      querySelector() { return this; },
-    };
-  }
-  const os = ["windows", "macos", "linux"].map(os => control({ os }));
-  const arch = ["x64", "arm64"].map(arch => control({ arch }));
-  const selects = Object.assign(control(), { options: arch.map(btn => ({ value: btn.dataset.arch })) });
-  const versions = control(), hero = control(), download = control(), list = control();
-  const nodes = { "#archSelect": selects, "#versionSelect": versions, "#downloadBtn": download,
-    "#heroDownloadBtn": hero, "#assetList": list };
-  const mac = "aarch64-apple-darwin.tar.gz", oldMac = "x86_64-apple-darwin.tar.gz";
-  const win = "x86_64-pc-windows-msvc.msi", linux = "x86_64-unknown-linux-musl.tar.gz";
-  function release(version, targets) {
-    return { tag_name: "v" + version, assets: targets.map(target => {
-      const name = `wang-${version}-${target}`;
-      return { name, size: 48 * 1024 * 1024, browser_download_url: "https://example.test/" + name };
-    }) };
-  }
-  const history = release("1.0.7", [oldMac, win, linux]);
-  const releases = [release(current, [mac, win, linux, "aarch64-pc-windows-msvc.msi", "aarch64-unknown-linux-musl.tar.gz"]), history];
-  runInNewContext(app, {
-    navigator: { platform: "MacIntel" }, window: { addEventListener() {} },
-    document: {
-      querySelector: key => nodes[key] || null,
-      querySelectorAll: key => ({ ".os-tab": os, ".arch": arch }[key] || []),
-    },
-    localStorage: {
-      getItem: key => key.includes("mirror") ? "github" : JSON.stringify({ at: Date.now(), releases: [history] }),
-      setItem() {},
-    },
-    fetch: async () => ({ ok: true, json: async () => releases }),
-  });
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(versions.value, "v" + current);
-  assert.equal(selects.value, "arm64");
-  assert.equal(arch[0].hidden && arch[0].disabled && selects.options[0].disabled, true);
-  assert.ok(hero.href.endsWith(mac) && download.href.endsWith(mac));
-  assert.ok(!list.innerHTML.includes(oldMac) && list.innerHTML.includes("48.0 MB"));
-  versions.value = history.tag_name;
-  versions.change();
-  assert.equal(hero.href, "#download");
-  assert.equal(selects.value, "arm64");
-  versions.value = "v" + current;
-  versions.change();
-  os[0].click();
-  assert.ok(download.href.endsWith(win) && !arch[0].hidden && !selects.options[0].disabled);
-  os[1].click();
-  assert.ok(download.href.endsWith(mac));
-  os[2].click();
-  assert.ok(download.href.endsWith(linux));
-  arch[1].click();
-  assert.ok(download.href.endsWith("aarch64-unknown-linux-musl.tar.gz"));
+// Exercise actual picker source with mocked exact global/scoped metadata and
+// no network. Existing site source version labels remain unchanged.
+async function check(_label, fn){await fn();}
+const g='v1.0.10',m='v1.0.11';const targets=['x86_64-pc-windows-msvc.msi','aarch64-pc-windows-msvc.msi','x86_64-unknown-linux-musl.tar.gz','aarch64-unknown-linux-musl.tar.gz','aarch64-apple-darwin.tar.gz'];
+function row(tag,channel,ts){return {tag_name:tag,draft:false,prerelease:false,channel,assets:[...ts.map(t=>`wang-${tag.slice(1)}-${t}`),'SHA256SUMS'].map(name=>({name,size:1024,browser_download_url:`https://github.com/neko233-com/wang-mig/releases/download/${tag}/${name}`}))}}
+const full=row(g,'global',targets),partial=row(m,'macos-arm64',[targets[4]]);
+function control(dataset={}){return {dataset,classList:{toggle(){},add(){},remove(){}},setAttribute(){},removeAttribute(){},closest(){return null},addEventListener(n,f){this[n]=f},querySelector(){return this;}}}
+async function ui({latest=full,catalogue=[partial,full],offline=false}){
+ const os=['windows','macos','linux'].map(os=>control({os}));const arch=['x64','arm64'].map(arch=>control({arch}));const select=Object.assign(control(),{options:arch.map(b=>({value:b.dataset.arch}))});
+ const version=control(),hero=control(),dl=control(),list=control(),command=control(),header=Object.assign(control(),{innerHTML:'site source 1.0.11'});const footer=Object.assign(control(),{textContent:'site source 1.0.11'});
+ const nodes={'#archSelect':select,'#versionSelect':version,'#downloadBtn':dl,'#heroDownloadBtn':hero,'#assetList':list,'#heroInstall':command,'#headerVersion':header,'#footerVersion':footer};
+ const calls=[];runInNewContext(app,{navigator:{platform:'MacIntel'},window:{addEventListener(){}},document:{querySelector:k=>nodes[k]||null,querySelectorAll:k=>({'.os-tab':os,'.arch':arch}[k]||[])},localStorage:{getItem:k=>k.includes('mirror')?'github':JSON.stringify({releases:[partial]}),setItem(){}},fetch:async url=>{calls.push(url);if(url==='releases.json')return{ok:true,json:async()=>catalogue};if(url.endsWith('/latest')){if(offline)throw Error('offline');return{ok:true,json:async()=>latest}}throw Error('unexpected URL')}});
+ await new Promise(r=>setImmediate(r));return {os,version,hero,dl,list,command,header,footer,calls};
 }
-await checkDownloads();
+await check('actual DOM picker defaults complete despite newer scoped first, explicit Mac pinned, unsupported scope refuses',async()=>{const u=await ui({});assert.equal(u.version.value,g);assert.ok(u.hero.href.endsWith(targets[4]));assert.ok(u.command.textContent.endsWith(g));assert.equal(u.header.innerHTML,'site source 1.0.11');assert.equal(u.footer.textContent,'site source 1.0.11');assert.ok(u.version.innerHTML.includes('仅 macOS ARM64'));u.version.value=m;u.version.change();assert.ok(u.hero.href.includes(m));assert.ok(u.command.textContent.endsWith(m));u.os[0].click();assert.equal(u.hero.href,'#download');assert.ok(u.command.textContent.includes('未提供'));u.os[2].click();assert.equal(u.hero.href,'#download');u.version.value=g;u.version.change();assert.ok(u.hero.href.endsWith(targets[2]));assert.ok(u.command.textContent.endsWith(g));assert.deepEqual(u.calls,['releases.json','https://api.github.com/repos/neko233-com/wang-mig/releases/latest']);});
+await check('same candidate uses explicit stale static default only if transport unavailable',async()=>{const u=await ui({offline:true});assert.equal(u.version.value,g);assert.ok(u.version.innerHTML.includes('未刷新'));assert.ok(u.command.textContent.endsWith(g));});
+await check('successful incomplete or missing sidecar latest refuses, no static fallback',async()=>{for(const latest of [partial,{...full,assets:full.assets.slice(0,-1)}]){const u=await ui({latest});assert.equal(u.hero.href,'#download');assert.ok(u.command.textContent.includes('未提供'));}});
+await check('unapproved Mac scope absent, invalid static metadata never adds arbitrary selected tag',async()=>{const u=await ui({catalogue:[full,{...partial,channel:undefined}]});assert.equal(u.version.value,g);assert.ok(!u.version.innerHTML.includes(m));});
+
+await check('retired Intel Mac is not surfaced and historical exact target is explicit', async()=>{
+ const historical=row('v1.0.7','history',['x86_64-apple-darwin.tar.gz',targets[0]]);
+ const u=await ui({catalogue:[historical,full]});assert.equal(u.version.value,g);
+ assert.ok(!u.list.innerHTML.includes('x86_64-apple-darwin'));
+ u.version.value=historical.tag_name;u.version.change();assert.equal(u.hero.href,'#download');
+ u.os[0].click();assert.ok(u.hero.href.endsWith(targets[0]));
+});
 
 const wasm = statSync(join(root, "playground", "wang_wasm.wasm")).size;
 if (wasm < 100_000) {
