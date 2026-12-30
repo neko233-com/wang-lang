@@ -98,7 +98,7 @@ fn shadowed_namespace_does_not_grant_or_require_an_intrinsic_capability() {
     ]).unwrap();
     assert!(!p.resolutions.iter().any(|r| matches!(r, Res::Simd { .. })));
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(Some(&BTreeSet::new()));
+    vm.set_allowed_modules(Some(&BTreeSet::new())).unwrap();
     vm.load(p, false).unwrap();
     assert_eq!(vm.run().unwrap(), 0);
 }
@@ -110,13 +110,13 @@ fn typed_intrinsics_preserve_check_and_vm_permissions() {
     assert_eq!(denied[0].code.as_deref(), Some("E_MODULE_DENIED"));
     let build = script(source, &["Simd"]).unwrap();
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(Some(&BTreeSet::new()));
+    vm.set_allowed_modules(Some(&BTreeSet::new())).unwrap();
     let errors = vm.load(build.program.clone(), false).unwrap_err();
     assert_eq!(errors[0].code.as_deref(), Some("E_MODULE_DENIED"));
 
     let mut permitted = Vm::new(BufferHost::new());
     let allowed: BTreeSet<String> = ["Simd".to_string()].into_iter().collect();
-    permitted.set_allowed_modules(Some(&allowed));
+    permitted.set_allowed_modules(Some(&allowed)).unwrap();
     permitted.load(build.program, false).unwrap();
     assert_eq!(permitted.run().unwrap(), 0);
 }

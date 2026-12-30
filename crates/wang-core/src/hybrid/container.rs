@@ -1002,7 +1002,21 @@ impl Lib2Image {
         Ok(())
     }
 
+    /// Common normal-activation authority check for disk and directly
+    /// constructed in-memory images. Not an old-format migration parser.
+    pub(crate) fn validate_canonical_authority(&self)->Result<(),Lib2Error>{
+        if self.required_capabilities.len()>4096{return Err(Lib2Error::InvalidCapabilities("too many capabilities".into()));}
+        let mut seen=std::collections::BTreeSet::new();
+        for key in &self.required_capabilities{
+            crate::manifest::validate_authority_key(key).map_err(Lib2Error::InvalidCapabilities)?;
+            if !seen.insert(key){return Err(Lib2Error::InvalidCapabilities(format!("duplicate capability `{key}`")));}
+        }
+        if let Some(policy)=&self.policy{policy.validate_canonical().map_err(Lib2Error::InvalidPolicy)?;}
+        Ok(())
+    }
+
     pub fn encode(&self) -> Result<Vec<u8>, Lib2Error> {
+        self.validate_canonical_authority()?;
         // 编码前再校验一次，防止绕过 `new` 直接构造出的不一致镜像被写出。
         self.image.validate()?;
         if self.stackmaps.len() != self.code.methods.len() {
@@ -1391,6 +1405,7 @@ impl Lib2Image {
                 .map_err(|error| Lib2Error::InvalidPolicy(error.to_string()))?;
             lib.policy = Some(policy);
         }
+        lib.validate_canonical_authority()?;
         if let Some(bytes) = profile_bytes {
             let mut pr = Reader::new(&bytes);
             let profile = pr.str()?;

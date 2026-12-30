@@ -1,5 +1,5 @@
-import "reflect-nominal-probe/Bids.wang" as bids;
-import "reflect-nominal-probe/Asks.wang" as asks;
+import "reflect-nominal-probe/Bids.wang" as Bids;
+import "reflect-nominal-probe/Asks.wang" as Asks;
 
 class Quote {
     units: int32;
@@ -11,17 +11,17 @@ fn mark() -> int32 {
 }
 
 fn main() {
-    const buy: any = new bids.Order { units: 17 };
+    const buy: any = new Bids.Order { units: 17 };
     const alias: any = buy;
-    const sell: any = new asks.Order { units: 25 };
+    const sell: any = new Asks.Order { units: 25 };
     const buy_is_bid = Reflect.IsType(alias, "Bid");
     const sell_is_bid = Reflect.IsType(sell, "Bid");
     const sell_is_ask = Reflect.IsType(sell, "Ask");
     const buy_is_ask = Reflect.IsType(alias, "Ask");
     const buy_is_quote = Reflect.IsType(buy, "Quote");
 
-    const bid = alias as bids.Bid;
-    const ask = sell as asks.Ask;
+    const bid = alias as Bids.Bid;
+    const ask = sell as Asks.Ask;
     const quote = Reflect.New("Quote");
     const has_quote = Reflect.IsType(quote, "Quote");
     const marked_is_bid = Reflect.IsType(new Quote { units: mark() }, "Bid");

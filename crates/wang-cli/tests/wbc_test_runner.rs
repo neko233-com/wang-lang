@@ -32,7 +32,7 @@ fn actual_wbc_identity_output_failure_skip_and_fresh_globals() {
     let suite = Suite::new();
     suite.write("Other.wang", "@Test fn Same() { Io.Println(\"imported\"); Assert(true); }\n");
     suite.write("Case.test.wang", r#"
-import "Other.wang" as other;
+import "Other.wang" as Other;
 var Count: int32 = 0;
 @Test fn AFirst() { AssertEq(Count, 0); Count = 1; Io.Println("first"); }
 @Test fn BFresh() { AssertEq(Count, 0); Io.Println("fresh"); }
@@ -101,4 +101,42 @@ fn parallel_files_remain_stably_ordered_and_filters_apply() {
     assert_eq!(doc["counts"]["passed"], 2);
     assert_eq!(doc["files"][0]["file"], "A.test.wang");
     assert_eq!(doc["files"][1]["file"], "B.test.wang");
+}
+
+#[test]
+fn exact_and_strict_excluded_signature_match_source_contract() {
+    let suite = Suite::new();
+    suite.write("Case.test.wang", "@Test fn WantedExtra() { Assert(true); }\n@Test fn Invalid(x: int32) {}\n");
+    let absent = suite.result(&["Case.test.wang", "Wanted", "--exact", "--wbc", "--strict", "--result-json"], false);
+    assert_eq!(absent["exact"], true);
+    assert_eq!(absent["counts"]["total"], 0);
+    let selected = suite.result(&["Case.test.wang", "WantedExtra", "--exact", "--wbc", "--strict", "--result-json"], true);
+    assert_eq!(selected["counts"]["passed"], 1);
+    let all = suite.result(&["Case.test.wang", "--wbc", "--strict", "--result-json"], false);
+    assert_eq!(all["files"][0]["excluded"][0]["function"], "Invalid");
+    assert_eq!(all["counts"]["total"], 0);
+}
+
+#[test]
+fn mock_bool_and_integer_are_not_interchangeable() {
+    let suite = Suite::new();
+    suite.write("Types.test.wang", r#"
+@Test fn BoolNotInteger() { Mock.Set("value", false); Mock.GetI64("value"); }
+@Test fn IntegerNotBool() { Mock.Set("value", 0); Mock.GetBool("value"); }
+@Test fn ClearAndOverwrite() {
+    Assert(!Mock.Has("value"));
+    Mock.Set("value", 0); AssertEq(Mock.GetI64("value"), 0);
+    const value = false; Mock.Set("value", value); Assert(!Mock.GetBool("value"));
+    Mock.Clear(); Assert(!Mock.Has("value"));
+}
+"#);
+    let doc = suite.result(&["Types.test.wang", "--wbc", "--strict", "--result-json", "-j", "1"], false);
+    assert_eq!(doc["counts"]["unsupported"], 0);
+    assert_eq!(doc["counts"]["passed"], 1);
+    assert_eq!(doc["counts"]["failed"], 2);
+    let cases = doc["files"][0]["cases"].as_array().unwrap();
+    assert_eq!(cases[0]["diagnostics"][0]["message"], "WBC test child failed");
+    assert!(cases[0]["output"].as_str().unwrap().contains("not an integer"));
+    assert_eq!(cases[2]["diagnostics"][0]["message"], "WBC test child failed");
+    assert!(cases[2]["output"].as_str().unwrap().contains("not a bool"));
 }

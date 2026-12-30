@@ -74,7 +74,7 @@ name = "demo"
 version = "1.0.0"
 entry = "main.wang"
 [dependencies]
-vendor = { path = "vendor" }
+Vendor = { path = "vendor" }
 "#,
     );
     s.put(
@@ -106,13 +106,13 @@ pub fn LocalWrite(c:Local) { c.value = 29; }
     s.put(
         "main.wang",
         r#"
-import vendor;
-import binary;
-import "same.wang" as own;
-fn never_called(c:vendor.Cell) { c.value = 30; }
+import Vendor;
+import Binary;
+import "same.wang" as Own;
+fn never_called(c:Vendor.Cell) { c.value = 30; }
 fn main() {
-    const cell = new vendor.Cell {value:0};
-    vendor.Change(cell);
+    const cell = new Vendor.Cell {value:0};
+    Vendor.Change(cell);
     cell.Set(42);
 }
 "#,
@@ -122,9 +122,9 @@ fn main() {
     s.put(
         "main.wang",
         r#"
-import vendor;
-import "same.wang" as own;
-fn main() { const local = new own.Local {value:1}; own.LocalWrite(local); }
+import Vendor;
+import "same.wang" as Own;
+fn main() { const local = new Own.Local {value:1}; Own.LocalWrite(local); }
 "#,
     );
     assert!(s.check(false).0);

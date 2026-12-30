@@ -1658,6 +1658,25 @@ fn wbc_mock_call(
             handles.mocks.insert(k, value);
             Ok(HostValue::Void)
         }
+        "Mock.SetBool" => {
+            let k = key(1)?;
+            let value = match args.get(2) {
+                Some(BcValue::Bool(value)) => *value,
+                Some(BcValue::I64(0)) => false,
+                Some(BcValue::I64(1)) => true,
+                _ => return Err(VmError::Native("WBC Mock.SetBool expects a canonical bool carrier".into())),
+            };
+            handles.mocks.insert(k, HostValue::Bool(value));
+            Ok(HostValue::Void)
+        }
+        "Mock.GetBool" => {
+            let k = key(1)?;
+            match handles.mocks.get(&k) {
+                Some(HostValue::Bool(value)) => Ok(HostValue::Bool(*value)),
+                Some(_) => Err(VmError::Native(format!("mock value `{k}` is not a bool"))),
+                None => Err(VmError::Native(format!("mock value `{k}` is not registered"))),
+            }
+        }
         "Mock.Get" => {
             let k = key(1)?;
             match handles.mocks.get(&k) {
@@ -2167,6 +2186,7 @@ impl LoadedLib {
     }
 
     pub fn from_image(lib: Lib2Image) -> Result<Self, VmModuleError> {
+        lib.validate_canonical_authority().map_err(VmModuleError::Load)?;
         lib.validate_schema_type_map().map_err(VmModuleError::Load)?;
         lib.validate_delegate_abi().map_err(VmModuleError::Load)?;
         crate::hybrid::container::private_field_map::section(&lib.image,lib.program.as_ref()).map_err(VmModuleError::Load)?;

@@ -144,6 +144,7 @@ struct Snapshot {
     names: Vec<String>,
     sha: String,
     include_builtins: bool,
+    legacy_migration:bool,
 }
 
 fn path_label(path: &Path) -> Option<String> {
@@ -167,14 +168,17 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn snapshot(root: &LocalWorkspaceRoot) -> Result<Snapshot, Refusal> {
-    snapshot_mode(root, false)
+    snapshot_internal(root,false,false)
 }
 fn embedded_descriptor(module: &ModuleUnit) -> Option<&'static crate::builtin_packages::BuiltinPackage> {
     let name = module.source.path.to_str()?.strip_prefix("<wang-stdlib>/")?.strip_suffix(".wang")?;
     let package = crate::builtin_packages::lookup(name)?;
     (name == package.name && module.source.text.as_str() == package.source).then_some(package)
 }
-fn snapshot_mode(root: &LocalWorkspaceRoot, include_builtins: bool) -> Result<Snapshot, Refusal> {
+fn snapshot_mode(root:&LocalWorkspaceRoot,include_builtins:bool)->Result<Snapshot,Refusal>{
+    snapshot_internal(root,include_builtins,true)
+}
+fn snapshot_internal(root:&LocalWorkspaceRoot,include_builtins:bool,legacy_migration:bool)->Result<Snapshot,Refusal>{
     let manifest_file = root.admit_file(&root.path().join("wang.toml")).map_err(|_| INPUT)?;
     let raw = loader::read_refactor_text(&manifest_file, loader::REFACTOR_CONFIG_BYTES).map_err(|_| INPUT)?;
     let manifest = Manifest::parse(&manifest_file, &raw).map_err(|_| INPUT)?;
@@ -189,9 +193,11 @@ fn snapshot_mode(root: &LocalWorkspaceRoot, include_builtins: bool) -> Result<Sn
     };
     let loaded = if include_builtins {
         loader::load_refactor_builtin_snapshot(&project, root)
+    } else if legacy_migration {
+        loader::load_refactor_alias_migration_snapshot(&project,root)
     } else {
-        loader::load_refactor_snapshot(&project, root)
-    }.map_err(|_| GRAPH)?;
+        loader::load_refactor_snapshot(&project,root)
+    }.map_err(|_|GRAPH)?;
     let configs = loaded.consumed_configs.as_deref().ok_or(GRAPH)?;
     let [config] = configs else { return Err(GRAPH); };
     if config.root != root.path() || loaded.root != root.path() {
@@ -202,8 +208,9 @@ fn snapshot_mode(root: &LocalWorkspaceRoot, include_builtins: bool) -> Result<Sn
     let mut names = Vec::with_capacity(loaded.modules.len());
     let mut unique = BTreeSet::new();
     let mut hash = Sha256::new();
-    hash.update(if include_builtins { b"wang-refactor-local-builtin/1\0".as_slice() }
-        else { b"wang-refactor-local-ordinary/1\0".as_slice() });
+    hash.update(if include_builtins { b"wang-refactor-local-builtin-migration/1\0".as_slice() }
+        else if legacy_migration{b"wang-refactor-local-alias-migration/1\0".as_slice()}
+        else{b"wang-refactor-local-ordinary/1\0".as_slice()});
     hash.update(manifest_sha);
     hash.update([u8::from(lock_sha.is_some())]);
     if let Some(sha) = lock_sha { hash.update(sha); }
@@ -236,7 +243,7 @@ fn snapshot_mode(root: &LocalWorkspaceRoot, include_builtins: bool) -> Result<Sn
                     (import.alias.as_deref().unwrap_or(name) == alias).then_some(name.as_str())
                 }).collect::<Vec<_>>();
                 let [declared] = n.as_slice() else { return Err(GRAPH); };
-                let descriptor = crate::builtin_packages::lookup(declared).ok_or(GRAPH)?;
+                let descriptor=crate::builtin_packages::lookup_migration(declared).ok_or(GRAPH)?;
                 let resolved = loaded.modules.get(*target).and_then(embedded_descriptor).ok_or(GRAPH)?;
                 if descriptor.name != resolved.name || descriptor.policy_name != resolved.policy_name { return Err(GRAPH); }
             } else { return Err(GRAPH); }
@@ -246,7 +253,7 @@ fn snapshot_mode(root: &LocalWorkspaceRoot, include_builtins: bool) -> Result<Sn
         hash.update(Sha256::digest(module.source.text.as_bytes()));
         names.push(name);
     }
-    Ok(Snapshot { loaded, manifest_sha, lock_sha, names, sha: hex(&hash.finalize()), include_builtins })
+    Ok(Snapshot { loaded, manifest_sha, lock_sha, names, sha:hex(&hash.finalize()),include_builtins,legacy_migration})
 }
 
 fn check(modules: Vec<ModuleUnit>, loaded: &LoadedProject) -> Result<CheckedProject, ()> {
@@ -515,21 +522,24 @@ fn rename_plan_sha256(
 }
 
 fn open_snapshot(project: &Path, expected: Option<&str>) -> Result<(LocalWorkspaceRoot, Snapshot), Refusal> {
-    open_snapshot_mode(project, expected, false)
+    open_snapshot_internal(project,expected,false,false)
 }
-fn open_snapshot_mode(project: &Path, expected: Option<&str>, include_builtins: bool) -> Result<(LocalWorkspaceRoot, Snapshot), Refusal> {
+fn open_snapshot_mode(project:&Path,expected:Option<&str>,include_builtins:bool)->Result<(LocalWorkspaceRoot,Snapshot),Refusal>{
+    open_snapshot_internal(project,expected,include_builtins,true)
+}
+fn open_snapshot_internal(project:&Path,expected:Option<&str>,include_builtins:bool,legacy_migration:bool)->Result<(LocalWorkspaceRoot,Snapshot),Refusal>{
     if expected.is_some_and(|value| !is_sha256_pin(value)) {
         return Err(INPUT);
     }
     let root = LocalWorkspaceRoot::open(project).map_err(|_| INPUT)?;
-    let base = snapshot_mode(&root, include_builtins)?;
+    let base=snapshot_internal(&root,include_builtins,legacy_migration)?;
     if expected.is_some_and(|pin| pin != base.sha) { return Err(STALE); }
     Ok((root, base))
 }
 
 fn ensure_current(project: &Path, root: &LocalWorkspaceRoot, base: &Snapshot) -> Result<(), Refusal> {
     let observed_root = LocalWorkspaceRoot::open(project).map_err(|_| STALE)?;
-    if observed_root.path() != root.path() || snapshot_mode(&observed_root, base.include_builtins).map_err(|_| STALE)?.sha != base.sha {
+    if observed_root.path() != root.path() || snapshot_internal(&observed_root,base.include_builtins,base.legacy_migration).map_err(|_|STALE)?.sha != base.sha {
         return Err(STALE);
     }
     Ok(())
@@ -978,7 +988,7 @@ mod context_batch_tests {
             fs::create_dir(&base).unwrap();
             let fixture = Self(base);
             fs::write(fixture.0.join("wang.toml"), "[package]\nname = \"context-batch\"\nentry = \"Main.wang\"\n").unwrap();
-            fs::write(fixture.0.join("Main.wang"), "import \"Logic.wang\" as logic;\nfn main() { Io.Println(logic.First() + logic.Second()); Assert(false); }\n").unwrap();
+            fs::write(fixture.0.join("Main.wang"), "import \"Logic.wang\" as Logic;\nfn main() { Io.Println(Logic.First() + Logic.Second()); Assert(false); }\n").unwrap();
             fs::write(fixture.0.join("Logic.wang"), SOURCE).unwrap();
             fixture
         }

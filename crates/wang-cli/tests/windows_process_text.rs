@@ -19,10 +19,10 @@ use std::{
 };
 
 const PROGRAM: &str = r#"
-import os;
+import OperatingSystem;
 
 fn main() {
-    const cwd = os.cwd();
+    const cwd = OperatingSystem.cwd();
     if (cwd.EndsWith("raw-only")) {
         Io.Println(Os.Args().Len());
         return;
@@ -33,7 +33,7 @@ fn main() {
         return;
     }
     const raw = Os.Args();
-    const wrapped = os.args();
+    const wrapped = OperatingSystem.args();
     AssertEq(raw.Len(), wrapped.Len());
     var i: int32 = 0;
     while (i < raw.Len()) {

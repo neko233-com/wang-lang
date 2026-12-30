@@ -39,7 +39,7 @@ fn wide_local_rejects_public_calls_storage_async_and_nested_carriers() {
     ] {
         assert!(build_sources("Main.wang", &[("Main.wang".into(), case.clone())]).is_err(), "{case}");
     }
-    let imported = format!("import \"Lib.wang\" as lib; fn main() {{ const local = new lib.Wide {{a:1,b:2,c:3,d:4,e:5}}; }}");
+    let imported = format!("import \"Lib.wang\" as FixtureLib; fn main() {{ const local = new FixtureLib.Wide {{a:1,b:2,c:3,d:4,e:5}}; }}");
     assert!(build_sources("Main.wang", &[("Main.wang".into(), imported), ("Lib.wang".into(), declaration.into())]).is_err());
 }
 

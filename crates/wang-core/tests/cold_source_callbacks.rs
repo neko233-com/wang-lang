@@ -22,8 +22,8 @@ fn order(source: &str, reader: &str, slot: &str) {
 #[test]
 fn ready_source_callbacks_drive_count_and_map() {
     let main = r#"
-import "predicates.wang" as p;
-const count_ref = p.Counter;
+import "predicates.wang" as P;
+const count_ref = P.Counter;
 const map_ref = translate;
 const frozen = map_ref;
 const observed = count_rows();

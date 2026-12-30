@@ -31,13 +31,13 @@ fn the_existing_three_normal_forms_reject_the_true_gate() {
 }
 
 const TWO_FLAGS: &str = r#"
-import "calm.wang" as a;
-import "loud.wang" as b;
+import "calm.wang" as A;
+import "loud.wang" as B;
 interface Readable { fn get() -> int32; }
 class Leaf implements Readable {
     n: int32;
     fn get() -> int32 {
-        if (a.Gate) { return later.n; }
+        if (A.Gate) { return later.n; }
         return self.n;
     }
 }
@@ -61,7 +61,7 @@ fn flags(source: &str) -> Result<std::sync::Arc<wang_core::CheckedProject>, Vec<
 #[test]
 fn qualified_bool_identity_and_ready_rank_are_independent() {
     flags(TWO_FLAGS).unwrap();
-    let true_gate = TWO_FLAGS.replace("if (a.Gate)", "if (b.Gate)");
+    let true_gate = TWO_FLAGS.replace("if (A.Gate)", "if (B.Gate)");
     // Deliberately not an adjacency witness; the two roots use qualified facts.
     order(&true_gate, flags(&true_gate).unwrap_err(), "Leaf.get", "later");
     let ready = true_gate.replace(

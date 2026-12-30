@@ -40,8 +40,8 @@ fn full_resume_proof_still_checks_write_places_in_roots_and_helpers() {
             "::worker",
         ),
         (
-            "import \"state.wang\" as state; async fn worker(task: Task) {
-                const done = await task.Join(); state.tally = 7;
+            "import \"state.wang\" as State; async fn worker(task: Task) {
+                const done = await task.Join(); State.tally = 7;
             }",
             "::worker",
         ),

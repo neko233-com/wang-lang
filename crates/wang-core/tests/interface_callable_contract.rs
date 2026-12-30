@@ -57,18 +57,18 @@ fn interface_preserves_imports_exact_any_and_readonly_ordinary_calls() {
             }
         "#.into()),
         ("main.wang".into(), r#"
-            import "contract.wang" as contract;
-            class Local implements contract.Reader {
+            import "contract.wang" as Contract;
+            class Local implements Contract.Reader {
                 fn sample(other: int32) -> int32 { return other; }
                 fn echo(other: any) -> any { return other; }
                 fn head(other: ReadOnlyList<int32>) -> int32 { return other[0]; }
             }
-            fn probe(reader: contract.Reader, seq: ReadOnlyList<int32>) -> int32 {
+            fn probe(reader: Contract.Reader, seq: ReadOnlyList<int32>) -> int32 {
                 const raw: any = reader.echo("text");
                 const x: int32 = reader.sample(4);
                 return x + reader.head(seq);
             }
-            fn main() { const reader: contract.Reader = new Local {}; }
+            fn main() { const reader: Contract.Reader = new Local {}; }
         "#.into()),
     ];
     build_sources("main.wang", &files).expect("exact imported interface methods must still check");
@@ -84,18 +84,18 @@ fn interface_preserves_imports_exact_any_and_readonly_ordinary_calls() {
 #[test]
 fn interface_implements_resolves_public_edges_and_deduplicates_nominal_keys() {
     let main = r#"
-        import "peer.wang" as left;
-        import "peer.wang" as alias;
-        import "other.wang" as right;
-        class Local implements LocalReader, left.Reader, right.Reader {
+        import "peer.wang" as Left;
+        import "peer.wang" as Alias;
+        import "other.wang" as Right;
+        class Local implements LocalReader, Left.Reader, Right.Reader {
             fn sample() -> int32 { return 7; }
         }
         // Intentionally forward-declared and private in this module.
         interface LocalReader { fn sample() -> int32; }
         fn main() {
             const local: LocalReader = new Local {};
-            const peer: left.Reader = new Local {};
-            const other: right.Reader = new Local {};
+            const peer: Left.Reader = new Local {};
+            const other: Right.Reader = new Local {};
             Assert(local.sample() == peer.sample() && peer.sample() == other.sample());
         }
     "#;
@@ -107,22 +107,22 @@ fn interface_implements_resolves_public_edges_and_deduplicates_nominal_keys() {
     let good = check_imports(main).expect("three distinct exact interface identities");
     assert_eq!(good.structs.values().find(|class| class.name == "Local").unwrap().implements.len(), 3);
     for (edges, code) in [
-        ("LocalReader, left.Reader, alias.Reader", "E_INTERFACE_IMPL_DUPLICATE"),
-        ("LocalReader, LocalReader, right.Reader", "E_INTERFACE_IMPL_DUPLICATE"),
+        ("LocalReader, Left.Reader, Alias.Reader", "E_INTERFACE_IMPL_DUPLICATE"),
+        ("LocalReader, LocalReader, Right.Reader", "E_INTERFACE_IMPL_DUPLICATE"),
     ] {
-        let bad = main.replace("LocalReader, left.Reader, right.Reader", edges)
-            .replace("const peer: left.Reader = new Local {};", "const peer: LocalReader = new Local {};")
-            .replace("const other: right.Reader = new Local {};", "const other: LocalReader = new Local {};");
+        let bad = main.replace("LocalReader, Left.Reader, Right.Reader", edges)
+            .replace("const peer: Left.Reader = new Local {};", "const peer: LocalReader = new Local {};")
+            .replace("const other: Right.Reader = new Local {};", "const other: LocalReader = new Local {};");
         let errors = check_imports(&bad).unwrap_err();
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert_eq!(errors[0].code.as_deref(), Some(code), "{errors:?}");
     }
     for (target, message) in [
-        ("left.hidden", "interface `left.hidden` is private"),
-        ("left.Missing", "implements unknown interface `left.Missing`"),
+        ("Left.hidden", "interface `Left.hidden` is private"),
+        ("Left.Missing", "implements unknown interface `Left.Missing`"),
         ("missing.Reader", "unknown module alias `missing`"),
     ] {
-        let entry = format!(r#"import "peer.wang" as left;
+        let entry = format!(r#"import "peer.wang" as Left;
             class Rejected implements {target} {{ fn sample() -> int32 {{ return 7; }} }}
             fn main() {{}}"#);
         let errors = check_imports(&entry).unwrap_err();

@@ -20,7 +20,7 @@ const DIRS: [&str; 9] = [
     "app/vendor/right", "app/vendor/addon", "outside", "home", "home/temp",
 ];
 const FILES: [&str; 15] = [
-    "app/wang.toml", "app/wang.lock", "app/main.wang", "app/minstd.wang",
+    "app/wang.toml", "app/wang.lock", "app/main.wang", "app/MinStd.wang",
     "app/vendor/left/wang.toml", "app/vendor/left/main.wang",
     "app/vendor/left/rules/wang.toml", "app/vendor/left/rules/main.wang",
     "app/vendor/right/wang.toml", "app/vendor/right/main.wang", "app/vendor/right/wang.lock",
@@ -29,8 +29,8 @@ const FILES: [&str; 15] = [
 ];
 const LOCK: &str = "version = 1\n";
 const RIGHT_LOCK: &str = "version = 1\n# independent selection\n";
-const ROOT_DEPS: &str = "[dependencies]\nleft={path='vendor/left'}\nright={path='vendor/right'}\n";
-const IMPORTS: &str = "import left as terrain;\nimport right;\nimport \"minstd.wang\" as weights;\nimport minstd as rng;\n";
+const ROOT_DEPS: &str = "[dependencies]\nLeft={path='vendor/left'}\nRight={path='vendor/right'}\n";
+const IMPORTS: &str = "import Left as Terrain;\nimport Right;\nimport \"MinStd.wang\" as Weights;\nimport MinStd as Rng;\n";
 
 struct Tree(PathBuf);
 
@@ -54,9 +54,9 @@ impl Tree {
         for dir in DIRS { fs::create_dir(this.0.join(dir)).unwrap(); }
         fs::write(this.0.join("app/wang.lock"), LOCK).unwrap();
         fs::write(this.0.join("app/vendor/right/wang.lock"), RIGHT_LOCK).unwrap();
-        fs::write(this.0.join("app/minstd.wang"), "pub fn bonus() -> int64 { return 4; }\n").unwrap();
-        this.package("app/vendor/left", "theme", "[dependencies]\nrules={path='rules'}\n",
-            "import rules;\npub fn weight() -> int64 { return rules.weight(); }\n");
+        fs::write(this.0.join("app/MinStd.wang"), "pub fn bonus() -> int64 { return 4; }\n").unwrap();
+        this.package("app/vendor/left", "theme", "[dependencies]\nRules={path='rules'}\n",
+            "import Rules;\npub fn weight() -> int64 { return Rules.weight(); }\n");
         this.package("app/vendor/left/rules", "rules", "",
             "pub fn weight() -> int64 { return 3; }\n");
         this.package("app/vendor/right", "theme", "",
@@ -80,8 +80,8 @@ impl Tree {
     fn revision(&self, extra_dep: &str, extra_import: &str, extra_value: &str) {
         self.package("app", "terrain-tool", &format!("{ROOT_DEPS}{extra_dep}"),
             &format!("{extra_import}{IMPORTS}fn main() {{\n\
-                const seed: int64 = terrain.weight() + right.weight() + weights.bonus(){extra_value};\n\
-                Io.Println(rng.step(seed));\n}}\n"));
+                const seed: int64 = Terrain.weight() + Right.weight() + Weights.bonus(){extra_value};\n\
+                Io.Println(Rng.step(seed));\n}}\n"));
     }
 
     /// Check the known private tree as well as detecting unexpected new entries.
@@ -149,8 +149,8 @@ fn main_at(root: &str) -> Value { local(root, "main.wang") }
 
 fn expected(added: bool) -> Value {
     let app = main_at(".");
-    let local_minstd = local(".", "minstd.wang");
-    let minstd = json!({"kind":"embedded","file":"minstd.wang"});
+    let local_minstd = local(".", "MinStd.wang");
+    let minstd = json!({"kind":"embedded","file":"MinStd.wang"});
     let left = main_at("vendor/left");
     let right = main_at("vendor/right");
     let rules = main_at("vendor/left/rules");
@@ -167,8 +167,8 @@ fn expected(added: bool) -> Value {
     let mut edges = Vec::new();
     if added {
         packages.push(package("vendor/addon", "extra", None));
-        app_imports.push(alias("addon", "package", &addon));
-        edges.push(edge(&app, "addon", &addon));
+        app_imports.push(alias("Addon", "package", &addon));
+        edges.push(edge(&app, "Addon", &addon));
     }
     packages.extend([
         package("vendor/left", "theme", None),
@@ -176,18 +176,18 @@ fn expected(added: bool) -> Value {
         package("vendor/right", "theme", Some(RIGHT_LOCK)),
     ]);
     app_imports.extend([
-        alias("right", "package", &right), alias("rng", "package", &minstd),
-        alias("terrain", "package", &left), alias("weights", "relative", &local_minstd),
+        alias("Right", "package", &right), alias("Rng", "package", &minstd),
+        alias("Terrain", "package", &left), alias("Weights", "relative", &local_minstd),
     ]);
-    let mut modules = vec![module(&app, app_imports), module(&local_minstd, vec![])];
+    let mut modules = vec![module(&local_minstd, vec![]), module(&app, app_imports)];
     if added { modules.push(module(&addon, vec![])); }
     modules.extend([
-        module(&left, vec![alias("rules", "package", &rules)]),
+        module(&left, vec![alias("Rules", "package", &rules)]),
         module(&rules, vec![]), module(&right, vec![]), module(&minstd, vec![]),
     ]);
     edges.extend([
-        edge(&app, "left", &left), edge(&app, "minstd", &minstd),
-        edge(&app, "right", &right), edge(&left, "rules", &rules),
+        edge(&app, "Left", &left), edge(&app, "MinStd", &minstd),
+        edge(&app, "Right", &right), edge(&left, "Rules", &rules),
     ]);
     json!({"format":"wang-package-graph/portable-1","ok":true,"diagnostics":[],
         "graph":{"entry":app,"packages":packages,"modules":modules,"package_edges":edges}})
@@ -203,7 +203,7 @@ fn portable_package_graph_survives_relocation_and_an_earlier_dependency() {
     let before = first.query(query, 0);
     assert_eq!(serde_json::from_slice::<Value>(&before).unwrap(), expected(false));
     assert_eq!(second.query(query, 0), before);
-    second.revision("addon={path='vendor/addon'}\n", "import addon;\n", " + addon.weight()");
+    second.revision("Addon={path='vendor/addon'}\n", "import Addon;\n", " + Addon.weight()");
     let after = second.query(query, 0);
     assert_eq!(serde_json::from_slice::<Value>(&after).unwrap(), expected(true));
 }
@@ -211,7 +211,7 @@ fn portable_package_graph_survives_relocation_and_an_earlier_dependency() {
 #[test]
 fn portable_package_graph_refuses_a_path_outside_the_selected_root() {
     let tree = Tree::new();
-    tree.revision("outside={path='../outside'}\n", "import outside;\n", " + outside.weight()");
+    tree.revision("Outside={path='../outside'}\n", "import Outside;\n", " + Outside.weight()");
     let observed: Value = serde_json::from_slice(&tree.query("package-graph . --portable --json", 1)).unwrap();
     assert_eq!(observed["format"], "wang-package-graph/portable-1");
     assert_eq!(observed["ok"], false);

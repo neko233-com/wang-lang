@@ -1,6 +1,6 @@
 // wang-stopwatch — millisecond stopwatch, Guava-style chaining.
 //
-// This is a built-in package: `import stopwatch;` needs no wang.toml entry.
+// This is a built-in package: `import Stopwatch;` needs no wang.toml entry.
 // The clock is the host Time.NowMs() source, so AOT, interpreter
 // and browser all share one API.
 

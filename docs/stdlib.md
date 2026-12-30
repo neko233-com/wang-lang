@@ -130,7 +130,7 @@ fn main() {
 
 ## 0.1 内置官方包
 
-以下 36 个 canonical PascalCase 内置模块编译进编译器，`import` 即用，**不需要 `wang.toml` 依赖**。各后端使用同一份 Wang 源码，不表示所有宿主调用在所有平台可运行；`TlsRaw` 为可选 partial，实际 provider 范围见其契约。旧精确拼写仅兼容同一模块身份，旧文档历史例子可能保留旧拼写；新代码使用下表，不通用大小写折叠。能力限制用 `package:<CanonicalName>`，native `Io`/`Fs`/`Os` 独立授权（[规则与证据](module-identity.md)）：
+以下 36 个 canonical PascalCase 内置模块编译进编译器，`import` 即用，**不需要 `wang.toml` 依赖**。各后端使用同一份 Wang 源码，不表示所有宿主调用在所有平台可运行；`TlsRaw` 为可选 partial，实际 provider 范围见其契约。旧精确拼写仅用于显式受检本地迁移，不参与普通加载/运行；历史版本例子保留其原始版本约束。正常代码必须使用下表 canonical 名称与 PascalCase alias，不做大小写折叠。能力限制用 `package:<CanonicalName>`，native `Io`/`Fs`/`Os` 独立授权（[规则与证据](module-identity.md)）：
 
 | 包 | 导入 | 说明 | 文档 |
 |---|---|---|---|

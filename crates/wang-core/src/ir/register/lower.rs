@@ -4820,20 +4820,29 @@ impl Lower<'_> {
                         _ => return None,
                     };
                 }
-                if matches!(name.as_str(), "Mock.Set" | "Mock.Get" | "Mock.GetI64" | "Mock.Has" | "Mock.Clear") {
+                if matches!(name.as_str(), "Mock.Set" | "Mock.Get" | "Mock.GetI64" | "Mock.GetBool" | "Mock.Has" | "Mock.Clear") {
+                    let mut inputs = Vec::with_capacity(call_args.len());
+                    for arg in call_args {
+                        inputs.push(self.lower_erased_value(arg)?);
+                    }
+                    // The checked logical Bool register uses an I64 physical
+                    // carrier in WBC. Preserve its identity in the mock
+                    // registry instead of turning false into integer zero.
+                    let operation = if name == "Mock.Set" && inputs.len() == 2
+                        && self.kinds[inputs[1].index()] == Kind::Bool {
+                        "Mock.SetBool"
+                    } else { name.as_str() };
                     let op = self.reg(Kind::Str)?;
-                    self.emit(Op::StrConst(op, name.to_owned().into_boxed_str()))?;
+                    self.emit(Op::StrConst(op, operation.to_owned().into_boxed_str()))?;
                     let builtin = if matches!(kind, Kind::Bool | Kind::Integer(_)) {
                         BUILTIN_MOCK_I64
                     } else {
                         BUILTIN_MOCK_REF
                     };
                     let dst = self.reg(kind)?;
-                    let mut regs = Vec::with_capacity(call_args.len() + 1);
+                    let mut regs = Vec::with_capacity(inputs.len() + 1);
                     regs.push(op);
-                    for arg in call_args {
-                        regs.push(self.lower_erased_value(arg)?);
-                    }
+                    regs.extend(inputs);
                     self.emit(Op::Builtin {
                         dst,
                         builtin,

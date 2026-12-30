@@ -5,26 +5,26 @@ use crate::{driver::build_sources, value::Obj, BufferHost, CheckedProject, Value
 use std::{rc::Rc, sync::Arc};
 
 const CELL: &str = "pub class Cell { readonly n: int; readonly ok: bool; }";
-const BEFORE: &str = r#"import "model.wang" as m; import "other.wang" as o; import "helper.wang" as x;"#;
-const AFTER: &str = r#"import "model.wang" as m; import "helper.wang" as x; import "other.wang" as o;"#;
+const BEFORE: &str = r#"import "model.wang" as M; import "other.wang" as O; import "helper.wang" as X;"#;
+const AFTER: &str = r#"import "model.wang" as M; import "helper.wang" as X; import "other.wang" as O;"#;
 
 fn checked(imports: &str, model: &str, next: bool) -> Arc<CheckedProject> {
     let value = if next { 99 } else { 7 };
     let watch = if next {
         // A cold load sees a dead witness. A hot load sees the retained
         // live observer first, before either strong slot has been migrated.
-        "hot var watch: Weak<m.Cell> = Rc.New(new m.Cell { n: 5, ok: true }).Downgrade();"
+        "hot var watch: Weak<M.Cell> = Rc.New(new M.Cell { n: 5, ok: true }).Downgrade();"
     } else {
-        "hot var watch: Weak<m.Cell> = local.Downgrade();"
+        "hot var watch: Weak<M.Cell> = local.Downgrade();"
     };
     let owners = format!(
-        "hot var local: Rc<m.Cell> = Rc.New(new m.Cell {{ n: {value}, ok: true }}); \
-         hot var alias: Rc<m.Cell> = local.Clone();"
+        "hot var local: Rc<M.Cell> = Rc.New(new M.Cell {{ n: {value}, ok: true }}); \
+         hot var alias: Rc<M.Cell> = local.Clone();"
     );
     let slots = if next { format!("{watch} {owners}") } else { format!("{owners} {watch}") };
     let source = format!(
         r#"{imports} {slots}
-        hot var dead: Weak<m.Cell> = Rc.New(new m.Cell {{ n: 3, ok: false }}).Downgrade();
+        hot var dead: Weak<M.Cell> = Rc.New(new M.Cell {{ n: 3, ok: false }}).Downgrade();
         fn main() {{
             Io.Println(local.Get().n);
             Io.Println(alias.Get().n);
@@ -93,12 +93,12 @@ fn incompatible(a: &CheckedProject, b: &CheckedProject) {
 fn neither_a_moved_class_nor_a_reused_key_authorizes_the_old_object() {
     let old = checked(BEFORE, CELL, false);
     let moved = checked(
-        r#"import "other.wang" as o; import "model.wang" as m; import "helper.wang" as x;"#,
+        r#"import "other.wang" as O; import "model.wang" as M; import "helper.wang" as X;"#,
         CELL,
         true,
     );
     let reused = checked(
-        r#"import "other.wang" as m; import "model.wang" as o; import "helper.wang" as x;"#,
+        r#"import "other.wang" as M; import "model.wang" as O; import "helper.wang" as X;"#,
         CELL,
         true,
     );

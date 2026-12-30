@@ -1,17 +1,10 @@
-import "West.wang" as west;
-import "East.wang" as east;
+import "West.wang" as West;
+import "East.wang" as East;
 
 class Survey<Near, Far> {
     readonly far: Far;
     readonly near: Near;
 
-    fn NearCell() -> Near {
-        return self.near;
-    }
-
-    fn FarCell() -> Far {
-        return self.far;
-    }
 }
 
 fn observe(label: int32, coordinate: int8) -> int8 {
@@ -24,23 +17,22 @@ fn main() {
     const far_coordinate: int8 = 42;
     const update_coordinate: int8 = -33;
     const existing = new Survey {
-        near: new west.Cell { coordinate: near_coordinate, occupied: true },
-        far: new east.Cell { coordinate: far_coordinate, occupied: false },
+        near: new West.Cell { coordinate: near_coordinate, occupied: true },
+        far: new East.Cell { coordinate: far_coordinate, occupied: false },
     };
 
     {
-        const annotated: Survey<west.Cell<int8,bool>,east.Cell<int8,bool>> = existing;
-        const inside_near: west.Cell<int8,bool> = annotated.NearCell();
-        const inside_far: east.Cell<int8,bool> = annotated.FarCell();
-        Io.Println(inside_near.Coordinate());
-        Io.Println(inside_far.Coordinate());
-        Io.Println(inside_near.Occupied());
-        Io.Println(inside_far.Occupied());
+        const annotated: Survey<West.Cell<int8,bool>,East.Cell<int8,bool>> = existing;
+        const inside_near = annotated.near.Coordinate();
+        const inside_far = annotated.far.Coordinate();
+        Io.Println(inside_near);
+        Io.Println(inside_far);
+        Io.Println(annotated.near.Occupied());
+        Io.Println(annotated.far.Occupied());
+        const after = annotated.near.Coordinate();
+        Io.Println(after);
     }
-
-    const after = existing.NearCell();
-    Io.Println(after.Coordinate());
-    const updated: west.Cell<int8,bool> = new west.Cell {
+    const updated: West.Cell<int8,bool> = new West.Cell {
         coordinate: observe(77, update_coordinate),
         occupied: false,
     };

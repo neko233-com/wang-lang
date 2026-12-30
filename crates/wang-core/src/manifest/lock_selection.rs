@@ -62,7 +62,7 @@ fn member_config_requires_one_normal_named_source_and_refuses_flat_fallback() {
         "git_package={origin='file:///fixed',branch='main',subdir='CON/data'}",
         "git_package={origin='file:///fixed',branch='main',subdir='/libs/math'}",
     ] {
-        let text = format!("[package]\nname='app'\n[dependencies]\nmath={{{invalid}}}\n");
+        let text = format!("[package]\nname='app'\n[dependencies]\nMathLibrary={{{invalid}}}\n");
         let message = super::Manifest::parse(std::path::Path::new("wang.toml"), &text).unwrap_err();
         assert!(message.contains("E_GIT_PACKAGE_DECLARATION"), "{invalid}: {message}");
     }

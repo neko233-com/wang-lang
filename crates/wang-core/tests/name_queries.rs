@@ -35,19 +35,19 @@ fn check(main: &str) -> Result<(), String> {
 fn declarations_and_imports() {
     check(
         r#"
-        import "lib.wang" as lib;
-        @Widget(key = nameof(lib.Gauge.level), editor = typeof(lib.Gauge))
+        import "lib.wang" as FixtureLib;
+        @Widget(key = nameof(FixtureLib.Gauge.level), editor = typeof(FixtureLib.Gauge))
         class Options { @Editor.Range(1, 10) level: int32; }
         @Editor.Toolbar("Preview") fn Preview() {}
         fn main() {
             Assert(Reflect.Has("fn:" + nameof(Preview), "Editor.Toolbar"));
-            AssertEq(nameof(lib.Preview), "Preview");
+            AssertEq(nameof(FixtureLib.Preview), "Preview");
             AssertEq(Reflect.Fields(typeof(Options))[0], nameof(Options.level));
             AssertEq(Reflect.FieldGet(typeof(Options), nameof(Options.level), "Editor.Range", "0"), "1");
-            AssertEq(nameof(lib.Gauge), "Gauge");
-            AssertEq(typeof(lib.Gauge), "Gauge");
-            AssertEq(nameof(lib.Gauge.Value), "Value");
-            AssertEq(nameof(lib.Read), "Read");
+            AssertEq(nameof(FixtureLib.Gauge), "Gauge");
+            AssertEq(typeof(FixtureLib.Gauge), "Gauge");
+            AssertEq(nameof(FixtureLib.Gauge.Value), "Value");
+            AssertEq(nameof(FixtureLib.Read), "Read");
             AssertEq(Reflect.Get(typeof(Options), "Widget", "key"), "level");
             AssertEq(Reflect.Get(typeof(Options), "Widget", "editor"), "Gauge");
             const Gauge = 4;
@@ -65,18 +65,18 @@ fn malformed_queries_are_refused() {
         "typeof()",
         "nameof(1)",
         "nameof(1+1)",
-        "nameof(lib.Read())",
-        "nameof(lib.Gauge.missing)",
-        "nameof(lib.Gauge.secret)",
-        "nameof(lib.hidden)",
-        "typeof(lib.hidden)",
-        "typeof(lib.Missing)",
+        "nameof(FixtureLib.Read())",
+        "nameof(FixtureLib.Gauge.missing)",
+        "nameof(FixtureLib.Gauge.secret)",
+        "nameof(FixtureLib.hidden)",
+        "typeof(FixtureLib.hidden)",
+        "typeof(FixtureLib.Missing)",
         "typeof(unknown)",
         "nameof(unknown)",
         "typeof(1, 2)",
-        "nameof(lib.Read, lib.Gauge)",
+        "nameof(FixtureLib.Read, FixtureLib.Gauge)",
     ] {
-        let src = format!(r#"import "lib.wang" as lib; fn main() {{ const name={query}; }}"#);
+        let src = format!(r#"import "lib.wang" as FixtureLib; fn main() {{ const name={query}; }}"#);
         assert!(check(&src).is_err(), "{query}");
     }
     for query in [
@@ -94,7 +94,7 @@ fn malformed_queries_are_refused() {
 #[test]
 fn constructors_and_field_writes_keep_static_diagnostics() {
     let source = r#"
-        import "lib.wang" as lib;
+        import "lib.wang" as FixtureLib;
         class Gauge { level: int32; }
         fn main() { Reflect.New(typeof(Gauge)); }
     "#;

@@ -103,7 +103,7 @@ fn restricted_load_rejects_reflect_reference() {
     let mut vm = Vm::new(BufferHost::new());
     let allowed: std::collections::BTreeSet<String> =
         std::collections::BTreeSet::from(["Io".to_string()]);
-    vm.set_allowed_modules(Some(&allowed));
+    vm.set_allowed_modules(Some(&allowed)).unwrap();
     let errors = vm
         .load(project, false)
         .expect_err("load must recheck the referenced Reflect namespace");

@@ -1,4 +1,4 @@
-import "fixtures/PrivateFieldBoundary/Owner.wang" as owner;
+import "fixtures/PrivateFieldBoundary/Owner.wang" as Owner;
 
 class Legacy {
     private: int32;
@@ -6,13 +6,13 @@ class Legacy {
 }
 
 @Test fn ModulePrivateFieldAndPublicCompatibility() {
-    var vault=owner.Create(7);
-    AssertEq(owner.Read(vault),24);
+    var vault=Owner.Create(7);
+    AssertEq(Owner.Read(vault),24);
     AssertEq(vault.visible,3);
     vault.Change(19);
-    const inspector=new owner.Inspector {factor:10};
+    const inspector=new Owner.Inspector {factor:10};
     AssertEq(inspector.Inspect(vault),29);
-    AssertEq(owner.Read(vault),36);
+    AssertEq(Owner.Read(vault),36);
     vault.visible=11;
     AssertEq(vault.visible,11);
     const legacy=new Legacy {private:2,legacy_lowercase:4};
@@ -30,7 +30,7 @@ class Legacy {
 
 fn hiddenFieldName()->string {return "secret";}
 @Test fn DynamicPublicReflectionCannotMutatePrivateField() {
-    var vault=owner.Create(12);
+    var vault=Owner.Create(12);
     Assert(!Reflect.FieldSet(vault,hiddenFieldName(),99));
-    AssertEq(owner.Read(vault),29);
+    AssertEq(Owner.Read(vault),29);
 }

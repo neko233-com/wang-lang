@@ -174,7 +174,7 @@ fn canonical_rule_diagnostics_keep_exact_source_tokens_without_reserving_identif
         assert_eq!(&source[span.start as usize..span.end as usize], token, "{source}");
     }
     run("fn main(){var let=1;var val=2;let=let+1;val=val+1;AssertEq(let+val,5);}").unwrap();
-    let src = "import \"Holder.wang\" as holder; fn main(){const a=new holder.Holder{Value:1};AssertEq(a.hidden(),1);}";
+    let src = "import \"Holder.wang\" as Holder; fn main(){const a=new Holder.Holder{Value:1};AssertEq(a.hidden(),1);}";
     let lib = "class Holder{Value:int32;fn hidden()->int32{return self.Value;}fn Read()->int32{return self.hidden();}}";
     let sources = vec![("Main.wang".into(),src.into()),("Holder.wang".into(),lib.into())];
     let errors=build_sources("Main.wang",&sources).err().unwrap();

@@ -31,18 +31,18 @@ fn git_lock_selection_is_unambiguous_before_cache_access() {
     let lock_path = root.join("wang.lock");
     let manifest = concat!(
         "[package]\nname = 'app'\nentry = 'main.wang'\n",
-        "[dependencies]\nsample = { git = '../local-only.git', tag = 'v1' }\n",
+        "[dependencies]\nSample = { git = '../local-only.git', tag = 'v1' }\n",
     );
     fs::write(root.join("wang.toml"), manifest).unwrap();
-    fs::write(root.join("main.wang"), "import sample; fn main() {}").unwrap();
+    fs::write(root.join("main.wang"), "import Sample; fn main() {}").unwrap();
     let project = Project::discover(&root).unwrap();
     let row = |name: &str, git: &str, tag: &str, hash: &str| {
         format!("[[packages]]\nname='{name}'\ngit='{git}'\ntag='{tag}'\ncommit='{hash}'\n")
     };
-    let a = row("sample", "../local-only.git", "v1", &"a".repeat(40));
-    let b = row("sample", "../local-only.git", "v2", &"b".repeat(40));
-    let no_commit = "[[packages]]\nname='sample'\ngit='../local-only.git'\n".to_owned();
-    let expected = "ambiguous wang.lock entries for dependency sample";
+    let a = row("Sample", "../local-only.git", "v1", &"a".repeat(40));
+    let b = row("Sample", "../local-only.git", "v2", &"b".repeat(40));
+    let no_commit = "[[packages]]\nname='Sample'\ngit='../local-only.git'\n".to_owned();
+    let expected = "ambiguous wang.lock entries for dependency Sample";
     let mut watcher = SourceWatchSession::default();
 
     for (first, second) in [(&a, &b), (&b, &a), (&a, &a), (&a, &no_commit)] {
@@ -66,7 +66,7 @@ fn git_lock_selection_is_unambiguous_before_cache_access() {
     for stale in [&b, &a.replace("tag='v1'\n", "")] {
         let lock = format!("version = 1\n{stale}");
         fs::write(&lock_path, &lock).unwrap();
-        let expected = "wang.lock reference does not match dependency sample";
+        let expected = "wang.lock reference does not match dependency Sample";
         let error = resolve_all(&project, false).unwrap_err();
         assert!(error.contains(expected), "{error}");
         for error in [
@@ -98,7 +98,7 @@ fn git_lock_selection_is_unambiguous_before_cache_access() {
 
     // Neither a different name nor a different origin is a duplicate.
     let other_name = row("other", "../local-only.git", "v1", &"c".repeat(40));
-    let other_git = row("sample", "../different.git", "v1", &"d".repeat(40));
+    let other_git = row("Sample", "../different.git", "v1", &"d".repeat(40));
     let rows = format!("{a}{other_name}{other_git}").replace("tag='v1'", "selector='tag'\ntag='v1'");
     fs::write(&lock_path, format!("version = 2\n{rows}")).unwrap();
     let error = resolve_all(&project, false).unwrap_err();

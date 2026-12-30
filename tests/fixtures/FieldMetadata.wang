@@ -1,5 +1,5 @@
-import "reflect-distinct-classes/Left.wang" as left;
-import "reflect-distinct-classes/Right.wang" as right;
+import "reflect-distinct-classes/Left.wang" as Left;
+import "reflect-distinct-classes/Right.wang" as Right;
 
 class Summary {
     @Column("code", "units")
@@ -12,8 +12,8 @@ fn mark(text: string) -> string {
 }
 
 fn main() {
-    const a = new left.Cell { a: 17 };
-    const b = new right.Cell { b: 25 };
+    const a = new Left.Cell { a: 17 };
+    const b = new Right.Cell { b: 25 };
     const summary = new Summary { count: a.a + b.b };
     const target = "type:Summary";
     const names = Reflect.Fields(target);

@@ -81,9 +81,9 @@ hot var served: int = 7;
 "#;
     let entry = if updated {
         r#"
-import "pad.wang" as pad;
-import "work.wang" as changed;
-fn proxy(ready: int, gate: int, result: int) { changed.job(ready, gate, result); }
+import "pad.wang" as Pad;
+import "work.wang" as Changed;
+fn proxy(ready: int, gate: int, result: int) { Changed.job(ready, gate, result); }
 fn main() {
     Io.Println("new-entry");
     Io.Println(served);
@@ -100,9 +100,9 @@ fn main() {
 "#
     } else {
         r#"
-import "work.wang" as old;
-fn proxy(ready: int, gate: int, result: int) { old.job(ready, gate, result); }
-import "pad.wang" as pad;
+import "work.wang" as Old;
+fn proxy(ready: int, gate: int, result: int) { Old.job(ready, gate, result); }
+import "pad.wang" as Pad;
 extern fn offer();
 fn serve() {
     Io.Println("old-start");

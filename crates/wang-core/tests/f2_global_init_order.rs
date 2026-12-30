@@ -93,14 +93,14 @@ pub fn size() -> int32 { return backing.Len(); }
 "#
                     .into(),
                 ),
-                ("left.wang".into(), r#"import "shared.wang";"#.into()),
+                ("left.wang".into(), r#"import "shared.wang" as Shared;"#.into()),
                 (
                     "right.wang".into(),
                     r#"
-import "shared.wang";
+import "shared.wang" as Shared;
 const observed: int32 = peek();
-const prior: int = shared.scalar;
-fn peek() -> int32 { return shared.size(); }
+const prior: int = Shared.scalar;
+fn peek() -> int32 { return Shared.size(); }
 pub fn observed_size() -> int32 { return observed; }
 pub fn observed_scalar() -> int { return prior; }
 "#

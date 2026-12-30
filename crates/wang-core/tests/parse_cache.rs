@@ -65,7 +65,7 @@ fn exact_byte_change_reparses_one_module_and_checks_new_interface() {
     let fixture = Probe::new();
     fixture.write(
         "main.wang",
-        r#"import "value.wang" as dep; fn main() { Io.Println(dep.get() + 1); }"#,
+        r#"import "value.wang" as Dep; fn main() { Io.Println(Dep.get() + 1); }"#,
     );
     fixture.write("value.wang", "pub fn get() -> int { return 1; }");
     let project = fixture.project();
@@ -113,10 +113,10 @@ fn exact_byte_change_reparses_one_module_and_checks_new_interface() {
 #[test]
 fn warm_syntax_does_not_cache_import_authorization() {
     let fixture = Probe::new();
-    fixture.write("main.wang", "import bigint as wide; fn main() {}");
+    fixture.write("main.wang", "import BigInt as Wide; fn main() {}");
     let mut project = fixture.project();
     project.manifest.modules.allow = [
-        "bigint", "Bytes", "List", "Map", "Panic", "ToString", "Assert",
+        "package:BigInt", "Bytes", "List", "Map", "Panic", "ToString", "Assert",
     ]
     .into_iter()
     .map(String::from)
@@ -140,7 +140,7 @@ fn warm_syntax_does_not_cache_import_authorization() {
 #[test]
 fn entry_limits_and_bad_syntax_do_not_retain_stale_entries() {
     let fixture = Probe::new();
-    fixture.write("main.wang", r#"import "value.wang" as dep; fn main() {}"#);
+    fixture.write("main.wang", r#"import "value.wang" as Dep; fn main() {}"#);
     fixture.write("value.wang", "pub fn get() -> int { return 1; }");
     let project = fixture.project();
     let mut count_bounded = ParseCache::new(1, 1024);
@@ -230,14 +230,14 @@ fn source_watch_hits_only_with_exact_current_graph_policy_and_locks() {
         dep.write("value.wang", "pub fn get() -> int { return 7; }");
         dep.write("wang.lock", "version = 1\n");
     }
-    root.write("main.wang", "import dep; fn main() { Io.Println(dep.get() + 1); }");
+    root.write("main.wang", "import Dep; fn main() { Io.Println(Dep.get() + 1); }");
     let mut project = root.project();
     project.manifest.modules.profiles.insert("dev".into(), ModuleProfile {
-        allow: vec!["Io".into(), "dep".into()],
+        allow: vec!["Io".into(), "Dep".into()],
         deny: Vec::new(),
     });
     project.manifest.modules.profiles.insert("unused".into(), ModuleProfile::default());
-    project.manifest.dependencies.insert("dep".into(), Dependency {
+    project.manifest.dependencies.insert("Dep".into(), Dependency {
         path: Some(left.0.to_str().unwrap().into()),
         ..Dependency::default()
     });
@@ -260,7 +260,7 @@ fn source_watch_hits_only_with_exact_current_graph_policy_and_locks() {
 
     // Clear any possibility of a stale module alias, even though the source
     // and effective policy are bit-identical for this other dependency.
-    project.manifest.dependencies.get_mut("dep").unwrap().path = Some(right.0.to_str().unwrap().into());
+    project.manifest.dependencies.get_mut("Dep").unwrap().path = Some(right.0.to_str().unwrap().into());
     let new_origin = session.build_project(&project, Some("dev")).unwrap();
     assert!(!Arc::ptr_eq(&changed_lock.program, &new_origin.program));
     assert_ne!(changed_lock.program.modules[1].package_root, new_origin.program.modules[1].package_root);
@@ -293,10 +293,10 @@ fn source_watch_does_not_retain_dead_checked_generations() {
 fn scalar_watch_replay_matches_cold_and_still_checks_transitive_effects() {
     let fixture = Probe::new();
     fixture.write("main.wang", r#"
-import "clean.wang" as clean;
-import "value.wang" as dirty;
-@NoAlloc fn contract() -> int { return dirty.get(); }
-fn main() { Io.Println(clean.value(3) + contract()); }
+import "clean.wang" as Clean;
+import "value.wang" as Dirty;
+@NoAlloc fn contract() -> int { return Dirty.get(); }
+fn main() { Io.Println(Clean.value(3) + contract()); }
 "#);
     fixture.write("clean.wang", r#"
 var global_value: int = 5;
@@ -342,9 +342,9 @@ pub fn value(seed: int) -> int { return quiet(seed); }
 fn scalar_watch_falls_back_on_range_shift_config_change_or_lost_proof() {
     let fixture = Probe::new();
     fixture.write("main.wang", r#"
-import "value.wang" as dirty;
-import "clean.wang" as clean;
-fn main() { Io.Println(clean.value(dirty.get())); }
+import "value.wang" as Dirty;
+import "clean.wang" as Clean;
+fn main() { Io.Println(Clean.value(Dirty.get())); }
 "#);
     fixture.write("clean.wang",
         "fn quiet(x: int) -> int { return x + 1; } pub fn value(x: int) -> int { return quiet(x); }");
@@ -393,9 +393,9 @@ fn main() { Io.Println(clean.value(dirty.get())); }
 fn scalar_watch_falls_back_on_import_origin_global_or_ownership_changes() {
     let fixture = Probe::new();
     let main = r#"
-import "value.wang" as dirty;
-import "clean.wang" as clean;
-fn main() { Io.Println(clean.value(dirty.get())); }
+import "value.wang" as Dirty;
+import "clean.wang" as Clean;
+fn main() { Io.Println(Clean.value(Dirty.get())); }
 "#;
     let body = "pub fn get() -> int { return 3; }";
     fixture.write("main.wang", main);
@@ -575,9 +575,9 @@ fn source_watch_root_checked_rejection_preserves_the_last_good_entry() {
 #[test]
 fn source_watch_root_profile_denial_cannot_reuse_a_warm_import() {
     let root = Probe::new();
-    root.write("main.wang", "import bigint as wide; fn main() {}");
+    root.write("main.wang", "import BigInt as Wide; fn main() {}");
     let good = format!(
-        "{}[modules.profiles.dev]\nallow=['bigint','Bytes','List','Map','Panic','ToString','Assert']\n",
+        "{}[modules.profiles.dev]\nallow=['package:BigInt','Bytes','List','Map','Panic','ToString','Assert']\n",
         root_manifest("main")
     );
     root.write("wang.toml", &good);
@@ -586,7 +586,7 @@ fn source_watch_root_profile_denial_cannot_reuse_a_warm_import() {
     let old = session.snapshot_for_build(&initial, None);
     root.write("wang.toml", &format!("{good}# update\n"));
     let poll = old.recapture();
-    root.write("wang.toml", &format!("{good}deny=['bigint']\n"));
+    root.write("wang.toml", &format!("{good}deny=['package:BigInt']\n"));
     match session.build_path(&root.0, Some("dev")).err().unwrap() {
         SourceWatchError::Checked(errors) => {
             assert!(errors.iter().any(|e| e.code.as_deref() == Some("E_MODULE_DENIED")));
@@ -632,7 +632,7 @@ fn source_watch_consumed_rejected_source_beats_the_pre_poll_and_repair() {
         b"\xff", // local sibling decode
     ] {
         let root = Probe::new();
-        root.write("main.wang", r#"import "value.wang" as dep; fn main() { Io.Println(dep.get()); }"#);
+        root.write("main.wang", r#"import "value.wang" as Dep; fn main() { Io.Println(Dep.get()); }"#);
         root.write("value.wang", "pub fn get() -> int { return 1; }");
         let project = root.project();
         let mut session = SourceWatchSession::default();
@@ -667,7 +667,7 @@ fn source_watch_consumed_rejected_source_beats_the_pre_poll_and_repair() {
 
 fn watch_path_dependency(root: &Probe, dep: &Probe) -> Project {
     let mut project = root.project();
-    project.manifest.dependencies.insert("dep".into(), Dependency {
+    project.manifest.dependencies.insert("Dep".into(), Dependency {
         path: Some(dep.0.to_str().unwrap().into()), ..Dependency::default()
     });
     project
@@ -694,7 +694,7 @@ fn source_watch_consumed_path_manifest_survives_new_import_and_checker_failure()
         let manifest = fs::canonicalize(&dep.0).unwrap().join("wang.toml");
         assert!(!initial.watch_paths.contains(&manifest));
 
-        root.write("main.wang", "import dep; fn main() { Io.Println(dep.get()); }");
+        root.write("main.wang", "import Dep; fn main() { Io.Println(Dep.get()); }");
         let poll = old.recapture();
         let candidate = session.build_project(&project, None);
         assert_eq!(candidate.is_err(), reject);
@@ -728,7 +728,7 @@ fn source_watch_consumed_path_manifest_survives_new_import_and_checker_failure()
 fn source_watch_consumed_manifest_refreshes_on_an_exact_checked_hit() {
     let root = Probe::new();
     let dep = Probe::new();
-    root.write("main.wang", "import dep; fn main() { Io.Println(dep.get()); }");
+    root.write("main.wang", "import Dep; fn main() { Io.Println(Dep.get()); }");
     dep.write("value.wang", "pub fn get() -> int { return 5; }");
     let original = "[package]\nname='dep'\nentry='value.wang' # A\n";
     dep.write("wang.toml", original);
@@ -766,7 +766,7 @@ fn source_watch_consumed_loader_failure_does_not_admit_new_external_paths() {
     let mut session = SourceWatchSession::default();
     let initial = session.build_project(&project, None).unwrap();
     let old = session.snapshot_for_build(&initial, None);
-    root.write("main.wang", "import dep; fn main() { Io.Println(dep.get()); }");
+    root.write("main.wang", "import Dep; fn main() { Io.Println(Dep.get()); }");
     let poll = old.recapture();
     assert!(session.build_project(&project, None).is_err());
     let failed = poll.after_failed_attempt(&initial.watch_paths, session.take_failed_watch());
@@ -815,7 +815,7 @@ fn source_watch_lock_baseline_new_dependency_and_checker_rejection() {
         dep.write("value.wang", "pub fn get() -> int { return 7; }");
         dep.write("wang.lock", "version = 1 # A\n");
         let mut project = root.project();
-        project.manifest.dependencies.insert("dep".into(), Dependency {
+        project.manifest.dependencies.insert("Dep".into(), Dependency {
             path: Some(dep.0.to_str().unwrap().into()), ..Dependency::default()
         });
         let mut session = SourceWatchSession::default();
@@ -824,9 +824,9 @@ fn source_watch_lock_baseline_new_dependency_and_checker_rejection() {
         let lock = fs::canonicalize(&dep.0).unwrap().join("wang.lock");
         assert!(!initial.watch_paths.contains(&lock)); // declared is not consumed
         let source = if broken {
-            "import dep; fn main() { Io.Println(dep.missing()); }"
+            "import Dep; fn main() { Io.Println(Dep.missing()); }"
         } else {
-            "import dep; fn main() { Io.Println(dep.get()); }"
+            "import Dep; fn main() { Io.Println(Dep.get()); }"
         };
         root.write("main.wang", source);
         let before = old.recapture();
@@ -909,9 +909,9 @@ fn source_watch_lock_baseline_uses_the_validated_windows_cache_root() {
     cached.write("wang.toml", "[package]\nname = 'dep'\nentry = 'value.wang'\n");
     cached.write("value.wang", "pub fn get() -> int { return 42; }");
     cached.write("wang.lock", "version = 1\n");
-    root.write("main.wang", "import dep; fn main() { Io.Println(dep.get()); }");
+    root.write("main.wang", "import Dep; fn main() { Io.Println(Dep.get()); }");
     let mut project = root.project();
-    project.manifest.dependencies.insert("dep".into(), Dependency {
+    project.manifest.dependencies.insert("Dep".into(), Dependency {
         git: Some(git.into()), ..Dependency::default()
     });
     let mut session = SourceWatchSession::default();

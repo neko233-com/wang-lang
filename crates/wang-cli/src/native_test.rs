@@ -2,7 +2,7 @@
 //! files concurrently, then report them in stable discovery order.
 use std::io::Write;
 use std::path::{Path, PathBuf};
-#[cfg(not(all(windows, target_arch = "x86_64")))]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use std::process::Command;
 use std::time::Duration;
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -25,8 +25,7 @@ pub(crate) fn capture_wbc_child(archive: &Path, handle: u32, timeout: Duration, 
     Ok((capture.status.is_some_and(|status| status.success()), capture.stdout, capture.stderr, issue))
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
-fn win64_execution_limit(requested: Option<Duration>) -> Duration {
+fn execution_limit(requested: Option<Duration>) -> Duration {
     requested.unwrap_or(Duration::from_secs(60))
 }
 
@@ -83,53 +82,54 @@ fn display_stdout(stdout: &str) -> String {
     visible
 }
 
-// The runtime prints one terminal status per selected entry, including when
-// a test assertion fails. Never infer success from an arbitrary substring.
+// Only the current runtime's framed terminal rows count. Ordinary stdout
+// is not a test receipt, even if a printed line looks like a status.
 fn check_results(stdout: &str, entries: &[(String, String)]) -> Result<(usize, usize), String> {
     let mut seen = 0;
     let mut failed = 0;
-    for line in stdout.lines() {
-        let Some((name, status)) = result_row(line) else {
-            continue;
-        };
+    let mut remaining = stdout;
+    let frame = "\x1ewang-test/1";
+    while let Some(start) = remaining.find(frame) {
+        let tail = &remaining[start + frame.len()..];
+        let row = tail.strip_prefix("\r\n").or_else(|| tail.strip_prefix('\n'))
+            .ok_or("invalid native result frame")?;
+        let (line, rest) = row.split_once('\n').ok_or("unterminated native result row")?;
+        let (name, status) = result_row(line.strip_suffix('\r').unwrap_or(line))
+            .ok_or("invalid native result row")?;
         if entries.get(seen).map(|(_, n)| n.as_str()) != Some(name) {
             return Err(format!("unexpected native result: {name}"));
         }
         seen += 1;
         failed += usize::from(status == "FAILED");
+        remaining = rest;
     }
     if seen != entries.len() {
-        return Err(format!(
-            "incomplete native results: {seen}/{}",
-            entries.len()
-        ));
+        return Err(format!("incomplete native results: {seen}/{}", entries.len()));
     }
     Ok((seen - failed, failed))
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
-fn checked_capture(
-    capture: &windows_job::Capture,
+fn checked_status(
+    status: Option<std::process::ExitStatus>,
+    stdout: &[u8],
+    issues: &[String],
     entries: &[(String, String)],
 ) -> Result<(usize, usize), String> {
-    if !capture.issues.is_empty() {
-        return Err(capture.issues.join("; "));
-    }
-    let code = capture
-        .status
-        .and_then(|s| s.code())
-        .ok_or("missing native exit status")?;
-    let stdout = String::from_utf8_lossy(&capture.stdout);
-    if !stdout.ends_with('\n') && stdout.lines().last().and_then(result_row).is_some() {
-        return Err("unterminated native result row".into());
-    }
+    if !issues.is_empty() { return Err(issues.join("; ")); }
+    let code = status.and_then(|s| s.code()).ok_or("missing or abnormal native exit status")?;
+    let stdout = String::from_utf8_lossy(stdout);
     let (passed, failed) = check_results(&stdout, entries)?;
     if code != (failed != 0) as i32 {
-        return Err(format!(
-            "exit code {code} disagrees with {failed} failed cases"
-        ));
+        return Err(format!("exit code {code} disagrees with {failed} failed cases"));
     }
     Ok((passed, failed))
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn checked_capture(capture: &windows_job::Capture, entries: &[(String, String)])
+    -> Result<(usize, usize), String>
+{
+    checked_status(capture.status, &capture.stdout, &capture.issues, entries)
 }
 
 fn run_file(
@@ -146,7 +146,7 @@ fn run_file(
     if std::env::var_os("WANG_AOT_TIMING").is_some() {
         eprintln!("[timing] native-test-frontend-us={}", test_frontend_started.elapsed().as_micros());
     }
-    let entries = wang_aot::select_tests(&build.program, filter)?;
+    let entries = wang_aot::select_tests_matching(&build.program, filter, options.exact, options.strict)?;
     if entries.is_empty() {
         return Ok(Report::default());
     }
@@ -158,7 +158,7 @@ fn run_file(
     // Persistent opaque executable cache entries have no proof of the
     // immutable checked read set, compiler/tool/link inputs or artifact
     // bytes. Build from the current admitted graph; never open legacy data.
-    let exe = match wang_aot::build_selected_tests_with_runtime(&build, &dir, filter, runtime) {
+    let exe = match wang_aot::build_selected_tests_matching_with_runtime(&build, &dir, filter, options.exact, runtime) {
         Ok(exe) => exe,
         Err(e) => {
             let _ = std::fs::remove_dir_all(&dir);
@@ -173,7 +173,7 @@ fn run_file(
     };
     #[cfg(all(windows, target_arch = "x86_64"))]
     let (output, passed, failed) = {
-        let output = windows_job::Image::new(&exe).capture_native_test(win64_execution_limit(budget)).map_err(|e| {
+        let output = windows_job::Image::new(&exe).capture_native_test(execution_limit(budget)).map_err(|e| {
             format!(
                 "cannot start supervised {}: {e}; artifacts kept at {}",
                 exe.display(),
@@ -197,33 +197,28 @@ fn run_file(
             }
         }
     };
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     let (output, passed, failed) = {
-        debug_assert!(budget.is_none());
-        let output = Command::new(&exe)
-            .output()
-            .map_err(|e| format!("cannot run {}: {e}", exe.display()))?;
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let (passed, failed) = check_results(&stdout, &entries).map_err(|reason| {
-            format!(
-                "{reason} ({}); {}\nartifacts kept at {}",
-                output.status,
-                String::from_utf8_lossy(&output.stderr),
-                dir.display()
-            )
-        })?;
-        (output, passed, failed)
+        let output = crate::unix_test_capture::capture(Command::new(&exe), execution_limit(budget), 1024 * 1024)
+            .map_err(|e| format!("cannot start supervised {}: {e}; artifacts kept at {}", exe.display(), dir.display()))?;
+        match checked_status(output.status, &output.stdout, &output.issues, &entries) {
+            Ok((passed, failed)) => (output, passed, failed),
+            Err(reason) => {
+                let status = output.status.map_or_else(|| "unknown status".into(), |s| s.to_string());
+                report.file_error = Some(format!("{reason} ({status}); artifacts kept at {}", dir.display()));
+                report.stdout = output.stdout;
+                report.stderr = output.stderr;
+                return Ok(report);
+            }
+        }
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "linux", all(windows, target_arch = "x86_64"))))]
+    let (output, passed, failed): (std::process::Output, usize, usize) = {
+        return Err("native test process supervision unavailable on this host".into());
     };
     report.passed = passed;
     report.failed = failed;
     report.stderr = output.stderr;
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
-    if !output.status.success() && failed == 0 {
-        report.failed += 1;
-        report.stderr.extend_from_slice(
-            format!("native: {} exited with {}\n", file.display(), output.status).as_bytes(),
-        );
-    }
     if verbose || report.failed != 0 {
         report.stdout = display_stdout(&String::from_utf8_lossy(&output.stdout)).into_bytes();
     }
@@ -286,11 +281,7 @@ pub fn run(
                 }
             }
             Err(message) => {
-                if cfg!(all(windows, target_arch = "x86_64")) {
-                    file_errors += 1;
-                } else {
-                    failed += 1;
-                }
+                file_errors += 1;
                 attempted += 1;
                 eprintln!("native: {}: {message}", files[index].display());
             }
@@ -323,10 +314,10 @@ mod tests {
     #[cfg(all(windows, target_arch = "x86_64"))]
     #[test]
     fn stock_win64_native_execution_is_bounded_without_an_override() {
-        assert_eq!(win64_execution_limit(None), Duration::from_secs(60));
+        assert_eq!(execution_limit(None), Duration::from_secs(60));
         for override_ms in [1, 90_000] {
             let requested = Duration::from_millis(override_ms);
-            assert_eq!(win64_execution_limit(Some(requested)), requested);
+            assert_eq!(execution_limit(Some(requested)), requested);
         }
     }
 
@@ -338,7 +329,7 @@ mod tests {
         let entries = vec![("key".into(), "alpha".into())];
         let mut data = windows_job::Capture {
             status: Some(ExitStatus::from_raw(0)),
-            stdout: b"test alpha ... ok\n".to_vec(),
+            stdout: b"\x1ewang-test/1\ntest alpha ... ok\n".to_vec(),
             stderr: Vec::new(),
             issues: Vec::new(),
         };
@@ -348,7 +339,7 @@ mod tests {
         data.issues.clear();
         data.status = Some(ExitStatus::from_raw(1));
         assert!(checked_capture(&data, &entries).is_err());
-        data.stdout = b"test alpha ... FAILED\n".to_vec();
+        data.stdout = b"\x1ewang-test/1\ntest alpha ... FAILED\n".to_vec();
         assert_eq!(checked_capture(&data, &entries), Ok((0, 1)));
         for code in [0, 86, 259] {
             data.status = Some(ExitStatus::from_raw(code));
@@ -376,7 +367,6 @@ mod tests {
             ("progress  ", "progress  \n"),
             ("value\n\n", "value\n\n"),
             ("\r\n\r\n", "\r\n\r\n"),
-            (frame, frame),
         ] {
             let raw = format!("{text}{frame}{pass}尾声{frame}{fail}");
             assert_eq!(check_results(&raw, &entries), Ok((1, 1)));
@@ -386,7 +376,7 @@ mod tests {
             );
         }
         let legacy = format!("\n{pass}note\n\n{fail}");
-        assert_eq!(check_results(&legacy, &entries), Ok((1, 1)));
+        assert!(check_results(&legacy, &entries).is_err());
         assert_eq!(display_stdout(&legacy), legacy);
         assert_eq!(
             display_stdout("one\x1ewang-test/1\r\ntest alpha ... ok\r\n"),
@@ -394,12 +384,30 @@ mod tests {
         );
         for invalid in [
             format!("noise{pass}{fail}"),
+            format!("{frame}{frame}{pass}{frame}{fail}"),
             format!("{frame}{pass}"),
             format!("{frame}{fail}{frame}{pass}"),
             format!("{frame}{pass}{frame}{pass}{frame}{fail}"),
         ] {
             assert!(check_results(&invalid, &entries).is_err(), "{invalid}");
         }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn current_framed_status_matches_exit_code() {
+        use std::os::unix::process::ExitStatusExt;
+        let expected = vec![("key".into(), "alpha".into())];
+        let pass = b"ordinary output\ntest alpha ... ok\n\x1ewang-test/1\ntest alpha ... ok\n";
+        let fail = b"\x1ewang-test/1\ntest alpha ... FAILED\n";
+        let success = Some(std::process::ExitStatus::from_raw(0));
+        let failure = Some(std::process::ExitStatus::from_raw(1 << 8));
+        assert_eq!(checked_status(success, pass, &[], &expected), Ok((1, 0)));
+        assert_eq!(checked_status(failure, fail, &[], &expected), Ok((0, 1)));
+        assert!(checked_status(failure, pass, &[], &expected).is_err());
+        assert!(checked_status(success, fail, &[], &expected).is_err());
+        assert!(checked_status(None, pass, &[], &expected).is_err());
+        assert!(checked_status(success, pass, &["timed out".into()], &expected).is_err());
     }
 
     #[test]
@@ -409,7 +417,7 @@ mod tests {
         assert!(check_results("test beta ... ok\n", &expected).is_err());
         assert!(check_results("test alpha ... ok\ntest alpha ... ok\n", &expected).is_err());
         assert_eq!(
-            check_results("test alpha ... FAILED\n", &expected),
+            check_results("\x1ewang-test/1\ntest alpha ... FAILED\n", &expected),
             Ok((0, 1))
         );
     }

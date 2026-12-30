@@ -17,13 +17,13 @@ impl Fixture {
     fn new() -> Self {
         let dir = support::exclusive_temp_dir("windows-native-subsystem");
         fs::write(dir.join("probe.wang"), r#"
-import fs;
+import FileSystem;
 extern "kernel32.dll" {
     fn GetConsoleWindow() -> int;
 }
 fn main() {
     Assert(GetConsoleWindow() == 0);
-    fs.write_text("started.txt", "Wang main ran without a console");
+    FileSystem.write_text("started.txt", "Wang main ran without a console");
 }
 "#).unwrap();
         Self(dir)

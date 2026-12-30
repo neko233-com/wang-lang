@@ -6,6 +6,11 @@ fn mock_overwrite_keeps_false_and_zero() {
     Mock.Set("shared", false);
     Assert(Mock.Has("shared"));
     Assert(!Mock.GetBool("shared"));
+    const truth = true;
+    Mock.Set("shared", truth);
+    Assert(Mock.GetBool("shared"));
+    Mock.Clear();
+    Assert(!Mock.Has("shared"));
 }
 
 @Test

@@ -1056,7 +1056,37 @@ fn check_profile(
     selector: Option<&derive_selector::DeriveSelector>,
     mut capture: Option<&mut Option<refactor_qualifiers::Capture>>,
 ) -> Result<CheckedProject, Vec<Diagnostic>> {
+    if let Some(error)=allowed.and_then(|names|names.iter().find_map(|name|crate::manifest::validate_authority_key(name).err())){
+        return Err(vec![Diagnostic::error_code(None,Span::default(),"E_MODULE_POLICY_NAME",error)]);
+    }
     debug_assert!(watch.is_none() || profile == ExecutorProfile::Ordinary);
+    // Only the explicitly selected refactor checker permits the old graph.
+    // Ordinary checking from raw ModuleUnits must not bypass loader policy.
+    if capture.is_none(){
+        let mut errors=Vec::new();
+        for unit in &modules{
+            for item in &unit.ast.items{
+                let Item::Import(import)=item else{continue;};
+                let (code,result)=match &import.path{
+                    ImportPath::Package(name)=>{
+                        if let Some(message)=crate::loader::retired_module_error(name){
+                            ("E_LEGACY_MODULE_NAME",Err(message))
+                        }else{
+                            ("E_MODULE_ALIAS_CASE",crate::loader::check_canonical_import_alias(name,import.alias.as_deref().unwrap_or(name)))
+                        }
+                    }
+                    ImportPath::File(path)=>{
+                        let alias=import.alias.as_deref().or_else(||std::path::Path::new(path).file_stem().and_then(|s|s.to_str())).unwrap_or("");
+                        ("E_MODULE_ALIAS_CASE",crate::loader::check_visible_alias(alias))
+                    }
+                };
+                if let Err(message)=result{
+                    errors.push(Diagnostic::error_code(Some(unit.source.clone()),import.span,code,message));
+                }
+            }
+        }
+        if !errors.is_empty(){return Err(errors);}
+    }
     if is_player_projection() { editor_strip::project(&mut modules, entry)?; }
     // Resolve receivers while declaration paths still carry their owner.
     // The metadata pass then folds nameof to its public short spelling.

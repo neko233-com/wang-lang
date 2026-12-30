@@ -59,8 +59,8 @@ fn main() {{}}
 #[test]
 fn only_reachable_resolved_invocations_count() {
     let entry = r#"
-import "ready.wang" as data;
-const observed = data.total();
+import "ready.wang" as Data;
+const observed = Data.total();
 const safe = inspect();
 const later_src = b"abc";
 const later: memview = later_src.View();

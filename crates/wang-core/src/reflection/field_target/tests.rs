@@ -5,8 +5,8 @@ use crate::driver::build_sources;
 use crate::reflection::{project, Answer};
 
 const ORDERS: [&str; 2] = [
-    r#"import "left.wang" as left; import "right.wang" as right;"#,
-    r#"import "right.wang" as right; import "left.wang" as left;"#,
+    r#"import "left.wang" as Left; import "right.wang" as Right;"#,
+    r#"import "right.wang" as Right; import "left.wang" as Left;"#,
 ];
 const LEFT: &str = include_str!("../../../../../tests/fixtures/reflect-distinct-classes/Left.wang");
 const RIGHT: &str = include_str!("../../../../../tests/fixtures/reflect-distinct-classes/Right.wang");
@@ -73,7 +73,7 @@ fn field_target_exact_keys_select_their_own_declarations() {
 #[test]
 fn field_target_templates_do_not_collide_with_instances_or_value_layouts() {
     let source = r#"
-        import "other.wang" as other;
+        import "other.wang" as Other;
         class Cell<T> { readonly value: T; }
         fn main() {
             const cell = new Cell { value: 42 };

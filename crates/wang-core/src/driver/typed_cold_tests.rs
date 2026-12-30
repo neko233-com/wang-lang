@@ -33,7 +33,7 @@ fn only_dedicated_cold_source_check_builds_typed_plan() {
 #[test]
 fn one_supplied_import_free_canonical_entry_and_actual_typed_sites_are_required() {
     let allowed = policy(&["Task", "Io"]);
-    let imported = format!("import \"main.wang\" as same;\n{TYPED}");
+    let imported = format!("import \"main.wang\" as Same;\n{TYPED}");
     code(check_typed_cold_snapshot("main.wang", &imported, &allowed, false).unwrap_err(),
         "E_ARCHIVE_TYPED_SOURCE");
     for path in ["./main.wang", "../main.wang", "dir\\main.wang", "main.txt"] {

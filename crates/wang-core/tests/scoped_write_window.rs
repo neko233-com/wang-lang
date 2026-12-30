@@ -45,11 +45,11 @@ fn write_window_runs_each_bound_once_and_borrows_again_after_return() {
 #[test]
 fn write_window_tracks_direct_public_import_not_a_local_homonym() {
     let main = r#"
-        import "writer.wang" as chosen;
+        import "writer.wang" as Chosen;
         fn edit(w: memview) -> int32 { return w.Get(0); }
         fn main() {
             const owner = Bytes.New(4);
-            Io.Println(Bytes.WithWriteWindow(owner, 2, 4, chosen.edit));
+            Io.Println(Bytes.WithWriteWindow(owner, 2, 4, Chosen.edit));
             Io.Println(owner[2]);
         }
     "#;

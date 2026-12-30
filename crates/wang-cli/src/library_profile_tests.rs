@@ -212,12 +212,12 @@ fn pack_count_excludes_configuration_but_still_validates_locks() {
 #[test]
 fn pack_count_includes_embedded_transitive_sources_once_in_checked_order() {
     let fixture = Fixture::new(
-        r#"import decimal as price;
-import bigint as wide;
-fn main() { Io.Println(price.add("0.1", "0.2")); }"#,
+        r#"import Decimal as Decimal;
+import BigInt as BigInt;
+fn main() { Io.Println(Decimal.add("0.1", "0.2")); }"#,
         "",
     );
-    let expected = ["main.wang", "decimal.wang", "bigint.wang"];
+    let expected = ["main.wang", "Decimal.wang", "BigInt.wang"];
     fixture.build(None).unwrap();
     let first = checked_outputs(&fixture, &expected);
     cmd_build_lib(&fixture.0, Some(&fixture.archive()), "server", false).unwrap();

@@ -53,28 +53,28 @@ fn source_and_archive_cwd_match_for_isolated_and_default_roots() {
 
     let source = dir.join("cwd_probe.wang");
     fs::write(&source, r#"
-import os;
+import OperatingSystem;
 
 fn reject(path: string, kind: string) {
-    const before = os.cwd();
+    const before = OperatingSystem.cwd();
     const result = Sys.OsSetCwd(path);
     Assert(!Json.AsBool(Json.Get(result, "ok")));
     AssertEq(Json.AsString(Json.Get(result, "kind")), kind);
     Assert(Json.AsString(Json.Get(result, "message")).Len() > 0);
     AssertEq(Json.AsString(Json.Get(result, "path")), path);
     AssertEq(Json.Type(Json.Get(result, "value")), "null");
-    AssertEq(os.cwd(), before);
+    AssertEq(OperatingSystem.cwd(), before);
 }
 
 fn main() {
-    const args = os.args();
-    os.set_cwd("一 号");
-    const first = os.cwd();
+    const args = OperatingSystem.args();
+    OperatingSystem.set_cwd("一 号");
+    const first = OperatingSystem.cwd();
     Assert(first.EndsWith("一 号"));
     const moved = Sys.OsSetCwd("一 号/../second");
     Assert(Json.AsBool(Json.Get(moved, "ok")));
     AssertEq(Json.Type(Json.Get(moved, "value")), "null");
-    Assert(os.cwd().EndsWith("second"));
+    Assert(OperatingSystem.cwd().EndsWith("second"));
     AssertEq(Json.AsString(Json.Get(Sys.FsReadText("marker"), "value")), "original");
     reject("", "InvalidPath");
     reject("absent", "NotFound");
@@ -87,10 +87,10 @@ fn main() {
         reject("outside", "SandboxViolation");
     }
     Sys.FsRevoke("all");
-    os.set_cwd(first);
-    AssertEq(os.cwd(), first);
-    os.set_cwd(".");
-    Assert(os.cwd().EndsWith("sandbox"));
+    OperatingSystem.set_cwd(first);
+    AssertEq(OperatingSystem.cwd(), first);
+    OperatingSystem.set_cwd(".");
+    Assert(OperatingSystem.cwd().EndsWith("sandbox"));
     AssertEq(Json.AsString(Json.Get(Sys.FsReadText("marker"), "kind")), "PermissionDenied");
     Io.Println("cwd ok");
 }

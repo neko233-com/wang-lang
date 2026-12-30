@@ -38,9 +38,9 @@ fn result_cannot_be_erased_by_an_alias_or_status_only_launch() {
 
 #[test]
 fn detached_call_uses_the_resolved_module_not_the_short_name() {
-    let source = r#"import "worker.wang" as remote;
+    let source = r#"import "worker.wang" as Remote;
         fn score(n:int32) -> int32 { return n; }
-        fn main() { wang func score(7); wang func remote.score(8); }"#;
+        fn main() { wang func score(7); wang func Remote.score(8); }"#;
     let result = build_sources(
         "main.wang",
         &[
@@ -57,7 +57,7 @@ fn detached_call_uses_the_resolved_module_not_the_short_name() {
     let span = error.span.unwrap();
     assert_eq!(
         &source[span.start as usize..span.end as usize],
-        "remote.score(8)"
+        "Remote.score(8)"
     );
 }
 

@@ -1,8 +1,8 @@
 use wang_core::driver::build_sources;
 
 const PREFIX: &str = r#"
-import "left.wang" as left;
-import "right.wang" as right;
+import "left.wang" as Left;
+import "right.wang" as Right;
 fn main() {}
 "#;
 const PACKET: &str = "pub class Packet { score: int32; }";
@@ -10,14 +10,14 @@ const PACKET: &str = "pub class Packet { score: int32; }";
 #[test]
 fn checked_recovery_never_treats_an_outer_tag_as_contained_type_identity() {
     for source in [
-        "fn restore(value: any) -> [left.Packet] { return value as [left.Packet]; }",
-        "fn restore(value: any) -> List<left.Packet> { return value as List<left.Packet>; }",
-        "fn restore(value: any) -> Map<string,right.Packet> { return value as Map<string,right.Packet>; }",
-        "fn restore(value: any) -> Queue<List<left.Packet>> { return value as Queue<List<left.Packet>>; }",
-        "fn restore(value: any) -> Arc<left.Packet> { return value as Arc<left.Packet>; }",
-        "fn restore(value: Arc<any>) -> Arc<right.Packet> { return value; }",
-        "fn restore(value: [any]) -> ReadOnlyList<left.Packet> { return value; }",
-        "fn restore<T>(value: T) -> right.Packet { return value; }",
+        "fn restore(value: any) -> [Left.Packet] { return value as [Left.Packet]; }",
+        "fn restore(value: any) -> List<Left.Packet> { return value as List<Left.Packet>; }",
+        "fn restore(value: any) -> Map<string,Right.Packet> { return value as Map<string,Right.Packet>; }",
+        "fn restore(value: any) -> Queue<List<Left.Packet>> { return value as Queue<List<Left.Packet>>; }",
+        "fn restore(value: any) -> Arc<Left.Packet> { return value as Arc<Left.Packet>; }",
+        "fn restore(value: Arc<any>) -> Arc<Right.Packet> { return value; }",
+        "fn restore(value: [any]) -> ReadOnlyList<Left.Packet> { return value; }",
+        "fn restore<T>(value: T) -> Right.Packet { return value; }",
     ] {
         // Admission only: no recovery attempt, callable target, or unsafe
         // dynamic value is ever constructed or run.
@@ -33,12 +33,12 @@ fn checked_recovery_never_treats_an_outer_tag_as_contained_type_identity() {
     }
 
     let text = format!(r#"{PREFIX}
-fn nominal(value: any) -> left.Packet {{ return value as left.Packet; }}
+fn nominal(value: any) -> Left.Packet {{ return value as Left.Packet; }}
 fn copy(value: any) -> byte[] {{ return value as byte[]; }}
 fn number(value: any) -> int32 {{ return value as int32; }}
 fn scalars(value: any) -> List<int> {{ return value as List<int>; }}
-fn still_typed(value: [left.Packet]) -> ReadOnlyList<left.Packet> {{ return value; }}
-fn still_owned(value: Arc<right.Packet>) -> Arc<right.Packet> {{ return value; }}
+fn still_typed(value: [Left.Packet]) -> ReadOnlyList<Left.Packet> {{ return value; }}
+fn still_owned(value: Arc<Right.Packet>) -> Arc<Right.Packet> {{ return value; }}
 "#);
     build_sources("main.wang", &[
         ("main.wang".into(), text), ("left.wang".into(), PACKET.into()),

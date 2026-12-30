@@ -9,8 +9,8 @@ fn checked(text: &str) -> Arc<CheckedProject> {
 fn one_million_rows_are_a_single_four_megabyte_byte_payload() {
     let program = checked(
         r#"
-import soa;
-const packed = soa.float32_column(1000000);
+import Soa;
+const packed = Soa.float32_column(1000000);
 const backing = packed.data;
 fn main() {
     packed.set_bits(0, 1069547520);
@@ -36,30 +36,30 @@ fn main() {
 fn invalid_rows_and_count_cannot_write_the_backing_payload() {
     for (table, access, message) in [
         (
-            "soa.float32_column(2)",
+            "Soa.float32_column(2)",
             "packed.set_bits(-1, 4294967295);",
             "soa: float32 row out of bounds",
         ),
         (
-            "soa.float32_column(2)",
+            "Soa.float32_column(2)",
             "packed.set_bits(2, 4294967295);",
             "soa: float32 row out of bounds",
         ),
         (
-            "soa.float32_column(0)",
+            "Soa.float32_column(0)",
             "packed.get_bits(0);",
             "soa: float32 row out of bounds",
         ),
         (
-            "new soa.Float32Column { rows: 2, data: Bytes.New(7) }",
+            "new Soa.Float32Column { rows: 2, data: Bytes.New(7) }",
             "packed.set_bits(0, 4294967295);",
             "soa: invalid float32 column backing",
         ),
-        ("soa.float32_column(-1)", "", "soa: invalid shape"),
-        ("soa.float32_column(536870912)", "", "soa: table too large"),
+        ("Soa.float32_column(-1)", "", "soa: invalid shape"),
+        ("Soa.float32_column(536870912)", "", "soa: table too large"),
     ] {
         let source =
-            format!("import soa; fn main() {{ const packed = {table}; {access} Io.Println(123); }}");
+            format!("import Soa; fn main() {{ const packed = {table}; {access} Io.Println(123); }}");
         let mut vm = Vm::new(BufferHost::new());
         vm.load(checked(&source), false).unwrap();
         let issues = vm.run().expect_err(&source);
@@ -71,8 +71,8 @@ fn invalid_rows_and_count_cannot_write_the_backing_payload() {
 #[test]
 fn bad_write_leaves_an_already_published_column_unchanged() {
     let source = r#"
-import soa;
-const packed = soa.float32_column(2);
+import Soa;
+const packed = Soa.float32_column(2);
 const backing = packed.data;
 fn main() {
     packed.set_bits(0, 1069547520);

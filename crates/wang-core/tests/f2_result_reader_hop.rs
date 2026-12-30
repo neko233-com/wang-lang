@@ -49,8 +49,8 @@ fn reader_hop_budget_and_nonretention_are_not_general_authority() {
         (SOURCE.replace(READ, "    const proposed = read_stat(player, bonus) + read_stat(player, bonus);"), None),
         (SOURCE.replace("fn read_stat(", "pub fn read_stat("), None),
         (SOURCE.replace("    return player.Get() + bonus;", "    trace = 8; return player.Get() + bonus;"), None),
-        (SOURCE.replace(READ, "    const proposed = reader.read_stat(player, bonus);")
-            .replacen("var trace", "import \"reader.wang\" as reader;\nvar trace", 1),
+        (SOURCE.replace(READ, "    const proposed = Reader.read_stat(player, bonus);")
+            .replacen("var trace", "import \"reader.wang\" as Reader;\nvar trace", 1),
             Some(MODULE_READER)),
         (SOURCE.replace("    return player.Get() + bonus;", "    return recurse(player, bonus);")
             .replace("fn validate_stat(", "fn recurse(value: Arc<int64>, extra: int64) -> int64 { return read_stat(value, extra); }\n\nfn validate_stat("), None),

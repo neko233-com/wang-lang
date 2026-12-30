@@ -6,8 +6,8 @@ use crate::reflection::{project, Answer};
 use std::collections::BTreeSet;
 
 const ORDERS: [&str; 2] = [
-    r#"import "left.wang" as left; import "right.wang" as right;"#,
-    r#"import "right.wang" as right; import "left.wang" as left;"#,
+    r#"import "left.wang" as Left; import "right.wang" as Right;"#,
+    r#"import "right.wang" as Right; import "left.wang" as Left;"#,
 ];
 const LEFT: &str = r#"@Entity("left") pub class Cell { a: int32; }"#;
 const RIGHT: &str = r#"@Label("right") pub class Cell { b: int32; }"#;
@@ -50,7 +50,7 @@ fn class_metadata_exact_and_prefixed_targets_do_not_fall_through() {
     for imports in ORDERS {
         let p = build_sources("main.wang", &[
             ("main.wang".into(), format!(r#"{imports}
-                import "globals.wang" as globals;
+                import "globals.wang" as Globals;
                 @Route("handler") fn Cell() {{}}
                 fn main() {{}}"#)),
             ("left.wang".into(), LEFT.into()),

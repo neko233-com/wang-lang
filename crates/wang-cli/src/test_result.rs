@@ -82,18 +82,19 @@ fn plain(message: impl Into<String>) -> Vec<Diagnostic> {
 pub fn run(
     root: &Path,
     filter: Option<&str>,
+    exact: bool,
     group: Option<&str>,
     profile: Option<&str>,
     strict: bool,
     jobs: usize,
     compact: bool,
 ) {
-    let outcome = collect(root, filter, group, profile, strict, jobs, None);
+    let outcome = collect(root, filter, exact, group, profile, strict, jobs, None);
     let failed = match &outcome {
         Ok(doc) => doc["ok"] != json!(true),
         Err(_) => true,
     };
-    let doc = outcome.unwrap_or_else(|diagnostics| failure_document(&diagnostics, false));
+    let doc = outcome.unwrap_or_else(|diagnostics| failure_document(&diagnostics, false, exact));
     print_document(doc, compact);
     if failed {
         std::process::exit(1);
@@ -101,12 +102,12 @@ pub fn run(
 }
 
 pub fn run_wbc(
-    root: &Path, filter: Option<&str>, group: Option<&str>, profile: Option<&str>,
+    root: &Path, filter: Option<&str>, exact: bool, group: Option<&str>, profile: Option<&str>,
     strict: bool, jobs: usize, timeout: Duration, json_output: bool, verbose: bool, quiet: bool,
 ) {
-    let outcome = collect(root, filter, group, profile, strict, jobs, Some((strict, timeout)));
+    let outcome = collect(root, filter, exact, group, profile, strict, jobs, Some((strict, timeout)));
     let failed = outcome.as_ref().map_or(true, |doc| doc["ok"] != json!(true));
-    let doc = outcome.unwrap_or_else(|diags| failure_document(&diags, true));
+    let doc = outcome.unwrap_or_else(|diags| failure_document(&diags, true, exact));
     if json_output {
         print_document(doc, false);
     } else {
@@ -140,6 +141,7 @@ pub fn run_wbc(
 fn collect(
     root: &Path,
     filter: Option<&str>,
+    exact: bool,
     group: Option<&str>,
     profile: Option<&str>,
     strict: bool,
@@ -159,13 +161,13 @@ fn collect(
     let jobs = jobs.clamp(1, 8);
     let reports = if jobs == 1 || selected.len() <= 1 {
         let mut syntax = testing::test_syntax_worker_cache(selected.len(), 1);
-        selected.iter().map(|entry| run_file(entry, filter, profile, wbc, &mut syntax)).collect()
+        selected.iter().map(|entry| run_file(entry, filter, exact, strict, profile, wbc, &mut syntax)).collect()
     } else {
         let paths: Vec<_> = selected.iter().map(|entry| entry.path.clone()).collect();
         let entries: std::collections::BTreeMap<_, _> = selected.iter().map(|entry| (entry.path.clone(), entry)).collect();
         testing::parallel_files_with_state(&paths, jobs,
             || testing::test_syntax_worker_cache(paths.len(), jobs), |syntax, path| {
-                run_file(entries[path], filter, profile, wbc, syntax)
+                run_file(entries[path], filter, exact, strict, profile, wbc, syntax)
         }).map_err(plain)?.into_iter().map(|(_, row)| row).collect::<Vec<_>>()
     };
     for (row, failed) in reports {
@@ -192,6 +194,7 @@ fn collect(
         "scope": if wbc.is_some() { "executed-wbc-tests" } else { "executed-vm-tests" },
         "root": root.display().to_string(),
         "filter": filter,
+        "exact": exact,
         "group": group,
         "counts": totals,
         "files": files,
@@ -202,6 +205,8 @@ fn collect(
 fn run_file(
     entry: &SelectedTestFile,
     filter: Option<&str>,
+    exact: bool,
+    strict: bool,
     profile: Option<&str>,
     wbc: Option<(bool, Duration)>,
     syntax: &mut wang_core::loader::ParseCache,
@@ -268,7 +273,7 @@ fn run_file(
     drop(cwd_guard);
     let changes_cwd = testing::test_program_changes_cwd(&build.program);
     let mut excluded = Vec::new();
-    let cases = match testing::discover_cases(&build.program, filter, |name, module, reason| {
+    let cases = match testing::discover_cases_matching(&build.program, filter, exact, |name, module, reason| {
         excluded.push(ExcludedRow {
             function: name.to_owned(),
             module,
@@ -290,6 +295,17 @@ fn run_file(
             return (row, true);
         }
     };
+
+    if strict && !excluded.is_empty() {
+        let diagnostics: Vec<_> = excluded.iter().map(|row| Diagnostic::error_plain(format!(
+            "invalid selected @Test signature: {} (module {}): {}", row.function, row.module, row.reason
+        ))).collect();
+        return (FileRow {
+            file: entry.file.clone(), group: entry.group.clone(), status: "build-error",
+            counts: CaseCounts::default(), cases: Vec::new(), excluded,
+            diagnostics: crate::inspect::query_diagnostics(&diagnostics),
+        }, true);
+    }
 
     // Stable ordering: name first, module as the deterministic tie-break.
     let mut cases = cases;
@@ -381,7 +397,7 @@ fn run_case(
     }
 }
 
-fn failure_document(diagnostics: &[Diagnostic], wbc: bool) -> Value {
+fn failure_document(diagnostics: &[Diagnostic], wbc: bool, exact: bool) -> Value {
     json!({
         "format": FORMAT,
         "ok": false,
@@ -389,6 +405,7 @@ fn failure_document(diagnostics: &[Diagnostic], wbc: bool) -> Value {
         "scope": if wbc { "executed-wbc-tests" } else { "executed-vm-tests" },
         "root": Value::Null,
         "filter": Value::Null,
+        "exact": exact,
         "group": Value::Null,
         "counts": Totals::default(),
         "files": [],

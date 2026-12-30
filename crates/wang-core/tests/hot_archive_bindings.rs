@@ -6,9 +6,9 @@ use wang_core::{
     BufferHost, CheckedProject, Vm,
 };
 
-const INITIAL: &str = "import red as a; import blue as b; fn main() { a.tick(); b.tick(); }";
+const INITIAL: &str = "import Red as A; import Blue as B; fn main() { A.tick(); B.tick(); }";
 const REVERSED: &str =
-    "import blue as north; import red as south; fn main() { south.tick(); north.tick(); }";
+    "import Blue as North; import Red as South; fn main() { South.tick(); North.tick(); }";
 const MARKER: &str = r#"
 fn initialize() -> int { Io.Println("candidate"); return 0; }
 var marker: int = initialize();
@@ -16,9 +16,9 @@ var marker: int = initialize();
 
 fn package_sources(root: &str, n: i32, phase: i32, marked: bool, extra: &str) -> (String, String) {
     let main = format!(
-        r#"import "state.wang" as data;
+        r#"import "state.wang" as Data;
 hot var n: int = {n};
-pub fn tick() {{ n += 1; Io.Println(n); data.show(); }}"#
+pub fn tick() {{ n += 1; Io.Println(n); Data.show(); }}"#
     );
     let mut state = if marked {
         format!(
@@ -79,8 +79,8 @@ fn archive(main: &str, marked: bool, extra: &str) -> Arc<CheckedProject> {
     let mut root_slots: HashMap<&str, String> = HashMap::new();
     for name in package_order(main) {
         let root = match name {
-            "red" | "second_red" => "red",
-            "blue" => "blue",
+            "Red" | "SecondRed" => "red",
+            "Blue" => "blue",
             _ => continue,
         };
         if !root_slots.contains_key(root) {
@@ -129,9 +129,9 @@ fn reversed_direct_packages_keep_globals_fields_and_enum_owners() {
     let path = |p: &CheckedProject, alias: &str| {
         p.modules[p.modules[p.entry].aliases[alias]].path.clone()
     };
-    assert_eq!(path(&old, "a"), "deps/pkg0/main.wang");
-    assert_eq!(path(&new, "north"), "deps/pkg0/main.wang");
-    assert_eq!(path(&new, "south"), "deps/pkg1/main.wang");
+    assert_eq!(path(&old, "A"), "deps/pkg0/main.wang");
+    assert_eq!(path(&new, "North"), "deps/pkg0/main.wang");
+    assert_eq!(path(&new, "South"), "deps/pkg1/main.wang");
     let mut vm = Vm::new(BufferHost::new());
     vm.load(old, false).unwrap();
     output(&mut vm, "11\n12\n7\n81\n82\n9\n");
@@ -148,7 +148,7 @@ fn edited_helper_or_extra_root_binding_refuses_then_exact_retry_commits() {
     let changed = format!("{REVERSED}\n{MARKER}");
     refused(&mut vm, archive(&changed, false, "\n// edit"));
     output(&mut vm, "12\n82\n");
-    let shared = format!("import blue; import red; import second_red;\n{MARKER}\nfn main() {{}}");
+    let shared = format!("import Blue; import Red; import SecondRed;\n{MARKER}\nfn main() {{}}");
     refused(&mut vm, archive(&shared, false, ""));
     output(&mut vm, "13\n83\n");
     vm.load(archive(REVERSED, false, ""), true).unwrap();
@@ -161,8 +161,8 @@ fn genuine_local_file_can_displace_a_package_and_then_edit_in_place() {
     let mut vm = Vm::new(BufferHost::new());
     vm.load(archive(INITIAL, false, ""), false).unwrap();
     output(&mut vm, "11\n81\n");
-    let main = r#"import red as a; import blue as b; import "deps/pkg0/main.wang" as own;
-fn main() { a.tick(); b.tick(); own.tick(); }"#;
+    let main = r#"import Red as A; import Blue as B; import "deps/pkg0/main.wang" as Own;
+fn main() { A.tick(); B.tick(); Own.tick(); }"#;
     vm.load(archive(main, false, ""), true).unwrap();
     output(&mut vm, "12\n82\n401\n");
     vm.load(archive(main, false, "\n// same owner and slot"), true)
@@ -178,22 +178,22 @@ fn overwritten_local_alias_cannot_authorize_even_a_single_file_move() {
         build_sources_with_links(
             "main.wang",
             &[
-                ("main.wang".into(), format!("{imports} fn main() {{ p.tick(); }}")),
+                ("main.wang".into(), format!("{imports} fn main() {{ P.tick(); }}")),
                 ("extra.wang".into(), "fn spare() {}".into()),
                 (
                     slot.into(),
                     "hot var n: int = 3; pub fn tick() { n += 1; Io.Println(n); }".into(),
                 ),
             ],
-            &[(("main.wang".to_owned(), "red".to_owned()), slot.into())].into(),
+            &[(("main.wang".to_owned(), "Red".to_owned()), slot.into())].into(),
         )
         .unwrap()
     };
     let mut vm = Vm::new(BufferHost::new());
-    vm.load(project("deps/pkg0/main.wang", "import red as p;"), false)
+    vm.load(project("deps/pkg0/main.wang", "import Red as P;"), false)
         .unwrap();
     output(&mut vm, "4\n");
-    let imports = r#"import "extra.wang" as p; import red as p;"#;
+    let imports = r#"import "extra.wang" as P; import Red as P;"#;
     refused(&mut vm, project("deps/pkg1/main.wang", imports));
     output(&mut vm, "5\n");
 }
@@ -202,14 +202,14 @@ fn overwritten_local_alias_cannot_authorize_even_a_single_file_move() {
 fn indirect_binding_with_the_same_synthetic_importer_path_is_not_a_proof() {
     let project = |first: &str, second: &str, left: i32, right: i32| {
         let head = "main.wang";
-        let branch = "import common; pub fn tick() { common.tick(); }";
+        let branch = "import Common; pub fn tick() { Common.tick(); }";
         let leaf = |n| format!("hot var n: int = {n}; pub fn tick() {{ n += 1; Io.Println(n); }}");
         let a = "deps/pkg0/main.wang";
         let x = "deps/pkg1/main.wang";
         let b = "deps/pkg2/main.wang";
         let y = "deps/pkg3/main.wang";
         let main =
-            format!("import {first}; import {second}; fn main() {{ red.tick(); blue.tick(); }}");
+            format!("import {first}; import {second}; fn main() {{ Red.tick(); Blue.tick(); }}");
         build_sources_with_links(
             head,
             &[
@@ -222,16 +222,16 @@ fn indirect_binding_with_the_same_synthetic_importer_path_is_not_a_proof() {
             &[
                 ((head.into(), first.into()), a.into()),
                 ((head.into(), second.into()), b.into()),
-                ((a.into(), "common".into()), x.into()),
-                ((b.into(), "common".into()), y.into()),
+                ((a.into(), "Common".into()), x.into()),
+                ((b.into(), "Common".into()), y.into()),
             ]
             .into(),
         )
         .unwrap()
     };
     let mut vm = Vm::new(BufferHost::new());
-    vm.load(project("red", "blue", 10, 80), false).unwrap();
+    vm.load(project("Red", "Blue", 10, 80), false).unwrap();
     output(&mut vm, "11\n81\n");
-    refused(&mut vm, project("blue", "red", 80, 10));
+    refused(&mut vm, project("Blue", "Red", 80, 10));
     output(&mut vm, "12\n82\n");
 }

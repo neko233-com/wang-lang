@@ -26,7 +26,7 @@ pub(super) fn load_source<H: Host>(
     } else {
         None
     };
-    vm.set_allowed_modules(build.allowed_modules.as_ref());
+    vm.set_allowed_modules(build.allowed_modules.as_ref()).map_err(|message|vec![wang_core::Diagnostic::error_code(None,wang_core::Span::default(),"E_MODULE_POLICY_NAME",message)])?;
     vm.load(build.program, false)?;
     Ok(watch)
 }

@@ -51,7 +51,7 @@ fn narrowed_policy_denies_disabled_builtin_at_call_time() {
 
     // Narrow the policy after load: the call-time backstop denies the Sys root.
     let allowed: BTreeSet<String> = BTreeSet::new();
-    vm.set_allowed_modules(Some(&allowed));
+    vm.set_allowed_modules(Some(&allowed)).unwrap();
     let errors = vm.run_function(0, "work", vec![]).unwrap_err();
     assert!(
         errors.iter().any(|d| d.code.as_deref() == Some("E_MODULE_DENIED")),

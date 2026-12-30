@@ -126,7 +126,7 @@ fn ambiguous_sources_and_unbounded_imports_are_rejected() {
         .map(|i| {
             (
                 format!("m{i}.wang"),
-                format!("import \"m{}.wang\" as next; fn main() {{}}", i + 1),
+                format!("import \"m{}.wang\" as Next; fn main() {{}}", i + 1),
             )
         })
         .collect::<Vec<_>>();

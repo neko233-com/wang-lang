@@ -58,7 +58,7 @@ fn run_once(
     allowed: Option<&std::collections::BTreeSet<String>>,
 ) -> Result<(i32, f64), Vec<Diagnostic>> {
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(allowed);
+    vm.set_allowed_modules(allowed).map_err(|message|vec![wang_core::Diagnostic::error_code(None,wang_core::Span::default(),"E_MODULE_POLICY_NAME",message)])?;
     vm.load(program.clone(), false)?;
     let start = Instant::now();
     let code = vm.run()?;
@@ -106,7 +106,7 @@ fn run_jmh(
     let mut all_ok = true;
     for name in names {
         let mut vm = Vm::new(BufferHost::new());
-        vm.set_allowed_modules(allowed);
+        if let Err(message)=vm.set_allowed_modules(allowed){return fail(options,vec![wang_core::Diagnostic::error_code(None,wang_core::Span::default(),"E_MODULE_POLICY_NAME",message)]);}
         if let Err(diagnostics) = vm.load(program.clone(), false) {
             return fail(options, diagnostics);
         }

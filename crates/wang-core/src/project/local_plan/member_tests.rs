@@ -154,7 +154,7 @@ impl ExplicitMembers {
             while let Some(member) = pending.pop() {
                 if !seen.insert(member) { continue; }
                 for (alias, target) in self.edges.get(member).ok_or(CHECK_OWNER)? {
-                    if crate::builtin_packages::lookup(alias).is_some() { return Err(CHECK_ALIAS.into()); }
+                    if crate::builtin_packages::is_reserved_name(alias) { return Err(CHECK_ALIAS.into()); }
                     pending.push(target.as_path());
                 }
             }

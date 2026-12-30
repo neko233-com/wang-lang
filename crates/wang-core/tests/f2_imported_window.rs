@@ -7,8 +7,8 @@ use wang_core::{
 
 const PUBLIC: &str = "pub fn scan(view: memview) -> int32 { return view.Len(); }";
 const CALLER: &str = r#"
-    import "reader.wang" as chosen;
-    fn main() { const bytes = b"ABCD"; Bytes.WithReadWindow(bytes, 1, 3, chosen.scan); }
+    import "reader.wang" as Chosen;
+    fn main() { const bytes = b"ABCD"; Bytes.WithReadWindow(bytes, 1, 3, Chosen.scan); }
 "#;
 
 fn source_with_reader(caller: &str, reader: &str) -> Result<Arc<CheckedProject>, Vec<Diagnostic>> {
@@ -64,15 +64,15 @@ fn package_alias_renaming_and_homonyms_do_not_change_the_selected_body() {
     let left = "packages/left/reader.wang";
     let right = "packages/right/reader.wang";
     let links = HashMap::from([
-        (("main.wang".into(), "left_package".into()), left.into()),
-        (("main.wang".into(), "right_package".into()), right.into()),
+        (("main.wang".into(), "LeftPackage".into()), left.into()),
+        (("main.wang".into(), "RightPackage".into()), right.into()),
     ]);
 
-    for (alias, other) in [("chosen", "opposite"), ("renamed", "chosen")] {
+    for (alias, other) in [("Chosen", "Opposite"), ("Renamed", "Chosen")] {
         let source = format!(
             r#"
-            import left_package as {alias};
-            import right_package as {other};
+            import LeftPackage as {alias};
+            import RightPackage as {other};
             fn main() {{
                 const owner = b"ABCD";
                 Io.Println(Bytes.WithReadWindow(owner, 1, 3, {alias}.scan));
@@ -128,17 +128,17 @@ fn qualified_reader_shape_rejects_private_foreign_generic_and_indirect_names() {
         let span = error.span.unwrap();
         assert_eq!(
             &file.text[span.start as usize..span.end as usize],
-            "chosen.scan"
+            "Chosen.scan"
         );
     }
 
     for source in [
-        r#"import "reader.wang" as chosen;
-           fn main() { const chosen = 0; const b = b"a"; Bytes.WithReadWindow(b, 0, 1, chosen.scan); }"#,
-        r#"import "reader.wang" as chosen; const chosen = 0;
-           fn main() { const b = b"a"; Bytes.WithReadWindow(b, 0, 1, chosen.scan); }"#,
-        r#"import "reader.wang" as chosen;
-           fn main() { const b = b"a"; Bytes.WithReadWindow(b, 0, 1, chosen.inner.scan); }"#,
+        r#"import "reader.wang" as Chosen;
+           fn main() { const Chosen = 0; const b = b"a"; Bytes.WithReadWindow(b, 0, 1, Chosen.scan); }"#,
+        r#"import "reader.wang" as Chosen; const Chosen = 0;
+           fn main() { const b = b"a"; Bytes.WithReadWindow(b, 0, 1, Chosen.scan); }"#,
+        r#"import "reader.wang" as Chosen;
+           fn main() { const b = b"a"; Bytes.WithReadWindow(b, 0, 1, Chosen.inner.scan); }"#,
         r#"fn main() { const b = b"a"; Bytes.WithReadWindow(b, 0, 1, Missing.scan); }"#,
     ] {
         let errors = source_with_reader(source, PUBLIC).expect_err(source);
@@ -164,11 +164,11 @@ fn import_does_not_bypass_reader_effects_or_owner_provenance() {
         assert!(file.text[span.start as usize..span.end as usize].contains(forbidden), "{error:?}");
     }
     for source in [
-        r#"import "reader.wang" as chosen;
-           fn main() { const b = b"a"; const alias = b.View(); Bytes.WithReadWindow(b, 0, 1, chosen.scan); }"#,
-        r#"import "reader.wang" as chosen;
+        r#"import "reader.wang" as Chosen;
+           fn main() { const b = b"a"; const alias = b.View(); Bytes.WithReadWindow(b, 0, 1, Chosen.scan); }"#,
+        r#"import "reader.wang" as Chosen;
            fn expose(bytes:byte[]) -> int64 { return 0; }
-           fn main() { const b = b"a"; Bytes.WithReadWindow(b, expose(b), 1, chosen.scan); }"#,
+           fn main() { const b = b"a"; Bytes.WithReadWindow(b, expose(b), 1, Chosen.scan); }"#,
     ] {
         let errors = source_with_reader(source, PUBLIC).expect_err(source);
         select_error(&errors, "E_READ_WINDOW_OWNER");

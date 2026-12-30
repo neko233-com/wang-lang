@@ -58,8 +58,8 @@ class Simple { first: int32; value: uint32; }
 #[test]
 fn reflection_new_rejects_ambiguous_literal_in_either_module_order() {
     for imports in [
-        r#"import "a.wang" as a; import "b.wang" as b;"#,
-        r#"import "b.wang" as b; import "a.wang" as a;"#,
+        r#"import "a.wang" as A; import "b.wang" as B;"#,
+        r#"import "b.wang" as B; import "a.wang" as A;"#,
     ] {
         let main = format!("{imports}\n// 中文\nfn main() {{ Reflect.New(\"Cell\"); }}");
         for other in [
@@ -118,8 +118,8 @@ fn reflection_new_resolver_uses_distinct_declaration_keys() {
         .collect();
     assert_eq!(cells.len(), 2);
     let (a, b) = (cells[0], cells[1]);
-    assert_ne!(a.module, b.module);
-    assert_ne!(a.key, b.key);
+    assert_ne!(A.module, B.module);
+    assert_ne!(A.key, B.key);
     for order in [[a, b], [b, a]] {
         assert!(matches!(
             DefaultConstructor::resolve("Cell", order.into_iter()),
@@ -127,7 +127,7 @@ fn reflection_new_resolver_uses_distinct_declaration_keys() {
         ));
     }
     let repeated = DefaultConstructor::resolve("Cell", [a, a].into_iter()).unwrap();
-    assert_eq!(repeated.definition().key, a.key);
+    assert_eq!(repeated.definition().key, A.key);
 }
 
 #[test]
@@ -151,7 +151,7 @@ fn reflection_new_value_struct_is_not_a_class_candidate() {
         &[
             (
                 "main.wang".into(),
-                r#"import "lib.wang" as lib; struct Cell { a: int32; } fn main() { Reflect.New("Cell"); }"#
+                r#"import "lib.wang" as FixtureLib; struct Cell { a: int32; } fn main() { Reflect.New("Cell"); }"#
                     .into(),
             ),
             ("lib.wang".into(), "pub class Cell { b: int32; }".into()),
@@ -179,11 +179,11 @@ fn reflective_constructor_rejects_a_closed_unknown_name_but_not_dynamic_selectio
     let library = "pub class Cell { n: int32; }";
     for (name, diagnostic) in [
         ("Missing", "unknown type `Missing`"),
-        ("lib.Cell", "unknown type `lib.Cell`"),
+        ("FixtureLib.Cell", "unknown type `FixtureLib.Cell`"),
         ("m1::Cell", "unknown type `m1::Cell`"),
     ] {
         let source = format!(
-            "import \"lib.wang\" as lib;\n// 中文\nfn main() {{ Reflect.New(\"{name}\"); }}"
+            "import \"lib.wang\" as FixtureLib;\n// 中文\nfn main() {{ Reflect.New(\"{name}\"); }}"
         );
         let errors = build_sources("main.wang", &[
             ("main.wang".into(), source.clone()),
@@ -198,12 +198,12 @@ fn reflective_constructor_rejects_a_closed_unknown_name_but_not_dynamic_selectio
 
     let project = build_sources("main.wang", &[
         ("main.wang".into(), r#"
-            import "lib.wang" as lib;
+            import "lib.wang" as FixtureLib;
             fn selected(name: string) -> bool {
                 return Reflect.IsType(Reflect.New(name), "Cell");
             }
             fn main() {
-                const explicit = new lib.Cell { n: 5 };
+                const explicit = new FixtureLib.Cell { n: 5 };
                 Assert(Reflect.IsType(explicit, "Cell"));
                 Assert(Reflect.IsType(Reflect.New("Cell"), "Cell"));
                 Assert(Reflect.Kind("Missing") == "");

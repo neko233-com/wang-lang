@@ -67,12 +67,12 @@ fn byte_lookup_requires_bytes_capability_and_does_not_change_strict_get() {
 
     let project = checked(source).unwrap();
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(Some(&Default::default()));
+    vm.set_allowed_modules(Some(&Default::default())).unwrap();
     let issues = vm.load(project, false).unwrap_err();
     assert!(issues
         .iter()
         .any(|d| { d.code.as_deref() == Some("E_MODULE_DENIED") && d.message.contains("Bytes") }));
-    vm.set_allowed_modules(None);
+    vm.set_allowed_modules(None).unwrap();
     vm.load(checked(r#"fn main() { b"x".Get(5); }"#).unwrap(), false)
         .unwrap();
     assert!(vm

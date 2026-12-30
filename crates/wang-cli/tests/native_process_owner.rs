@@ -205,14 +205,14 @@ fn supervised_cli_preserves_both_streams_and_a_real_child_with_the_default_watch
     let f = Fixture::new();
     let line = "x".repeat(2048);
     let src = r#"
-import os;
+import OperatingSystem;
 @Test fn child_ok() {
-    const r = os.exec(os.env("WANG_T01_CLI"), ["version"], "");
+    const r = OperatingSystem.exec(OperatingSystem.env("WANG_T01_CLI"), ["version"], "");
     AssertEq(Json.AsI64(Json.Get(r, "code")), 0);
     AssertEq(Json.AsString(Json.Get(r, "stdout")), "wang VERSION\n");
     var i = 0;
     while (i < 64) {
-        os.stdio_write("stderr", "ERR-BLOCK");
+        OperatingSystem.stdio_write("stderr", "ERR-BLOCK");
         Io.Print("OUT-BLOCK");
         i += 1;
     }
@@ -234,10 +234,10 @@ import os;
 fn native_timeout_only_reaps_its_own_tree_preserving_first_failure() {
     let f = Fixture::new();
     fs::write(f.dir.join("a.test.wang"), r#"
-import os;
+import OperatingSystem;
 @Test fn a_first() { Panic("primary diagnostic"); }
 @Test fn b_child() {
-    const r = os.exec(os.env("WANG_T01_CHILD"), ["--exact", "t01_finite_child", "--ignored", "--nocapture"], "");
+    const r = OperatingSystem.exec(OperatingSystem.env("WANG_T01_CHILD"), ["--exact", "t01_finite_child", "--ignored", "--nocapture"], "");
     AssertEq(Json.AsI64(Json.Get(r, "code")), 0);
 }
 @Test fn c_tail() { Io.Println("forbidden-tail"); }

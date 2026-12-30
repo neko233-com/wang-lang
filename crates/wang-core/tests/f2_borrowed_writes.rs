@@ -145,7 +145,7 @@ fn main() {
 
 #[test]
 fn builtin_dependencies_with_mutators_do_not_add_new_errors_on_import() {
-    let p = checked("import binary; fn main() {}");
+    let p = checked("import Binary; fn main() {}");
     assert!(locations(&p).is_empty());
 }
 
@@ -190,7 +190,7 @@ fn checked_interface_copy_and_unrelated_qualified_methods_stay_allowed() {
     assert_eq!(vm.run().unwrap(), 0);
     assert_eq!(vm.host().out, "98\nabc\n");
 
-    let source = format!("import \"peer.wang\" as peer;\n{INTERFACE_BORROW}");
+    let source = format!("import \"peer.wang\" as Peer;\n{INTERFACE_BORROW}");
     let peer = r#"
 pub interface ViewAction {
     fn apply(view: memview) -> int32;

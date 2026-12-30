@@ -9,7 +9,7 @@ use std::slice;
 
 use wang_embed::*;
 
-const MINSTD: *const c_char = b"minstd\0".as_ptr().cast();
+const MINSTD: *const c_char = b"MinStd\0".as_ptr().cast();
 
 #[derive(Default)]
 struct Observation {
@@ -120,9 +120,9 @@ fn open_policy_runs_registered_host_callback() {
     assert_eq!(engine.register(name, Some(echo_count), user), WangStatus::Ok.as_i32());
 
     let source = r#"
-import minstd as dice;
+import MinStd as Dice;
 extern fn echo_count(value: int64) -> int64;
-fn main() -> int64 { return echo_count(dice.step(1)); }
+fn main() -> int64 { return echo_count(Dice.step(1)); }
 "#;
     let mut out = WangValue::default();
     assert_eq!(
@@ -164,7 +164,7 @@ fn module_ceiling_denies_unlisted_import_before_callback() {
     let engine = Engine::open(&config(1, 1, &[MINSTD]));
 
     let source = r#"
-import flags as command_flags;
+import Flags as CommandFlags;
 extern fn echo_count(value: int64) -> int64;
 const not_started: int64 = echo_count(5);
 fn main() -> int64 { return not_started; }
@@ -175,7 +175,7 @@ fn main() -> int64 { return not_started; }
     assert_eq!(engine.1.calls.get(), 0);
     let diagnostics = engine.1.diagnostics.borrow();
     assert!(diagnostics.iter().any(|(_, message)| {
-        message.contains("checked host package ceiling does not authorize `flags`")
+        message.contains("checked host package ceiling does not authorize `Flags`")
     }), "{diagnostics:?}");
 }
 

@@ -1,5 +1,5 @@
-import "Bids.wang" as bids;
-import "Asks.wang" as asks;
+import "Bids.wang" as Bids;
+import "Asks.wang" as Asks;
 
 class Quote {
     units: int32;
@@ -10,8 +10,8 @@ fn probe(value: any, target: string) -> bool {
 }
 
 fn main() {
-    const buy: any = new bids.Order { units: 17 };
-    const sell: any = new asks.Order { units: 25 };
+    const buy: any = new Bids.Order { units: 17 };
+    const sell: any = new Asks.Order { units: 25 };
     AssertEq(Reflect.TypeOf(buy), "Order");
     AssertEq(Reflect.TypeOf(sell), "Order");
     Assert(Reflect.IsType(buy, "Bid"));
@@ -24,8 +24,8 @@ fn main() {
     Assert(!probe(sell, "Quote"));
     Assert(!probe(quote, "Missing"));
     Assert(probe(buy, "Any"));
-    const label = new bids.string { units: 1 };
-    const venue = new bids.Channel { units: 2 };
+    const label = new Bids.string { units: 1 };
+    const venue = new Bids.Channel { units: 2 };
     Assert(!Reflect.IsType(label, "string"));
     Assert(!probe(venue, "Channel"));
     Assert(probe("order", "string"));

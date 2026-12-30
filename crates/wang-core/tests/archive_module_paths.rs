@@ -25,8 +25,8 @@ fn project(main: &str, local_files: &[&str]) -> Build {
 name = "local-app"
 entry = "main.wang"
 [dependencies]
-local_alias = { path = "../library" }
-other = { path = "../other" }
+LocalAlias = { path = "../library" }
+Other = { path = "../other" }
 "#,
     );
     write("app/main.wang", main);
@@ -44,8 +44,8 @@ other = { path = "../other" }
     }
     write(
         "library/main.wang",
-        r#"import "helper.wang" as h;
-pub fn answer() -> int { return h.value(); }"#,
+        r#"import "helper.wang" as H;
+pub fn answer() -> int { return H.value(); }"#,
     );
     write(
         "library/helper.wang",
@@ -60,23 +60,23 @@ pub fn answer() -> int { return h.value(); }"#,
 
 #[test]
 fn local_paths_win_in_either_import_order() {
-    let own = r#"import "deps/pkg0/main.wang" as own;"#;
-    let dep = "import local_alias as shared;";
+    let own = r#"import "deps/pkg0/main.wang" as Own;"#;
+    let dep = "import LocalAlias as Shared;";
     for (first, second) in [(dep, own), (own, dep)] {
         let main = format!(
-            "{first}\n{second}\nfn main() {{ Io.Println(shared.answer() + own.answer()); }}"
+            "{first}\n{second}\nfn main() {{ Io.Println(Shared.answer() + Own.answer()); }}"
         );
         let built = project(&main, &["deps/pkg0/main.wang"]);
         let modules = &built.program.modules;
         let entry = &modules[built.program.entry];
-        let shared = &modules[entry.aliases["shared"]];
+        let shared = &modules[entry.aliases["Shared"]];
         assert!(Path::new(&shared.path).ends_with("library/main.wang"), "{}", shared.path);
         assert!(
-            Path::new(&modules[shared.aliases["h"]].path).ends_with("library/helper.wang"),
+            Path::new(&modules[shared.aliases["H"]].path).ends_with("library/helper.wang"),
             "{}",
-            modules[shared.aliases["h"]].path
+            modules[shared.aliases["H"]].path
         );
-        let own_module = &modules[entry.aliases["own"]];
+        let own_module = &modules[entry.aliases["Own"]];
         assert!(
             Path::new(&own_module.path).ends_with("deps/pkg0/main.wang"),
             "{}",

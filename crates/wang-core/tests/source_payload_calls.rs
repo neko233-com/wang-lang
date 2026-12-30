@@ -27,7 +27,7 @@ fn ordinary_checked_calls_return_the_same_named_value_family_by_value() {
         ("fixtures/b05-source-payload-call/motion.wang".into(), MOTION.into()),
         ("fixtures/b05-source-payload-call/physics.wang".into(), PHYSICS.into()),
     ]).unwrap();
-    let target = program.modules[program.entry].aliases["physics"];
+    let target = program.modules[program.entry].aliases["Physics"];
     let mut direct = Vec::new();
     for res in &program.resolutions {
         let Res::Fn { module, name, is_extern: false, .. } = res else { continue };
@@ -57,22 +57,22 @@ fn rejects(main: &str, text: &str) {
 #[test]
 fn caller_must_import_the_actual_owner_without_erasing_the_payload() {
     rejects(
-        r#"import "physics.wang" as p; fn main() { const ignored = p.Seed(0); }"#,
+        r#"import "physics.wang" as P; fn main() { const ignored = P.Seed(0); }"#,
         "caller must directly see",
     );
     rejects(
-        r#"import "physics.wang" as p; import "motion.wang" as m; import "other.wang" as o;
-            fn main() { const ignored = p.step(o.Motion.Idle(), 7); }"#,
+        r#"import "physics.wang" as P; import "motion.wang" as M; import "other.wang" as O;
+            fn main() { const ignored = P.step(O.Motion.Idle(), 7); }"#,
         "declarations are different",
     );
     rejects(
-        r#"import "physics.wang" as p; import "motion.wang" as m; import "other.wang" as o;
-            fn main() { const ignored: o.Motion = p.Seed(7); }"#,
+        r#"import "physics.wang" as P; import "motion.wang" as M; import "other.wang" as O;
+            fn main() { const ignored: O.Motion = P.Seed(7); }"#,
         "declarations are different",
     );
     rejects(
-        r#"import "physics.wang" as p; import "motion.wang" as m;
-            fn main() { wang func p.Score(m.Motion.Idle()); }"#,
+        r#"import "physics.wang" as P; import "motion.wang" as M;
+            fn main() { wang func P.Score(M.Motion.Idle()); }"#,
         "cannot cross task slots",
     );
 }
@@ -80,22 +80,22 @@ fn caller_must_import_the_actual_owner_without_erasing_the_payload() {
 #[test]
 fn published_source_signatures_do_not_publish_callable_values_or_other_carriers() {
     rejects(
-        r#"import "motion.wang" as m; fn Seed() -> m.Motion { return m.Motion.Idle(); }
+        r#"import "motion.wang" as M; fn Seed() -> M.Motion { return M.Motion.Idle(); }
             fn main() { const value = Seed; }"#,
         "cannot be used as callable values",
     );
     rejects(
-        r#"import "motion.wang" as m; fn Run(state: m.Motion) { }
+        r#"import "motion.wang" as M; fn Run(state: M.Motion) { }
             fn main() { const task = Task.Launch(Run); }"#,
         "cannot be used as callable values",
     );
     for source in [
         r#"enum hidden { Idle(), Moving(int32) } fn Leak() -> hidden { return hidden.Idle(); } fn main() {}"#,
-        r#"import "motion.wang" as m; import "other.wang" as o;
-            fn Mix(value: m.Motion) -> o.Motion { return o.Motion.Idle(); } fn main() {}"#,
-        r#"import "motion.wang" as m; extern fn Wire(state: m.Motion) -> int32; fn main() {}"#,
-        r#"import "motion.wang" as m; async fn Wire(state: m.Motion) {} fn main() {}"#,
-        r#"import "motion.wang" as m; @NoPanic fn Wire(state: m.Motion) {} fn main() {}"#,
+        r#"import "motion.wang" as M; import "other.wang" as O;
+            fn Mix(value: M.Motion) -> O.Motion { return O.Motion.Idle(); } fn main() {}"#,
+        r#"import "motion.wang" as M; extern fn Wire(state: M.Motion) -> int32; fn main() {}"#,
+        r#"import "motion.wang" as M; async fn Wire(state: M.Motion) {} fn main() {}"#,
+        r#"import "motion.wang" as M; @NoPanic fn Wire(state: M.Motion) {} fn main() {}"#,
     ] {
         rejects(source, "named payload enum signatures");
     }
@@ -103,11 +103,11 @@ fn published_source_signatures_do_not_publish_callable_values_or_other_carriers(
 
 #[test]
 fn a_package_link_never_admits_the_source_call_even_with_a_quoted_alias() {
-    let links = HashMap::from([(("main.wang".into(), "physics".into()), "physics.wang".into())]);
+    let links = HashMap::from([(("main.wang".into(), "Physics".into()), "physics.wang".into())]);
     for input in [
-        r#"import physics as p; fn main() { const ignored = p.Seed(7); }"#,
-        r#"import "physics.wang" as p; import physics as pkg;
-            fn main() { const ignored = p.Seed(7); }"#,
+        r#"import Physics as P; fn main() { const ignored = P.Seed(7); }"#,
+        r#"import "physics.wang" as P; import Physics as Pkg;
+            fn main() { const ignored = P.Seed(7); }"#,
     ] {
         // Keep the enum in the function's file so its unqualified signature
         // still resolves. The cross-file call edge itself must be refused.

@@ -14,11 +14,11 @@ fn reject(source: &str, code: &str) -> Diagnostic {
 #[test]
 fn verified_calls_include_unannotated_helpers_and_local_mutation() {
     let main = r#"
-        import "maths.wang" as m;
+        import "maths.wang" as M;
         @NoAlloc @NoBlock @Pure @Deterministic @NoPanic
         fn score(n: int32) -> int32 {
-            var result = m.Twice(n);
-            if (n > 0) { result += m.Twice(1); }
+            var result = M.Twice(n);
+            if (n > 0) { result += M.Twice(1); }
             return result;
         }
         @NoAlloc @NoPanic
@@ -37,9 +37,9 @@ fn verified_calls_include_unannotated_helpers_and_local_mutation() {
 
 #[test]
 fn ordinary_calls_are_resolved_by_module_not_spelling() {
-    let main = r#"import "other.wang" as dep;
+    let main = r#"import "other.wang" as Dep;
 fn work() {}
-fn middle() { dep.Run(); }
+fn middle() { Dep.Run(); }
 @Pure fn unused() { middle(); }
 fn main() {}
 "#;
@@ -163,7 +163,7 @@ fn generic_class_registration_cannot_drop_a_member_effect_contract() {
         }
     "#;
     let errors = build_sources("main.wang", &[
-        ("main.wang".into(), "import \"hidden.wang\"; fn main() {}".into()),
+        ("main.wang".into(), "import \"hidden.wang\" as Hidden; fn main() {}".into()),
         ("hidden.wang".into(), source.into()),
     ]).unwrap_err();
     assert_eq!(errors.len(), 3, "{errors:?}");
@@ -188,9 +188,9 @@ fn generic_class_registration_cannot_drop_a_member_effect_contract() {
 #[test]
 fn deterministic_direct_proof_still_follows_qualified_ambient_leaves() {
     let main = r#"
-        import "helper.wang" as h;
+        import "helper.wang" as H;
         fn read() -> int64 { return 7; }
-        @Deterministic fn replay() -> int64 { return h.Read(); }
+        @Deterministic fn replay() -> int64 { return H.Read(); }
         fn main() {}
     "#;
     for leaf in ["Time.NowMs()", "Random.Int(1, 8)"] {
@@ -305,10 +305,10 @@ fn no_panic_float_divrem_does_not_widen_other_numeric_proofs() {
 #[test]
 fn deterministic_int_record_follows_the_checked_module_and_all_signed_results() {
     let entry = r#"
-        import "tile.wang" as tiles;
+        import "tile.wang" as Tiles;
         class Draw { x: int32; }
-        @Deterministic fn choose(seed: int32) -> tiles.Draw {
-            const sample = tiles.build_tile(seed as int64);
+        @Deterministic fn choose(seed: int32) -> Tiles.Draw {
+            const sample = Tiles.build_tile(seed as int64);
             return sample;
         }
         @Deterministic fn position(seed: int32) -> int64 {
@@ -364,9 +364,9 @@ fn deterministic_int_record_keeps_references_nested_values_and_parameters_out() 
         reject(source, "E_EFFECT_UNPROVEN");
     }
     let entry = r#"
-        import "alias.wang" as other;
+        import "alias.wang" as Other;
         struct Draw { x: int32; }
-        @Deterministic fn choose() -> int32 { return other.sample().x; }
+        @Deterministic fn choose() -> int32 { return Other.sample().x; }
         fn main() {}
     "#;
     let helper = "pub class Draw { x: int32; } pub fn sample() -> Draw { return new Draw { x: 9 }; }";

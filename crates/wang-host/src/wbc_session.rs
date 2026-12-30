@@ -96,7 +96,7 @@ impl<H: Host> HostedArchiveSession<H> {
         admit_static_paths(&allowed_paths, &image.static_paths)?;
         let installed: [u8; 32] = Sha256::digest(bytes).into();
         let mut vm = Vm::new(host);
-        vm.set_allowed_modules(allowed_modules.as_ref());
+        vm.set_allowed_modules(allowed_modules.as_ref()).map_err(|message|error("E_MODULE_POLICY_NAME",message))?;
         vm.set_host_profile(profile.as_deref());
         vm.load_hybrid_module(bytes).map_err(|failure| {
             error(

@@ -1592,6 +1592,14 @@ impl<'a> AotCompiler<'a> {
         origin: Option<&wang_core::driver::FreestandingWin64Source>,
         symbols: private_symbols::Policy,
     ) -> Result<Self, String> {
+        if let Some(allowed)=&build.allowed_modules {
+            for name in allowed {wang_core::manifest::validate_authority_key(name)?;}
+        }
+        for name in &build.pruned_modules {
+            if name.starts_with("package:") || !build.explicitly_prunes_module(name){
+                wang_core::manifest::validate_authority_key(name)?;
+            }
+        }
         if symbols.enabled() && (plugins || target.is_some() || !test_entries.is_empty()
             || fast_compile || !packages.is_empty() || origin.is_some()
             || !build.pruned_modules.is_empty() || build.program.uses_typed_tasks()
@@ -10972,9 +10980,19 @@ fn annotation_is_skip(name: &str) -> bool {
 /// Mirror `wang_core::testing`'s selection rules: `@Test` annotated,
 /// no parameters, non-extern, with a body; `@Skip`/`@Ignore` excluded.
 pub fn select_tests(program: &CheckedProject, filter: Option<&str>) -> Result<Vec<(String, String)>, String> {
+    select_tests_matching(program, filter, false, false)
+}
+
+#[doc(hidden)]
+pub fn select_tests_matching(program: &CheckedProject, filter: Option<&str>, exact: bool, strict: bool) -> Result<Vec<(String, String)>, String> {
+    let mut invalid = Vec::new();
+    wang_core::testing::discover_cases_matching(program, filter, exact, |name, module, reason| {
+        if strict { invalid.push(format!("{name} (module {module}): {reason}")); }
+    })?;
+    if !invalid.is_empty() { return Err(format!("invalid selected @Test signature: {}", invalid.join("; "))); }
     let mut out = Vec::new();
     for meta in &program.reflection.functions {
-        if filter.is_some_and(|part| !meta.name.contains(part)) { continue; }
+        if !wang_core::testing::test_name_matches(&meta.name, filter, exact) { continue; }
         if !meta.annotations.iter().any(|a| annotation_is_test(&a.name)) {
             continue;
         }
@@ -11009,7 +11027,7 @@ pub fn build_test_bin(build: &Build, out_dir: &Path) -> Result<PathBuf, AotError
 
 /// Only selected roots and their transitive callees enter the test binary.
 pub fn build_selected_tests(build: &Build, out_dir: &Path, filter: Option<&str>) -> Result<PathBuf, AotError> {
-    build_selected_tests_impl(build, out_dir, filter, None)
+    build_selected_tests_impl(build, out_dir, filter, false, None)
 }
 
 /// One process-owned runtime scope for a parallel native test command.
@@ -11035,11 +11053,18 @@ impl NativeTestRuntime {
 pub fn build_selected_tests_with_runtime(
     build: &Build, out_dir: &Path, filter: Option<&str>, runtime: &NativeTestRuntime,
 ) -> Result<PathBuf, AotError> {
-    build_selected_tests_impl(build, out_dir, filter, Some(runtime))
+    build_selected_tests_impl(build, out_dir, filter, false, Some(runtime))
+}
+
+#[doc(hidden)]
+pub fn build_selected_tests_matching_with_runtime(
+    build: &Build, out_dir: &Path, filter: Option<&str>, exact: bool, runtime: &NativeTestRuntime,
+) -> Result<PathBuf, AotError> {
+    build_selected_tests_impl(build, out_dir, filter, exact, Some(runtime))
 }
 
 fn build_selected_tests_impl(
-    build: &Build, out_dir: &Path, filter: Option<&str>, runtime: Option<&NativeTestRuntime>,
+    build: &Build, out_dir: &Path, filter: Option<&str>, exact: bool, runtime: Option<&NativeTestRuntime>,
 ) -> Result<PathBuf, AotError> {
     if build.program.is_hosted_source_only() {
         return Err(AotError::unsupported("hosted VM source programs cannot be built natively"));
@@ -11048,7 +11073,7 @@ fn build_selected_tests_impl(
         return Err(AotError::unsupported("AOT cannot store value structs in globals"));
     }
     if build.program.uses_typed_tasks() { return Err(AotError::unsupported(typed_root::EXECUTOR)); }
-    let entries = select_tests(&build.program, filter).map_err(AotError::config)?;
+    let entries = select_tests_matching(&build.program, filter, exact, false).map_err(AotError::config)?;
     if entries.is_empty() {
         return Err(AotError::config("no eligible `@Test` functions found"));
     }

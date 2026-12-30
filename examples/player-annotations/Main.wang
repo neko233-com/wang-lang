@@ -1,9 +1,9 @@
-import "Work.wang" as model;
+import "Work.wang" as Model;
 @Version("1")
 
 fn main() {
-    const work = new model.Work { enabled: true, score: 6 };
+    const work = new Model.Work { enabled: true, score: 6 };
     AssertEq(work.score, 6);
-    AssertEq(Reflect.FieldGet(typeof(model.Work), nameof(model.Work.score), "Game.Caption", "label"), "ThirdParty");
-    Io.Println(Reflect.FieldAnnotations(typeof(model.Work), nameof(model.Work.score)).Len());
+    AssertEq(Reflect.FieldGet(typeof(Model.Work), nameof(Model.Work.score), "Game.Caption", "label"), "ThirdParty");
+    Io.Println(Reflect.FieldAnnotations(typeof(Model.Work), nameof(Model.Work.score)).Len());
 }

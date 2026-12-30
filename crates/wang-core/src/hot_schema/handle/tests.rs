@@ -4,8 +4,8 @@ use std::{rc::Rc, sync::Arc};
 
 use crate::{driver::build_sources, BufferHost, CheckedProject, Value, Vm};
 
-const FIRST: &str = r#"import "left.wang" as a; import "right.wang" as b;"#;
-const SECOND: &str = r#"import "right.wang" as b; import "left.wang" as a;"#;
+const FIRST: &str = r#"import "left.wang" as A; import "right.wang" as B;"#;
+const SECOND: &str = r#"import "right.wang" as B; import "left.wang" as A;"#;
 const PHASE: &str = "Idle = 3, Ready = 7";
 const SLOTS: [&str; 5] = ["local", "shared", "watch_local", "watch_shared", "expired"];
 
@@ -37,8 +37,8 @@ fn checked(imports: &str, owner: &str, left: &str, member: &str) -> Arc<CheckedP
 
 #[test]
 fn reordered_owner_retains_allocations_and_live_and_expired_observers() {
-    let old = checked(FIRST, "a", PHASE, "Ready");
-    let next = checked(SECOND, "a", "Ready = 7, Idle = 3", "Idle");
+    let old = checked(FIRST, "A", PHASE, "Ready");
+    let next = checked(SECOND, "A", "Ready = 7, Idle = 3", "Idle");
     for slot in SLOTS {
         let key = format!("m0::{slot}");
         assert_ne!(old.globals[&key].ty, next.globals[&key].ty);
@@ -88,14 +88,14 @@ fn rejects_same_keys(old: &CheckedProject, new: &CheckedProject) {
 
 #[test]
 fn checked_owner_matters_even_when_keys_and_all_codes_match() {
-    let old = checked(FIRST, "a", PHASE, "Ready");
-    let other = checked(SECOND, "b", PHASE, "Ready");
+    let old = checked(FIRST, "A", PHASE, "Ready");
+    let other = checked(SECOND, "B", PHASE, "Ready");
     rejects_same_keys(&old, &other);
 }
 
 #[test]
 fn every_checked_member_must_keep_its_name_and_code() {
-    let old = checked(FIRST, "a", PHASE, "Ready");
+    let old = checked(FIRST, "A", PHASE, "Ready");
     for changed in [
         "Idle = 4, Ready = 7",
         "Paused = 3, Ready = 7",
@@ -103,15 +103,15 @@ fn every_checked_member_must_keep_its_name_and_code() {
         "Idle = 3, Ready = 7, Active = 11",
         "Idle = 7, Ready = 3",
     ] {
-        let next = checked(FIRST, "a", changed, "Ready");
+        let next = checked(FIRST, "A", changed, "Ready");
         rejects_same_keys(&old, &next);
     }
 }
 
 #[test]
 fn owner_kinds_stay_distinct_for_the_same_checked_enum() {
-    let old = checked(FIRST, "a", PHASE, "Ready");
-    let new = checked(SECOND, "a", PHASE, "Ready");
+    let old = checked(FIRST, "A", PHASE, "Ready");
+    let new = checked(SECOND, "A", PHASE, "Ready");
     let schema = crate::hot_schema::preflight(&old, &new).unwrap();
     for from in ["m0::local", "m0::shared", "m0::watch_local"] {
         for to in ["m0::local", "m0::shared", "m0::watch_local"] {

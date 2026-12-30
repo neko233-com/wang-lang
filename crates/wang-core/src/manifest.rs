@@ -155,7 +155,7 @@ fn valid_member_subdir(path: &str) -> bool {
 
 pub(crate) fn valid_local_package_name(name: &str) -> bool {
     name.len() <= 128 && crate::loader::is_valid_identifier(name)
-        && crate::builtin_packages::lookup(name).is_none()
+        && !crate::builtin_packages::is_reserved_name(name)
 }
 
 impl Dependency {
@@ -252,18 +252,52 @@ pub struct ModulePolicy {
     pub profiles: BTreeMap<String, ModuleProfile>,
 }
 
-/// Canonical policy identity for compiler-owned imported modules. Native
-/// capability tokens and external dependency coordinates stay exact. Legacy
-/// stock names map to the same imported-module authority, never a native root.
+/// Internal source import identity, not a raw policy-token normalizer.
+/// Only the exact canonical embedded name becomes imported authority.
 pub fn module_policy_key(name:&str)->String{
-    let candidate=name.strip_prefix("package:").unwrap_or(name);
-    if let Some(package)=crate::builtin_packages::lookup(candidate){
-        return format!("package:{}",package.name);
+    if let Some(package)=crate::builtin_packages::all().iter().find(|p|p.name==name){
+        return package.policy_name.to_owned();
     }
     name.to_owned()
 }
 
+/// Validate a raw executable-policy or image capability token. This must
+/// run before admission (including an otherwise open policy). Never drop a
+/// retired deny or canonicalize a user-supplied legacy authority.
+pub fn validate_authority_key(name:&str)->Result<(),String>{
+    if name.is_empty(){return Err("E_MODULE_POLICY_NAME: empty authority key".into());}
+    if let Some(package)=crate::builtin_packages::all().iter().find(|p|
+        p.name==name || p.legacy_name==Some(name)
+            || name.strip_prefix("package:").is_some_and(|suffix|p.legacy_name==Some(suffix))){
+        return Err(format!("E_MODULE_POLICY_NAME: authority `{name}` is retired or ambiguous; use `{}`",package.policy_name));
+    }
+    if name.starts_with("package:") {
+        if !crate::builtin_packages::all().iter().any(|p|p.policy_name==name){
+            return Err(format!("E_MODULE_POLICY_NAME: unrecognized imported authority `{name}`"));
+        }
+    } else if !crate::loader::is_pascal_module_name(name) {
+        return Err(format!("E_MODULE_POLICY_NAME: raw authority `{name}` must be an exact PascalCase native or external key"));
+    }
+    // Native namespaces and externally declared authority are exact and
+    // separate. Raw native administrative prune is not this interface.
+    Ok(())
+}
+
 impl ModulePolicy {
+    pub fn validate_canonical(&self)->Result<(),String>{
+        for name in self.allow.iter().chain(&self.deny)
+            .chain(self.profiles.values().flat_map(|p|p.allow.iter().chain(&p.deny))){
+            validate_authority_key(name)?;
+        }
+        Ok(())
+    }
+
+    /// A scoped refactor may resolve an old source import spelling against
+    /// an already canonical manifest. No old raw policy is admitted.
+    pub(crate) fn is_allowed_migration(&self,module:&str,profile:Option<&str>)->bool{
+        crate::builtin_packages::lookup_migration(module).is_some_and(|p|self.is_allowed(p.name,profile))
+    }
+
     /// A policy with no allow/deny/profiles is the open default: it must not
     /// restrict any module, so existing packages keep compiling.
     pub fn is_default(&self) -> bool {
@@ -272,14 +306,15 @@ impl ModulePolicy {
 
     /// Modules permitted under the selected profile (after deny subtraction).
     pub fn effective_allow(&self, profile: Option<&str>) -> BTreeSet<String> {
+        if self.validate_canonical().is_err(){return BTreeSet::new();}
         let allow: BTreeSet<String> = match profile.and_then(|name| self.profiles.get(name)) {
-            Some(profile) => profile.allow.iter().map(|name|module_policy_key(name)).collect(),
-            None => self.allow.iter().map(|name|module_policy_key(name)).collect(),
+            Some(profile) => profile.allow.iter().cloned().collect(),
+            None => self.allow.iter().cloned().collect(),
         };
-        let mut deny: BTreeSet<String> = self.deny.iter().map(|name|module_policy_key(name)).collect();
+        let mut deny: BTreeSet<String> = self.deny.iter().cloned().collect();
         if let Some(profile) = profile.and_then(|name| self.profiles.get(name)) {
             for module in &profile.deny {
-                deny.insert(module_policy_key(module));
+                deny.insert(module.clone());
             }
         }
         allow.into_iter().filter(|module| !deny.contains(module)).collect()
@@ -290,10 +325,10 @@ impl ModulePolicy {
     /// must refuse to link; unlike [`effective_allow`] this stays populated
     /// even under an otherwise open policy.
     pub fn effective_deny(&self, profile: Option<&str>) -> BTreeSet<String> {
-        let mut deny: BTreeSet<String> = self.deny.iter().map(|name|module_policy_key(name)).collect();
+        let mut deny: BTreeSet<String> = self.deny.iter().cloned().collect();
         if let Some(profile) = profile.and_then(|name| self.profiles.get(name)) {
             for module in &profile.deny {
-                deny.insert(module_policy_key(module));
+                deny.insert(module.clone());
             }
         }
         deny
@@ -301,6 +336,10 @@ impl ModulePolicy {
 
     /// Whether `module` may be loaded/called under the selected profile.
     pub fn is_allowed(&self, module: &str, profile: Option<&str>) -> bool {
+        if self.validate_canonical().is_err()
+            || crate::builtin_packages::all().iter().any(|p|p.legacy_name==Some(module))
+            || (module.starts_with("package:")&&validate_authority_key(module).is_err())
+            || (!module.starts_with("package:")&&!crate::loader::is_pascal_module_name(module)){return false;}
         if self.is_default() {
             return true;
         }
@@ -334,6 +373,7 @@ impl Manifest {
     #[doc(hidden)]
     pub fn parse(path: &Path, text: &str) -> Result<Self, String> {
         let manifest: Self = toml::from_str(text).map_err(|e| format!("invalid {}: {}", path.display(), e))?;
+        crate::loader::check_manifest_source_names(&manifest,false)?;
         for (name, dependency) in &manifest.dependencies { dependency.validate_source(name)?; }
         Ok(manifest)
     }
@@ -756,6 +796,7 @@ pub fn resolve_dependency_locked(
     dep: &Dependency,
     update: bool,
 ) -> Result<PathBuf, String> {
+    crate::loader::check_declared_dependency_name(name)?;
     graph::direct(root, name, dep, update)
 }
 
@@ -1004,6 +1045,7 @@ mod lock_selection;
 /// its pinned `commit` even if the tag has drifted; only `wang get --update`
 /// refreshes revisions to the current tag/branch tip.
 pub fn resolve_all(project: &Project, update: bool) -> Result<Vec<PathBuf>, String> {
+    crate::loader::check_manifest_source_names(&project.manifest,false)?;
     graph::collect(project, update)
 }
 
@@ -1012,6 +1054,8 @@ pub fn resolve_all(project: &Project, update: bool) -> Result<Vec<PathBuf>, Stri
 pub fn install_git_member_source(
     project: &Project, alias: &str, commit: &str,
 ) -> Result<Vec<PathBuf>, String> {
+    crate::loader::check_manifest_source_names(&project.manifest,false)?;
+    crate::loader::check_declared_dependency_name(alias)?;
     graph::collect_install(project, alias, commit, false)
 }
 
@@ -1020,12 +1064,16 @@ pub fn install_git_member_source(
 pub fn install_reachable_git_member_source(
     project: &Project, alias: &str, commit: &str,
 ) -> Result<Vec<PathBuf>, String> {
+    crate::loader::check_manifest_source_names(&project.manifest,false)?;
+    crate::loader::check_declared_dependency_name(alias)?;
     graph::collect_install(project, alias, commit, true)
 }
 
 /// Acquire an explicitly reviewed set of direct named root/member sources,
 /// validate one complete installed member graph, then publish one exact lock.
 pub fn install_git_sources(project: &Project, requested: &[(&str, &str)], reachable: bool) -> Result<Vec<PathBuf>, String> {
+    crate::loader::check_manifest_source_names(&project.manifest,false)?;
+    for (alias,_) in requested {crate::loader::check_declared_dependency_name(alias)?;}
     graph::collect_install_sources(project, requested, reachable)
 }
 

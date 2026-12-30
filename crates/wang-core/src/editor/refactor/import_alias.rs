@@ -297,6 +297,8 @@ pub fn Make() -> Bone { return new Bone {Value:8}; }
         let f=Fixture::new(code);
         fs::write(f.0.join("legacy.wang"),"pub fn Value() -> int32 { return 7; }").unwrap();
         let project=Project::discover(&f.0).unwrap();
+        let errors=crate::driver::build_project(&project,None).err().expect("ordinary rejects retired alias");
+        assert!(errors.iter().any(|e|e.code.as_deref()==Some("E_MODULE_ALIAS_CASE")));
         let p=plan_import_alias(&f.0,"Main.wang","legacy","Legacy",None).unwrap();
         assert_eq!(p.checked_qualifier_count,1);
         assert_eq!(p.file.edits.len(),2);
@@ -316,6 +318,7 @@ fn main() { Io.Println(logic.Value()); Io.Println(baseenc.base64(true).encode(b"
 "#;
         let fixture=Fixture::new(old);
         let project=Project::discover(&fixture.0).unwrap();
+        assert!(crate::driver::build_project(&project,None).is_err());
         let local=plan_import_alias(&fixture.0,"Main.wang","logic","Logic",None).unwrap();
         assert!(local.inputs.iter().any(|input|input.path=="<wang-stdlib>/BaseEnc.wang"&&input.sha256.is_some()));
         assert_eq!(local.target_file,"Logic.wang");
@@ -323,6 +326,8 @@ fn main() { Io.Println(logic.Value()); Io.Println(baseenc.base64(true).encode(b"
         let (_,prepared)=plan_file("Main.wang",old,local.file.edits).unwrap();
         assert!(prepared.contains("import baseenc;"));
         fs::write(fixture.0.join("Main.wang"),&prepared).unwrap();
+        let errors=crate::driver::build_project(&project,None).err().expect("remaining old embedded import refuses");
+        assert!(errors.iter().any(|e|e.code.as_deref()==Some("E_LEGACY_MODULE_NAME")));
         let builtin=plan_builtin_alias(&fixture.0,"Main.wang","baseenc","BaseEnc",None).unwrap();
         let (_,canonical)=plan_file("Main.wang",&prepared,builtin.file.edits).unwrap();
         fs::write(fixture.0.join("Main.wang"),canonical).unwrap();

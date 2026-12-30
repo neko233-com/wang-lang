@@ -551,8 +551,8 @@ fn imported_and_recursive_edges_remain_boxed_without_recursive_cache_initializat
             (
                 "main.wang".into(),
                 r#"
-            import "foreign.wang" as foreign;
-            fn imported(n: int) -> int { return foreign.Next(n); }
+            import "foreign.wang" as Foreign;
+            fn imported(n: int) -> int { return Foreign.Next(n); }
             fn even(n: int) -> bool {
                 if (n == 0) { return true; }
                 return odd(n - 1);

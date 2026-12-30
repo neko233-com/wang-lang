@@ -9,7 +9,7 @@ use wang_core::{
 fn importing_integer_binary_does_not_grant_or_require_math() {
     let root = std::env::current_dir().unwrap();
     let mut manifest = Manifest::synthetic("binary-float-policy", "main.wang");
-    manifest.modules.allow = ["binary", "binary_float", "Bytes", "List", "Simd", "Panic", "Math"]
+    manifest.modules.allow = ["package:Binary", "package:BinaryFloat", "Bytes", "List", "Simd", "Panic", "Assert", "Math"]
         .into_iter()
         .map(str::to_owned)
         .collect();
@@ -21,13 +21,13 @@ fn importing_integer_binary_does_not_grant_or_require_math() {
         single_file: true,
     };
     let raw = r#"
-import binary;
+import Binary;
 fn main() {
     const data = Bytes.New(8);
-    binary.write_uint64_le(data, 0, 42);
+    Binary.write_uint64_le(data, 0, 42);
 }
 "#;
-    let float = raw.replace("import binary;", "import binary; import binary_float;");
+    let float = raw.replace("import Binary;", "import Binary; import BinaryFloat;");
     assert!(build_script(&project, None, raw.into(), ScriptInput::None).is_ok());
     let issues = build_script(&project, None, float.clone(), ScriptInput::None)
         .err()
@@ -49,9 +49,9 @@ fn invalid_numeric_writes_do_not_change_the_original_buffer() {
             for offset in [-1, 9 - width + 1, i32::MAX] {
                 let source = format!(
                     r#"
-import binary_float;
+import BinaryFloat;
 const original = b"123456789";
-fn main() {{ const value: {float} = -42.5; binary_float.write_{float}_{order}(original, {offset}, value); }}
+fn main() {{ const value: {float} = -42.5; BinaryFloat.write_{float}_{order}(original, {offset}, value); }}
 "#
                 );
                 let project = build_sources("main.wang", &[("main.wang".into(), source)]).unwrap();

@@ -39,7 +39,7 @@ fn declaration(unit: &ModuleUnit, old: &str) -> Result<Decl, Refusal> {
     });
     let (import, declared) = matches.next().ok_or(BUILTIN_SITE)?;
     if matches.next().is_some() { return Err(BUILTIN_SITE); }
-    let package = crate::builtin_packages::lookup(declared).ok_or(BUILTIN_SITE)?;
+    let package=crate::builtin_packages::lookup_migration(declared).ok_or(BUILTIN_SITE)?;
     let (tokens, diagnostics) = lexer::lex_range(unit.source.clone(), import.span.start as usize, import.span.end as usize);
     if has_errors(&diagnostics) { return Err(BUILTIN_SITE); }
     let [start, token, remainder @ ..] = tokens.as_slice() else { return Err(BUILTIN_SITE); };
@@ -87,8 +87,8 @@ pub(super) fn plan_builtin_alias_mode(project:&Path,file:&str,old:&str,
     // Both import spellings must grant the same unchanged package capability.
     if base.loaded.manifest.dependencies.contains_key(&decl.declared)
         || base.loaded.manifest.dependencies.contains_key(package.name)
-        || !base.loaded.manifest.modules.is_allowed(&decl.declared, None)
-        || !base.loaded.manifest.modules.is_allowed(package.name, None)
+        || !base.loaded.manifest.modules.is_allowed_migration(&decl.declared,None)
+        || !base.loaded.manifest.modules.is_allowed_migration(package.name,None)
         || loader::check_canonical_import_alias(package.name,replacement).is_err() {
         return Err(BUILTIN_SITE);
     }
@@ -242,6 +242,28 @@ fn main(){
         let (_,out)=plan_file("Main.wang",text,p.file.edits).unwrap();
         assert!(out.contains("AssertEq(Reflect.TypeOf(local),\"byte[]\");"));
         assert_eq!(fs::read_to_string(f.0.join("Main.wang")).unwrap(),text);
+    }
+    #[test]
+    fn retired_builtin_ordinary_diagnostic_and_explicit_migration_keeps_deny() {
+        let code="import baseenc; fn main() { const codec=baseenc.base64(true); }";
+        let f=Fixture::new(code,"");
+        let project=Project::discover(&f.0).unwrap();
+        let errors=crate::driver::build_project(&project,None).err().expect("ordinary rejects retired module");
+        assert!(errors.iter().any(|e|e.code.as_deref()==Some("E_LEGACY_MODULE_NAME")));
+        let plan=plan_builtin_alias(&f.0,"Main.wang","baseenc","BaseEnc",None).unwrap();
+        let (_,actual)=plan_file("Main.wang",code,plan.file.edits).unwrap();
+        fs::write(f.0.join("Main.wang"),actual).unwrap();
+        assert!(crate::driver::build_project(&project,None).is_ok());
+        let f=Fixture::new(code,"[modules]\nallow=[\"package:BaseEnc\"]\ndeny=[\"baseenc\"]\n");
+        let error=Project::discover(&f.0).err().expect("retired deny refuses before admission");
+        assert!(error.contains("E_MODULE_POLICY_NAME"));
+        assert!(plan_builtin_alias(&f.0,"Main.wang","baseenc","BaseEnc",None).is_err());
+        let f=Fixture::new(code,"[modules]\nallow=[\"package:BaseEnc\"]\ndeny=[\"package:BaseEnc\"]\n");
+        assert!(plan_builtin_alias(&f.0,"Main.wang","baseenc","BaseEnc",None).is_err());
+        let linked=[("Main.wang".into(),code.into())];
+        assert!(crate::driver::build_sources("Main.wang",&linked).err().unwrap().iter().any(|e|e.code.as_deref()==Some("E_LEGACY_MODULE_NAME")));
+        let valid=[("Main.wang".into(),"import BaseEnc; fn main() { const codec=BaseEnc.base64(true); }".into())];
+        assert!(crate::driver::build_sources("Main.wang",&valid).is_ok());
     }
     #[test]
     fn external_policy_collision_wrong_case_and_native_namespace_refuse() {

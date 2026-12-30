@@ -76,12 +76,12 @@ fn host_vfs_bridge_intercepts_fs_operations_without_touching_native_disk() {
         &[(
             "main.wang".into(),
             r#"
-import fs;
+import FileSystem;
 
 fn main() {
-    fs.write_text("engine:/save.json", "hp=42");
-    Io.Println(fs.exists("engine:/save.json"));
-    Io.Println(fs.read_text("engine:/save.json"));
+    FileSystem.write_text("engine:/save.json", "hp=42");
+    Io.Println(FileSystem.exists("engine:/save.json"));
+    Io.Println(FileSystem.read_text("engine:/save.json"));
 }
 "#
             .into(),

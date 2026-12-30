@@ -5,19 +5,19 @@ use wang_core::{BufferHost, CheckedProject, Vm};
 
 fn project(reverse: bool) -> Arc<CheckedProject> {
     let imports = if reverse {
-        r#"import "other.wang" as b; import "cells.wang" as a;"#
+        r#"import "other.wang" as B; import "cells.wang" as A;"#
     } else {
-        r#"import "cells.wang" as a; import "other.wang" as b;"#
+        r#"import "cells.wang" as A; import "other.wang" as B;"#
     };
     let entry = format!(
         r#"{imports}
-        fn read_global() -> int {{ return a.Total; }}
-        fn read_instance() -> int {{ return a.Current().score; }}
+        fn read_global() -> int {{ return A.Total; }}
+        fn read_instance() -> int {{ return A.Current().score; }}
         fn main() {{
             Io.Println(read_global());
             Io.Println(read_instance());
-            Io.Println(a.Tag.Ready);
-            Io.Println(b.Total);
+            Io.Println(A.Tag.Ready);
+            Io.Println(B.Total);
         }}"#
     );
     let cells = if reverse {

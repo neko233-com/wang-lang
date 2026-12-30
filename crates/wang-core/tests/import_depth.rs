@@ -52,9 +52,9 @@ fn chain(count: usize, cycle: bool) -> Vec<(String, String)> {
         .map(|id| {
             let name = format!("m{id}.wang");
             let import = if id + 1 < count {
-                format!("import \"m{}.wang\" as next;", id + 1)
+                format!("import \"m{}.wang\" as Next;", id + 1)
             } else if cycle {
-                "import \"m0.wang\" as start;".into()
+                "import \"m0.wang\" as Start;".into()
             } else {
                 String::new()
             };
@@ -104,7 +104,7 @@ fn width_and_already_seen_cycles_do_not_consume_the_active_depth_budget() {
     let mut sources = Vec::new();
     let mut entry = String::new();
     for id in 1..=70 {
-        entry.push_str(&format!("import \"m{id}.wang\" as w{id};\n"));
+        entry.push_str(&format!("import \"m{id}.wang\" as W{id};\n"));
         sources.push((format!("m{id}.wang"), String::new()));
     }
     entry.push_str("fn main() {}");

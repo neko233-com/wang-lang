@@ -179,7 +179,7 @@ impl Vm<StdHost> {
             // Other stock source-only shapes cannot gain authority by reopen.
             if requires_stock_terminal && terminal.is_none() { return Err(denied()); }
             let mut vm = Vm::new(StdHost::with_args(args));
-            vm.set_allowed_modules(allowed.as_ref());
+            vm.set_allowed_modules(allowed.as_ref()).map_err(|message|FreshCliFailure::Load(vec![crate::Diagnostic::error_code(None,crate::Span::default(),"E_MODULE_POLICY_NAME",message)]))?;
             vm.typed_task = Some(grant);
             vm.load(project.clone(), false).map_err(FreshCliFailure::Load)?;
             let root = (FreshCli { vm, project: &project }).arm().map_err(|_| denied())?;
@@ -301,7 +301,7 @@ fn load_fresh(
     args: Vec<String>,
 ) -> Result<Vm<StdHost>, FreshCliFailure> {
     let mut vm = Vm::new(StdHost::with_args(args));
-    vm.set_allowed_modules(allowed_modules);
+    vm.set_allowed_modules(allowed_modules).map_err(|message|FreshCliFailure::Load(vec![crate::Diagnostic::error_code(None,crate::Span::default(),"E_MODULE_POLICY_NAME",message)]))?;
     // Do not substitute the owned archive host policy or rerun a loader on
     // fallback. Its first diagnostic and all original load effects win.
     vm.load(project.clone(), false).map_err(FreshCliFailure::Load)?;
@@ -605,7 +605,7 @@ pub(super) mod checked_deadline {
             project: Arc<CheckedProject>, allowed: Option<BTreeSet<String>>, grant: Grant, host: StdHost,
         ) -> Result<DeadlineRun, FreshCliFailure> {
             let mut vm = Vm::new(host);
-            vm.set_allowed_modules(allowed.as_ref());
+            vm.set_allowed_modules(allowed.as_ref()).map_err(|message|FreshCliFailure::Load(vec![crate::Diagnostic::error_code(None,crate::Span::default(),"E_MODULE_POLICY_NAME",message)]))?;
             vm.typed_task = Some(grant);
             vm.load(project.clone(), false).map_err(FreshCliFailure::Load)?;
             let root = (FreshCli { vm, project: &project }).arm().map_err(|_| denied())?;

@@ -52,11 +52,11 @@ mod tests {
 
     #[test]
     fn result_is_declared_before_widening_and_arguments_stay_in_source_order() {
-        let main = r#"import "worker.wang" as remote;
+        let main = r#"import "worker.wang" as Remote;
             fn score(x:int32, y:int32) -> int32 { return x - y; }
             async fn unit() {}
             fn main() {
-                const task = remote.score(9, 4);
+                const task = Remote.score(9, 4);
                 unit();
                 score(7, 1);
             }"#;

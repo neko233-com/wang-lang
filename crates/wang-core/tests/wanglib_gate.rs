@@ -64,7 +64,7 @@ fn main() { Io.Println(Math(42)); }"#;
         let build = policy_build(source, profile).unwrap();
         assert_eq!(build.program.imported_packages().count(), 0);
         let mut vm = Vm::new(BufferHost::new());
-        vm.set_allowed_modules(build.allowed_modules.as_ref());
+        vm.set_allowed_modules(build.allowed_modules.as_ref()).unwrap();
         vm.load(build.program, false).unwrap();
         assert_eq!(vm.run().unwrap(), 0);
         assert_eq!(vm.host().take_out(), expected);
@@ -83,7 +83,7 @@ fn policy_admission_requires_actual_names_even_with_no_package_imports() {
         ..ModulePolicy::default()
     };
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(Some(&deny.effective_allow(None)));
+    vm.set_allowed_modules(Some(&deny.effective_allow(None))).unwrap();
     let errors = vm.load(build.program.clone(), false).unwrap_err();
     assert!(
         errors.iter().any(|d| d.message.contains("ToString")),
@@ -99,7 +99,7 @@ fn policy_admission_requires_actual_names_even_with_no_package_imports() {
         },
     );
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(Some(&host.effective_allow(Some("headless"))));
+    vm.set_allowed_modules(Some(&host.effective_allow(Some("headless")))).unwrap();
     let errors = vm.load(build.program.clone(), false).unwrap_err();
     assert!(
         errors.iter().any(|d| d.message.contains("Io")),

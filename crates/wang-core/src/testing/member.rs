@@ -26,7 +26,7 @@ struct CheckedFile {
 pub struct PreparedMemberTests(Vec<CheckedFile>);
 
 pub fn prepare_member_tests(
-    root: &Path, member: &str, profile: Option<&str>, group: Option<&str>, filter: Option<&str>,
+    root: &Path, member: &str, profile: Option<&str>, group: Option<&str>, filter: Option<&str>, exact: bool,
 ) -> Result<PreparedMemberTests, String> {
     // A VM test can temporarily change the process CWD. Hold the same
     // read fence as legacy test loading, including relative root admission.
@@ -49,7 +49,7 @@ pub fn prepare_member_tests(
             return Err(STALE.into());
         }
         let mut excluded = Vec::new();
-        let mut cases = discover_cases_in(program, filter, Some(program.entry), |name, module, reason| {
+        let mut cases = discover_cases_in(program, filter, exact, Some(program.entry), |name, module, reason| {
             excluded.push(ExcludedMemberCase { name: name.to_owned(), module, reason });
         }).map_err(|error| format!("{}: {error}", file.file))?;
         count += cases.len() + excluded.len();
@@ -78,8 +78,16 @@ impl PreparedMemberTests {
         if options.strict && !self.0.iter().any(|file| file.cases.iter().any(|case| case.skip_reason.is_none())) {
             return Err("no runnable tests selected".into());
         }
-        for CheckedFile { file, build, cases, .. } in self.0 {
+        let mut invalid_files = 0;
+        for CheckedFile { file, build, cases, excluded } in self.0 {
             if !options.quiet { println!("== {} ==", file.file); }
+            if options.strict && !excluded.is_empty() {
+                invalid_files += 1;
+                for item in excluded {
+                    eprintln!("{}: invalid selected @Test signature: {} (module {}): {}", file.file, item.name, item.module, item.reason);
+                }
+                continue;
+            }
             let (stats, report) = run_checked_file(&file.path, build.program, cases, 1, verbose,
                 Some(&file.file), options, build.allowed_modules.as_ref())?;
             print!("{report}");
@@ -89,6 +97,7 @@ impl PreparedMemberTests {
             total.total += stats.total;
         }
         print_summary(total);
+        if invalid_files != 0 { return Err(format!("{invalid_files} selected test file(s) had invalid signatures")); }
         if total.failed != 0 { return Err(format!("{} test(s) failed", total.failed)); }
         Ok(())
     }

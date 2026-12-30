@@ -694,7 +694,7 @@ fn source_watch_reuses_a_checked_candidate_only_when_the_active_inputs_match() {
         "[wang] source-watch semantic phase=initial hits=0 checks=1 checked=true");
     wait_for(&watcher.stderr, "[wang] watching");
 
-    replace_input(&manifest, &policy("baseenc", dev));
+    replace_input(&manifest, &policy("package:BaseEnc", dev));
     assert_eq!(wait_for(&watcher.stderr, "semantic phase=reload"),
         "[wang] source-watch semantic phase=reload hits=1 checks=0 checked=true");
     assert_eq!(wait_for(&watcher.stdout, "visits=2"), "value=11 visits=2");
@@ -704,7 +704,7 @@ fn source_watch_reuses_a_checked_candidate_only_when_the_active_inputs_match() {
         "[wang] source-watch semantic phase=reload hits=0 checks=1 checked=true");
     assert_eq!(wait_for(&watcher.stdout, "visits=3"), "value=11 visits=3");
 
-    replace_input(&manifest, &policy("baseenc", "['Io']"));
+    replace_input(&manifest, &policy("package:BaseEnc", "['Io']"));
     wait_for(&watcher.stderr, "E_MODULE_DENIED");
     assert_eq!(wait_for(&watcher.stderr, "semantic phase=reload"),
         "[wang] source-watch semantic phase=reload hits=0 checks=1 checked=false");
@@ -726,10 +726,10 @@ fn watch_installs_tightened_policy_and_never_regrants_a_capability_in_process() 
     let main = fixture.0.join("main.wang");
     let policy = |deny: &str| format!(
         "[package]\nname = \"watch-policy\"\nentry = \"main.wang\"\n[modules]\n\
-         allow = [\"Io\", \"Time\", \"Bytes\", \"Panic\", \"baseenc\"]\ndeny = [{deny}]\n"
+         allow = [\"Io\", \"Time\", \"Bytes\", \"Panic\", \"package:BaseEnc\"]\ndeny = [{deny}]\n"
     );
     let open = policy("");
-    let tight = policy("\"baseenc\"");
+    let tight = policy("\"package:BaseEnc\"");
     let program = r#"
 hot var visits: int = 0;
 fn main() {
@@ -758,16 +758,16 @@ fn main() {
 
     replace_input(&manifest, &open);
     let denied = wait_for(&watcher.stderr, "E_HOT_RELOAD_POLICY_WIDEN");
-    assert!(denied.contains("additional module(s): baseenc") && denied.contains("restart"),
+    assert!(denied.contains("additional module(s): package:BaseEnc") && denied.contains("restart"),
         "{denied:?}");
 
     // This is valid as a cold build under the changed manifest, but cannot
     // regain baseenc in an already tightened watch process.
     let wants_grant = program.replace(
         "fn main() {",
-        r#"import baseenc;
+        r#"import BaseEnc;
 fn main() {
-    const result = baseenc.base64url(false).decode_limited("-_8", 2);
+    const result = BaseEnc.base64url(false).decode_limited("-_8", 2);
     Io.Println("regranted bytes={result.data.Len()}");"#,
     );
     replace_input(&main, &wants_grant);
@@ -783,15 +783,15 @@ fn main() {
 }
 
 const IMPORTS_OPTIONAL_PACKAGE: &str = r#"
-import baseenc;
+import BaseEnc;
 fn main() {
-    const result = baseenc.base64url(false).decode_limited("-_8", 2);
+    const result = BaseEnc.base64url(false).decode_limited("-_8", 2);
     Io.Println("decoded={result.data.Len()}");
 }
 "#;
 
 fn package_manifest(grant_baseenc: bool) -> String {
-    let grant = if grant_baseenc { ", \"baseenc\"" } else { "" };
+    let grant = if grant_baseenc { ", \"package:BaseEnc\"" } else { "" };
     format!(
         "[package]\nname = \"manifest-probe\"\nentry = \"main.wang\"\n[modules]\n\
          allow = [\"Io\", \"Time\", \"Bytes\", \"Panic\"{grant}]\n"

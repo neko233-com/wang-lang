@@ -14,11 +14,11 @@ pub class Choice {
 #[test]
 fn checked_ordinary_method_instances_bind_owner_and_declared_tuple_order() {
     let main = r#"
-import "left.wang" as left;
-import "right.wang" as right;
+import "left.wang" as Left;
+import "right.wang" as Right;
 fn main() {
-    const a = new left.Choice { preferred: true };
-    const b = new right.Choice { preferred: false };
+    const a = new Left.Choice { preferred: true };
+    const b = new Right.Choice { preferred: false };
     const first: int32 = a.Pick("a", 7);
     const repeated: int32 = a.Pick("different", 9);
     const reversed: string = a.Pick(7, "b");

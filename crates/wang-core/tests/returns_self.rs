@@ -114,7 +114,7 @@ fn receiver_moves_after_arguments_even_under_casts() {
 fn qualified_methods_have_the_same_origin_rules() {
     let project = build_sources("main.wang", &[
         ("cell.wang".into(),CELL.replace("class Cell","pub class Cell")),
-        ("main.wang".into(),"import \"cell.wang\" as other; fn leak(c: other.Cell) -> other.Cell { return c.bump(); }".into()),
+        ("main.wang".into(),"import \"cell.wang\" as Other; fn leak(c: Other.Cell) -> Other.Cell { return c.bump(); }".into()),
     ]).unwrap();
     let d = ownership::check(&project);
     assert_eq!(d.len(), 1, "{d:?}");

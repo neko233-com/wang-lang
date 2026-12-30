@@ -1,5 +1,5 @@
-import "West.wang" as west;
-import "East.wang" as east;
+import "West.wang" as West;
+import "East.wang" as East;
 
 fn trace_coordinate(label: int32, coordinate: int8) -> int8 {
     Io.Println(label);
@@ -17,8 +17,8 @@ fn main() {
     const west_other: int8 = -9;
     const east_current: int8 = 42;
 
-    const inferred = new west.Cell { coordinate: west_initial, occupied: false };
-    const explicit = new west.Cell<int8,bool> {
+    const inferred = new West.Cell { coordinate: west_initial, occupied: false };
+    const explicit = new West.Cell<int8,bool> {
         coordinate: trace_coordinate(11, west_selected),
         occupied: trace_signal(22, true),
     };
@@ -27,8 +27,8 @@ fn main() {
     Io.Println(current.Coordinate());
     Io.Println(current.Occupied());
 
-    const reversed = new west.Cell<bool,int8> { occupied: west_other, coordinate: false };
-    const east_cell = new east.Cell<int8,bool> { coordinate: east_current, occupied: true };
+    const reversed = new West.Cell<bool,int8> { occupied: west_other, coordinate: false };
+    const east_cell = new East.Cell<int8,bool> { coordinate: east_current, occupied: true };
     Io.Println(reversed.Coordinate());
     Io.Println(reversed.Occupied());
     Io.Println(east_cell.Coordinate());

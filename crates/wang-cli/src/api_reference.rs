@@ -350,7 +350,7 @@ mod tests {
     #[test]
     fn checksum_inventory_is_deterministic_and_source_backed() {
         let first = inventory(Some("Checksum")).unwrap();
-        assert_eq!(first, inventory(Some("checksum")).unwrap());
+        assert!(inventory(Some("checksum")).is_err());
         assert!(inventory(Some("CHECKSUM")).is_err());
         assert_eq!(first["packages"], json!(["Checksum"]));
         assert_eq!(first["coverage"], "stdlib");
@@ -371,7 +371,7 @@ mod tests {
         assert!(entries
             .iter()
             .all(|x| x["id"] != "Checksum::nibble_table()"));
-        let source = builtin_packages::lookup("checksum").unwrap().source;
+        let source = builtin_packages::lookup("Checksum").unwrap().source;
         let start = public["span"]["start"].as_u64().unwrap() as usize;
         let end = public["span"]["end"].as_u64().unwrap() as usize;
         assert!(source[start..end].contains("fn crc32("));

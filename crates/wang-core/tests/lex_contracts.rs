@@ -276,9 +276,9 @@ fn on_disk_recovered_imports_do_not_open_file_or_path_package() {
     use std::{fs, path::PathBuf, time::{SystemTime, UNIX_EPOCH}};
     use wang_core::{driver::build_project, loader, manifest::Project};
 
-    const ENTRY: &str = "import \"leaf.wang\" as local;\n\
-        import sentinel_dep as pkg;\n\
-        fn main() -> int32 { return local.value() + pkg.value(); }\n";
+    const ENTRY: &str = "import \"leaf.wang\" as Local;\n\
+        import SentinelDep as Pkg;\n\
+        fn main() -> int32 { return Local.value() + Pkg.value(); }\n";
 
     struct OwnedFixture(PathBuf);
     impl Drop for OwnedFixture {
@@ -299,7 +299,7 @@ fn on_disk_recovered_imports_do_not_open_file_or_path_package() {
     let entry = root.join("main.wang");
     fs::create_dir(root.join("dep")).unwrap();
     fs::write(root.join("wang.toml"), "[package]\nname = 'lex-import'\nentry = 'main.wang'\n\
-        [dependencies]\nsentinel_dep = { path = './dep' }\n").unwrap();
+        [dependencies]\nSentinelDep = { path = './dep' }\n").unwrap();
     fs::write(root.join("dep/wang.toml"), "[package]\nname = 'sentinel_dep'\nentry = 'value.wang'\n").unwrap();
     fs::write(root.join("leaf.wang"), "☃").unwrap();
     fs::write(root.join("dep/value.wang"), "⚑").unwrap();

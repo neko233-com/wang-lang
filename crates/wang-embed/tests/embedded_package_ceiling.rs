@@ -5,15 +5,15 @@ use std::{ptr, slice};
 use wang_embed::*;
 
 const ALLOWED: &str = r#"
-import minstd as dice;
+import MinStd as Dice;
 extern fn echo_count(value: int64) -> int64;
 hot var saved: int64 = 11;
-fn main() -> int64 { return echo_count(dice.step(1)); }
+fn main() -> int64 { return echo_count(Dice.step(1)); }
 fn inspect() -> int64 { return saved; }
 fn bump() -> int64 { saved += 1; return saved; }
 "#;
 const DENIED: &str = r#"
-import flags as command_flags;
+import Flags as CommandFlags;
 extern fn echo_count(value: int64) -> int64;
 const not_started: int64 = echo_count(5);
 fn main() -> int64 { return not_started; }
@@ -73,7 +73,7 @@ impl Engine {
     fn registered() -> Self {
         let state = Box::<Observation>::default();
         let user = ptr::from_ref(&*state).cast_mut().cast();
-        let packages = [b"minstd\0".as_ptr().cast()];
+        let packages = [b"MinStd\0".as_ptr().cast()];
         let config = WangConfig {
             allowed_modules: packages.as_ptr(),
             allowed_count: packages.len(),
@@ -111,7 +111,7 @@ impl Engine {
         let diagnostics = self.1.diagnostics.borrow();
         assert_eq!(diagnostics.len(), before + 1);
         assert_eq!(diagnostics[before].0, status);
-        assert!(diagnostics[before].1.contains("checked host package ceiling does not authorize `flags`"), "{diagnostics:?}");
+        assert!(diagnostics[before].1.contains("checked host package ceiling does not authorize `Flags`"), "{diagnostics:?}");
     }
 }
 
@@ -178,14 +178,14 @@ fn checked_config_rejects_unknown_ceiling_package_without_touching_engine() {
 fn checked_package_proof_rejects_an_ungranted_transitive_edge_without_execution() {
     use wang_core::driver::{build_embed_source, build_sources, EmbedPackageCeiling};
 
-    const ENTRY: &str = "import uri as address;\nfn main() -> int64 { return 17; }\n";
+    const ENTRY: &str = "import Uri as Address;\nfn main() -> int64 { return 17; }\n";
     let ceiling = |names: &[&str]| {
         EmbedPackageCeiling::embedded_only(names.iter().map(|name| (*name).to_owned()).collect()).unwrap()
     };
-    let only_uri = ceiling(&["uri"]);
+    let only_uri = ceiling(&["Uri"]);
     let compile_denied = build_embed_source(ENTRY, &only_uri).err().expect("missing transitive grant");
     let found = compile_denied.iter().find(|diag| diag.code.as_deref() == Some("E_MODULE_DENIED")).unwrap();
-    assert!(found.message.contains("utf8"));
+    assert!(found.message.contains("Utf8"));
     assert!(found.file.is_some() && found.span.is_some());
 
     // The same legitimate graph was checked without the host ceiling. The
@@ -193,8 +193,8 @@ fn checked_package_proof_rejects_an_ungranted_transitive_edge_without_execution(
     let graph = build_sources("main.wang", &[("main.wang".into(), ENTRY.into())]).unwrap();
     let denied = only_uri.check(&graph).err().expect("checked edge lacks host authority");
     assert_eq!(denied[0].code.as_deref(), Some("E_MODULE_DENIED"));
-    assert!(denied[0].message.contains("utf8"));
-    let both = ceiling(&["uri", "utf8"]);
+    assert!(denied[0].message.contains("Utf8"));
+    let both = ceiling(&["Uri", "Utf8"]);
     let allowed = build_embed_source(ENTRY, &both).unwrap();
     both.check(&allowed).unwrap();
 }

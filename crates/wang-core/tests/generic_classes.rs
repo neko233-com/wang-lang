@@ -58,9 +58,9 @@ fn inferred_classes_use_concrete_constructor_fields_and_getters_once_per_key() {
 #[test]
 fn same_short_class_name_in_different_modules_has_distinct_owner_identity() {
     let modules = [
-        ("main.wang".into(), r#"import "a.wang" as a; import "b.wang" as b;
+        ("main.wang".into(), r#"import "a.wang" as A; import "b.wang" as B;
             fn main() {
-                const left = new a.Cell { value:7 }; const right = new b.Cell { value:9 };
+                const left = new A.Cell { value:7 }; const right = new B.Cell { value:9 };
                 Io.Println(left.Get()); Io.Println(right.Get());
             }"#.into()),
         ("a.wang".into(), "pub class Cell<T> { readonly value:T; pub fn Get()->T { return self.value; } }".into()),

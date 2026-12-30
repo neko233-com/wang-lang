@@ -1,13 +1,13 @@
-import "Left.wang" as left;
-import "Right.wang" as right;
+import "Left.wang" as Left;
+import "Right.wang" as Right;
 
 class Summary {
     count: int32;
 }
 
 fn main() {
-    const first = new left.Cell { a: 17 };
-    const second = new right.Cell { b: 25 };
+    const first = new Left.Cell { a: 17 };
+    const second = new Right.Cell { b: 25 };
     const summary = Reflect.New("Summary") as Summary;
     Io.Println(first.a);
     Io.Println(second.b);

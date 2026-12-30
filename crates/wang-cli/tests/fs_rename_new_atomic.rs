@@ -21,10 +21,10 @@ fn held_rename_unsupported_lanes_do_not_touch_paths() {
         let out=invoke(wang,root,&["run","Probe.wang","--","source",target,"grant"]);
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(),"Unsupported");
     }
-    fs::write(root.join("Refusal.test.wang"),r#"import fs; @Test fn HeldRenameRefused() {
-        fs.grant("delete");
-        const a=fs.rename_new_atomic_result("source","absent");
-        const b=fs.rename_new_atomic_result("source","occupied");
+    fs::write(root.join("Refusal.test.wang"),r#"import FileSystem; @Test fn HeldRenameRefused() {
+        FileSystem.grant("delete");
+        const a=FileSystem.rename_new_atomic_result("source","absent");
+        const b=FileSystem.rename_new_atomic_result("source","occupied");
         Assert(!Json.AsBool(Json.Get(a,"ok"))); AssertEq(Json.AsString(Json.Get(a,"kind")),"Unsupported");
         Assert(!Json.AsBool(Json.Get(b,"ok"))); AssertEq(Json.AsString(Json.Get(b,"kind")),"Unsupported");
     }"#).unwrap();

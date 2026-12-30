@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use wang_core::{driver::build_sources, BufferHost, CheckedProject, Vm};
 
-const ZA: &str = r#"import "z.wang" as z; import "a.wang" as a;"#;
-const AZ: &str = r#"import "a.wang" as a; import "z.wang" as z;"#;
+const ZA: &str = r#"import "z.wang" as Z; import "a.wang" as A;"#;
+const AZ: &str = r#"import "a.wang" as A; import "z.wang" as Z;"#;
 const CODE: &str = "E_HOT_SCHEMA_INCOMPATIBLE";
 
 fn program(main: String, a: String, z: String) -> Arc<CheckedProject> {
@@ -24,7 +24,7 @@ fn serving(replacement: bool) -> Arc<CheckedProject> {
     program(
         format!(r#"{imports}
 hot var visits: int = 7;
-fn next() -> int {{ visits += {step}; return z.Read() * 100 + a.Read() * 10 + visits; }}
+fn next() -> int {{ visits += {step}; return Z.Read() * 100 + A.Read() * 10 + visits; }}
 fn main() {{ Io.Println(next()); }}"#),
         dependency(a),
         dependency(z),

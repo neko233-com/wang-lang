@@ -25,12 +25,12 @@ const MARKS: [&str; 5] = [
     "w63-night-file-82",
     "w63-shared-library-73",
 ];
-const IMPORTS: &str = r#"import Tone as light;
-import tone as dark;
-import mirror as second;
-import minstd;
+const IMPORTS: &str = r#"import Tone as Light;
+import TONE as Dark;
+import Mirror as Second;
+import MinStd;
 "#;
-const MAIN: &str = "fn main() { Io.Println(minstd.step(1)); }";
+const MAIN: &str = "fn main() { Io.Println(MinStd.step(1)); }";
 
 struct Scratch(PathBuf);
 impl Drop for Scratch {
@@ -89,12 +89,12 @@ name = "scene"
 entry = "main.wang"
 [dependencies]
 Tone = { path = "../day" }
-tone = { path = "../night" }
-mirror = { path = "../day" }
+TONE = { path = "../night" }
+Mirror = { path = "../day" }
 [modules]
-allow = ["Io", "minstd", "Tone", "tone", "mirror", "Accent"]
+allow = ["Io", "package:MinStd", "Tone", "TONE", "Mirror", "Accent"]
 [modules.profiles.blocked]
-allow = ["Io", "minstd", "Tone", "tone", "mirror", "Accent"]
+allow = ["Io", "package:MinStd", "Tone", "TONE", "Mirror", "Accent"]
 deny = ["Accent"]
 "#);
     put("app/main.wang", &format!("{IMPORTS}{MAIN}"));
@@ -114,11 +114,11 @@ entry = "src/lib.wang"
 {shared} = {{ path = "../common" }}
 "#));
         put(&format!("{dir}/src/lib.wang"), &format!(r#"
-import "part.wang" as helper;
-import {shared} as base;
-import minstd;
+import "part.wang" as Helper;
+import {shared} as Base;
+import MinStd;
 const loaded: int = init_palette();
-fn init_palette() -> int {{ Io.Println("{}"); return helper.read() + base.bias; }}
+fn init_palette() -> int {{ Io.Println("{}"); return Helper.read() + Base.bias; }}
 pub fn observe() -> int {{ return loaded; }}
 "#, MARKS[offset]));
         put(&format!("{dir}/src/part.wang"), &format!(
@@ -146,7 +146,7 @@ fn product(dir: &Path, dest: &str, request: Option<&str>, vm: &str) {
     let expected = match request {
         None => [true; 5],
         Some("pkg:Tone") => [false, false, true, true, true],
-        Some("pkg:tone") => [true, true, false, false, true],
+        Some("pkg:TONE") => [true, true, false, false, true],
         Some("LiB") => [false; 5],
         _ => unreachable!(),
     };
@@ -156,11 +156,11 @@ fn product(dir: &Path, dest: &str, request: Option<&str>, vm: &str) {
     assert_eq!(rows.len(), 7);
     let root = &rows[doc["entry_module"].as_u64().unwrap() as usize];
     let day = package(root, "Tone");
-    let night = package(root, "tone");
+    let night = package(root, "TONE");
     assert_ne!(day, night);
-    assert_eq!(day, package(root, "mirror"));
+    assert_eq!(day, package(root, "Mirror"));
     let common = package(&rows[day], "Tone");
-    let rng = package(root, "minstd");
+    let rng = package(root, "MinStd");
     assert_eq!(common, package(&rows[night], "Accent"));
     assert_ne!(common, day);
     assert_ne!(common, night);
@@ -169,7 +169,7 @@ fn product(dir: &Path, dest: &str, request: Option<&str>, vm: &str) {
     for (id, position) in [(day, 0), (night, 2)] {
         let member = &rows[id];
         assert_eq!(member["file"], "lib.wang");
-        assert_eq!(package(member, "minstd"), rng);
+        assert_eq!(package(member, "MinStd"), rng);
         let parts: Vec<_> = member["imports"].as_array().unwrap().iter()
             .map(|id| &rows[id.as_u64().unwrap() as usize])
             .filter(|row| row["file"] == "part.wang")
@@ -225,7 +225,7 @@ fn exact_owners_keep_distinct_data_initialization_and_checked_transitive_imports
     assert_eq!(lines, expected);
     assert!(vm.starts_with("w63-shared-library-73\n") && vm.ends_with("48271\n"));
     for (dest, request) in [("plain", None), ("day", Some("pkg:Tone")),
-        ("night", Some("pkg:tone")), ("legacy", Some("LiB"))] {
+        ("night", Some("pkg:TONE")), ("legacy", Some("LiB"))] {
         product(&dir, dest, request, vm);
     }
 
@@ -255,14 +255,14 @@ fn rejected_bindings_and_policy_never_publish_a_native_product() {
         let target = dir.join(dest);
         assert!(!target.exists() || fs::read_dir(&target).unwrap().next().is_none());
     };
-    refuse("alias", "--prune=pkg:light", "directly imported external source package");
+    refuse("alias", "--prune=pkg:Light", "directly imported external source package");
     refuse("nested", "--prune=pkg:Accent", "directly imported external source package");
-    refuse("virtual", "--prune=pkg:minstd", "directly imported external source package");
-    refuse("blocked", "--prune=pkg:tone --profile blocked", "E_MODULE_DENIED");
+    refuse("virtual", "--prune=pkg:MinStd", "directly imported external source package");
+    refuse("blocked", "--prune=pkg:TONE --profile blocked", "E_MODULE_DENIED");
     fs::write(dir.join("main.wang"),
-        format!("{IMPORTS}fn main() {{ Io.Println(second.observe()); }}")).unwrap();
+        format!("{IMPORTS}fn main() {{ Io.Println(Second.observe()); }}")).unwrap();
     refuse("reachable", "--prune=pkg:Tone", "`pkg:Tone` is pruned");
     fs::write(dir.join("main.wang"),
-        format!("{IMPORTS}import \"../day/src/part.wang\" as stray;\n{MAIN}")).unwrap();
+        format!("{IMPORTS}import \"../day/src/part.wang\" as Stray;\n{MAIN}")).unwrap();
     refuse("mixed", "--prune=pkg:Tone", "ambiguous package ownership");
 }

@@ -81,11 +81,11 @@ fn same_short_name_in_a_different_module_does_not_supply_the_field_rule() {
             (
                 "main.wang".into(),
                 r#"
-                import "other.wang" as foreign;
+                import "other.wang" as Foreign;
                 class Same { readonly score: bool; }
                 fn main() {
                     const local = new Same { score: true };
-                    const other = new foreign.Same { score: 0 };
+                    const other = new Foreign.Same { score: 0 };
                     Assert(Reflect.FieldSet(other, "score", 42));
                     AssertEq(other.score, 42);
                     Assert(local.score);

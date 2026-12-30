@@ -51,11 +51,11 @@ fn probe() -> int { return counter; }
             (
                 "main.wang".into(),
                 r#"
-import "prepare.wang" as candidate;
+import "prepare.wang" as Candidate;
 hot var counter: int = 999;
 fn stage() -> int {
     counter += 100;
-    return candidate.prepare(counter);
+    return Candidate.prepare(counter);
 }
 const startup = stage();
 fn probe() -> int { return -1; }
@@ -216,7 +216,7 @@ fn main() {}
         );
         let broad = ["Fs".to_string(), "Io".to_string()].into();
         let mut vm = Vm::new(BufferHost::new());
-        vm.set_allowed_modules(Some(&broad));
+        vm.set_allowed_modules(Some(&broad)).unwrap();
         vm.load(old.clone(), false).unwrap();
         let slot = vm.reload_slot();
         Vm::<BufferHost>::publish_source_reload(&slot, bad, Some(["Fs".to_string()].into()));
@@ -264,9 +264,9 @@ fn main() {
         vm.load(old.clone(), false).unwrap();
         let alias = file.source(
             r#"
-import fs as storage;
+import FileSystem as Storage;
 fn prepare() -> int {
-    storage.write_text(FILE_PATH, "staged");
+    Storage.write_text(FILE_PATH, "staged");
     return 3;
 }
 const startup = prepare();
@@ -277,7 +277,7 @@ const startup = prepare();
         assert_eq!(diag.code.as_deref(), Some("E_HOT_RELOAD_UNCOMMITTED_IO"));
         assert!(diag.message.contains("Sys.FsWriteText") && diag.message.contains("startup"));
         let source = diag.file.as_ref().unwrap();
-        assert!(source.path.ends_with("fs"), "{diag:?}");
+        assert!(source.path.ends_with("Fs.wang"), "{diag:?}");
         let line = source.line_col(diag.span.unwrap().start).0;
         assert!(source.line_text(line).contains("Sys.FsWriteText("));
 
@@ -297,13 +297,13 @@ const startup = prepare();
         assert_eq!(vm.reload_count, 0);
         assert_eq!(call(&mut vm, "probe"), 11);
 
-        // A normal module with the same spelling is not a builtin.
+        // A normal module with a similar function name and distinct alias is not a builtin.
         let library = build_sources(
             "main.wang",
             &[
                 ("main.wang".into(), r#"
-import "local.wang" as Fs;
-const value = Fs.WriteString("a", "b");
+import "local.wang" as LocalFs;
+const value = LocalFs.WriteString("a", "b");
 fn probe() -> int { return value; }
 "#.into()),
                 ("local.wang".into(), "pub fn WriteString(a: string, b: string) -> int { return 42; }".into()),

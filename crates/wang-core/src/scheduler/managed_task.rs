@@ -70,7 +70,7 @@ impl Job {
             // channel delivery. No managed Task lookup uses this key.
             vm.enter_task(Some(producer.trace), producer.cancel.clone());
             vm.enter_ordinary_worker(owner);
-            vm.set_allowed_modules(scope.allowed_modules());
+            if vm.set_allowed_modules(scope.allowed_modules()).is_err(){return true;}
             vm.enter_managed_task_worker(scope);
             if vm.load(project, false).is_err() {
                 return true;

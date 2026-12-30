@@ -120,7 +120,7 @@ fn run_wbc_archive(
         None => allowed_modules.cloned(),
     };
     let mut vm = Vm::new(StdHost::with_args(Vec::new()));
-    vm.set_allowed_modules(effective_modules.as_ref());
+    if let Err(message)=vm.set_allowed_modules(effective_modules.as_ref()){report(message);return 1;}
     vm.set_host_profile(host_policy.and_then(|policy| policy.profile.as_deref()));
     let summary = match vm.load_hybrid_module(bytes) {
         Ok(summary) => summary,

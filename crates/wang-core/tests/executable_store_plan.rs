@@ -10,7 +10,7 @@ fn import_qualifier_is_a_static_store_destination() {
         &[
             (
                 "main.wang".into(),
-                "import \"state.wang\" as state; fn main() { var Total = 8; state.Total += 2; AssertEq(Total, 8); AssertEq(state.Total, 3); }".into(),
+                "import \"state.wang\" as State; fn main() { var Total = 8; State.Total += 2; AssertEq(Total, 8); AssertEq(State.Total, 3); }".into(),
             ),
             ("state.wang".into(), "pub var Total: int = 1;".into()),
         ],

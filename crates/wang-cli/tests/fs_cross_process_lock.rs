@@ -11,16 +11,16 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 const PROBE: &str = r#"
-import fs;
-import os;
+import FileSystem;
+import OperatingSystem;
 
 fn main() {
-    const mode = os.args().Get(0);
+    const mode = OperatingSystem.args().Get(0);
     if (mode == "hold") {
-        const handle = fs.lock_exclusive("held.lock");
+        const handle = FileSystem.lock_exclusive("held.lock");
         Io.Println("locked");
         Time.SleepMs(1200);
-        fs.unlock(handle);
+        FileSystem.unlock(handle);
         return;
     }
     if (mode == "try") {
@@ -29,7 +29,7 @@ fn main() {
             Io.Println(Json.AsString(Json.Get(result, "kind")));
             return;
         }
-        fs.unlock(Json.AsI64(Json.Get(result, "value")));
+        FileSystem.unlock(Json.AsI64(Json.Get(result, "value")));
         Io.Println("acquired");
     }
 }

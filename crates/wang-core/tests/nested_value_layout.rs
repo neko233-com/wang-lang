@@ -28,7 +28,7 @@ fn nested_fingerprint_depends_on_child_shape_not_module_order() {
                 (
                     "main.wang".into(),
                     format!(
-                        "{imports} struct Point {{ xy: child.Pair; z: float32; }} fn main() {{}}"
+                        "{imports} struct Point {{ xy: Child.Pair; z: float32; }} fn main() {{}}"
                     ),
                 ),
                 (
@@ -53,8 +53,8 @@ fn nested_fingerprint_depends_on_child_shape_not_module_order() {
             p.fields[0].nested_layout_hash.clone().unwrap(),
         )
     }
-    let a = r#"import "pair.wang" as child; import "spare.wang" as spare;"#;
-    let b = r#"import "spare.wang" as spare; import "pair.wang" as child;"#;
+    let a = r#"import "pair.wang" as Child; import "spare.wang" as Spare;"#;
+    let b = r#"import "spare.wang" as Spare; import "pair.wang" as Child;"#;
     let xa = hash(a, "x: float32");
     let xb = hash(b, "x: float32");
     let changed = hash(a, "x: int32");

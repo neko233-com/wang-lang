@@ -114,9 +114,9 @@ pub fn inspect(r: Reader) -> int32 { return r.sample(2); }
 "#;
     let source = project(
         "fn inspect(r: Reader) -> int32 { return r.sample(2); }
-         const total = peer.inspect(peer.replica) + inspect(replica);",
+         const total = Peer.inspect(Peer.replica) + inspect(replica);",
     );
-    let source = format!("import \"peer.wang\" as peer;\n{source}");
+    let source = format!("import \"peer.wang\" as Peer;\n{source}");
     let issue = refusal(&source, "inspect(replica)", &[("peer.wang", peer)]);
     assert!(issue.notes[0].contains("read in `Deferred.sample` at "));
 }

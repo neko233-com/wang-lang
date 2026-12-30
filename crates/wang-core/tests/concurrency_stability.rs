@@ -10,7 +10,7 @@ use wang_core::{driver::build_sources, BufferHost, CheckedProject, Value, Vm};
 
 const ROUNDS: i64 = 100;
 const SOURCE: &str = r#"
-import fs;
+import FileSystem;
 var marker: int = -1;
 var mutex_id: int64 = 0;
 var cond_id: int64 = 0;
@@ -21,16 +21,16 @@ fn configure(tag: int, read_only: bool) {
         cond_id = Json.AsI64(Json.Get(Sys.SyncCondNew(), "value"));
     }
     marker = tag;
-    fs.revoke("all");
-    if (read_only) { fs.grant("read"); }
+    FileSystem.revoke("all");
+    if (read_only) { FileSystem.grant("read"); }
 }
 
 @Synchronized
 fn report_access(ch: Channel<int>, tag: int) {
-    const caps = fs.caps();
+    const caps = FileSystem.caps();
     marker = -77;
     if (caps.Len() == 0) {
-        const result = fs.read_text_result("wang-isolation-missing-file");
+        const result = FileSystem.read_text_result("wang-isolation-missing-file");
         if (Json.AsString(Json.Get(result, "kind")) == "PermissionDenied") {
             ch.Send(tag);
             return;
@@ -110,10 +110,10 @@ fn exercise(tag: int, read_only: bool) {
     Assert(job.Join() && job.IsCompleted());
     if (read_only) {
         AssertEq(access.ReceiveOr(-1), tag + 1);
-        AssertEq(fs.caps().Get(0), "read");
+        AssertEq(FileSystem.caps().Get(0), "read");
     } else {
         AssertEq(access.ReceiveOr(-1), tag);
-        AssertEq(fs.caps().Len(), 0);
+        AssertEq(FileSystem.caps().Len(), 0);
     }
     access.Close();
     interrupt();

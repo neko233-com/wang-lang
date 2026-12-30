@@ -120,33 +120,33 @@ eval!(
 eval!(class_method,"class Cell { x: int; fn get() -> int { return self.x; } }\nconst c = new Cell { x: 42 }\nc.get()","42\n");
 eval!(
     import_datetime,
-    "import datetime\ndatetime.is_leap_year(2000)",
+    "import DateTime\nDateTime.is_leap_year(2000)",
     "true\n"
 );
 eval!(
     import_cron,
-    "import cron; cron.matches(\"* * * * *\", 0)",
+    "import Cron; Cron.matches(\"* * * * *\", 0)",
     "true\n"
 );
 eval!(
     import_cli,
-    "import cli; cli.red(\"message\").Contains(\"message\")",
+    "import Cli; Cli.red(\"message\").Contains(\"message\")",
     "true\n"
 );
-eval!(import_os, "import os; os.args().Len()", "0\n");
+eval!(import_os, "import OperatingSystem; OperatingSystem.args().Len()", "0\n");
 eval!(
     import_stopwatch,
-    "import stopwatch; stopwatch.create().is_running()",
+    "import Stopwatch; Stopwatch.create().is_running()",
     "false\n"
 );
 eval!(
     import_sync,
-    "import sync; const v = sync.atomic_i64(42); v.load(\"seq_cst\")",
+    "import Sync; const v = Sync.atomic_i64(42); v.load(\"seq_cst\")",
     "42\n"
 );
 eval!(
     import_server,
-    "import server; server.unpack_i64(server.pack_i64(-9, 20))",
+    "import Server; Server.unpack_i64(Server.pack_i64(-9, 20))",
     "-9\n"
 );
 
@@ -191,12 +191,12 @@ fn explicit_main_keeps_args_and_status() {
 #[test]
 fn check_never_runs_side_effects() {
     let s = Sandbox::new();
-    let program = "import fs\nfs.write_text(\"data.txt\", \"ok\")";
+    let program = "import FileSystem\nFileSystem.write_text(\"data.txt\", \"ok\")";
     assert!(s.script(&["-e", program, "--check"], "", 0).0.is_empty());
     assert!(!s.0.join("data.txt").exists());
     s.script(&["-e", program], "", 0);
     assert_eq!(
-        s.script(&["-e", "import io; io.read_all(\"data.txt\")"], "", 0)
+        s.script(&["-e", "import IoStreams; IoStreams.read_all(\"data.txt\")"], "", 0)
             .0,
         "ok\n"
     );

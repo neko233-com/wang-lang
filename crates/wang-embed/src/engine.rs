@@ -386,6 +386,12 @@ impl WangEngine {
             .any(|name| name == wang_core::ffi::FFI_CAPABILITY);
         self.admit_host_capabilities(has_native_pointer, has_ffi)?;
         let allowed = self.vm.host().allowed_modules.clone();
+        for name in &allowed{
+            if let Err(message)=wang_core::manifest::validate_authority_key(name){
+                self.report(WangStatus::Compile,"","",message);
+                return Err(WangStatus::Compile);
+            }
+        }
         let archive_allow = image
             .policy
             .as_ref()

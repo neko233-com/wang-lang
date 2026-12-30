@@ -55,14 +55,14 @@ fn operands_still_win_before_reading_inside_the_implementation() {
 #[test]
 fn qualified_globals_skipped_calls_and_rebound_receivers_are_not_other_edges() {
     let source = r#"
-import "peer.wang" as peer;
+import "peer.wang" as Peer;
 interface Reader { fn sample() -> int32; }
 class Deferred implements Reader {
     bias: int32;
     fn sample() -> int32 { return self.bias + later.Len(); }
 }
 const selected: Reader = new Deferred { bias: 0 };
-const replica = peer.selected;
+const replica = Peer.selected;
 const early = replica.sample();
 const skipped = false && selected.sample() > 0;
 var current: Reader = selected;

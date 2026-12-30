@@ -94,16 +94,16 @@ fn bitcasts_obey_math_policy_and_raw_soa_remains_available_without_math() {
         "{denied:?}"
     );
     let raw = r#"
-import soa;
+import Soa;
 fn main() {
-    const column = soa.float32_column(1);
+    const column = Soa.float32_column(1);
     column.set_bits(0, 1069547520);
     AssertEq(column.get_bits(0), 1069547520 as uint32);
 }
 "#;
     build_script(&project, None, raw.into(), ScriptInput::None).unwrap();
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(Some(&BTreeSet::new()));
+    vm.set_allowed_modules(Some(&BTreeSet::new())).unwrap();
     let errors = vm.load(checked(numeric).unwrap(), false).unwrap_err();
     assert!(
         errors

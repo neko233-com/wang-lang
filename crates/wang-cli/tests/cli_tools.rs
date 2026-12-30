@@ -120,7 +120,7 @@ fn inventory_code_uses_the_baseenc_module_in_all_artifacts() {
     let dir = &project.0;
     std::fs::write(dir.join("main.wang"), include_str!("../../../examples/InventoryCode.wang")).unwrap();
     let doc = compare_vm_archive_native(dir, b"-_8\n7P7Q====\n");
-    assert_import(&doc["retention"], "baseenc.wang", Some("baseenc"), false);
+    assert_import(&doc["retention"], "BaseEnc.wang", Some("BaseEnc"), false);
 }
 
 #[test]
@@ -713,19 +713,19 @@ fn inventory_frames_are_identical_across_artifacts() {
 #[test]
 fn full_width_wire_values_across_artifacts() {
     check_standalone_app("wire-values", r#"
-import binary;
-import framing;
+import Binary;
+import Framing;
 fn main() {
     const min: int64 = -9223372036854775807 - 1;
-    const high = binary.uvarint(min as uint64);
-    const low = binary.varint(min);
-    AssertEq(binary.read_uvarint(high, 0).value as int64, min);
-    AssertEq(binary.read_varint(low, 0).value, min);
-    const d = framing.decoder("varint", 16);
+    const high = Binary.uvarint(min as uint64);
+    const low = Binary.varint(min);
+    AssertEq(Binary.read_uvarint(high, 0).value as int64, min);
+    AssertEq(Binary.read_varint(low, 0).value, min);
+    const d = Framing.decoder("varint", 16);
     AssertEq(d.next(high, 0).code, "too_large");
     Io.Println(Crypto.HexEncode(high));
     Io.Println(Crypto.HexEncode(low));
-    Io.Println(Crypto.HexEncode(framing.frame_be(b"hi")));
+    Io.Println(Crypto.HexEncode(Framing.frame_be(b"hi")));
 }"#, b"80808080808080808001\nffffffffffffffffff01\n000000026869\n");
 }
 
@@ -838,8 +838,8 @@ fn source_and_archive_observe_the_same_app_io_sandbox() {
     // Never run os.exit inside the test runner. The child exercises the
     // real argv, permission state, output streams and OS exit status.
     fs::write(dir.join("probe.wang"), r#"
-import fs;
-import os;
+import FileSystem;
+import OperatingSystem;
 
 fn rejected(result: json, kind: string, path: string) {
     Assert(!Json.AsBool(Json.Get(result, "ok")));
@@ -849,19 +849,19 @@ fn rejected(result: json, kind: string, path: string) {
 }
 
 fn main() {
-    const args = os.args();
+    const args = OperatingSystem.args();
     AssertEq(args.Get(0), "数据 report");
     AssertEq(args.Get(1), "");
     const absolute_outside = args.Get(2);
-    AssertEq(os.env("WANG_APP_IO_FIXTURE"), "测试=a b");
-    AssertEq(os.env("WANG_APP_IO_MISSING"), "");
-    AssertEq(os.locale(), "C");
-    AssertEq(os.platform(), Os.Platform());
-    Assert(os.cwd().Len() > 0);
-    Assert(os.now_ms() > 0);
-    const before = os.monotonic_ms();
-    Assert(os.monotonic_ms() >= before);
-    const pairs = os.env_all();
+    AssertEq(OperatingSystem.env("WANG_APP_IO_FIXTURE"), "测试=a b");
+    AssertEq(OperatingSystem.env("WANG_APP_IO_MISSING"), "");
+    AssertEq(OperatingSystem.locale(), "C");
+    AssertEq(OperatingSystem.platform(), Os.Platform());
+    Assert(OperatingSystem.cwd().Len() > 0);
+    Assert(OperatingSystem.now_ms() > 0);
+    const before = OperatingSystem.monotonic_ms();
+    Assert(OperatingSystem.monotonic_ms() >= before);
+    const pairs = OperatingSystem.env_all();
     var found = false;
     var i: int32 = 0;
     while (i < Json.Len(pairs)) {
@@ -873,36 +873,36 @@ fn main() {
     }
     Assert(found);
     const path = args.Get(0) + "/items.txt";
-    AssertEq(fs.caps().Join(","), "read,write,traverse");
-    Assert(!fs.exists(path));
-    fs.write_text_atomic(path, "旧");
-    Assert(fs.exists(path));
-    fs.write_text_atomic(path, "新🙂\n");
-    AssertEq(fs.read_text(path), "新🙂\n");
-    fs.revoke("read");
+    AssertEq(FileSystem.caps().Join(","), "read,write,traverse");
+    Assert(!FileSystem.exists(path));
+    FileSystem.write_text_atomic(path, "旧");
+    Assert(FileSystem.exists(path));
+    FileSystem.write_text_atomic(path, "新🙂\n");
+    AssertEq(FileSystem.read_text(path), "新🙂\n");
+    FileSystem.revoke("read");
     rejected(Sys.FsExists(path), "PermissionDenied", path);
-    rejected(fs.read_text_result(path), "PermissionDenied", path);
-    fs.grant("read");
-    fs.revoke("write");
+    rejected(FileSystem.read_text_result(path), "PermissionDenied", path);
+    FileSystem.grant("read");
+    FileSystem.revoke("write");
     rejected(Sys.FsWriteTextAtomic(path, "denied"), "PermissionDenied", path);
-    fs.grant("write");
-    AssertEq(fs.read_text(path), "新🙂\n");
-    rejected(fs.read_text_result("../outside"), "SandboxViolation", "../outside");
+    FileSystem.grant("write");
+    AssertEq(FileSystem.read_text(path), "新🙂\n");
+    rejected(FileSystem.read_text_result("../outside"), "SandboxViolation", "../outside");
     rejected(Sys.FsWriteTextAtomic("../outside", "denied"), "SandboxViolation", "../outside");
-    rejected(fs.read_text_result(absolute_outside), "SandboxViolation", absolute_outside);
+    rejected(FileSystem.read_text_result(absolute_outside), "SandboxViolation", absolute_outside);
     rejected(Sys.FsWriteTextAtomic(absolute_outside, "denied"), "SandboxViolation", absolute_outside);
-    rejected(fs.read_text_result("missing"), "NotFound", "missing");
-    rejected(fs.read_text_result("invalid"), "IoError", "invalid");
+    rejected(FileSystem.read_text_result("missing"), "NotFound", "missing");
+    rejected(FileSystem.read_text_result("invalid"), "IoError", "invalid");
     Assert(!Json.AsBool(Json.Get(Sys.FsWriteTextAtomic("directory", "bad"), "ok")));
     if (args.Len() == 4) {
-        rejected(fs.read_text_result("link/items.txt"), "SandboxViolation", "link/items.txt");
+        rejected(FileSystem.read_text_result("link/items.txt"), "SandboxViolation", "link/items.txt");
         rejected(Sys.FsWriteTextAtomic("link/new", "denied"), "SandboxViolation", "link/new");
-        rejected(fs.read_text_result("alias"), "SandboxViolation", "alias");
+        rejected(FileSystem.read_text_result("alias"), "SandboxViolation", "alias");
         rejected(Sys.FsWriteTextAtomic("alias", "denied"), "SandboxViolation", "alias");
     }
-    os.stdio_write("stdout", "output\n");
-    os.stdio_write("stderr", "error\n");
-    os.exit(7);
+    OperatingSystem.stdio_write("stdout", "output\n");
+    OperatingSystem.stdio_write("stderr", "error\n");
+    OperatingSystem.exit(7);
 }
 "#).unwrap();
     fs::write(dir.join("outside"), b"keep").unwrap();
@@ -1266,21 +1266,21 @@ fn build_defaults_and_explicit_native_produce_cranelift_apps() {
     let dir = &project.0;
     // Exercise FS and OS in child processes; each gets a fresh default sandbox.
     std::fs::write(dir.join("main.wang"), r#"
-import fs;
-import os;
+import FileSystem;
+import OperatingSystem;
 fn main() {
-    fs.write_text_atomic("marker", "old");
-    fs.write_text_atomic("marker", "new");
-    os.set_cwd("child");
-    Assert(os.cwd().EndsWith("child"));
-    AssertEq(fs.read_text("marker"), "new");
-    fs.revoke("read");
-    AssertEq(Json.AsString(Json.Get(fs.read_text_result("marker"), "kind")), "PermissionDenied");
-    fs.grant("read");
-    AssertEq(Json.AsString(Json.Get(fs.read_text_result("../outside"), "kind")), "SandboxViolation");
-    os.stdio_write("stdout", "output\n");
-    os.stdio_write("stderr", "error\n");
-    os.exit(7);
+    FileSystem.write_text_atomic("marker", "old");
+    FileSystem.write_text_atomic("marker", "new");
+    OperatingSystem.set_cwd("child");
+    Assert(OperatingSystem.cwd().EndsWith("child"));
+    AssertEq(FileSystem.read_text("marker"), "new");
+    FileSystem.revoke("read");
+    AssertEq(Json.AsString(Json.Get(FileSystem.read_text_result("marker"), "kind")), "PermissionDenied");
+    FileSystem.grant("read");
+    AssertEq(Json.AsString(Json.Get(FileSystem.read_text_result("../outside"), "kind")), "SandboxViolation");
+    OperatingSystem.stdio_write("stdout", "output\n");
+    OperatingSystem.stdio_write("stderr", "error\n");
+    OperatingSystem.exit(7);
 }
 "#).unwrap();
     let exercise = |label: &str, program: App<'_>| {
@@ -1323,17 +1323,17 @@ fn invalid_column_and_vector_windows_fail_in_vm_and_native() {
     let project = AppScratch(scratch("column-bounds"));
     let dir = &project.0;
     for (expr, message) in [
-        ("const raw = Bytes.New(39); soa.int32_get(soa.int32_layout(5, 2), raw, 0, 0)", "inconsistent buffer size"),
-        ("soa.int32_table(-1, 2)", "invalid shape"),
-        ("soa.int32_table(536870912, 2)", "table too large"),
-        ("soa.int32_table(5, 2).load4(0, 2)", "column or row out of bounds"),
-        ("soa.int32_table(5, 2).store4(0, 3, v)", "column or row out of bounds"),
-        ("soa.int32_table(5, 2).get(2, 0)", "column or row out of bounds"),
+        ("const raw = Bytes.New(39); Soa.int32_get(Soa.int32_layout(5, 2), raw, 0, 0)", "inconsistent buffer size"),
+        ("Soa.int32_table(-1, 2)", "invalid shape"),
+        ("Soa.int32_table(536870912, 2)", "table too large"),
+        ("Soa.int32_table(5, 2).load4(0, 2)", "column or row out of bounds"),
+        ("Soa.int32_table(5, 2).store4(0, 3, v)", "column or row out of bounds"),
+        ("Soa.int32_table(5, 2).get(2, 0)", "column or row out of bounds"),
         ("Simd.Load(Bytes.New(16), -1)", "byte range out of bounds"),
         ("Simd.Store(Bytes.New(16), 1, v)", "byte range out of bounds"),
     ] {
         std::fs::write(dir.join("main.wang"), format!(
-            "import soa; fn main() {{ const v = Simd.Int32x4(1, 2, 3, 4); {expr}; }}"
+            "import Soa; fn main() {{ const v = Simd.Int32x4(1, 2, 3, 4); {expr}; }}"
         )).unwrap();
         let vm = wang().current_dir(dir).args(["run", "main.wang"]).output().unwrap();
         let build = wang().current_dir(dir).args(["build", "main.wang", "--no-plugins", "-o", "bin"])
@@ -1519,27 +1519,27 @@ fn pe_runtime_domains_do_not_pull_in_unrelated_dlls_or_data() {
     let cases: &[(&str, &str, &[&str])] = &[
         ("empty", "fn main() {}", &[]),
         ("integer", "fn main() { Io.Println(42); }", &[]),
-        ("clock", "import os; fn main() { Assert(os.now_ms() > 0); }", &["os"]),
-        ("exec", r#"import os; fn main() {
+        ("clock", "import OperatingSystem; fn main() { Assert(OperatingSystem.now_ms() > 0); }", &["os"]),
+        ("exec", r#"import OperatingSystem; fn main() {
             const argv: List<string> = List.New();
-            const result = os.exec("wang-absent-native-fs-command-7fd964.exe", argv, "");
+            const result = OperatingSystem.exec("wang-absent-native-fs-command-7fd964.exe", argv, "");
             AssertEq(Json.AsI64(Json.Get(result, "code")), -1);
             Assert(Json.AsString(Json.Get(result, "stderr")).Len() > 0);
         }"#, &["exec"]),
-        ("atomic", r#"import sync; fn main() {
-            const a = sync.atomic_i64(7);
+        ("atomic", r#"import Sync; fn main() {
+            const a = Sync.atomic_i64(7);
             AssertEq(a.add(3, "seq_cst"), 7);
         }"#, &["sync"]),
         ("buffer", "fn main() { const b = Bytes.New(3); b[1] = 35; AssertEq(b[1], 35); }", &[]),
-        ("file", r#"import fs; fn main() {
+        ("file", r#"import FileSystem; fn main() {
             const data = Crypto.HexDecodeBytes("0041ff00");
-            fs.write_byte_buf("probe", data);
-            AssertEq(fs.read_byte_buf("probe"), data);
+            FileSystem.write_byte_buf("probe", data);
+            AssertEq(FileSystem.read_byte_buf("probe"), data);
         }"#, &["fs"]),
-        ("frame", r#"import server; fn main() {
-            const p = server.pack_i64(-42, 1);
-            AssertEq(server.unpack_i64(p), -42);
-            AssertEq(server.frame_len(server.frame(p)), 16);
+        ("frame", r#"import Server; fn main() {
+            const p = Server.pack_i64(-42, 1);
+            AssertEq(Server.unpack_i64(p), -42);
+            AssertEq(Server.frame_len(Server.frame(p)), 16);
         }"#, &[]),
         ("sysframe", r#"fn main() {
             const p = Sys.ServerPackI64(-42, 1);
@@ -1555,16 +1555,16 @@ fn pe_runtime_domains_do_not_pull_in_unrelated_dlls_or_data() {
             AssertEq(buffer[2], 98);
             Net.Close(s);
         }"#, &["net"]),
-        ("rpc", r#"import server; fn main() {
-            const s = server.bind("127.0.0.1:0");
-            const addr = server.addr(s);
-            server.start(s, "echo");
-            const client = server.rpc_client(addr);
+        ("rpc", r#"import Server; fn main() {
+            const s = Server.bind("127.0.0.1:0");
+            const addr = Server.addr(s);
+            Server.start(s, "echo");
+            const client = Server.rpc_client(addr);
             Net.SetTimeout(client.handle, 3000);
             AssertEq(client.call(b"echo"), b"echo");
             client.close();
-            server.shutdown(s, 0);
-            AssertEq(server.count(s), 0);
+            Server.shutdown(s, 0);
+            AssertEq(Server.count(s), 0);
         }"#, &["net", "server"]),
     ];
     let mut empty_size = 0;
@@ -1866,9 +1866,9 @@ fn atomic_new_text_publish_never_replaces_destination() {
     let scratch = AppScratch(scratch("atomic-new-text"));
     let dir = &scratch.0;
     fs::write(dir.join("Main.wang"), r#"
-import os;
+import OperatingSystem;
 fn main() {
-    const args = os.args();
+    const args = OperatingSystem.args();
     const result = Sys.FsWriteTextNewAtomic(args.Get(0), args.Get(1));
     if (Json.AsBool(Json.Get(result, "ok"))) { Io.Println("winner"); }
     else { Io.Println(Json.AsString(Json.Get(result, "kind"))); }
@@ -1929,12 +1929,12 @@ fn main() {
 fn yamlconfig_checked_contract_runs_vm_archive_native() {
     let scratch = AppScratch(scratch("yamlconfig-checked"));
     std::fs::write(scratch.0.join("main.wang"), r#"
-import yamlconfig;
+import YamlConfig;
 fn main() {
-    const valid = yamlconfig.try_parse_number_text("a: 18446744073709551615", 64, 32, 4, 8);
+    const valid = YamlConfig.try_parse_number_text("a: 18446744073709551615", 64, 32, 4, 8);
     Assert(valid.ok);
     Assert(Json.AsString(Json.Get(valid.value, "a")) == "18446744073709551615");
-    const invalid = yamlconfig.try_parse_number_text("a: 1\na: 2", 64, 32, 4, 8);
+    const invalid = YamlConfig.try_parse_number_text("a: 1\na: 2", 64, 32, 4, 8);
     Assert(!invalid.ok);
     Assert(invalid.code == "duplicate_key");
     Assert(invalid.line == 2);
@@ -1953,27 +1953,27 @@ fn watch_result_contract_runs_vm_archive_native_and_rejects_root_drift() {
     std::fs::write(dir.join("watch.txt"), "baseline").unwrap();
     std::fs::write(dir.join("other/watch.txt"), "different").unwrap();
     std::fs::write(dir.join("main.wang"), r#"
-import fs;
-import io;
+import FileSystem;
+import IoStreams;
 fn main() {
-    const root = fs.root();
-    const before = io.watch_snapshot_result("watch.txt");
+    const root = FileSystem.root();
+    const before = IoStreams.watch_snapshot_result("watch.txt");
     Assert(before.ok && before.exists);
-    fs.set_root_for_test(fs.join(root, "other"));
-    const drift = io.watch_poll_result(before);
-    fs.set_root_for_test(root);
+    FileSystem.set_root_for_test(FileSystem.join(root, "other"));
+    const drift = IoStreams.watch_poll_result(before);
+    FileSystem.set_root_for_test(root);
     Assert(!drift.ok);
     Assert(drift.kind == "InvalidSnapshot");
-    Assert(io.watch_poll_result(before).event == "unchanged");
-    const absent = io.watch_snapshot_result("new.txt");
+    Assert(IoStreams.watch_poll_result(before).event == "unchanged");
+    const absent = IoStreams.watch_snapshot_result("new.txt");
     Assert(absent.ok && !absent.exists);
-    fs.write_text("new.txt", "created");
-    const created = io.watch_poll_result(absent);
+    FileSystem.write_text("new.txt", "created");
+    const created = IoStreams.watch_poll_result(absent);
     Assert(created.event == "created");
-    fs.grant("delete");
-    fs.remove("new.txt");
-    fs.revoke("delete");
-    const deleted = io.watch_poll_result(created.current);
+    FileSystem.grant("delete");
+    FileSystem.remove("new.txt");
+    FileSystem.revoke("delete");
+    const deleted = IoStreams.watch_poll_result(created.current);
     Assert(deleted.event == "deleted");
     Assert(!deleted.current.exists);
     Io.Println("watch checked");
@@ -1989,8 +1989,8 @@ fn jsonwire_structured_log_page_runs_vm_archive_native() {
     let scratch = AppScratch(scratch("jsonwire-log-archive"));
     let dir = &scratch.0;
     std::fs::write(dir.join("main.wang"), r###"
-import fs;
-import jsonwire;
+import FileSystem;
+import JsonWire;
 fn main() {
     Log.SetClock(1765372800000);
     Log.Configure("events.log", "info", 4096, 1);
@@ -2001,22 +2001,22 @@ fn main() {
     Log.InfoFields("created", Json.Parse(r##"{"id":42}"##));
     Log.Event("warn", "deleted", Json.Parse(r##"{"id":42}"##));
     Log.Flush();
-    const input = fs.read_byte_buf_limited("events.log", 4096);
+    const input = FileSystem.read_byte_buf_limited("events.log", 4096);
     Assert(input.ok);
-    const page = jsonwire.scan_log_lines_window(input.data, 0, input.data.Len(), 4096, 1024, 2, 8, 128, 16);
+    const page = JsonWire.scan_log_lines_window(input.data, 0, input.data.Len(), 4096, 1024, 2, 8, 128, 16);
     Assert(page.ok);
     Assert(page.records.Len() == 2);
     const second = page.records.Get(1);
     const record = Json.Parse(page.data.Slice(second.start, second.end).AsString());
     Assert(Json.AsString(Json.Get(record, "message")) == "deleted");
     Assert(Json.AsString(Json.Get(record, "level")) == "WARN");
-    const torn = jsonwire.scan_log_lines_window(input.data, 0, input.data.Len() - 1, 4096, 1024, 2, 8, 128, 16);
+    const torn = JsonWire.scan_log_lines_window(input.data, 0, input.data.Len() - 1, 4096, 1024, 2, 8, 128, 16);
     Assert(!torn.ok && torn.code == "unterminated_line");
     Assert(torn.records.Len() == 0);
     Log.SetAppender("console");
-    fs.grant("delete");
-    fs.remove("events.log");
-    fs.revoke("delete");
+    FileSystem.grant("delete");
+    FileSystem.remove("events.log");
+    FileSystem.revoke("delete");
     Io.Println("structured log page");
 }
 "###).unwrap();
@@ -2028,9 +2028,9 @@ fn timer_snapshot_restore_contract_runs_vm_archive_native() {
     let scratch = AppScratch(scratch("timer-snapshot"));
     let dir = &scratch.0;
     std::fs::write(dir.join("main.wang"), r#"
-import timer;
+import Timer;
 fn main() {
-    const source = timer.schedule(0, 4);
+    const source = Timer.schedule(0, 4);
     Assert(source.at("a", 5));
     Assert(source.every("b", 5, 10));
     Assert(source.at("c", 6));
@@ -2042,7 +2042,7 @@ fn main() {
     Assert(saved.entries.Get(0).key == "a");
     Assert(saved.entries.Get(1).key == "c");
     Assert(saved.entries.Get(2).key == "b");
-    const receiver = timer.schedule(1, 1);
+    const receiver = Timer.schedule(1, 1);
     Assert(receiver.at("keep", 2));
     Assert(!receiver.restore(saved, 3, 3).ok);
     Assert(receiver.has("keep") && receiver.len() == 1);
@@ -2065,17 +2065,17 @@ fn uri_origin_contract_runs_vm_archive_native() {
     let scratch = AppScratch(scratch("uri-origin"));
     let dir = &scratch.0;
     std::fs::write(dir.join("main.wang"), r#"
-import uri;
+import Uri;
 fn main() {
-    Assert(uri.same_origin("HTTPS://EXAMPLE.TEST:00443/path", "https://example.test", 128));
-    Assert(uri.same_origin("http://[::ffff:192.0.2.1]", "http://[0:0:0:0:0:ffff:c000:0201]", 128));
-    Assert(!uri.same_origin("http://[::ffff:192.0.2.1]", "http://192.0.2.1", 128));
-    Assert(!uri.same_origin("http://example.test.", "http://example.test", 128));
-    const refused = uri.origin("http://0x7f000001", 128);
+    Assert(Uri.same_origin("HTTPS://EXAMPLE.TEST:00443/path", "https://example.test", 128));
+    Assert(Uri.same_origin("http://[::ffff:192.0.2.1]", "http://[0:0:0:0:0:ffff:c000:0201]", 128));
+    Assert(!Uri.same_origin("http://[::ffff:192.0.2.1]", "http://192.0.2.1", 128));
+    Assert(!Uri.same_origin("http://example.test.", "http://example.test", 128));
+    const refused = Uri.origin("http://0x7f000001", 128);
     Assert(!refused.ok && refused.code == "ambiguous_numeric_host");
-    Assert(uri.parse("http://0x7f000001").ok);
-    Assert(uri.origin("http://user@example.test", 128).code == "userinfo");
-    Assert(uri.origin("http://[::1::2]", 128).code == "bad_host");
+    Assert(Uri.parse("http://0x7f000001").ok);
+    Assert(Uri.origin("http://user@example.test", 128).code == "userinfo");
+    Assert(Uri.origin("http://[::1::2]", 128).code == "bad_host");
     Io.Println("origin checked");
 }
 "#).unwrap();
@@ -2087,17 +2087,17 @@ fn bigint_bounded_contract_runs_vm_archive_native() {
     let scratch = AppScratch(scratch("bigint-bounded"));
     let dir = &scratch.0;
     std::fs::write(dir.join("main.wang"), r#"
-import bigint;
+import BigInt;
 fn main() {
-    const product = bigint.try_multiply_limited("-999999999999999999", "999999999999999999", 19, 9);
+    const product = BigInt.try_multiply_limited("-999999999999999999", "999999999999999999", 19, 9);
     Assert(product.ok && product.value == "-999999999999999998000000000000000001");
-    const division = bigint.try_div_rem_limited("-17", "5", 3, 6);
+    const division = BigInt.try_div_rem_limited("-17", "5", 3, 6);
     Assert(division.ok && division.quotient == "-3" && division.remainder == "-2");
-    const refused = bigint.try_div_rem_limited("999999999999999999", "1000000000", 18, 10);
+    const refused = BigInt.try_div_rem_limited("999999999999999999", "1000000000", 18, 10);
     Assert(!refused.ok && refused.code == "work_limit" && refused.quotient == "" && refused.remainder == "");
-    Assert(bigint.try_div_rem_limited("1", "-00", 3, 10).code == "division_by_zero");
-    Assert(bigint.try_multiply_limited("000001", "0", 5, 9).code == "input_limit");
-    Assert(bigint.mul("2", "3") == "6");
+    Assert(BigInt.try_div_rem_limited("1", "-00", 3, 10).code == "division_by_zero");
+    Assert(BigInt.try_multiply_limited("000001", "0", 5, 9).code == "input_limit");
+    Assert(BigInt.mul("2", "3") == "6");
     Io.Println("bigint bounded");
 }
 "#).unwrap();
@@ -2109,22 +2109,22 @@ fn csv_bounded_export_contract_runs_vm_archive_native() {
     let scratch = AppScratch(scratch("csv-bounded-export"));
     let dir = &scratch.0;
     std::fs::write(dir.join("main.wang"), r#"
-import csvstream;
+import CsvStream;
 fn main() {
-    const rows: List<csvstream.Row> = List.New();
+    const rows: List<CsvStream.Row> = List.New();
     const fields: List<string> = List.New();
     fields.Push("\"🧾\r\n");
     fields.Push("中");
-    rows.Push(new csvstream.Row { fields: fields });
+    rows.Push(new CsvStream.Row { fields: fields });
     const empty: List<string> = List.New();
     empty.Push("");
-    rows.Push(new csvstream.Row { fields: empty });
-    const accepted = csvstream.try_encode_rows_limited(rows, "界", 2, 2, 17);
-    Assert(accepted.ok && accepted.chars == 17 && accepted.text == csvstream.encode_rows(rows, "界"));
-    const refused = csvstream.try_encode_rows_limited(rows, "界", 2, 2, 16);
+    rows.Push(new CsvStream.Row { fields: empty });
+    const accepted = CsvStream.try_encode_rows_limited(rows, "界", 2, 2, 17);
+    Assert(accepted.ok && accepted.chars == 17 && accepted.text == CsvStream.encode_rows(rows, "界"));
+    const refused = CsvStream.try_encode_rows_limited(rows, "界", 2, 2, 16);
     Assert(!refused.ok && refused.code == "output_limit" && refused.record == 2 && refused.text == "");
-    Assert(csvstream.try_encode_rows_limited(rows, "\r", 2, 2, 17).code == "invalid_delimiter");
-    Assert(csvstream.try_encode_rows_limited(rows, ",", 1, 2, 17).code == "record_limit");
+    Assert(CsvStream.try_encode_rows_limited(rows, "\r", 2, 2, 17).code == "invalid_delimiter");
+    Assert(CsvStream.try_encode_rows_limited(rows, ",", 1, 2, 17).code == "record_limit");
     Io.Println("csv bounded export");
 }
 "#).unwrap();
@@ -2136,9 +2136,9 @@ fn calendar_wire_gate_cron_horizon_vm_archive_native() {
     let scratch = AppScratch(scratch("cron-bounded-horizon"));
     let dir = &scratch.0;
     std::fs::write(dir.join("main.wang"), r#"
-import cron;
+import Cron;
 fn main() {
-    const every = cron.parse("* * * * *");
+    const every = Cron.parse("* * * * *");
     const first = every.try_next_after(-1, 1);
     Assert(first.ok && first.epoch_ms == 0);
     const all = every.try_next_matches(-1, 3, 3);
@@ -2148,7 +2148,7 @@ fn main() {
     const last: int64 = 9223372036854720000;
     Assert(every.try_next_after(last - 1, 1).epoch_ms == last);
     Assert(every.try_next_after(last, 1).code == "range_exhausted");
-    const weekly = cron.parse_at("15 0 * * 0,SUN,7", 480);
+    const weekly = Cron.parse_at("15 0 * * 0,SUN,7", 480);
     Assert(weekly.try_next_after(1704557700000, 10079).code == "no_match_within_horizon");
     Assert(weekly.try_next_after(1704557700000, 10080).epoch_ms == 1705162500000);
     Assert(every.next_after(0) == 60000);
@@ -2163,18 +2163,18 @@ fn calendar_wire_gate_datetime_rfc3339_vm_archive_native() {
     let scratch = AppScratch(scratch("datetime-strict-rfc3339"));
     let dir = &scratch.0;
     std::fs::write(dir.join("main.wang"), r#"
-import datetime;
+import DateTime;
 fn main() {
-    const east = datetime.try_parse_rfc3339("1970-01-01T05:30:00.987+05:30");
+    const east = DateTime.try_parse_rfc3339("1970-01-01T05:30:00.987+05:30");
     Assert(east.ok && east.epoch_ms == 987 && east.offset_minutes == 330);
-    const west = datetime.try_parse_rfc3339("1969-12-31T18:29:59.9-05:30");
+    const west = DateTime.try_parse_rfc3339("1969-12-31T18:29:59.9-05:30");
     Assert(west.ok && west.epoch_ms == -100 && west.offset_minutes == -330);
-    Assert(datetime.try_parse_rfc3339("2023-02-29T00:00:00Z").code == "invalid_date");
-    Assert(datetime.try_parse_rfc3339("2024-01-01T00:00:60Z").code == "invalid_time");
-    Assert(datetime.try_parse_rfc3339("2024-01-01T00:00:00.1234Z").code == "fraction_precision");
-    const unknown = datetime.try_parse_rfc3339("2024-01-01T00:00:00-00:00");
+    Assert(DateTime.try_parse_rfc3339("2023-02-29T00:00:00Z").code == "invalid_date");
+    Assert(DateTime.try_parse_rfc3339("2024-01-01T00:00:60Z").code == "invalid_time");
+    Assert(DateTime.try_parse_rfc3339("2024-01-01T00:00:00.1234Z").code == "fraction_precision");
+    const unknown = DateTime.try_parse_rfc3339("2024-01-01T00:00:00-00:00");
     Assert(!unknown.ok && unknown.code == "unknown_offset" && unknown.epoch_ms == 0);
-    Assert(datetime.parse_iso("1970-01-01 05:30:00.98765+0530").to_epoch_ms() == 987);
+    Assert(DateTime.parse_iso("1970-01-01 05:30:00.98765+0530").to_epoch_ms() == 987);
     Io.Println("rfc3339 checked");
 }
 "#).unwrap();
@@ -2186,19 +2186,19 @@ fn asset_ascii_case_consistent_contract_runs_vm_archive_native() {
     let scratch = AppScratch(scratch("asset-case-consistent"));
     let dir = &scratch.0;
     std::fs::write(dir.join("main.wang"), r#"
-import fs;
+import FileSystem;
 fn main() {
     const files: List<string> = List.New();
     files.Push("Art/Hero.png");
     files.Push("Art/Villain.png");
-    const good = fs.index_virtual_files_ascii_case_consistent("Pack/./Game", files, 2, 128, 128);
+    const good = FileSystem.index_virtual_files_ascii_case_consistent("Pack/./Game", files, 2, 128, 128);
     Assert(good.ok && good.keys.Get(0) == "Pack/Game/Art/Hero.png");
     files.Push("art/图.mesh");
-    Assert(fs.index_virtual_files("Pack/./Game", files, 3, 128, 128).ok);
-    const refused = fs.index_virtual_files_ascii_case_consistent("Pack/./Game", files, 3, 128, 128);
+    Assert(FileSystem.index_virtual_files("Pack/./Game", files, 3, 128, 128).ok);
+    const refused = FileSystem.index_virtual_files_ascii_case_consistent("Pack/./Game", files, 3, 128, 128);
     Assert(!refused.ok && refused.code == "ascii_case_collision" && refused.at == 2 && refused.other == 0 && refused.keys.Len() == 0);
     files.Set(2, "Art/Hero.png");
-    Assert(fs.index_virtual_files_ascii_case_consistent("Pack/./Game", files, 3, 128, 128).code == "duplicate_file");
+    Assert(FileSystem.index_virtual_files_ascii_case_consistent("Pack/./Game", files, 3, 128, 128).code == "duplicate_file");
     Io.Println("asset case checked");
 }
 "#).unwrap();
@@ -2210,20 +2210,20 @@ fn wav_bounded_peak_blocks_contract_runs_vm_archive_native() {
     let scratch = AppScratch(scratch("wav-peak-blocks"));
     let dir = &scratch.0;
     std::fs::write(dir.join("main.wang"), r#"
-import wav;
+import Wav;
 fn main() {
     const pcm = Crypto.HexDecodeBytes("ff0080ff7fff7f00801100f7ff55");
     const before = Crypto.HexEncode(pcm);
-    const accepted = wav.peak_blocks_pcm16(pcm, 1, 3, 2, 2, 2, 3);
+    const accepted = Wav.peak_blocks_pcm16(pcm, 1, 3, 2, 2, 2, 3);
     Assert(accepted.ok && accepted.blocks.Len() == 2 && accepted.channels == 2);
     const first = accepted.blocks.Get(0);
     Assert(first.left_minimum == -32768 && first.left_maximum == 32767);
     Assert(first.right_minimum == -32768 && first.right_maximum == 32767);
     const last = accepted.blocks.Get(1);
     Assert(last.frame_offset == 2 && last.frames == 1 && last.left_minimum == 17 && last.right_maximum == -9);
-    const refused = wav.peak_blocks_pcm16(pcm, 1, 3, 2, 2, 1, 3);
+    const refused = Wav.peak_blocks_pcm16(pcm, 1, 3, 2, 2, 1, 3);
     Assert(!refused.ok && refused.code == "block_limit" && refused.blocks.Len() == 0);
-    Assert(wav.peak_blocks_pcm16(pcm, 0, 2147483647, 2, 1, 2, 2147483647).code == "invalid_window");
+    Assert(Wav.peak_blocks_pcm16(pcm, 0, 2147483647, 2, 1, 2, 2147483647).code == "invalid_window");
     Assert(Crypto.HexEncode(pcm) == before);
     Io.Println("wav peak blocks");
 }
@@ -2236,10 +2236,10 @@ fn wav_stream_peaks_contract_runs_vm_archive_native() {
     let scratch = AppScratch(scratch("wav-stream-peaks"));
     let dir = &scratch.0;
     std::fs::write(dir.join("main.wang"), r#"
-import wav;
+import Wav;
 fn main() {
     const pcm = Crypto.HexDecodeBytes("ff0080ff7fff7f00801100f7ff55");
-    const accum = wav.new_peak_accumulator(2, 2, 3, 2);
+    const accum = Wav.new_peak_accumulator(2, 2, 3, 2);
     Assert(accum.feed(pcm, 1, 1, 0, 1).ok);
     const refused = accum.feed(pcm, 5, 2, 0, 2);
     Assert(!refused.ok && refused.code == "batch_block_limit" && refused.next_frame == 1 && refused.blocks.Len() == 0);
@@ -2278,10 +2278,10 @@ fn stdlib_ownership_repair_contract_runs_vm_archive_native() {
     let dir = &scratch.0;
     let strict_imports = dir.join("StrictImports.wang");
     let packages = [
-        "baseenc", "bigint", "binary", "binary_float", "checksum", "cli", "cron",
-        "csvbytes", "csvstream", "datetime", "decimal", "flags", "framing", "fs",
-        "heap", "hit2d", "io", "jsonwire", "minstd", "os", "png", "png_compressed", "server", "soa", "soa_float",
-        "stopwatch", "sync", "ticktrace", "timer", "uri", "utf8", "wav", "yamlconfig", "zlib",
+        "BaseEnc", "BigInt", "Binary", "BinaryFloat", "Checksum", "Cli", "Cron",
+        "CsvBytes", "CsvStream", "DateTime", "Decimal", "Flags", "Framing", "FileSystem",
+        "Heap", "Hit2D", "IoStreams", "JsonWire", "MinStd", "OperatingSystem", "Png", "PngCompressed", "Server", "Soa", "SoaFloat",
+        "Stopwatch", "Sync", "TickTrace", "Timer", "Uri", "Utf8", "Wav", "YamlConfig", "Zlib",
     ];
     let mut source = packages.iter().map(|name| format!("import {name};\n")).collect::<String>();
     source.push_str("fn main() {}\n");
@@ -2290,47 +2290,47 @@ fn stdlib_ownership_repair_contract_runs_vm_archive_native() {
     assert!(strict.status.success(), "34 strict builtin imports: {}", String::from_utf8_lossy(&strict.stderr));
 
     std::fs::write(dir.join("main.wang"), r#"
-import yamlconfig;
-import heap;
-import wav;
-import cron;
-import bigint;
-import csvstream;
-import csvbytes;
-import framing;
-import cli;
+import YamlConfig;
+import Heap;
+import Wav;
+import Cron;
+import BigInt;
+import CsvStream;
+import CsvBytes;
+import Framing;
+import Cli;
 fn main() {
-    const yaml = yamlconfig.try_parse_number_text("a:\n  b: 2", 12, 10, 2, 2);
+    const yaml = YamlConfig.try_parse_number_text("a:\n  b: 2", 12, 10, 2, 2);
     Assert(yaml.ok);
-    const q = heap.min_queue();
+    const q = Heap.min_queue();
     Assert(q.push("a", 4) && q.push("b", 2) && q.change("a", 1));
     Assert(q.pop().key == "a" && q.pop().key == "b");
-    Assert(bigint.add("-17", "5") == "-12" && bigint.add("5", "-17") == "-12");
-    Assert(bigint.gcd("48", "18") == "6" && bigint.lcm("48", "18") == "144");
-    const schedule = cron.parse("5 * * * *");
+    Assert(BigInt.add("-17", "5") == "-12" && BigInt.add("5", "-17") == "-12");
+    Assert(BigInt.gcd("48", "18") == "6" && BigInt.lcm("48", "18") == "144");
+    const schedule = Cron.parse("5 * * * *");
     const shifted = schedule.with_offset(60);
     shifted.minutes.Set(0, 15);
     Assert(schedule.minutes.Get(0) == 5 && shifted.minutes.Get(0) == 15);
-    const reader = csvstream.reader(",", 2, 32, 3);
+    const reader = CsvStream.reader(",", 2, 32, 3);
     const batch = reader.feed("a,b\r\nx,\"bad");
     Assert(batch.ok && batch.rows.Len() == 1 && batch.rows.Get(0).fields.Get(1) == "b");
     Assert(reader.finish().code == "unterminated_quote");
     Assert(batch.rows.Get(0).fields.Get(0) == "a");
-    const bad = csvstream.parse("a,b\r\nx,y,z", ",", 2, 32, 3);
+    const bad = CsvStream.parse("a,b\r\nx,y,z", ",", 2, 32, 3);
     Assert(!bad.ok && bad.rows.Len() == 0);
-    const byte_reader = csvbytes.reader(",", 2, 32, 3);
+    const byte_reader = CsvBytes.reader(",", 2, 32, 3);
     Assert(byte_reader.feed_window(b"a,b\n", 0, 4, 4).batch.rows.Len() == 1);
-    const frame = framing.decoder("varint", 2);
+    const frame = Framing.decoder("varint", 2);
     Assert(!frame.next(Crypto.HexDecodeBytes("0200"), 0).ready);
     const complete = frame.next(Crypto.HexDecodeBytes("ff"), 0);
     Assert(complete.ready && Crypto.HexEncode(complete.payload) == "00ff");
     const empty = frame.next(Crypto.HexDecodeBytes("00"), 0);
     Assert(empty.ready && empty.payload.Len() == 0 && Crypto.HexEncode(complete.payload) == "00ff");
     const labels: [string] = ["A", "B"];
-    const table = cli.table(labels, true);
+    const table = Cli.table(labels, true);
     labels[0] = "changed";
     Assert(table.headers[0] == "A");
-    const accumulator = wav.new_peak_accumulator(1, 1, 1, 1);
+    const accumulator = Wav.new_peak_accumulator(1, 1, 1, 1);
     const peak = accumulator.feed(Crypto.HexDecodeBytes("0080"), 0, 1, 1, 1);
     Assert(peak.ok && peak.blocks.Get(0).left_minimum == -32768);
     Io.Println("stdlib ownership checked");
@@ -2389,7 +2389,7 @@ fn virtual_asset_guid_index_contract_runs_vm_archive_native() {
     let scratch = AppScratch(scratch("virtual-asset-guid-index"));
     let dir = &scratch.0;
     std::fs::write(dir.join("main.wang"), r#"
-import fs;
+import FileSystem;
 fn main() {
     const paths: List<string> = List.New();
     const ids: List<string> = List.New();
@@ -2397,17 +2397,17 @@ fn main() {
     ids.Push("F1234567-89AB-CDEF-0123-456789ABCDEF");
     paths.Push("Scene/Main");
     ids.Push("00000000000000000000000000000001");
-    const first = fs.index_virtual_assets("Pack", paths, ids, 2, 128, 128);
+    const first = FileSystem.index_virtual_assets("Pack", paths, ids, 2, 128, 128);
     Assert(first.ok && first.keys.Len() == 2);
     const found = first.lookup_guid("F123456789ABCDEF0123456789ABCDEF");
     Assert(found.ok && found.at == 0 && found.key == "Pack/Art/Hero.png");
     Assert(first.lookup_guid("00000000-0000-0000-0000-000000000001").at == 1);
     paths.Set(0, "Art/HeroRenamed.png");
-    const next = fs.index_virtual_assets("Pack", paths, ids, 2, 128, 128);
+    const next = FileSystem.index_virtual_assets("Pack", paths, ids, 2, 128, 128);
     Assert(next.lookup_guid(found.guid).key == "Pack/Art/HeroRenamed.png");
     Assert(first.lookup_guid(found.guid).key == "Pack/Art/Hero.png");
     ids.Set(1, "F123456789ABCDEF0123456789ABCDEF");
-    const rejected = fs.index_virtual_assets("Pack", paths, ids, 2, 128, 128);
+    const rejected = FileSystem.index_virtual_assets("Pack", paths, ids, 2, 128, 128);
     Assert(!rejected.ok && rejected.code == "duplicate_guid" && rejected.at == 1 && rejected.other == 0 && rejected.keys.Len() == 0);
     Io.Println("asset guid checked");
 }

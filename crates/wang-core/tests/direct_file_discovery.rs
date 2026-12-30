@@ -80,7 +80,7 @@ fn direct_file_bare_and_nested_paths_keep_the_dependency_and_selected_entry() {
     fs::create_dir(checkout.root.join("dep")).unwrap();
     checkout.write(
         "wang.toml",
-        &format!("{MANIFEST}[dependencies]\nlocal = {{ path = 'dep' }}\n"),
+        &format!("{MANIFEST}[dependencies]\nLocal = {{ path = 'dep' }}\n"),
     );
     checkout.write(
         "dep/wang.toml",
@@ -89,7 +89,7 @@ fn direct_file_bare_and_nested_paths_keep_the_dependency_and_selected_entry() {
     checkout.write("dep/value.wang", "pub fn get() -> int { return 42; }");
     checkout.write(
         ENTRY,
-        "import local; fn main() { Io.Println(local.get()); }",
+        "import Local; fn main() { Io.Println(Local.get()); }",
     );
     let absolute = build_native_source(&checkout.root.join(ENTRY), None).unwrap();
     assert_eq!(absolute.build().name, "direct_entry");

@@ -107,8 +107,8 @@ fn unsupported_targets_are_closed() {
 #[test]
 fn checked_imports_preserve_caller_handle_and_host_cannot_invoke_them() {
     let project = build_sources("main.wang", &[
-        ("main.wang".into(), r#"import "side.wang" as s; fn main() {
-            const c = new s.Cell {v: 20}; s.Bump(c); s.Bump(c); Io.Println(c.v);
+        ("main.wang".into(), r#"import "side.wang" as S; fn main() {
+            const c = new S.Cell {v: 20}; S.Bump(c); S.Bump(c); Io.Println(c.v);
         }"#.into()),
         ("side.wang".into(), "pub class Cell { v:int32; } pub fn Bump(var x:Cell) { x.v += 11; }".into()),
     ]).unwrap();

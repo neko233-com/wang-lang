@@ -123,7 +123,7 @@ fn named_enum_declarations_and_public_or_stored_exposure_are_closed() {
 #[test]
 fn private_named_payload_types_do_not_cross_module_boundaries() {
     let diagnostics = build_sources("main.wang", &[
-        ("main.wang".into(), r#"import "motion.wang" as game; fn main() { const mode: game.motion = game.motion.Idle(); }"#.into()),
+        ("main.wang".into(), r#"import "motion.wang" as Game; fn main() { const mode: Game.motion = Game.motion.Idle(); }"#.into()),
         ("motion.wang".into(), "enum motion { Idle(), Move(int32) }".into()),
     ]).unwrap_err();
     assert!(

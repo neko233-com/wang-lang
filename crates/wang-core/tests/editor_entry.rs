@@ -32,10 +32,10 @@ class Level {
     fn Visible()->bool{return self.enabled && self.amount==9;}
     fn Recalculate(){self.amount=33;}
     @Editor.Button("Reset",id="reset")
-    fn Reset(r:app.Request){AssertEq(self.amount,42);self.amount=9;}
+    fn Reset(r:App.Request){AssertEq(self.amount,42);self.amount=9;}
 }
 @Editor.Toolbar("Check", id="check")
-fn Verify(r:app.Request){AssertEq(r.total,6);Io.Println("bound");}
+fn Verify(r:App.Request){AssertEq(r.total,6);Io.Println("bound");}
 "#;
 
 fn run(program: &str) -> Result<String, String> {
@@ -46,7 +46,7 @@ fn sources(program: &str, host: &str, other: &str) -> [(String, String); 3] {
     [
         (
             "main.wang".to_string(),
-            format!("import \"api.wang\" as app;\n{program}"),
+            format!("import \"api.wang\" as App;\n{program}"),
         ),
         ("api.wang".to_string(), host.to_string()),
         ("controls.wang".to_string(), other.to_string()),
@@ -96,7 +96,7 @@ fn misplaced_bindings_are_rejected_on_their_own_span_in_both_modules() {
         for (program, other, path) in [
             (decl, "", "main.wang"),
             (
-                "import \"controls.wang\" as controls;",
+                "import \"controls.wang\" as Controls;",
                 decl,
                 "controls.wang",
             ),
@@ -152,7 +152,7 @@ fn sdk_factory_cannot_be_selected_twice_or_reused_as_a_handler() {
 #[test]
 fn duplicate_roles_report_both_locations_even_in_direct_imports() {
     let other = "// 测试 🐾\n@Editor.Toolbar\n@Editor.Button pub fn Run(){}";
-    let issue = entry_error("import \"controls.wang\" as controls;", HOST, other);
+    let issue = entry_error("import \"controls.wang\" as Controls;", HOST, other);
     assert_eq!(
         issue.span.unwrap().start as usize,
         other.find("@Editor.Button").unwrap()
@@ -176,7 +176,7 @@ fn direct_dependencies_preserve_opaque_metadata_and_custom_sdk_options() {
         pub fn Run(){ Io.Println("custom"); }
     "#;
     assert_eq!(
-        run_with("import \"controls.wang\" as c;", HOST, other)
+        run_with("import \"controls.wang\" as C;", HOST, other)
             .unwrap()
             .trim(),
         "custom"
@@ -210,11 +210,11 @@ fn legacy_bootstraps_and_ambiguous_bindings_are_rejected() {
 #[test]
 fn public_controls_in_direct_imports_use_their_own_module() {
     let other = format!(
-        "import \"api.wang\" as app;\n{}",
+        "import \"api.wang\" as App;\n{}",
         FORM.replace("class Level", "pub class Level")
             .replace("fn ", "pub fn ")
     );
-    let file = r#"import "controls.wang" as controls;"#;
+    let file = r#"import "controls.wang" as Controls;"#;
     assert_eq!(run_with(file, HOST, &other).unwrap().trim(), "bound");
     for private in [
         other
@@ -274,15 +274,15 @@ fn edited_fields_and_button_dispatch_use_the_selected_target() {
     let bound = FORM
         .replace("id=\"reset\"", "id=\"reset\",onClick=Level.Restore")
         .replace(
-            "fn Reset(r:app.Request)",
-            "fn Reset(){Panic(\"wrong handler\");} fn Restore(r:app.Request)",
+            "fn Reset(r:App.Request)",
+            "fn Reset(){Panic(\"wrong handler\");} fn Restore(r:App.Request)",
         );
     assert_eq!(run(&bound).unwrap().trim(), "bound");
 }
 
 #[test]
 fn reject_ambiguous_host_and_unaddressable_function_names() {
-    let import = r#"import "controls.wang" as c;"#;
+    let import = r#"import "controls.wang" as C;"#;
     for (source, other) in [
         ("", HOST),
         ("@Editor.Button fn Shared(){}", "pub fn Shared(){}"),

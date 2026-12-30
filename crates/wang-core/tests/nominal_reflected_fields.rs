@@ -31,7 +31,7 @@ fn checked_reflected_references_work_in_source_and_rechecked_project() {
 #[test]
 fn nominal_class_and_interface_field_guards_refuse_before_mutation() {
     let main = r#"
-        import "other.wang" as other;
+        import "other.wang" as Other;
         interface View { fn read_value() -> int32; }
         class Leaf { amount: int32; }
         class Sample implements View {
@@ -46,7 +46,7 @@ fn nominal_class_and_interface_field_guards_refuse_before_mutation() {
         fn make() -> Holder {
             return new Holder { child: new Leaf { amount: 4 }, view: new Sample { amount: 2 } };
         }
-        fn foreign() -> other.Leaf { return new other.Leaf { amount: 19 }; }
+        fn foreign() -> Other.Leaf { return new Other.Leaf { amount: 19 }; }
         fn sample() -> Sample { return new Sample { amount: 6 }; }
         fn by_name(h: Holder, name: string, candidate: any) -> bool {
             return Reflect.FieldSet(h, name, candidate);

@@ -1,17 +1,10 @@
-import "West.wang" as west;
-import "East.wang" as east;
+import "West.wang" as West;
+import "East.wang" as East;
 
 class TilePair<Left, Right> {
     readonly right: Right;
     readonly left: Left;
 
-    fn LeftCell() -> Left {
-        return self.left;
-    }
-
-    fn RightCell() -> Right {
-        return self.right;
-    }
 }
 
 fn mark(label: int32, coordinate: int32) -> int32 {
@@ -21,24 +14,29 @@ fn mark(label: int32, coordinate: int32) -> int32 {
 
 fn main() {
     const pair = new TilePair {
-        left: new west.Cell { coordinate: mark(11, -12), occupied: true },
-        right: new east.Cell { occupied: false, coordinate: mark(22, 34) },
+        left: new West.Cell { coordinate: mark(11, -12), occupied: true },
+        right: new East.Cell { occupied: false, coordinate: mark(22, 34) },
     };
-    const from_west = pair.LeftCell();
-    const from_east = pair.RightCell();
-    Io.Println(from_west.Coordinate());
-    Io.Println(from_east.Coordinate());
-    Io.Println(from_west.Occupied());
-    Io.Println(from_east.Occupied());
+    const from_west = pair.left.Coordinate();
+    const from_east = pair.right.Coordinate();
+    Io.Println(from_west);
+    Io.Println(from_east);
+    Io.Println(pair.left.Occupied());
+    Io.Println(pair.right.Occupied());
 
-    const west_next = new west.Cell { coordinate: -55, occupied: false };
-    const east_next = new east.Cell { occupied: true, coordinate: 66 };
+    const west_next = new West.Cell { coordinate: -55, occupied: false };
+    const east_next = new East.Cell { occupied: true, coordinate: 66 };
     const reversed = new TilePair { left: east_next, right: west_next };
-    const same = new TilePair { right: east_next, left: west_next };
-    const reversed_first = reversed.LeftCell();
-    const reversed_second = reversed.RightCell();
-    Io.Println(reversed_first.Coordinate());
-    Io.Println(reversed_second.Coordinate());
+    const same = new TilePair {
+        right: new East.Cell { occupied: true, coordinate: 66 },
+        left: new West.Cell { coordinate: -55, occupied: false },
+    };
+    const reversed_first = reversed.left.Coordinate();
+    const reversed_second = reversed.right.Coordinate();
+    Io.Println(reversed_first);
+    Io.Println(reversed_second);
     Io.Println(same.left.coordinate);
     Io.Println(same.right.coordinate);
+    Io.Println(pair.left.coordinate);
+    Io.Println(reversed.right.coordinate);
 }

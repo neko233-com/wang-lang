@@ -74,7 +74,7 @@ fn load_time_rejects_extern_when_policy_narrowed() {
     let project = extern_project("extern fn host_value() -> int32; fn main() {}");
     let mut vm = Vm::new(BufferHost::new());
     let allowed: BTreeSet<String> = BTreeSet::from(["Io".to_string()]);
-    vm.set_allowed_modules(Some(&allowed));
+    vm.set_allowed_modules(Some(&allowed)).unwrap();
     let errors = vm
         .load(project, false)
         .expect_err("load must reject the out-of-policy extern");
@@ -94,7 +94,7 @@ fn execution_backstop_denies_extern_after_policy_narrowed() {
 
     // Narrow after load: the call-time backstop still refuses the host boundary.
     let allowed: BTreeSet<String> = BTreeSet::from(["Io".to_string()]);
-    vm.set_allowed_modules(Some(&allowed));
+    vm.set_allowed_modules(Some(&allowed)).unwrap();
     let errors = vm
         .run_function(0, "host_value", vec![])
         .expect_err("call must be refused by the execution backstop");
@@ -114,7 +114,7 @@ fn source_carrying_extern_is_rejected_by_host_policy_without_ffi() {
         profiles: BTreeMap::new(),
     };
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(Some(&denied.effective_allow(None)));
+    vm.set_allowed_modules(Some(&denied.effective_allow(None))).unwrap();
     let errors = vm
         .load(program.clone(), false)
         .expect_err("host policy without Ffi must reject the program");
@@ -129,7 +129,7 @@ fn source_carrying_extern_is_rejected_by_host_policy_without_ffi() {
         profiles: BTreeMap::new(),
     };
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(Some(&permitted.effective_allow(None)));
+    vm.set_allowed_modules(Some(&permitted.effective_allow(None))).unwrap();
     vm.load(program, false)
         .expect("Ffi in host allow list must admit the program");
 }
@@ -146,7 +146,7 @@ fn ffi_capability_survives_a_named_profile() {
         },
     );
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(Some(&host.effective_allow(Some("headless"))));
+    vm.set_allowed_modules(Some(&host.effective_allow(Some("headless")))).unwrap();
     vm.load(program, false)
         .expect("named profile listing Ffi must admit the program");
 }

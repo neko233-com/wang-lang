@@ -5,20 +5,20 @@ use wang_core::{driver::build_sources, host::BufferHost, Vm};
 #[test]
 fn grants_belong_to_one_vm_and_its_workers() {
     let source = r#"
-import fs;
+import FileSystem;
 fn standard() {
-    const caps = fs.caps();
+    const caps = FileSystem.caps();
     AssertEq(caps.Len(), 3);
     AssertEq(caps.Get(0), "read");
     AssertEq(caps.Get(1), "write");
     AssertEq(caps.Get(2), "traverse");
 }
-fn allow() { fs.grant("delete"); }
-fn full() { AssertEq(fs.caps().Len(), 4); }
-fn clear() { fs.revoke("all"); }
-fn empty() { AssertEq(fs.caps().Len(), 0); }
+fn allow() { FileSystem.grant("delete"); }
+fn full() { AssertEq(FileSystem.caps().Len(), 4); }
+fn clear() { FileSystem.revoke("all"); }
+fn empty() { AssertEq(FileSystem.caps().Len(), 0); }
 fn worker() {
-    if (fs.caps().Len() == 4) { fs.revoke("delete"); }
+    if (FileSystem.caps().Len() == 4) { FileSystem.revoke("delete"); }
 }
 fn dispatch() {
     const t: Task = Task.Launch(worker);

@@ -32,7 +32,7 @@ fn policy(allow: &[&str]) -> ModulePolicy {
 #[test]
 fn host_narrow_policy_rejects_program() {
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(Some(&policy(&["Net"]).effective_allow(None)));
+    vm.set_allowed_modules(Some(&policy(&["Net"]).effective_allow(None))).unwrap();
     let errors = vm
         .load(io_program(), false)
         .expect_err("host without Io must reject the program");
@@ -45,7 +45,7 @@ fn host_narrow_policy_rejects_program() {
 #[test]
 fn host_matching_policy_admits_program() {
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(Some(&policy(&["Io"]).effective_allow(None)));
+    vm.set_allowed_modules(Some(&policy(&["Io"]).effective_allow(None))).unwrap();
     vm.load(io_program(), false)
         .expect("host listing Io must admit the program");
     assert_eq!(vm.run().unwrap(), 0);
@@ -62,12 +62,12 @@ fn named_host_profile_admits_program() {
         },
     );
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(Some(&host.effective_allow(Some("headless"))));
+    vm.set_allowed_modules(Some(&host.effective_allow(Some("headless")))).unwrap();
     vm.load(io_program(), false)
         .expect("matching named profile must admit the program");
 
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(Some(&host.effective_allow(Some("missing"))));
+    vm.set_allowed_modules(Some(&host.effective_allow(Some("missing")))).unwrap();
     let errors = vm
         .load(io_program(), false)
         .expect_err("unknown profile rejects the program");
@@ -80,7 +80,7 @@ fn named_host_profile_admits_program() {
 #[test]
 fn embed_load_rejects_then_admits_against_host_policy() {
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(Some(&policy(&["Net"]).effective_allow(None)));
+    vm.set_allowed_modules(Some(&policy(&["Net"]).effective_allow(None))).unwrap();
     let err = vm
         .load_for_embedding(io_program())
         .expect_err("narrow host policy must reject the embed program");
@@ -93,7 +93,7 @@ fn embed_load_rejects_then_admits_against_host_policy() {
     );
 
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(Some(&policy(&["Io"]).effective_allow(None)));
+    vm.set_allowed_modules(Some(&policy(&["Io"]).effective_allow(None))).unwrap();
     vm.load_for_embedding(io_program())
         .expect("embed install must succeed under matching host policy");
 }

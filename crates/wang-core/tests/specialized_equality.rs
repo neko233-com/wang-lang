@@ -154,8 +154,8 @@ fn equality_uses_the_existing_instance_budget_and_qualified_keys() {
         &[
             (
                 "main.wang".into(),
-                r#"import "a.wang" as a; import "b.wang" as b;
-            fn main() { Assert(a.Test(0.0, 0.0)); Assert(!b.Test(0.0, 0.0)); }"#
+                r#"import "a.wang" as A; import "b.wang" as B;
+            fn main() { Assert(A.Test(0.0, 0.0)); Assert(!B.Test(0.0, 0.0)); }"#
                     .into(),
             ),
             (

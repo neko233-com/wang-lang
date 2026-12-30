@@ -110,12 +110,12 @@ fn local_package_graph_keeps_transitive_names_separate_and_reports_consumed_lock
     let root = &owned.0;
     for path in DIRS { fs::create_dir(root.join(path)).unwrap(); }
     package(root, "", "app",
-        "[dependencies]\nleft={path='vendor/left'}\nright={path='vendor/right'}\n",
-        "import left;\nimport right;\nfn main() { Io.Println(left.answer() + right.answer()); }\n");
+        "[dependencies]\nLeft={path='vendor/left'}\nRight={path='vendor/right'}\n",
+        "import Left;\nimport Right;\nfn main() { Io.Println(Left.answer() + Right.answer()); }\n");
     for (dir, value) in [("left", 3), ("right", 9)] {
         let local = format!("vendor/{dir}");
-        package(root, &local, dir, "[dependencies]\nleaf={path='leaf'}\n",
-            "import leaf;\npub fn answer() -> int32 { return leaf.value(); }\n");
+        package(root, &local, dir, "[dependencies]\nLeaf={path='leaf'}\n",
+            "import Leaf;\npub fn answer() -> int32 { return Leaf.value(); }\n");
         package(root, &format!("{local}/leaf"), "same-leaf", "",
             &format!("pub fn value() -> int32 {{ return {value}; }}\n"));
     }
@@ -145,15 +145,15 @@ fn local_package_graph_keeps_transitive_names_separate_and_reports_consumed_lock
             ],
             "modules": [
                 {"id":"m0","package":"p0","kind":"local","file":"main.wang",
-                 "imports":[{"alias":"left","target":"m1"},{"alias":"right","target":"m3"}]},
-                {"id":"m1","package":"p1","kind":"local","file":"main.wang","imports":[{"alias":"leaf","target":"m2"}]},
+                 "imports":[{"alias":"Left","target":"m1"},{"alias":"Right","target":"m3"}]},
+                {"id":"m1","package":"p1","kind":"local","file":"main.wang","imports":[{"alias":"Leaf","target":"m2"}]},
                 {"id":"m2","package":"p2","kind":"local","file":"main.wang","imports":[]},
-                {"id":"m3","package":"p3","kind":"local","file":"main.wang","imports":[{"alias":"leaf","target":"m4"}]},
+                {"id":"m3","package":"p3","kind":"local","file":"main.wang","imports":[{"alias":"Leaf","target":"m4"}]},
                 {"id":"m4","package":"p4","kind":"local","file":"main.wang","imports":[]}
             ],
             "package_edges": [
-                {"from":"m0","declared":"left","to":"m1"}, {"from":"m0","declared":"right","to":"m3"},
-                {"from":"m1","declared":"leaf","to":"m2"}, {"from":"m3","declared":"leaf","to":"m4"}
+                {"from":"m0","declared":"Left","to":"m1"}, {"from":"m0","declared":"Right","to":"m3"},
+                {"from":"m1","declared":"Leaf","to":"m2"}, {"from":"m3","declared":"Leaf","to":"m4"}
             ]
         }
     });
@@ -167,12 +167,12 @@ fn package_graph_declarations_distinguish_selection_without_resolving_unused_inp
     for path in DIRS { fs::create_dir(root.join(path)).unwrap(); }
     package(root, "", "app", "\
         [dependencies]\n\
-        binary={path='missing-shadow'}\n\
-        dormant={git='file:///not-a-resolved-origin',branch='unread-ref'}\n\
-        left={path='vendor/left'}\n\
-        missing={path='never-opened'}\n\
+        UnusedShadow={path='missing-shadow'}\n\
+        Dormant={git='file:///not-a-resolved-origin',branch='unread-ref'}\n\
+        Left={path='vendor/left'}\n\
+        Missing={path='never-opened'}\n\
         'unsafe/key'={path='missing-private'}\n",
-        "import left as chosen;\nimport binary;\nfn main() { Io.Println(chosen.answer()); }\n");
+        "import Left as Chosen;\nimport Binary;\nfn main() { Io.Println(Chosen.answer()); }\n");
     package(root, "vendor/left", "left", "", "pub fn answer() -> int32 { return 3; }\n");
     let before = snapshot(root);
 
@@ -194,10 +194,10 @@ fn package_graph_declarations_distinguish_selection_without_resolving_unused_inp
     let mut projected: Value = serde_json::from_str(raw).unwrap();
     assert_eq!(projected["format"], "wang-package-graph/declarations-1");
     assert_eq!(projected["graph"]["packages"][0]["declarations"], json!([
-        {"name":"binary","source":"path","selected":false},
-        {"name":"dormant","source":"git","selected":false},
-        {"name":"left","source":"path","selected":true},
-        {"name":"missing","source":"path","selected":false},
+        {"name":"Dormant","source":"git","selected":false},
+        {"name":"Left","source":"path","selected":true},
+        {"name":"Missing","source":"path","selected":false},
+        {"name":"UnusedShadow","source":"path","selected":false},
         {"name":null,"source":"path","selected":false}
     ]));
     assert_eq!(projected["graph"]["packages"][1]["declarations"], json!([]));

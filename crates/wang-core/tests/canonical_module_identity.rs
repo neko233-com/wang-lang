@@ -45,17 +45,22 @@ fn qualified_same_short_types_are_distinct_without_global_uniqueness(){
 
 }
 #[test]
-fn canonical_and_legacy_builtin_are_one_exact_nominal_module(){
-    let src="import IoStreams as Current; import io as Legacy; fn Same(value:Current.Handle)->Legacy.Handle{return value;} fn main(){}";
+fn canonical_aliases_are_one_exact_nominal_module_and_retired_spelling_refuses(){
+    let src="import IoStreams as Current; import IoStreams as Other; fn Same(value:Current.Handle)->Other.Handle{return value;} fn main(){}";
     let project=build(src).unwrap();
     let root=&project.modules[project.entry];
-    assert_eq!(root.aliases["Current"],root.aliases["Legacy"]);
+    assert_eq!(root.aliases["Current"],root.aliases["Other"]);
     assert_eq!(project.modules.iter().filter(|m|m.source.path.ends_with("IoStreams")).count(),1);
     let disk=policy_source(src,&[]).unwrap();
     let root=&disk.program.modules[disk.program.entry];
-    assert_eq!(root.aliases["Current"],root.aliases["Legacy"]);
+    assert_eq!(root.aliases["Current"],root.aliases["Other"]);
     assert!(disk.program.modules[root.aliases["Current"]].source.path.ends_with("IoStreams.wang"));
     assert!(build("import Iostreams; fn main(){}").is_err());
+    let retired="import io as Legacy; fn main(){}";
+    for diagnostics in [build(retired).err().unwrap(),policy_source(retired,&[]).err().unwrap()]{
+        assert!(diagnostics.iter().any(|d|d.code.as_deref()==Some("E_LEGACY_MODULE_NAME")),"{diagnostics:?}");
+    }
+
     for source in ["import IoStreams as streams; fn main(){}","import IoStreams as Io; fn main(){}"]{
         let diagnostics=build(source).err().expect("must reject");
         assert!(diagnostics.iter().any(|d|d.code.as_deref()==Some("E_MODULE_ALIAS_CASE")),"{diagnostics:?}");
@@ -75,20 +80,21 @@ fn policy_source(source:&str,allow:&[&str])->Result<wang_core::Build,Vec<wang_co
 }
 #[test]
 fn imported_module_authority_never_grants_native_namespace_or_reverse(){
-    for (legacy,canonical,intrinsic) in [("io","IoStreams","Io"),("fs","FileSystem","Fs"),("os","OperatingSystem","Os")]{
+    for (retired,canonical,intrinsic) in [("io","IoStreams","Io"),("fs","FileSystem","Fs"),("os","OperatingSystem","Os")]{
         let key=format!("package:{canonical}");
-        let policy=ModulePolicy{allow:vec![legacy.into()],..Default::default()};
+        let policy=ModulePolicy{allow:vec![key.clone()],..Default::default()};
         assert_eq!(policy.effective_allow(None),BTreeSet::from([key.clone()]));
         assert!(policy.is_allowed(canonical,None));assert!(!policy.is_allowed(intrinsic,None));
         let policy=ModulePolicy{allow:vec![intrinsic.into()],..Default::default()};
         assert!(policy.is_allowed(intrinsic,None));assert!(!policy.is_allowed(canonical,None));
-        let policy=ModulePolicy{allow:vec![key.clone(),intrinsic.into()],deny:vec![legacy.into()],..Default::default()};
-        assert!(!policy.is_allowed(canonical,None));assert!(!policy.is_allowed(legacy,None));assert!(policy.is_allowed(intrinsic,None));
-        let policy=ModulePolicy{allow:vec![legacy.into(),intrinsic.into()],deny:vec![intrinsic.into()],..Default::default()};
+        let policy=ModulePolicy{allow:vec![key.clone(),intrinsic.into()],deny:vec![retired.into()],..Default::default()};
+        assert!(policy.validate_canonical().is_err());assert!(policy.effective_allow(None).is_empty());
+        assert!(!policy.is_allowed(canonical,None));assert!(!policy.is_allowed(intrinsic,None));
+        let policy=ModulePolicy{allow:vec![key.clone(),intrinsic.into()],deny:vec![intrinsic.into()],..Default::default()};
         assert!(policy.is_allowed(canonical,None));assert!(!policy.is_allowed(intrinsic,None));
     }
     let diagnostics=policy_source("fn main(){Io.Println(1);}",&["io"]).err().expect("must reject");
-    assert!(diagnostics.iter().any(|d|d.code.as_deref()==Some("E_MODULE_DENIED")&&d.message.contains("Io")));
+    assert!(diagnostics.iter().any(|d|d.code.as_deref()==Some("E_MODULE_POLICY_NAME")));
     let diagnostics=policy_source("import IoStreams; fn main(){}",&["Io"]).err().expect("must reject");
     assert!(diagnostics.iter().any(|d|d.code.as_deref()==Some("E_MODULE_DENIED")&&d.message.contains("IoStreams")));
 }
@@ -101,36 +107,40 @@ fn only_exact_nonowned_same_layout_sum_cast_is_admitted(){
 #[test]
 fn wbc_capability_metadata_uses_one_canonical_package_authority(){
     use wang_core::hybrid::{build::build_lib2_project,container::Lib2Image};
-    let project=build(r#"import BigInt as Current; import bigint as Legacy; pub fn Probe()->bool{return Current.compare("1",Legacy.add("0","1"))==0;} fn main(){}"#).unwrap();
+    let project=build(r#"import BigInt as Current; import BigInt as Other; pub fn Probe()->bool{return Current.compare("1",Other.add("0","1"))==0;} fn main(){}"#).unwrap();
     let(_,bytes,_)=build_lib2_project(project,"canonical-capability").unwrap();
     let mut image=Lib2Image::decode(&bytes).unwrap();
     assert_eq!(image.required_capabilities.iter().filter(|cap|cap.as_str()=="package:BigInt").count(),1);
     assert!(!image.required_capabilities.iter().any(|cap|cap=="bigint"||cap=="BigInt"));
     let allowed=image.required_capabilities.iter().cloned().collect::<BTreeSet<_>>();
-    // Older archives carried exact legacy lowercase capability tokens.
-    for cap in &mut image.required_capabilities{if cap=="package:BigInt"{*cap="bigint".into();}}
-    let legacy=image.encode().unwrap();
-    let mut vm=Vm::new(BufferHost::new());vm.set_allowed_modules(Some(&allowed));vm.load_hybrid_module(&legacy).unwrap();
+    // Canonical image executes under exact raw package authority, never a
+    // retired alias. The independent boundary fixture also reframes old bytes.
+    let mut vm=Vm::new(BufferHost::new());vm.set_allowed_modules(Some(&allowed)).unwrap();vm.load_hybrid_module(&bytes).unwrap();
     let denied=allowed.into_iter().filter(|cap|cap!="package:BigInt").collect();
-    let mut vm=Vm::new(BufferHost::new());vm.set_allowed_modules(Some(&denied));
-    let error=vm.load_hybrid_module(&legacy).err().expect("package denied");
-    assert!(error.message.contains("bigint"));
+    let mut vm=Vm::new(BufferHost::new());vm.set_allowed_modules(Some(&denied)).unwrap();
+    let error=vm.load_hybrid_module(&bytes).err().expect("package denied");
+    assert!(error.message.contains("package:BigInt"));
+    for cap in &mut image.required_capabilities{if cap=="package:BigInt"{*cap="bigint".into();}}
+    assert!(image.encode().is_err());
 }
 
 #[test]
-fn declared_external_legacy_aliases_remain_exact_until_migration(){
+fn declared_external_canonical_aliases_remain_exact_and_legacy_refuses(){
     let sources=[
-        ("Main.wang".into(),"import Tone as a; import tone as b; fn main(){AssertEq(a.Probe(),b.Probe());}".into()),
+        ("Main.wang".into(),"import Tone as A; import OtherTone as B; fn main(){AssertEq(A.Probe(),B.Probe());}".into()),
         ("vendor/Lib.wang".into(),"pub fn Probe()->int32{return 7;}".into()),
     ];
     let links=HashMap::from([
         (("Main.wang".into(),"Tone".into()),"vendor/Lib.wang".into()),
-        (("Main.wang".into(),"tone".into()),"vendor/Lib.wang".into()),
+        (("Main.wang".into(),"OtherTone".into()),"vendor/Lib.wang".into()),
     ]);
     let project=build_sources_with_links("Main.wang",&sources,&links).unwrap();
     let entry=&project.modules[project.entry];
-    assert_eq!(entry.aliases["a"],entry.aliases["b"]);
+    assert_eq!(entry.aliases["A"],entry.aliases["B"]);
     let mut vm=Vm::new(BufferHost::new());vm.load(project,false).unwrap();assert_eq!(vm.run().unwrap(),0);
+    let retired=[("Main.wang".into(),"import Tone as a; fn main(){}".into()),("vendor/Lib.wang".into(),"pub fn Probe()->int32{return 7;}".into())];
+    assert!(build_sources_with_links("Main.wang",&retired,&links).err().unwrap().iter().any(|d|d.code.as_deref()==Some("E_MODULE_ALIAS_CASE")));
+
 }
 
 #[test]
@@ -140,7 +150,9 @@ fn explicit_administrative_native_prune_does_not_turn_into_package_policy(){
     let mut raw=fresh();raw.prune_modules(&HashSet::from(["io".into()]));
     assert!(raw.pruned_modules.contains("io"));assert!(!raw.pruned_modules.contains("package:IoStreams"));
     assert!(raw.explicitly_prunes_module("Io"));assert!(!raw.explicitly_prunes_module("package:IoStreams"));
-    let mut package=fresh();package.prune_modules(&HashSet::from(["package:io".into()]));
+    let mut invalid=fresh();invalid.prune_modules(&HashSet::from(["package:io".into()]));
+    assert!(invalid.pruned_modules.contains("package:io"));assert!(wang_core::manifest::validate_authority_key("package:io").is_err());
+    let mut package=fresh();package.prune_modules(&HashSet::from(["package:IoStreams".into()]));
     assert_eq!(package.pruned_modules,BTreeSet::from(["package:IoStreams".into()]));
     assert!(!package.explicitly_prunes_module("Io"));assert!(package.explicitly_prunes_module("package:IoStreams"));
 }

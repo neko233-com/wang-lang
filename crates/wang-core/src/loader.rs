@@ -175,6 +175,16 @@ pub(crate) fn load_refactor_snapshot(
         Some(&mut failed), Some(root), None, None)
 }
 
+/// Read a retired visible local file alias only for the explicit semantic
+/// migration command. No embedded or external package imports.
+pub(crate) fn load_refactor_alias_migration_snapshot(
+    project:&Project,root:&crate::project::LocalWorkspaceRoot,
+)->Result<LoadedProject,Vec<Diagnostic>>{
+    let mut failed=FailedWatchLoad::default();
+    load_mode_with_workspace(project,None,None,None,LoadMode::LocalRefactorAliasMigration,
+        Some(&mut failed),Some(root),None,None)
+}
+
 /// Admit only in-package files and exact compiler-embedded packages; no
 /// external package or lock/cache resolution. Same bounded read lane.
 pub(crate) fn load_refactor_builtin_snapshot(
@@ -246,6 +256,7 @@ enum LoadMode {
     ConfigSnapshot,
     LocalSnapshot,
     LocalRefactor,
+    LocalRefactorAliasMigration,
     LocalRefactorBuiltins,
     LocalPartition,
 }
@@ -293,8 +304,16 @@ fn load_mode_with_workspace_reader(
     // An explicitly requested profile is authority, not a hint. Reject an
     // unknown root profile before touching locks, dependencies, source or the
     // parse cache; otherwise the policy helpers use the broader base settings.
+    project.manifest.modules.validate_canonical().map_err(|message| {
+        vec![Diagnostic::error_code(None, Span::default(), "E_MODULE_POLICY_NAME", message)]
+    })?;
     project.validate_profile(profile).map_err(|message| {
         vec![Diagnostic::error_code(None, Span::default(), "E_MODULE_PROFILE", message)]
+    })?;
+    let legacy_migration=matches!(mode,LoadMode::LocalRefactorAliasMigration|LoadMode::LocalRefactorBuiltins);
+    check_manifest_source_names(&project.manifest,legacy_migration).map_err(|message|{
+        let code=source_name_error_code(&message);
+        vec![Diagnostic::error_code(None,Span::default(),code,message)]
     })?;
     if explicit_members.is_none() && project.manifest.dependencies.values().any(|dep| dep.local_package.is_some()) {
         return Err(vec![Diagnostic::error_code(None, Span::default(), "E_WORKSPACE_LOCAL_SCOPE",
@@ -345,13 +364,14 @@ fn load_mode_with_workspace_reader(
         by_path: HashMap::new(),
         manifests: HashMap::new(),
         application_root: root.clone(),
-        local_only: matches!(mode, LoadMode::LocalOnly | LoadMode::LocalSnapshot | LoadMode::LocalRefactor | LoadMode::LocalRefactorBuiltins | LoadMode::LocalPartition),
+        local_only: matches!(mode, LoadMode::LocalOnly | LoadMode::LocalSnapshot | LoadMode::LocalRefactor | LoadMode::LocalRefactorAliasMigration | LoadMode::LocalRefactorBuiltins | LoadMode::LocalPartition),
         refactor_remaining: match mode {
-            LoadMode::LocalRefactor | LoadMode::LocalRefactorBuiltins => Some(REFACTOR_INPUT_BYTES),
+            LoadMode::LocalRefactor | LoadMode::LocalRefactorAliasMigration | LoadMode::LocalRefactorBuiltins => Some(REFACTOR_INPUT_BYTES),
             LoadMode::LocalPartition => Some(128 * 1024),
             _ => None,
         },
         refactor_builtins: mode == LoadMode::LocalRefactorBuiltins,
+        legacy_migration,
         two_file_partition: mode == LoadMode::LocalPartition,
         selections,
         member_root,
@@ -438,7 +458,7 @@ fn load_mode_with_workspace_reader(
         manifests: std::mem::take(&mut loader.manifests),
         locked,
     });
-    let snapshot = matches!(mode, LoadMode::ConfigSnapshot | LoadMode::LocalSnapshot | LoadMode::LocalRefactor | LoadMode::LocalRefactorBuiltins | LoadMode::LocalPartition);
+    let snapshot = matches!(mode, LoadMode::ConfigSnapshot | LoadMode::LocalSnapshot | LoadMode::LocalRefactor | LoadMode::LocalRefactorAliasMigration | LoadMode::LocalRefactorBuiltins | LoadMode::LocalPartition);
     let consumed_configs = snapshot.then(|| {
         let locks = &loader.native_locks;
         let mut configs: Vec<_> = std::mem::take(&mut loader.manifests).into_iter().map(|(root, manifest)| {
@@ -477,6 +497,7 @@ struct Loader<'a> {
     local_only: bool,
     refactor_remaining: Option<usize>,
     refactor_builtins: bool,
+    legacy_migration:bool,
     two_file_partition: bool,
     selections: manifest::Selections,
     member_root: Option<crate::project::LocalWorkspaceRoot>,
@@ -973,6 +994,12 @@ impl<'a> Loader<'a> {
                         continue;
                     }
                     let relative = Path::new(path);
+                    let alias=import.alias.clone().unwrap_or_else(||relative.file_stem().and_then(|stem|stem.to_str()).unwrap_or("").to_owned());
+                    let alias_check=if self.legacy_migration{check_migration_alias(&alias)}else{check_visible_alias(&alias)};
+                    if let Err(message)=alias_check{
+                        self.diagnostics.push(Diagnostic::error_code(Some(source.clone()),import.span,"E_MODULE_ALIAS_CASE",message));
+                        continue;
+                    }
                     // Check the original relative spelling before any
                     // Windows verbatim PathBuf join can remove "dir/..".
                     if self.explicit_members.is_some_and(|members| members.is_entry_check())
@@ -1007,23 +1034,6 @@ impl<'a> Loader<'a> {
                     ) else {
                         continue;
                     };
-                    let default_alias = Path::new(path)
-                        .file_stem()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("")
-                        .to_string();
-                    let alias = import.alias.clone().unwrap_or(default_alias);
-                    if !is_valid_identifier(&alias) {
-                        self.diagnostics.push(Diagnostic::error(
-                            Some(source.clone()),
-                            import.span,
-                            format!(
-                                "invalid import alias `{}`; add `as some_name` after the path",
-                                alias
-                            ),
-                        ));
-                        continue;
-                    }
                     let checked_file = source.path.strip_prefix(package_root).ok()
                         .and_then(|base| local_file_import(base, relative))
                         .is_some_and(|expected| {
@@ -1034,8 +1044,14 @@ impl<'a> Loader<'a> {
                     (alias, target_id, checked_file)
                 }
                 ImportPath::Package(name) => {
+                    if !self.legacy_migration{
+                        if let Some(message)=retired_module_error(name){
+                            self.diagnostics.push(Diagnostic::error_code(Some(source.clone()),import.span,"E_LEGACY_MODULE_NAME",message));
+                            continue;
+                        }
+                    }
                     if self.refactor_remaining.is_some()
-                        && (!self.refactor_builtins || crate::builtin_packages::lookup(name).is_none()
+                        && (!self.refactor_builtins || crate::builtin_packages::lookup_migration(name).is_none()
                             || manifest.dependencies.contains_key(name)) {
                         self.diagnostics.push(Diagnostic::error_code(Some(source.clone()), import.span,
                             if self.two_file_partition { "E_NATIVE_PARTITION_SOURCE" } else { "E_REFACTOR_DEPENDENCY" },
@@ -1047,7 +1063,8 @@ impl<'a> Loader<'a> {
                     // Authorize the declared package, not its local alias or origin.
                     // Do this even if another import has already populated by_path.
                     let code_alias=import.alias.as_deref().unwrap_or(name);
-                    if let Err(message)=check_canonical_import_alias(name,code_alias){
+                    let naming=if self.legacy_migration{check_migration_alias(code_alias)}else{check_canonical_import_alias(name,code_alias)};
+                    if let Err(message)=naming{
                         self.diagnostics.push(Diagnostic::error_code(Some(source.clone()),import.span,"E_MODULE_ALIAS_CASE",message));
                         continue;
                     }
@@ -1057,12 +1074,10 @@ impl<'a> Loader<'a> {
                             format!("module name `{name}` is reserved for an embedded module; declare the external distribution under a distinct PascalCase key")));
                         continue;
                     }
-                    if !self.project.manifest.modules.is_allowed(name, self.profile) {
-                        let allowed = self
-                            .project
-                            .manifest
-                            .modules
-                            .effective_allow(self.profile)
+                    let policy=&self.project.manifest.modules;
+                    let admitted=if self.legacy_migration{policy.is_allowed_migration(name,self.profile)}else{policy.is_allowed(name,self.profile)};
+                    if !admitted {
+                        let allowed = policy.effective_allow(self.profile)
                             .into_iter()
                             .collect::<Vec<_>>()
                             .join(", ");
@@ -1103,7 +1118,7 @@ impl<'a> Loader<'a> {
                         let Some(dep_id) = self.load_module_source(&leaf.logical, &leaf.manifest,
                             leaf.path.clone(), leaf.text.as_str(), true, depth + 1) else { continue; };
                         (alias, dep_id, false)
-                    } else if let Some(package) = crate::builtin_packages::lookup(name) {
+                    } else if let Some(package) = (if self.refactor_builtins{crate::builtin_packages::lookup_migration(name)}else{crate::builtin_packages::lookup(name)}) {
                         let builtin_path =
                             PathBuf::from(format!("<wang-stdlib>/{}.wang", package.name));
                         // Bound immutable compiler source before the first
@@ -1197,6 +1212,10 @@ impl<'a> Loader<'a> {
                                 continue;
                             }
                         };
+                        if let Err(message)=check_manifest_source_names(&dep_manifest,false){
+                            self.diagnostics.push(Diagnostic::error_code(Some(source.clone()),import.span,source_name_error_code(&message),message));
+                            continue;
+                        }
                         let dep_entry = if let Some(members) = self.explicit_members {
                             match members.declared_entry(&dep_root, &dep_manifest) {
                                 Ok(entry) => entry,
@@ -1486,14 +1505,40 @@ pub(crate) fn is_pascal_module_name(name:&str)->bool{
     let mut chars=name.chars();
     chars.next().is_some_and(|c|c.is_ascii_uppercase())&&chars.all(|c|c.is_ascii_alphanumeric())
 }
-pub(crate) fn check_canonical_import_alias(name:&str,alias:&str)->Result<(),String>{
-    // Historic declared external aliases (including a lowercase alias for
-    // a PascalCase dependency key) remain valid until semantic migration.
-    // Only the newly introduced canonical embedded names enforce this now.
-    if crate::builtin_packages::lookup(name).is_some_and(|package|package.name==name)
-        &&(!is_pascal_module_name(alias)||crate::checker::is_builtin_namespace(alias)){
-        return Err(format!("module import `{name}` requires a distinct PascalCase alias; `{alias}` is not admitted"));
+pub(crate) fn retired_module_error(name:&str)->Option<String>{
+    crate::builtin_packages::lookup_retired(name).map(|module|format!("retired module `{name}`; use canonical `{}` or explicit reviewed refactor import-builtin",module.name))
+}
+pub(crate) fn check_visible_alias(alias:&str)->Result<(),String>{
+    if !is_pascal_module_name(alias)||crate::checker::is_builtin_namespace(alias){
+        return Err(format!("module import requires a distinct PascalCase alias; `{alias}` is not admitted"));
     }
+    Ok(())
+}
+fn check_migration_alias(alias:&str)->Result<(),String>{
+    if !is_valid_identifier(alias)||crate::checker::is_builtin_namespace(alias){
+        return Err(format!("invalid or ambiguous old alias `{alias}` in reviewed migration"));
+    }
+    Ok(())
+}
+pub(crate) fn check_canonical_import_alias(name:&str,alias:&str)->Result<(),String>{
+    if !is_pascal_module_name(name)||crate::checker::is_builtin_namespace(name)||retired_module_error(name).is_some(){
+        return Err(format!("module import requires a canonical PascalCase key; `{name}` is not admitted"));
+    }
+    check_visible_alias(alias)
+}
+pub(crate) fn source_name_error_code(message:&str)->&'static str{
+    if message.starts_with("E_LEGACY_MODULE_NAME:"){"E_LEGACY_MODULE_NAME"}else if message.starts_with("E_MODULE_NAME_RESERVED:"){"E_MODULE_NAME_RESERVED"}else if message.starts_with("E_MODULE_POLICY_NAME:"){"E_MODULE_POLICY_NAME"}else{"E_MODULE_ALIAS_CASE"}
+}
+pub(crate) fn check_declared_dependency_name(name:&str)->Result<(),String>{
+    if let Some(message)=retired_module_error(name){return Err(format!("E_LEGACY_MODULE_NAME: {message}"));}
+    if crate::builtin_packages::lookup(name).is_some(){return Err(format!("E_MODULE_NAME_RESERVED: dependency key `{name}` is reserved for compiler-embedded source"));}
+    check_canonical_import_alias(name,name).map_err(|message|format!("E_MODULE_ALIAS_CASE: {message}"))
+}
+pub(crate) fn check_manifest_source_names(manifest:&Manifest,_migration:bool)->Result<(),String>{
+    manifest.modules.validate_canonical()?;
+    // Explicit local migration accepts only local/embedded imports: it does
+    // not authorize retired external declarations or raw dependency keys.
+    for name in manifest.dependencies.keys(){check_declared_dependency_name(name)?;}
     Ok(())
 }
 

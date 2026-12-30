@@ -1,6 +1,6 @@
 // Deterministic bilingual API reference renderer. Requires a local Wang CLI.
-import fs;
-import io;
+import FileSystem;
+import IoStreams;
 
 fn Require(condition: bool, message: string) {
     if (!condition) { Panic(message); }
@@ -211,10 +211,10 @@ fn Article(entry: json, localized: json, anchor: string, locale: string) -> stri
 
 fn WriteOrCheck(path: string, text: string, check: bool) {
     if (check) {
-        Require(fs.exists(path), "Missing output: " + path);
-        Require(io.read_all(path) == text, "Stale output: " + path);
+        Require(FileSystem.exists(path), "Missing output: " + path);
+        Require(IoStreams.read_all(path) == text, "Stale output: " + path);
     } else {
-        io.write_all(path, text);
+        IoStreams.write_all(path, text);
     }
 }
 
@@ -236,9 +236,9 @@ fn SearchRow(entry: json, enProse: json, zhProse: json, anchor: string, semantic
 
 Require(args.Len() == 4, "Usage: renderer <inventory|-> <metadata> <output-dir> <build|check|audit|preview|check-preview>");
 var inventoryText = input;
-if (args[0] != "-") { inventoryText = io.read_all(args[0]); }
+if (args[0] != "-") { inventoryText = IoStreams.read_all(args[0]); }
 const inventory = Json.Parse(inventoryText);
-const metadata = Json.Parse(io.read_all(args[1]));
+const metadata = Json.Parse(IoStreams.read_all(args[1]));
 Require(Text(inventory, "format") == "wang-api-inventory/1", "Unsupported inventory format");
 Require(Text(metadata, "format") == "wang-api-metadata/1", "Unsupported metadata format");
 const version = Text(inventory, "version");
@@ -320,8 +320,8 @@ const landing = "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\
 const output = args[2];
 const check = mode == "check" || mode == "check-preview";
 if (!check) {
-    fs.mkdir_all(output + "/en");
-    fs.mkdir_all(output + "/zh-CN");
+    FileSystem.mkdir_all(output + "/en");
+    FileSystem.mkdir_all(output + "/zh-CN");
 }
 WriteOrCheck(output + "/index.html", landing, check);
 WriteOrCheck(output + "/en/index.html", en, check);

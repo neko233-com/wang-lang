@@ -18,7 +18,7 @@ use wang_core::{
 const ORIGIN: &str = "local-w135-disconnected-origin";
 const MANIFEST: &str = "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nentry = \"lib.wang\"\n";
 const LIB: &str =
-    "import \"./answer.wang\" as value;\npub fn answer() -> int { return value.answer(); }\n";
+    "import \"./answer.wang\" as ValueAlias;\npub fn answer() -> int { return ValueAlias.answer(); }\n";
 const ANSWER: &str = "pub fn answer() -> int { return 42; }\n";
 const EMPTY_LOCK: &str = "version = 1\n";
 
@@ -132,7 +132,7 @@ fn app_pin(app: &Path, pin: &str) {
     fs::write(
         app.join("wang.lock"),
         format!(
-            "version = 1\n[[packages]]\nname = \"dep\"\ngit = \"{ORIGIN}\"\ncommit = \"{pin}\"\n"
+            "version = 1\n[[packages]]\nname = \"Dep\"\ngit = \"{ORIGIN}\"\ncommit = \"{pin}\"\n"
         ),
     )
     .unwrap();
@@ -189,12 +189,12 @@ fn ordinary_build_and_pack_require_the_actual_pinned_git_inputs() {
     let app = scratch.0.join("app");
     fs::create_dir(&app).unwrap();
     fs::write(app.join("wang.toml"), format!(
-        "[package]\nname = \"origin-probe\"\nversion = \"0.1.0\"\nentry = \"main.wang\"\n[dependencies]\ndep = {{ git = \"{ORIGIN}\" }}\n"
+        "[package]\nname = \"origin-probe\"\nversion = \"0.1.0\"\nentry = \"main.wang\"\n[dependencies]\nDep = {{ git = \"{ORIGIN}\" }}\n"
     )).unwrap();
     let entry = app.join("main.wang");
     fs::write(
         &entry,
-        "import dep;\nfn main() -> int { return dep.answer(); }\n",
+        "import Dep;\nfn main() -> int { return Dep.answer(); }\n",
     )
     .unwrap();
     app_pin(&app, &pin);
@@ -321,10 +321,10 @@ fn sibling_batch_witness(cache: &Path, app: &Path, entry: &Path, archive: &Path)
         let name = format!("part{index}.wang");
         fs::write(cache.join(&name), ANSWER).unwrap();
         git(cache, &["add", &name]);
-        library.push_str(&format!("import \"./{name}\" as p{index};\n"));
+        library.push_str(&format!("import \"./{name}\" as P{index};\n"));
     }
     library
-        .push_str("pub fn answer() -> int { Assert(p15.answer() == 42); return p0.answer(); }\n");
+        .push_str("pub fn answer() -> int { Assert(P15.answer() == 42); return P0.answer(); }\n");
     fs::write(cache.join("lib.wang"), library).unwrap();
     git(cache, &["add", "lib.wang"]);
     let pin = commit(cache);

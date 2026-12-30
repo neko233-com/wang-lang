@@ -114,9 +114,9 @@ mod tests {
 
     fn graph(reverse: bool, local: &str) -> Arc<CheckedProject> {
         let entry = if reverse {
-            r#"import "peer.wang" as peer; import "local.wang" as local;"#
+            r#"import "peer.wang" as Peer; import "local.wang" as Local;"#
         } else {
-            r#"import "local.wang" as local; import "peer.wang" as peer;"#
+            r#"import "local.wang" as Local; import "peer.wang" as Peer;"#
         };
         build_sources(
             "main.wang",
@@ -137,11 +137,11 @@ mod tests {
     #[test]
     fn proves_exact_local_function_owner_signature_and_reference() {
         let previous = graph(false, LIVE);
-        let prior = slot(&previous, "local");
+        let prior = slot(&previous, "Local");
         let live = FnValue { module: prior.module, name: "tuned".into() };
-        let foreign = FnValue { module: slot(&previous, "peer").module, name: "tuned".into() };
+        let foreign = FnValue { module: slot(&previous, "Peer").module, name: "tuned".into() };
         let next = graph(true, LIVE);
-        let candidate = slot(&next, "local");
+        let candidate = slot(&next, "Local");
         assert_ne!(prior.module, candidate.module);
         let proof = super::super::preflight(&previous, &next).unwrap();
         assert!(matches!(
@@ -160,7 +160,7 @@ mod tests {
         "#;
         for (source, must_have_ref) in [(no_reference.as_str(), false), (wrong_signature, true)] {
             let next = graph(true, source);
-            let candidate = slot(&next, "local");
+            let candidate = slot(&next, "Local");
             assert_eq!(prior.ty, candidate.ty);
             assert_eq!(next.resolutions.iter().any(|resolution| matches!(
                 resolution,

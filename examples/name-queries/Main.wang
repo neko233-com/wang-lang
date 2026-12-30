@@ -1,22 +1,22 @@
-import "EditorApi.wang" as ui;
+import "EditorApi.wang" as EditorApi;
 @Version("1")
 
 @Editor.Button("Preview")
 fn Preview() {}
 
-fn Sample() -> ui.Review {
+fn Sample() -> EditorApi.Review {
     Panic("typeof must never evaluate this operand");
-    return new ui.Review { enabled: true, rate: 5 };
+    return new EditorApi.Review { enabled: true, rate: 5 };
 }
 
 fn main() {
     Assert(Reflect.Has("fn:" + nameof(Preview), "Editor.Button"));
-    AssertEq(nameof(ui.Preview), "Preview");
-    AssertEq(typeof(Sample()), typeof(ui.Review));
-    const fields = Reflect.Fields(typeof(ui.Review));
+    AssertEq(nameof(EditorApi.Preview), "Preview");
+    AssertEq(typeof(Sample()), typeof(EditorApi.Review));
+    const fields = Reflect.Fields(typeof(EditorApi.Review));
     AssertEq(fields.Len(), 2);
-    AssertEq(fields[1], nameof(ui.Review.rate));
-    const key = Reflect.FieldGet(typeof(ui.Review), nameof(ui.Review.rate), "Editor.ShowIf", "0");
-    AssertEq(key, nameof(ui.Review.enabled));
-    Io.Println(typeof(ui.Review) + "." + nameof(ui.Review.rate) + " if " + key);
+    AssertEq(fields[1], nameof(EditorApi.Review.rate));
+    const key = Reflect.FieldGet(typeof(EditorApi.Review), nameof(EditorApi.Review.rate), "Editor.ShowIf", "0");
+    AssertEq(key, nameof(EditorApi.Review.enabled));
+    Io.Println(typeof(EditorApi.Review) + "." + nameof(EditorApi.Review.rate) + " if " + key);
 }

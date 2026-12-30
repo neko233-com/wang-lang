@@ -125,8 +125,8 @@ fn unchecked_dispatch_paths_are_rejected() {
 #[test]
 fn import_is_checked_and_host_cannot_bypass_transfer() {
     let project = build_sources("main.wang", &[
-        ("main.wang".into(), r#"import "side.wang" as s; fn main() {
-            const cell = new s.Cell { v: 21 }; Io.Println(s.Double(cell));
+        ("main.wang".into(), r#"import "side.wang" as S; fn main() {
+            const cell = new S.Cell { v: 21 }; Io.Println(S.Double(cell));
         }"#.into()),
         ("side.wang".into(), "pub class Cell { v:int32; } pub fn Double(take x:Cell) -> int32 { return x.v * 2; }".into()),
     ]).unwrap();

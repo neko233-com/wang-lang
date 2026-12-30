@@ -193,7 +193,7 @@ unsafe fn checked_config(
         allow_native_pointer: config.allow_native_pointer == 1,
         sandbox_root: (!root.is_empty()).then(|| root.to_owned()),
         allowed_paths: paths,
-        allowed_modules: modules,
+        allowed_modules: modules.iter().map(|name|wang_core::builtin_packages::lookup(name).expect("checked embedded ceiling").policy_name.to_owned()).collect(),
     };
     Ok((policy, ceiling))
 }

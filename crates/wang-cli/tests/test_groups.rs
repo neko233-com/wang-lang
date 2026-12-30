@@ -91,13 +91,13 @@ fn directory_changes_are_restored_before_next_case() {
     fs::write(
         s.0.join("change.test.wang"),
         r#"
-import os;
-import fs;
-@Test fn verify() { Assert(fs.exists("math/add.test.wang")); }
+import OperatingSystem;
+import FileSystem;
+@Test fn verify() { Assert(FileSystem.exists("math/add.test.wang")); }
 @Test fn change() {
-    AssertEq(os.cwd(), fs.root());
-    os.set_cwd(fs.join(os.cwd(), "math"));
-    Assert(os.cwd().EndsWith("math"));
+    AssertEq(OperatingSystem.cwd(), FileSystem.root());
+    OperatingSystem.set_cwd(FileSystem.join(OperatingSystem.cwd(), "math"));
+    Assert(OperatingSystem.cwd().EndsWith("math"));
 }
 "#,
     )

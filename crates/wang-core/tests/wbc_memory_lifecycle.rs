@@ -239,7 +239,7 @@ fn vm_hybrid_load_enforces_wbc_capability_policy() {
     let bytes = build_wbc("fn main() { Io.Println(\"io\"); }\n");
     let mut vm = Vm::new(BufferHost::new());
     let allowed = BTreeSet::from(["Net".to_string()]);
-    vm.set_allowed_modules(Some(&allowed));
+    vm.set_allowed_modules(Some(&allowed)).unwrap();
     let error = vm.load_hybrid_module(&bytes).unwrap_err();
     assert!(error.message.contains("Io"), "{}", error.message);
     assert!(vm.hybrid_exports().is_empty());
@@ -355,13 +355,13 @@ fn wbc_static_paths_collect_literals_and_skip_dynamic_paths() {
         "main.wang",
         &[(
             "main.wang".into(),
-            "import fs;\n\
+            "import FileSystem;\n\
 fn main() {\n\
     const a = Fs.Exists(\"config/app.toml\");\n\
-    const b = fs.read_text(\"data/\" + \"save.json\");\n\
+    const b = FileSystem.read_text(\"data/\" + \"save.json\");\n\
     const c = Sys.FsWriteText(\"out/log.txt\", \"x\");\n\
     const dynamic = \"runtime.txt\";\n\
-    const d = fs.exists(dynamic);\n\
+    const d = FileSystem.exists(dynamic);\n\
 }\n"
                 .into(),
         )],

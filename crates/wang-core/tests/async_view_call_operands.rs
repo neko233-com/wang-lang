@@ -75,8 +75,8 @@ fn resolved_async_calls_reject_direct_and_aliased_raw_operands_before_erasure() 
     }
 
     let source = r#"
-import "other.wang" as remote;
-fn main() { const b = b"x"; const n = remote.Accept(b.View()); }
+import "other.wang" as Remote;
+fn main() { const b = b"x"; const n = Remote.Accept(b.View()); }
 "#;
     let remote = "pub async fn Accept(input: any) -> int32 { return 1; }";
     let files = [("main.wang".into(), source.into()), ("other.wang".into(), remote.into())];

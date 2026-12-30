@@ -910,7 +910,9 @@ mod tests {
                 assert!(idx.query(position, Some("Renamed")).is_err());
             }
         }
-        for position in occurrences(&text, "outside") {
+        let qualified_alias = occurrences(&text, "Outside");
+        assert_eq!(qualified_alias.len(), 4);
+        for position in qualified_alias {
             assert!(idx.query(position, None).is_err(), "qualified import alias at {position}");
         }
     }
@@ -953,7 +955,7 @@ mod tests {
     #[test]
     fn editor_annotation_paths_use_declarations_and_skip_caption_strings() {
         let source = concat!(
-            "// 波形 🐾\r\nimport \"EditorApi.wang\" as ui;\r\n",
+            "// 波形 🐾\r\nimport \"EditorApi.wang\" as EditorApi;\r\n",
             "@Editor.Inspector(\"wave\", \"Waveform\", \"波形\")\r\n",
             "class Wave {\r\n",
             "    @Editor.ShowIf(Wave.CanEdit) @Editor.EnableIf(nameof(Wave.enabled))\r\n",
@@ -986,11 +988,11 @@ mod tests {
     #[test]
     fn editor_annotation_callbacks_respect_owner_kind_imports_and_local_shadowing() {
         let source = concat!(
-            "import \"Peer.wang\" as peer;\n",
+            "import \"Peer.wang\" as Peer;\n",
             "fn Open(){} fn Ready()->bool{return true;}\n",
             "class Ui { @Editor.ShowIf(Ready) mark:int32; Ready:bool;\n",
             "    @Editor.Button(onClick=Open) fn Apply(){}\n",
-            "    @Editor.ShowIf(peer.Ui.Ready) @Vendor.Info(\"Ready\") id:int32;\n",
+            "    @Editor.ShowIf(Peer.Ui.Ready) @Vendor.Info(\"Ready\") id:int32;\n",
             "    fn Probe(){const Ui=2; const a=nameof(Ui); const b=typeof(Ui);}\n",
             "}\n",
             "@Info(owner=typeof(Ui)) fn Inspect(){const a=nameof(Ui.Apply);}\n",
@@ -1141,7 +1143,7 @@ mod tests {
 
     #[test]
     fn unproven_named_payload_never_resolves_to_an_outer_symbol() {
-        for prefix in ["", "import \"missing.wang\" as unknown; "] {
+        for prefix in ["", "import \"missing.wang\" as Unknown; "] {
             let case = if prefix.is_empty() { "Other" } else { "Motion" };
             let src = format!("{prefix}enum Motion {{ Idle(), Move(int32) }} \
                 enum Other {{ Idle(), Move(int32) }} var raw: int32 = 0; \
@@ -1262,9 +1264,9 @@ mod tests {
 
     #[test]
     fn a_qualified_constructor_never_uses_the_current_buffers_type_or_value() {
-        let src = "import \"not-loaded.wang\" as dep; class Parcel { payload: int32; }\n\
+        let src = "import \"not-loaded.wang\" as Dep; class Parcel { payload: int32; }\n\
                    fn main() { const Parcel: int32 = 7;\n\
-                   const result = new dep.Parcel { payload: Parcel }; }";
+                   const result = new Dep.Parcel { payload: Parcel }; }";
         let idx = Index::new(src).unwrap();
         let at = occurrences(src, "Parcel");
         assert_eq!(at.len(), 4);
@@ -1293,9 +1295,9 @@ mod tests {
         assert!(index.query(points[0], Some("score")).is_err());
 
         let qualified = concat!(
-            "import \"external.wang\" as dep;\n",
+            "import \"external.wang\" as Dep;\n",
             "class Avatar { points: int32; }\n",
-            "const avatar = new dep.Avatar { points: 7 };\n",
+            "const avatar = new Dep.Avatar { points: 7 };\n",
             "fn read() -> int32 { return avatar.points; }",
         );
         let index = Index::new(qualified).unwrap();
@@ -1604,15 +1606,15 @@ fn outside(value: Item) -> Item {
     fn annotated_generic_class_receivers_keep_local_method_navigation() {
         let source = concat!(
             "\u{feff}// \u{6c6a}\u{1f43e}\r\n",
-            "import \"peer.wang\" as peer;\r\n",
+            "import \"peer.wang\" as Peer;\r\n",
             "class Cell<T> { readonly coordinate: T; fn Read() -> T { return self.coordinate; } }\r\n",
             "fn main() {\r\n",
             "    const seed: int32 = 7;\r\n",
             "    const local = new Cell { coordinate: seed };\r\n",
             "    const proven: Cell<int32> = local;\r\n",
             "    Io.Println(proven.Read());\r\n",
-            "    const remote = new peer.Cell { coordinate: seed };\r\n",
-            "    const qualified: peer.Cell<int32> = remote;\r\n",
+            "    const remote = new Peer.Cell { coordinate: seed };\r\n",
+            "    const qualified: Peer.Cell<int32> = remote;\r\n",
             "    Io.Println(qualified.Read());\r\n",
             "}\r\n",
         );

@@ -58,9 +58,9 @@ fn carriers_propagate_back_through_a_forward_cycle_only_with_a_seed() {
 
 #[test]
 fn carriers_do_not_cross_same_named_imports() {
-    let main = r#"import "buffer.wang" as copied;
-        import "window.wang" as borrowed;
-        async fn inspect(input: copied.Packet) {}
+    let main = r#"import "buffer.wang" as Copied;
+        import "window.wang" as Borrowed;
+        async fn inspect(input: Copied.Packet) {}
         fn main() {}"#;
     let sources = |entry: &str| {
         build_sources(
@@ -74,7 +74,7 @@ fn carriers_do_not_cross_same_named_imports() {
     };
     sources(main).unwrap();
     // Named type spans start at the qualifier, even on an imported type.
-    let changed = main.replace("copied.Packet", "borrowed.Packet");
+    let changed = main.replace("Copied.Packet", "Borrowed.Packet");
     expect_spans(&sources(&changed).unwrap_err(), &["borrowed"]);
 }
 

@@ -51,10 +51,10 @@ fn nested_member_defaults_preserve_aliases_and_are_not_reapplied() {
         hot var b: Room = make();
         hot var c: Room = make();
         fn main() {
-            Io.Println(a.hp);
-            Io.Println(a.session.phase);
-            a.session.phase = Phase.Active;
-            Io.Println(b.session.phase);
+            Io.Println(A.hp);
+            Io.Println(A.session.phase);
+            A.session.phase = Phase.Active;
+            Io.Println(B.session.phase);
             Io.Println(c.session.phase);
         }
     "#;
@@ -95,8 +95,8 @@ fn exact_module_selects_the_default_and_retains_its_active_member_across_swaps()
         )
         .unwrap()
     };
-    let first = r#"import "left.wang" as a; import "right.wang" as b;"#;
-    let second = r#"import "right.wang" as b; import "left.wang" as a;"#;
+    let first = r#"import "left.wang" as A; import "right.wang" as B;"#;
+    let second = r#"import "right.wang" as B; import "left.wang" as A;"#;
     let mut vm = Vm::new(BufferHost::new());
     vm.load(checked(ORIGINAL), false).unwrap();
     // A homonym in another module must not supply a missing member.

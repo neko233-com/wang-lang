@@ -139,7 +139,7 @@ fn budgets_are_deterministic_and_fallback_keeps_existing_programs() {
 
 #[test]
 fn refusal_keeps_the_shared_trap_cause_and_original_nested_span() {
-    let entry = "import \"maths.wang\" as m; fn main() -> int32 { return m.Fault(9); }";
+    let entry = "import \"maths.wang\" as M; fn main() -> int32 { return M.Fault(9); }";
     let helper = "@Pure pub fn Fault(n:int32) -> int32 { return guard(n); } fn guard(n:int32) -> int32 { return n / (n-n); }";
     let project = build_sources(
         "main.wang",

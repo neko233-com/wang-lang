@@ -4,34 +4,21 @@ A Wang source file is a module. There is no source `package` declaration; distri
 
 Each module has one exact nominal type namespace shared by class, struct, interface and enum. The first declaration in lexical source order owns its name; a later duplicate is rejected once as E_DUPLICATE_TYPE, with the later span and a note naming the first declaration location. Different modules may each declare `Cell`; `East.Cell` and `West.Cell` retain independent checked nominal identity, including through container/ownership type wrappers. A mismatched same-short-name diagnostic qualifies both types using the current exact module aliases and source paths. Case is exact; no global type-name uniqueness or case folding.
 
-## Embedded module names and legacy distribution compatibility
+## Embedded module names and explicit migration only
 
-The compiler's embedded module registry uses one static canonical PascalCase identity for each entry, never multiple promoted copies or inferred lowercase matching. Most names follow the physical source stem; the facades `IoStreams`, `FileSystem` and `OperatingSystem` deliberately avoid colliding with the native intrinsic namespaces `Io`, `Fs` and `Os`. `TimerWheel` is a new embedded module and has no lowercase embedded alias; `timerwheel` remains an independent external distribution key.
+The compiler's embedded registry has one exact PascalCase source identity per module. `IoStreams`, `FileSystem`, and `OperatingSystem` deliberately differ from native `Io`, `Fs`, and `Os`. `TimerWheel` is an embedded module without a retired lowercase embedded alias; an independent Git distribution may be declared under `ExternalTimerWheel` without changing its remote identity.
 
-An explicitly enumerated historical embedded name resolves the same stock module identity as its canonical spelling. Both imports in one build resolve one module, preserving nominal identity, source bytes and the canonical logical path. Existing archive-supplied member links are not rewritten. New canonical embedded imports require a distinct PascalCase code-visible alias and cannot substitute an unrelated supplied link or manifest dependency under a reserved embedded name. Existing declared external dependency keys and explicit aliases retain exact compatibility until semantic migration; new templates and tools should generate PascalCase code-visible names. This does not rename remote repositories or signed distribution coordinates.
+Ordinary source loads, linked-memory graph admission and checking accept only canonical PascalCase module keys and aliases (including implicit file stem; otherwise use an explicit PascalCase alias without changing the literal path). A retired embedded spelling receives `E_LEGACY_MODULE_NAME` before external/link lookup; an unrelated case or non-Pascal alias receives the ordinary module-name refusal. A reserved builtin name cannot be shadowed by an alternate origin. Exact distribution URLs, tags/branches, commits/subdirectories, existing lock source identity and historical artifact bytes are not case-folded or rewritten.
 
-### Final canonical release direction (user decision, 2026-12-30 01:42)
-
-The preceding exact legacy mapping is a verified **current transition**, not
-a permanent normal-language compatibility requirement. The final release
-will use canonical PascalCase at ordinary compiler/runtime/API boundaries
-and reject retired source spellings or formats explicitly. Where necessary,
-an explicit reviewed migration-only reader/planner is separate from normal
-loading, activation and execution. Never silently change signed artifact,
-lock, Git distribution or stored data identities; do not reinterpret old
-bytes under new semantics. Compiler-owned sources, templates, tools and
-fixtures must be migrated and verified first; old external Git repositories
-are migrated **after** the language release. Until the actual rejection gate
-lands, the documented exact current transition behavior below is still
-implemented, not a claim the new rule already rejects old spellings.
+The explicit checked local migration editor alone can resolve a known retired source spelling to its exact embedded identity, for bounded closed local/embedded source snapshots, checked qualifier binding, review hashes, and an exact user-selected edit. It does not activate or execute the legacy graph, resolve external dependencies, or accept retired raw policy keys. Ordinary editor operations use ordinary admission. Previously issued review hashes from another mode are not accepted. Old external Git source migrations follow the language release, not implicit runtime compatibility.
 
 ## Separate policy authority
 
-A compiler-owned imported module uses the canonical policy token `package:<CanonicalName>`. The historical exact lowercase spelling maps to this same imported-module authority; deny wins across the equivalent spellings. Native capabilities are distinct exact tokens: `package:IoStreams` or legacy `io` never grants native `Io`, and native `Io` never grants the imported facade. The same applies to file system and operating system facades. The source, linked-memory, VM reload, and archive capability checks use the same mapping. Old WBC archives with explicit legacy capability tokens use that mapping; old supplied archive links and external distribution identity are retained.
+An imported embedded module uses `package:<CanonicalName>`. Native and external authority keys are exact PascalCase tokens (including `Io`, `Fs`, `Os`, `Json`, `Ffi`, `NativePointer`); raw `IoStreams` is ambiguous and rejected, as are `io`, `package:io`, lowercase external names, and unknown imported-package tokens. Every raw base/profile allow and deny, including an unselected profile, is checked before ordinary module, VM, host, embed, or archive admission. Never erase an invalid deny or broaden an open host policy. `package:IoStreams` does not grant `Io`, nor does `Io` grant that facade. Ordinary archive intake rejects retired raw tokens even when their old integrity hashes are valid; old signed bytes are not modified or reinterpreted.
 
-AOT explicit imported-module exclusions match the exact canonical package token and embedded source identity, not a casefolded native/file stem. The older raw explicit native pruning interface remains a separately documented compatibility path. The external package graph/lock controller continues to distinguish exact dependency keys and package origins.
+AOT explicit imported-module pruning uses the exact canonical package token and embedded source identity; the administrative raw native-prune selector is a distinct interface, not a raw execution-policy authority. Existing lowercase administrative native selectors do not make lowercase policy keys valid.
 
-## Scoped verification
+## Historical transition verification (not evidence of the final rejection gate)
 
 Exact stock0 compiler `e1490b1e0b614314a0d2e9e2e654c8f0e5adbfacffd7d944587dd0ea371b119f`: actual core canonical identity/module policy/stdlib policy 35/35, registry2/2 and API routing3/3, original F2InlineResult exact same-layout nonowned identity cast WBC2/2 (formerly both unsupported) and source/native2/2 each. The core tests include module-local lexical duplicate diagnostics, qualified cross-module types, disk and linked-memory canonical/legacy identity, package/native authority in both directions, denial precedence and legacy WBC capability admission. No release-platform or general registry-wide native parity claim.
 

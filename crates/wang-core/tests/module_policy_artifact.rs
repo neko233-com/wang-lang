@@ -94,7 +94,7 @@ fn manifest_deny_list_is_recorded_as_pruned_and_allowed_set_reaches_vm_gate() {
     assert_eq!(build.pruned_modules, BTreeSet::from(["Fs".into()]));
 
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(build.allowed_modules.as_ref());
+    vm.set_allowed_modules(build.allowed_modules.as_ref()).unwrap();
     vm.load(build.program, false).expect("gated load must succeed");
     assert_eq!(vm.run().unwrap(), 0);
     assert_eq!(vm.host().take_out(), "3\n");

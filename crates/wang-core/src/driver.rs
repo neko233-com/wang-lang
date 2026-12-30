@@ -103,14 +103,14 @@ impl Build {
         // The administrative raw stem/native exclusion is an older
         // explicit interface, not a source import policy. Only the explicit
         // package: selector uses canonical embedded-module identity.
-        self.pruned_modules.extend(modules.iter().map(|name|if name.starts_with("package:"){crate::manifest::module_policy_key(name)}else{name.clone()}));
-        self.explicit_pruned_modules.extend(modules.iter().map(|name|if name.starts_with("package:"){crate::manifest::module_policy_key(name)}else{name.to_ascii_lowercase()}));
+        self.pruned_modules.extend(modules.iter().cloned());
+        self.explicit_pruned_modules.extend(modules.iter().map(|name|if name.starts_with("package:"){name.clone()}else{name.to_ascii_lowercase()}));
     }
 
     /// Recognize actual caller-requested native pruning, not profile denial.
     #[doc(hidden)]
     pub fn explicitly_prunes_module(&self, name: &str) -> bool {
-        let key=if name.starts_with("package:"){crate::manifest::module_policy_key(name)}else{name.to_ascii_lowercase()};
+        let key=if name.starts_with("package:"){name.to_owned()}else{name.to_ascii_lowercase()};
         self.explicit_pruned_modules.contains(&key)
     }
 }
@@ -436,7 +436,7 @@ pub(crate) fn run_prepared_offline_leaf(
     // This is a plain VM only. A FreshCliSource could select a specialized
     // task executor even without a stock CLI role; never mint one here.
     let mut vm = crate::Vm::new(crate::StdHost::with_args(Vec::new()));
-    vm.set_allowed_modules(build.allowed_modules.as_ref());
+    vm.set_allowed_modules(build.allowed_modules.as_ref()).map_err(|message|crate::interp::FreshCliFailure::Load(vec![crate::Diagnostic::error_code(None,crate::Span::default(),"E_MODULE_POLICY_NAME",message)]))?;
     let result = vm.load(build.program, false).map_err(crate::interp::FreshCliFailure::Load)
         .and_then(|()| vm.run().map_err(crate::interp::FreshCliFailure::Run));
     drop(prepared); // The exact input and shared module handles span load and run.
@@ -806,6 +806,11 @@ fn build_memory_with_hosted_pod(
     );
     let supplied_entry_only = sealed
         || matches!(input, Memory::Linked { require_supplied_entry: true, .. });
+    if !available.contains_key(&entry_name)&&!supplied_entry_only{
+        if let Some(message)=loader::retired_module_error(&entry_name){
+            return Err(vec![Diagnostic::error_code(None,crate::source::Span::default(),"E_LEGACY_MODULE_NAME",message)]);
+        }
+    }
     if !available.contains_key(&entry_name)
         && (supplied_entry_only || crate::builtin_packages::lookup(&entry_name).is_none())
     {
@@ -929,6 +934,12 @@ fn build_memory_with_hosted_pod(
         for (path, alias, span) in imports {
             let (alias, target_id, checked_file) = match path {
                 ImportPath::File(path) => {
+                    let alias=alias.unwrap_or_else(||Path::new(&path).file_stem()
+                        .and_then(|stem|stem.to_str()).unwrap_or("").to_owned());
+                    if let Err(message)=loader::check_visible_alias(&alias){
+                        diagnostics.push(Diagnostic::error_code(Some(source_for_errors.clone()),span,"E_MODULE_ALIAS_CASE",message));
+                        continue;
+                    }
                     if matches!(input, Memory::Snapshot(_)) && !snapshot_path(&path) {
                         diagnostics.push(Diagnostic::error(
                             Some(source_for_errors.clone()),
@@ -961,6 +972,11 @@ fn build_memory_with_hosted_pod(
                         ));
                         continue;
                     }
+                    if !available.contains_key(&target) {
+                        diagnostics.push(Diagnostic::error_code(Some(source_for_errors.clone()),span,
+                            "E_MODULE_FILE_NOT_FOUND","file import requires an actual supplied source; use an unquoted package name for an embedded package"));
+                        continue;
+                    }
                     let Some(target_id) = load(
                         &target,
                         depth + 1,
@@ -976,13 +992,6 @@ fn build_memory_with_hosted_pod(
                     ) else {
                         continue;
                     };
-                    let alias = alias.unwrap_or_else(|| {
-                        Path::new(&path)
-                            .file_stem()
-                            .and_then(|s| s.to_str())
-                            .unwrap_or("module")
-                            .to_string()
-                    });
                     // A bare embedded fallback or a non-relative file
                     // spelling is not a checked source-file edge.
                     let checked_file = available.contains_key(&target)
@@ -992,6 +1001,15 @@ fn build_memory_with_hosted_pod(
                     (alias, target_id, checked_file)
                 }
                 ImportPath::Package(name) => {
+                    if let Some(message)=loader::retired_module_error(&name){
+                        diagnostics.push(Diagnostic::error_code(Some(source_for_errors.clone()),span,"E_LEGACY_MODULE_NAME",message));
+                        continue;
+                    }
+                    let code_alias=alias.as_deref().unwrap_or(&name);
+                    if let Err(message)=loader::check_canonical_import_alias(&name,code_alias){
+                        diagnostics.push(Diagnostic::error_code(Some(source_for_errors.clone()),span,"E_MODULE_ALIAS_CASE",message));
+                        continue;
+                    }
                     let Memory::Linked { links, embed_packages, .. } = input else {
                         diagnostics.push(Diagnostic::error(
                             Some(source_for_errors.clone()),
@@ -1000,13 +1018,6 @@ fn build_memory_with_hosted_pod(
                         ));
                         continue;
                     };
-                    if !archive{
-                        let code_alias=alias.as_deref().unwrap_or(&name);
-                        if let Err(message)=loader::check_canonical_import_alias(&name,code_alias){
-                            diagnostics.push(Diagnostic::error_code(Some(source_for_errors.clone()),span,"E_MODULE_ALIAS_CASE",message));
-                            continue;
-                        }
-                    }
                     // Only supplied modules can own archived package links;
                     // synthetic stock fallback never acquires links from a
                     // supplied member with the same display name.
@@ -1188,24 +1199,27 @@ mod embed_entry_tests {
     #[test]
     fn checked_embed_requires_a_supplied_entry_even_if_the_name_is_embedded() {
         let links = HashMap::new();
-        let ceiling = EmbedPackageCeiling::embedded_only(["minstd".into()].into_iter().collect())
+        let ceiling = EmbedPackageCeiling::embedded_only(["MinStd".into()].into_iter().collect())
             .expect("fixture package is installed");
-        let refused = build_sources_for_embed("minstd", &[], &links, &ceiling)
+        let refused = build_sources_for_embed("MinStd", &[], &links, &ceiling)
             .err().expect("checked host requires the caller to supply the entry");
-        assert_eq!(refused[0].message, "bundle is missing entry `minstd`");
+        assert_eq!(refused[0].message, "bundle is missing entry `MinStd`");
 
         let src = "fn main() -> int64 { return 17; }";
-        let supplied = [("minstd".into(), src.into())];
-        let checked = build_sources_for_embed("minstd", &supplied, &links, &ceiling).unwrap();
+        let supplied = [("MinStd".into(), src.into())];
+        let checked = build_sources_for_embed("MinStd", &supplied, &links, &ceiling).unwrap();
         assert_eq!(checked.modules[checked.entry].source.text, src);
         ceiling.check(&checked).unwrap();
 
         // The normal loader may still use its already supported embedded
-        // source fallback. This is a compile-only compatibility control.
-        let legacy = build_sources_with_links("minstd", &[], &links).unwrap();
+        // canonical embedded source fallback, not a retired spelling.
+        let canonical = build_sources_with_links("MinStd", &[], &links).unwrap();
         assert_eq!(
-            legacy.modules[legacy.entry].source.text,
-            builtin_package("minstd").unwrap().source,
+            canonical.modules[canonical.entry].source.text,
+            builtin_package("MinStd").unwrap().source,
         );
+        assert!(EmbedPackageCeiling::embedded_only(["minstd".into()].into_iter().collect()).is_none());
+        let retired=build_sources_with_links("minstd",&[],&links).err().expect("ordinary retired implicit entry");
+        assert!(retired.iter().any(|d|d.code.as_deref()==Some("E_LEGACY_MODULE_NAME")));
     }
 }

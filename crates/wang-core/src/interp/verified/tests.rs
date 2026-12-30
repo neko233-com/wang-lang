@@ -33,14 +33,14 @@ fn rejected<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
 fn graph(next: bool) -> TrustedSnapshot {
     let (imports, entry, worker) = if next {
         (
-            r#"import "other.wang" as aux; import "worker.wang" as service;"#,
+            r#"import "other.wang" as Aux; import "worker.wang" as Service;"#,
             "latest",
             r#"hot var n: int = 99;
             @WangSymbol(id = "worker") pub fn added() -> int { n += 10; return n; }"#,
         )
     } else {
         (
-            r#"import "worker.wang" as service; import "other.wang" as aux;"#,
+            r#"import "worker.wang" as Service; import "other.wang" as Aux;"#,
             "earlier",
             r#"hot var n: int = 10;
             @WangSymbol(id = "worker") pub fn value() -> int { n += 1; return n; }"#,
@@ -49,7 +49,7 @@ fn graph(next: bool) -> TrustedSnapshot {
     let method = if next { "added" } else { "value" };
     let main = format!(r#"{imports}
         @WangSymbol(id = "entrypoint")
-        pub fn {entry}() -> int {{ return service.{method}() + aux.value(); }}"#);
+        pub fn {entry}() -> int {{ return service.{method}() + Aux.value(); }}"#);
     let manifest = if next { MANIFEST.replace("\"app\"", "\"renamed\"") } else { MANIFEST.into() };
     TrustedSnapshot::new(manifest, vec![
         ("src/main.wang".into(), main),
@@ -186,19 +186,19 @@ fn sealed_input_requires_one_canonical_reachable_file_graph() {
     let main = ("src/main.wang".to_string(), COUNTER.to_string());
     assert!(TrustedSnapshot::new(MANIFEST.into(), vec![main.clone(), main.clone()]).is_err());
     assert!(TrustedSnapshot::new(MANIFEST.into(), vec![main.clone(); 1025]).is_err());
-    for section in ["[dependencies.extra]\npath = 'neighbor'", "[modules.profiles.dev]", "[build]"] {
+    for section in ["[dependencies.Extra]\npath = 'neighbor'", "[modules.profiles.dev]", "[build]"] {
         assert!(TrustedSnapshot::new(format!("{MANIFEST}{section}\n"), vec![main.clone()]).is_err());
     }
     let session = VerifiedHotSession::open(BufferHost::new(), input(MANIFEST, COUNTER)).unwrap();
     // No unused file can mask these missing target or package rejections.
-    for imports in ["import minstd;", "import \"absent.wang\";"] {
+    for imports in ["import MinStd;", "import \"absent.wang\" as Absent;"] {
         let source = input(MANIFEST, &format!("{imports}\n{COUNTER}"));
         assert!(session.prepare(source).is_err());
     }
     for imports in [
         "",
-        "import \"./plain.wang\";",
-        "import \"plain.wang\" as a; import \"plain.wang\" as a;",
+        "import \"./plain.wang\" as Plain;",
+        "import \"plain.wang\" as A; import \"plain.wang\" as A;",
     ] {
         let source = TrustedSnapshot::new(MANIFEST.into(), vec![
             ("src/main.wang".into(), format!("{imports}\n{COUNTER}")),
@@ -207,7 +207,7 @@ fn sealed_input_requires_one_canonical_reachable_file_graph() {
         assert!(session.prepare(source).is_err());
     }
     let all_files = vec![
-        ("src/main.wang".to_owned(), format!("import \"plain.wang\" as p;\n{COUNTER}")),
+        ("src/main.wang".to_owned(), format!("import \"plain.wang\" as P;\n{COUNTER}")),
         ("src/plain.wang".to_owned(), "pub fn noop() {}".to_owned()),
     ];
     let mut reverse = all_files.clone();

@@ -96,16 +96,16 @@ fn grouped_fingerprints_use_child_shape_not_loader_keys_or_direct_field_hash() {
         let row = p.value_layout("m0::Edge").unwrap();
         (row.fingerprint(), row.fields[0].type_id.clone(), row.fields[0].nested_layout_hash.clone())
     };
-    let a = r#"import "pair.wang" as child; import "spare.wang" as spare;"#;
-    let b = r#"import "spare.wang" as spare; import "pair.wang" as child;"#;
-    let first = sample(a, "int32", "[child.Pair; 2]");
-    let reordered = sample(b, "int32", "[child.Pair; 2]");
+    let a = r#"import "pair.wang" as Child; import "spare.wang" as Spare;"#;
+    let b = r#"import "spare.wang" as Spare; import "pair.wang" as Child;"#;
+    let first = sample(a, "int32", "[Child.Pair; 2]");
+    let reordered = sample(b, "int32", "[Child.Pair; 2]");
     assert_ne!(first.1, reordered.1);
     assert_eq!(first.0, reordered.0);
     assert_eq!(first.2, reordered.2);
-    assert_ne!(first.0, sample(a, "float32", "[child.Pair; 2]").0);
-    let one = sample(a, "int32", "[child.Pair; 1]");
-    let plain = sample(a, "int32", "child.Pair");
+    assert_ne!(first.0, sample(a, "float32", "[Child.Pair; 2]").0);
+    let one = sample(a, "int32", "[Child.Pair; 1]");
+    let plain = sample(a, "int32", "Child.Pair");
     assert_eq!(one.2, plain.2);
     assert_ne!(one.0, plain.0);
 }
@@ -137,9 +137,9 @@ fn owner_cycles_overflow_and_equal_width_nominal_mismatch_are_not_pod() {
     reject(include_str!("../../../tests/fixtures/fixed-pod/wrong-name.wang.txt"),
         "E_FIXED_ARRAY_INIT", Some("other"));
     let cross = build_sources("main.wang", &[
-        ("main.wang".into(), r#"import "a.wang" as a; import "b.wang" as b;
-            struct Edge { points: [a.Pair; 1]; }
-            fn make(other: b.Pair) -> Edge { return new Edge { points: [other] }; }
+        ("main.wang".into(), r#"import "a.wang" as A; import "b.wang" as B;
+            struct Edge { points: [A.Pair; 1]; }
+            fn make(other: B.Pair) -> Edge { return new Edge { points: [other] }; }
             fn main() {}"#.into()),
         ("a.wang".into(), "pub struct Pair { x: int32; y: int32; }".into()),
         ("b.wang".into(), "pub struct Pair { x: int32; y: int32; }".into()),

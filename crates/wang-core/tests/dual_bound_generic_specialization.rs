@@ -12,8 +12,8 @@ fn checked(main:&str)->Result<Arc<CheckedProject>,Vec<Diagnostic>>{
 #[test]
 fn explicit_and_inferred_dual_bounds_share_ordered_private_instances(){
     let project=checked(MAIN).unwrap();
-    let west=project.modules[project.entry].aliases["west"];
-    let east=project.modules[project.entry].aliases["east"];
+    let west=project.modules[project.entry].aliases["West"];
+    let east=project.modules[project.entry].aliases["East"];
     let actor=|m|Type::Struct(format!("m{m}::Actor"));
     let instances=project.functions.values().filter_map(|f|f.generic_instance.as_ref().filter(|g|g.template.ends_with("::combine")).map(|g|(f,g))).collect::<Vec<_>>();
     assert_eq!(instances.len(),3);
@@ -32,15 +32,15 @@ fn explicit_and_inferred_dual_bounds_share_ordered_private_instances(){
 }
 #[test]
 fn independent_bound_slot_misuse_and_explicit_nominal_mismatch_reject(){
-    let prefix=r#"import "Rules.wang" as rules; import "West.wang" as west; import "East.wang" as east;
-fn pair<T:rules.IAdd,U:rules.IMul>(a:T,b:U,n:int32)->int32{return a.Add(n)+b.Mul(n);}
+    let prefix=r#"import "Rules.wang" as Rules; import "West.wang" as West; import "East.wang" as East;
+fn pair<T:Rules.IAdd,U:Rules.IMul>(a:T,b:U,n:int32)->int32{return a.Add(n)+b.Mul(n);}
 "#;
     for fragment in [
-        "fn bad<T:rules.IAdd,U:rules.IMul>(a:T,b:U,n:int32)->int32{return b.Add(n);}fn main(){}",
-        "fn main(){const a=new west.Actor {bias:3};const b=new east.Actor {bias:5};pair<east.Actor,west.Actor>(a,b,2);}",
-        "fn main(){const a=new west.Actor {bias:3};const b=new east.Actor {bias:5};pair<west.Actor>(a,b,2);}",
-        "fn main(){const a=new west.Actor {bias:3};const b=new east.Actor {bias:5};pair<rules.IAdd,east.Actor>(a,b,2);}",
-        "fn main(){const a=new west.Actor {bias:3};const b=new east.Actor {bias:5};pair<east.Actor,int32>(b,1,2);}",
+        "fn bad<T:Rules.IAdd,U:Rules.IMul>(a:T,b:U,n:int32)->int32{return b.Add(n);}fn main(){}",
+        "fn main(){const a=new West.Actor {bias:3};const b=new East.Actor {bias:5};pair<East.Actor,West.Actor>(a,b,2);}",
+        "fn main(){const a=new West.Actor {bias:3};const b=new East.Actor {bias:5};pair<West.Actor>(a,b,2);}",
+        "fn main(){const a=new West.Actor {bias:3};const b=new East.Actor {bias:5};pair<Rules.IAdd,East.Actor>(a,b,2);}",
+        "fn main(){const a=new West.Actor {bias:3};const b=new East.Actor {bias:5};pair<East.Actor,int32>(b,1,2);}",
     ]{
         let errors=checked(&format!("{prefix}{fragment}")).unwrap_err();
         assert!(errors.iter().any(|d|d.code.as_deref().is_some_and(|s|s.starts_with("E_GENERIC_BOUND")||s=="E_GENERIC_INFERENCE")),"{fragment}: {errors:?}");

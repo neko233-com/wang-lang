@@ -35,10 +35,10 @@ fn nested_class_defaults_are_fresh_and_existing_aliases_survive() {
         hot var b: Room = make();
         hot var c: Room = make();
         fn main() {
-            a.hp += 1;
-            a.profile.stats.level += 1;
-            Io.Println(b.hp);
-            Io.Println(b.profile.stats.level);
+            A.hp += 1;
+            A.profile.stats.level += 1;
+            Io.Println(B.hp);
+            Io.Println(B.profile.stats.level);
             Io.Println(c.profile.stats.level);
             AssertEq(c.profile.stats.name, "");
         }
@@ -103,7 +103,7 @@ fn recursive_implicit_class_defaults_are_bounded() {
 #[test]
 fn changed_import_order_does_not_swap_same_named_hot_globals() {
     let build = |imports: &str| {
-        let entry = format!("{imports} fn main() {{ a.Tick(); b.Tick(); }}");
+        let entry = format!("{imports} fn main() {{ A.Tick(); B.Tick(); }}");
         build_sources(
             "main.wang",
             &[
@@ -122,13 +122,13 @@ fn changed_import_order_does_not_swap_same_named_hot_globals() {
     };
     let mut vm = Vm::new(BufferHost::new());
     vm.load(
-        build(r#"import "a.wang" as a; import "b.wang" as b;"#),
+        build(r#"import "a.wang" as A; import "b.wang" as B;"#),
         false,
     )
     .unwrap();
     vm.run().unwrap();
     vm.load(
-        build(r#"import "b.wang" as b; import "a.wang" as a;"#),
+        build(r#"import "b.wang" as B; import "a.wang" as A;"#),
         true,
     )
     .unwrap();

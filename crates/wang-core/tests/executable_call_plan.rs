@@ -9,7 +9,7 @@ fn qualified_call_has_no_runtime_receiver() {
         &[
             (
                 "main.wang".into(),
-                "import \"helpers.wang\" as helpers; fn main() { helpers.take(19); }".into(),
+                "import \"helpers.wang\" as Helpers; fn main() { Helpers.take(19); }".into(),
             ),
             ("helpers.wang".into(), "pub fn take(value: int) {}".into()),
         ],

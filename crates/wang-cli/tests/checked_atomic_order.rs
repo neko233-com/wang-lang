@@ -78,9 +78,9 @@ fn invalid_public_order_aborts_both_standalone_paths_before_the_tail() {
     let scratch = Scratch::new();
     let dir = &scratch.0;
     fs::write(dir.join("main.wang"), r#"
-        import sync;
+        import Sync;
         fn main() {
-            const atom = sync.atomic_i64(11);
+            const atom = Sync.atomic_i64(11);
             atom.store(23, "acquire");
             Io.Println("unexpected tail");
         }

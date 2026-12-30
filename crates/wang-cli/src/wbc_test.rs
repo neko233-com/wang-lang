@@ -142,56 +142,16 @@ fn capture(archive: &Path, handle: u32, timeout: Duration) -> io::Result<Outcome
     crate::native_test::capture_wbc_child(archive, handle, timeout, STREAM_BYTES)
 }
 
-#[cfg(unix)]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn capture(archive: &Path, handle: u32, timeout: Duration) -> io::Result<Outcome> {
-    use std::io::Read;
-    use std::process::{Command, Stdio};
-    use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
-    use std::time::Instant;
-    fn read_capped(mut reader: impl Read, overflow: &AtomicBool) -> io::Result<Vec<u8>> {
-        let mut data = Vec::new();
-        let mut chunk = [0u8; 8192];
-        loop {
-            let count = reader.read(&mut chunk)?;
-            if count == 0 { return Ok(data); }
-            let remaining = STREAM_BYTES.saturating_sub(data.len());
-            data.extend_from_slice(&chunk[..count.min(remaining)]);
-            if count > remaining {
-                overflow.store(true, Ordering::Release);
-                return Ok(data);
-            }
-        }
-    }
-    let mut child = Command::new(std::env::current_exe()?)
-        .arg("wbc-test-child").arg(archive).arg(handle.to_string())
-        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
-    let started = Instant::now();
-    let overflow = Arc::new(AtomicBool::new(false));
-    let out = child.stdout.take().expect("piped stdout");
-    let err = child.stderr.take().expect("piped stderr");
-    let (out_flag, err_flag) = (overflow.clone(), overflow.clone());
-    let out_reader = std::thread::spawn(move || read_capped(out, &out_flag));
-    let err_reader = std::thread::spawn(move || read_capped(err, &err_flag));
-    let result = loop {
-        if overflow.load(Ordering::Acquire) || started.elapsed() >= timeout {
-            let reason = if overflow.load(Ordering::Acquire) { "WBC output limit exceeded" } else { "WBC case timed out" };
-            let _ = child.kill();
-            break child.wait().map(|status| (status, Some(reason.to_string())));
-        }
-        match child.try_wait() {
-            Ok(Some(status)) => break Ok((status, None)),
-            Ok(None) => std::thread::sleep(Duration::from_millis(5)),
-            Err(error) => { let _ = child.kill(); let _ = child.wait(); break Err(error); }
-        }
-    };
-    let out = out_reader.join().map_err(|_| io::Error::other("WBC stdout reader panicked"))??;
-    let err = err_reader.join().map_err(|_| io::Error::other("WBC stderr reader panicked"))??;
-    let (status, mut issue) = result?;
-    if overflow.load(Ordering::Acquire) { issue = Some("WBC output limit exceeded".into()); }
-    Ok((status.success(), out, err, issue))
+    let mut command = std::process::Command::new(std::env::current_exe()?);
+    command.arg("wbc-test-child").arg(archive).arg(handle.to_string());
+    let outcome = crate::unix_test_capture::capture(command, timeout, STREAM_BYTES)?;
+    let issue = (!outcome.issues.is_empty()).then(|| outcome.issues.join("; "));
+    Ok((outcome.status.is_some_and(|status| status.success()), outcome.stdout, outcome.stderr, issue))
 }
 
-#[cfg(not(any(unix, all(windows, target_arch = "x86_64"))))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", all(windows, target_arch = "x86_64"))))]
 fn capture(_archive: &Path, _handle: u32, _timeout: Duration) -> io::Result<Outcome> {
     Err(io::Error::other("WBC child capture unsupported on this host"))
 }

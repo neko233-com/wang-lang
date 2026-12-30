@@ -5,16 +5,16 @@ use std::{fs, io::{Seek, SeekFrom, Write}, path::{Path, PathBuf}, process::{Comm
 struct Scratch(PathBuf);
 impl Drop for Scratch { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
 const PROBE: &str = r#"
-import fs;
+import FileSystem;
 fn Denied(path: string, offset: int64, length: int64, kind: string) {
-    const range = fs.read_byte_range(path, offset, length);
+    const range = FileSystem.read_byte_range(path, offset, length);
     Assert(Result.IsErr(range));
     const actual = Result.ErrorOr(range, "");
     if (kind != "") { AssertEq(actual, kind); }
     AssertEq(Result.UnwrapOr(range, b"").Len(), 0);
 }
 fn Read(path: string, offset: int64, length: int64, expected: bytes) {
-    const range = fs.read_byte_range(path, offset, length);
+    const range = FileSystem.read_byte_range(path, offset, length);
     Assert(Result.IsOk(range));
     const data = Result.UnwrapOr(range, b"");
     AssertEq(data, expected);
@@ -43,12 +43,12 @@ fn main() {
         Denied("link.bin", 0, 5, "SandboxViolation");
         Denied("alias/ordinary.bin", 0, 5, "SandboxViolation");
     }
-    fs.revoke("traverse");
+    FileSystem.revoke("traverse");
     Denied("ordinary.bin", 0, 0, "PermissionDenied");
-    fs.grant("traverse");
-    fs.revoke("read");
+    FileSystem.grant("traverse");
+    FileSystem.revoke("read");
     Denied("ordinary.bin", -1, 1, "PermissionDenied");
-    fs.grant("read");
+    FileSystem.grant("read");
     Read("ordinary.bin", 0, 1, b"B");
     Io.Println("raw range asset passed");
 }
@@ -121,7 +121,7 @@ fn actual_raw_range_strict_vm_and_native() {
     assert!(result["files"][0]["cases"][0]["output"].as_str().unwrap().contains("raw range asset passed"));
     // Whole-image completeness must still allow a consumer that only
     // imports fs, even though it never invokes the new operation.
-    fs::write(root.join("Existing.test.wang"), "import fs; @Test fn Existing() { Assert(true); }").unwrap();
+    fs::write(root.join("Existing.test.wang"), "import FileSystem; @Test fn Existing() { Assert(true); }").unwrap();
     let output = ok(invoke(wang, root, &["test","Existing.test.wang","--wbc","--strict","--result-json","-j","1"]));
     let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(result["counts"]["passed"], 1, "{result}");

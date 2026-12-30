@@ -3,7 +3,8 @@
 //! The source is embedded into the compiler/VM so `import DateTime;`,
 //! `import Cron;` and `import Cli;` work in a fresh project with no
 //! `wang.toml` dependency. Canonical names are PascalCase; exact previously
-//! published spellings reach the same descriptor, not a second module identity.
+//! published spellings are retired from ordinary loading and retained only
+//! for precise diagnostics and explicit local semantic migration.
 //! AOT and Wasm use the same embedded source through the normal loader.
 //!
 //! Only the standard library belongs here. Database clients, UI kits, and other
@@ -83,9 +84,19 @@ static PACKAGES: &[BuiltinPackage] = &[
     builtin!("Wav", "wav", "Wav.wang"),
 ];
 
+/// Ordinary source/host lookup accepts canonical exact names only.
 pub fn lookup(name: &str) -> Option<&'static BuiltinPackage> {
-    PACKAGES.iter().find(|package| package.name == name || package.legacy_name == Some(name))
+    PACKAGES.iter().find(|package| package.name == name)
 }
+/// Exact retired spelling: diagnostics and explicit local migration only.
+pub(crate) fn lookup_retired(name:&str)->Option<&'static BuiltinPackage>{
+    PACKAGES.iter().find(|package|package.legacy_name==Some(name))
+}
+pub(crate) fn lookup_migration(name:&str)->Option<&'static BuiltinPackage>{
+    lookup(name).or_else(||lookup_retired(name))
+}
+/// Reservation only; this does not resolve a source import.
+pub(crate) fn is_reserved_name(name:&str)->bool{lookup(name).is_some()||lookup_retired(name).is_some()}
 
 pub fn all() -> &'static [BuiltinPackage] {
     PACKAGES
@@ -143,38 +154,62 @@ mod tests {
 
     #[test]
     fn builtins_are_named_and_non_empty() {
-        assert!(lookup("baseenc").is_some());
-        assert!(lookup("bigint").is_some());
-        assert!(lookup("soa").is_some());
-        assert!(lookup("binary").is_some());
-        assert!(lookup("framing").is_some());
-        assert!(lookup("checksum").is_some());
-        assert!(lookup("csvstream").is_some());
-        assert!(lookup("utf8").is_some());
-        assert!(lookup("uri").is_some());
-        assert!(lookup("decimal").is_some());
-        assert!(lookup("datetime").is_some());
-        assert!(lookup("cron").is_some());
-        assert!(lookup("cli").is_some());
-        assert!(lookup("stopwatch").is_some());
-        assert!(lookup("fs").is_some());
-        assert!(lookup("flags").is_some());
-        assert!(lookup("heap").is_some());
-        assert!(lookup("timer").is_some());
+        assert!(lookup("baseenc").is_none());
+        assert_eq!(lookup_migration("baseenc").unwrap().name,"BaseEnc");
+        assert!(lookup("bigint").is_none());
+        assert!(lookup_migration("bigint").is_some());
+        assert!(lookup("soa").is_none());
+        assert!(lookup_migration("soa").is_some());
+        assert!(lookup("binary").is_none());
+        assert!(lookup_migration("binary").is_some());
+        assert!(lookup("framing").is_none());
+        assert!(lookup_migration("framing").is_some());
+        assert!(lookup("checksum").is_none());
+        assert!(lookup_migration("checksum").is_some());
+        assert!(lookup("csvstream").is_none());
+        assert!(lookup_migration("csvstream").is_some());
+        assert!(lookup("utf8").is_none());
+        assert!(lookup_migration("utf8").is_some());
+        assert!(lookup("uri").is_none());
+        assert!(lookup_migration("uri").is_some());
+        assert!(lookup("decimal").is_none());
+        assert!(lookup_migration("decimal").is_some());
+        assert!(lookup("datetime").is_none());
+        assert!(lookup_migration("datetime").is_some());
+        assert!(lookup("cron").is_none());
+        assert!(lookup_migration("cron").is_some());
+        assert!(lookup("cli").is_none());
+        assert!(lookup_migration("cli").is_some());
+        assert!(lookup("stopwatch").is_none());
+        assert!(lookup_migration("stopwatch").is_some());
+        assert!(lookup("fs").is_none());
+        assert!(lookup_migration("fs").is_some());
+        assert!(lookup("flags").is_none());
+        assert!(lookup_migration("flags").is_some());
+        assert!(lookup("heap").is_none());
+        assert!(lookup_migration("heap").is_some());
+        assert!(lookup("timer").is_none());
+        assert!(lookup_migration("timer").is_some());
         assert!(lookup("TimerWheel").is_some());
-        assert!(lookup("timerwheel").is_none(), "preserve explicit external legacy alias");
+        assert!(lookup("timerwheel").is_none(), "not an embedded alias; external import keys are canonical");
         assert!(lookup("timer_wheel").is_none(), "never previously registered");
-        assert!(lookup("io").is_some());
-        assert!(lookup("os").is_some());
-        assert!(lookup("sync").is_some());
-        assert!(lookup("tlsraw").is_some());
-        assert!(lookup("server").is_some());
-        assert!(lookup("yamlconfig").is_some());
+        assert!(lookup("io").is_none());
+        assert!(lookup_migration("io").is_some());
+        assert!(lookup("os").is_none());
+        assert!(lookup_migration("os").is_some());
+        assert!(lookup("sync").is_none());
+        assert!(lookup_migration("sync").is_some());
+        assert!(lookup("tlsraw").is_none());
+        assert!(lookup_migration("tlsraw").is_some());
+        assert!(lookup("server").is_none());
+        assert!(lookup_migration("server").is_some());
+        assert!(lookup("yamlconfig").is_none());
+        assert!(lookup_migration("yamlconfig").is_some());
         assert!(lookup("redis").is_none());
         for reserved in ["Io", "Fs", "Os"] { assert!(lookup(reserved).is_none()); }
-        assert_eq!(lookup("io").unwrap().name, "IoStreams");
-        assert_eq!(lookup("fs").unwrap().name, "FileSystem");
-        assert_eq!(lookup("os").unwrap().name, "OperatingSystem");
+        assert_eq!(lookup_migration("io").unwrap().name, "IoStreams");
+        assert_eq!(lookup_migration("fs").unwrap().name, "FileSystem");
+        assert_eq!(lookup_migration("os").unwrap().name, "OperatingSystem");
         let mut spellings = std::collections::BTreeSet::new();
         for package in PACKAGES {
             assert!(spellings.insert(package.name));
@@ -184,7 +219,9 @@ mod tests {
             assert_eq!(package.policy_name, format!("package:{}", package.name));
             if let Some(legacy) = package.legacy_name {
                 assert!(spellings.insert(legacy));
-                assert!(std::ptr::eq(lookup(legacy).unwrap(), package));
+                assert!(lookup(legacy).is_none());
+                assert!(std::ptr::eq(lookup_retired(legacy).unwrap(),package));
+                assert!(std::ptr::eq(lookup_migration(legacy).unwrap(),package));
             }
             assert!(lookup(&package.name.to_ascii_uppercase()).is_none());
             assert!(!package.source.trim().is_empty(), "{}", package.name);

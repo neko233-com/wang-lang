@@ -18,15 +18,15 @@ const CONFIG: &str = r#"
 name = "profilecheck"
 entry = "main.wang"
 [dependencies]
-helper = { path = "./helper" }
+Helper = { path = "./helper" }
 [modules]
-allow = ["helper", "Math", "Io", "Time"]
+allow = ["Helper", "Math", "Io", "Time"]
 [modules.profiles.checked]
-allow = ["helper", "Math", "Io"]
+allow = ["Helper", "Math", "Io"]
 [modules.profiles.no_console]
-allow = ["helper", "Math"]
+allow = ["Helper", "Math"]
 "#;
-const SOURCE: &str = "import helper as numbers; fn main() { Io.Println(numbers.value()); }";
+const SOURCE: &str = "import Helper as Numbers; fn main() { Io.Println(Numbers.value()); }";
 
 struct Probe(PathBuf);
 
@@ -90,7 +90,7 @@ impl Drop for Probe {
 
 fn output(build: Build) -> String {
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(build.allowed_modules.as_ref());
+    vm.set_allowed_modules(build.allowed_modules.as_ref()).unwrap();
     vm.load(build.program, false).unwrap();
     assert_eq!(vm.run().unwrap(), 0);
     vm.host().take_out()
@@ -163,7 +163,7 @@ fn declared_module_profile_keeps_dependency_inheritance_and_omitted_default() {
     assert_eq!(
         restricted.allowed_modules,
         Some(BTreeSet::from([
-            "helper".into(),
+            "Helper".into(),
             "Io".into(),
             "Math".into()
         ])),
@@ -195,7 +195,7 @@ fn watch_refuses_a_removed_profile_without_parsing_or_reusing_and_recovers_expli
     probe.write("wang.toml", &renamed);
     probe.write(
         "main.wang",
-        r#"import helper; fn main() { Io.Println(helper.value() + 1); }"#,
+        r#"import Helper; fn main() { Io.Println(Helper.value() + 1); }"#,
     );
     let current = probe.project();
     expect_unknown(

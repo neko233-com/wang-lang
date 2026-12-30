@@ -45,19 +45,19 @@ fn local_declarations_and_static_metadata() {
 fn imported_methods_and_functions() {
     check(
         r#"
-        import "lib.wang" as lib;
-        @Editor.Button(onClick=lib.Gauge.Run)
-        @Editor.ShowIf(lib.Gauge.CanRun)
-        @Editor.EnableIf(nameof(lib.Gauge.enabled))
-        @Editor.OnValueChanged(lib.Run)
+        import "lib.wang" as FixtureLib;
+        @Editor.Button(onClick=FixtureLib.Gauge.Run)
+        @Editor.ShowIf(FixtureLib.Gauge.CanRun)
+        @Editor.EnableIf(nameof(FixtureLib.Gauge.enabled))
+        @Editor.OnValueChanged(FixtureLib.Run)
         @Editor.Label("Ready")
         @Hint("lib.Gauge.Missing")
         class Entry { flag: bool; }
         fn main() {
-            AssertEq(Reflect.Get(typeof(Entry), "Editor.ShowIf", "0"), "lib.Gauge.CanRun");
+            AssertEq(Reflect.Get(typeof(Entry), "Editor.ShowIf", "0"), "FixtureLib.Gauge.CanRun");
             AssertEq(Reflect.Get(typeof(Entry), "Editor.EnableIf", "0"), "enabled");
-            AssertEq(Reflect.Get(typeof(Entry), "Editor.Button", "onClick"), "lib.Gauge.Run");
-            AssertEq(Reflect.Get(typeof(Entry), "Editor.OnValueChanged", "0"), "lib.Run");
+            AssertEq(Reflect.Get(typeof(Entry), "Editor.Button", "onClick"), "FixtureLib.Gauge.Run");
+            AssertEq(Reflect.Get(typeof(Entry), "Editor.OnValueChanged", "0"), "FixtureLib.Run");
             AssertEq(Reflect.Get(typeof(Entry), "Editor.Label", "0"), "Ready");
             AssertEq(Reflect.Get(typeof(Entry), "Hint", "0"), "lib.Gauge.Missing");
         }
@@ -74,16 +74,16 @@ fn callable_validation_rejects_misspellings_fields_private_and_wrong_predicates(
         "Editor.ShowIf(Gauge.Missing)",
         "Editor.ShowIf(Gauge.Mark)",
         "Editor.EnableIf(Gauge.Mark)",
-        "Editor.Button(onClick=lib.Gauge.hidden)",
-        "Editor.Button(onClick=lib.secret.Run)",
-        "Editor.EnableIf(nameof(lib.Gauge.missing))",
-        "Editor.OnValueChanged(lib.local)",
+        "Editor.Button(onClick=FixtureLib.Gauge.hidden)",
+        "Editor.Button(onClick=FixtureLib.secret.Run)",
+        "Editor.EnableIf(nameof(FixtureLib.Gauge.missing))",
+        "Editor.OnValueChanged(FixtureLib.local)",
         "Editor.OnValueChanged(missing.Fn)",
-        "Editor.OnValueChanged(lib.Unknown)",
+        "Editor.OnValueChanged(FixtureLib.Unknown)",
         "ThirdParty.Link(missing.Fn)",
     ] {
         let source = format!(
-            r#"import "lib.wang" as lib;
+            r#"import "lib.wang" as FixtureLib;
             class Gauge {{ enabled: bool; fn Mark() -> int32 {{ return 1; }} }}
             @{annotation} fn Entry() {{}}
             fn main() {{}}"#

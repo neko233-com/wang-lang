@@ -4,25 +4,25 @@ use wang_core::hybrid::{build::build_lib2_project,bytecode::{Op,Value as BcValue
 
 const OWNER:&str=include_str!("../../../tests/fixtures/PrivateFieldBoundary/Owner.wang");
 const MAIN:&str=r#"
-import "Owner.wang" as owner;
+import "Owner.wang" as Owner;
 class Other { secret:int32; visible:int32; serial:int32; }
 pub fn Probe()->int32 {
-    const vault=owner.Create(7);
+    const vault=Owner.Create(7);
     return vault.visible;
 }
 pub fn Mutate()->int32 {
-    var vault=owner.Create(7);
+    var vault=Owner.Create(7);
     vault.visible=11;
     vault.Change(8);
-    const inspector=new owner.Inspector {factor:1};
-    return owner.Read(vault)+inspector.Inspect(vault);
+    const inspector=new Owner.Inspector {factor:1};
+    return Owner.Read(vault)+inspector.Inspect(vault);
 }
 fn privateFieldName()->string {return "secret";}
 fn privateClassName()->string {return "Vault";}
 pub fn DynamicWrite()->int32 {
-    var vault=owner.Create(7);
+    var vault=Owner.Create(7);
     Assert(!Reflect.FieldSet(vault,privateFieldName(),99));
-    return owner.Read(vault);
+    return Owner.Read(vault);
 }
 pub fn DynamicConstruct()->bool {
     const object=Reflect.New(privateClassName());
@@ -64,13 +64,13 @@ fn ordinary_module_private_field_boundary(){
 #[test]
 fn external_private_access_construction_and_reflection_rejected(){
     for fragment in [
-        "const value=owner.Create(7); Io.Println(value.secret);",
-        "var value=owner.Create(7); value.secret=99;",
-        "const value=new owner.Vault {secret:1,serial:2,visible:3}; Io.Println(value.visible);",
-        r#"const value=owner.Create(7); Reflect.FieldSet(value,"secret",99);"#,
+        "const value=Owner.Create(7); Io.Println(value.secret);",
+        "var value=Owner.Create(7); value.secret=99;",
+        "const value=new Owner.Vault {secret:1,serial:2,visible:3}; Io.Println(value.visible);",
+        r#"const value=Owner.Create(7); Reflect.FieldSet(value,"secret",99);"#,
         r#"const value=Reflect.New("Vault");"#,
     ]{
-        let source=format!(r#"import "Owner.wang" as owner;fn main(){{{fragment}}}"#);
+        let source=format!(r#"import "Owner.wang" as Owner;fn main(){{{fragment}}}"#);
         let error=checked(&source,OWNER).unwrap_err();
         assert!(error.iter().any(|d|d.message.contains("private")),"{fragment}: {error:?}");
     }

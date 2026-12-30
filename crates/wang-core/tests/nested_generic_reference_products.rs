@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use wang_core::driver::build_sources;
+use wang_core::ast::ExprKind;
 use wang_core::ir::{executable_body, Body, ConstructorPlan, Statement};
 use wang_core::types::IntTy;
 use wang_core::{CheckedProject, Diagnostic, Type};
@@ -31,9 +32,11 @@ fn bound_constructor<'a>(p: &'a CheckedProject, body: &'a Body, name: &str) -> C
 #[test]
 fn nested_reference_products_keep_qualified_ordered_slots() {
     let p = check(MAIN).unwrap();
+    let ownership = wang_core::ownership::check(&p);
+    assert!(ownership.is_empty(), "{ownership:?}");
     let first = &p.functions[&format!("m{}::main", p.entry)];
-    let a = p.modules[p.entry].aliases["west"];
-    let b = p.modules[p.entry].aliases["east"];
+    let a = p.modules[p.entry].aliases["West"];
+    let b = p.modules[p.entry].aliases["East"];
     assert_ne!(a, b);
     assert_eq!(WEST, EAST);
 
@@ -80,16 +83,20 @@ fn nested_reference_products_keep_qualified_ordered_slots() {
             assert_eq!(&p.types[initializer.expression.id as usize], ty);
             assert!(initializer.register.is_none());
         }
-        for (name, slot) in [("LeftCell", 0), ("RightCell", 1)] {
-            let key = format!("{}::{name}", def.key);
-            let f = &p.functions[&key];
-            assert_eq!(key.split("::").count(), 3);
-            assert_eq!(&f.ret, expected[slot]);
-            let origin = f.generic_instance.as_ref().unwrap();
-            assert_eq!(origin.template, format!("{template}::{name}"));
-            assert_eq!(origin.concrete_types.iter().collect::<Vec<_>>(), expected);
-            assert!(executable_body(&p, f).unwrap().is_some());
-        }
+        assert_eq!(def.field_type("left"), Some(expected[0]));
+        assert_eq!(def.field_type("right"), Some(expected[1]));
+    }
+    for (local, expected) in [("from_west", &west), ("from_east", &east),
+        ("reversed_first", &east), ("reversed_second", &west)] {
+        let init = body.instructions.iter().find_map(|ins| match &ins.op {
+            Statement::Bind { name, init } if name == local => Some(init),
+            _ => None,
+        }).unwrap();
+        let ExprKind::Call { callee, .. } = &init.kind else { panic!("checked call") };
+        let ExprKind::Field { base, name } = &callee.kind else { panic!("checked method") };
+        assert_eq!(name, "Coordinate");
+        assert_eq!(&p.types[base.id as usize], expected);
+        assert_eq!(p.types[init.id as usize], Type::Int(IntTy::I32));
     }
     let fields: Vec<_> = original.initializers().map(Result::unwrap).collect();
     assert_ne!(fields[0].expression.id, fields[1].expression.id);
@@ -98,11 +105,11 @@ fn nested_reference_products_keep_qualified_ordered_slots() {
 
 #[test]
 fn nested_reference_products_stay_closed() {
-    let declarations = "import \"West.wang\" as west; import \"East.wang\" as east; \
+    let declarations = "import \"West.wang\" as West; import \"East.wang\" as East; \
         class Outer<A,B> { readonly left:A; readonly right:B; } \
         class Plain { readonly coordinate:int32; }";
-    let locals = "const w = new west.Cell { coordinate: 3, occupied: true }; \
-        const e = new east.Cell { coordinate: 4, occupied: false }; \
+    let locals = "const w = new West.Cell { coordinate: 3, occupied: true }; \
+        const e = new East.Cell { coordinate: 4, occupied: false }; \
         const pair = new Outer { left:w, right:e };";
     for (tail, expected) in [
         ("const deeper = new Outer { left: pair, right: e };", "E_GENERIC_CLASS_INFERENCE"),
@@ -114,7 +121,17 @@ fn nested_reference_products_stay_closed() {
         let issues = check(&source).unwrap_err();
         assert!(issues.iter().any(|d| d.code.as_deref() == Some(expected)), "{issues:?}");
     }
-    let source = format!("{declarations} fn main() {{ const w = new west.Cell {{ coordinate: 3, occupied: true }}; const e = new east.Cell {{ coordinate: 4, occupied: false }}; var pair = new Outer {{ left:w, right:e }}; pair = new Outer {{ left:e, right:w }}; }}");
+    let source = format!("{declarations} fn main() {{ const w = new West.Cell {{ coordinate: 3, occupied: true }}; const e = new East.Cell {{ coordinate: 4, occupied: false }}; var pair = new Outer {{ left:w, right:e }}; pair = new Outer {{ left:e, right:w }}; }}");
     let issues = check(&source).unwrap_err();
     assert!(issues.iter().any(|d| d.code.as_deref() == Some("E_GENERIC_CLASS_TARGET")), "{issues:?}");
+}
+
+
+#[test]
+fn borrowed_nested_owner_return_is_explicitly_rejected() {
+    let source = MAIN.replacen("readonly left: Left;", "readonly left: Left; fn LeftCell() -> Left { return self.left; }", 1);
+    assert_ne!(source, MAIN);
+    let project = check(&source).unwrap();
+    let issues = wang_core::ownership::check(&project);
+    assert!(issues.iter().any(|d| d.code.as_deref() == Some("E_BORROW_ESCAPE")), "{issues:?}");
 }

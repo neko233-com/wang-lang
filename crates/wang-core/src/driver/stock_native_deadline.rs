@@ -268,7 +268,7 @@ fn main() {
         rejects(build_win64_stock_deadline_source(&source, None), "E_MODULE_DENIED");
         case.policy("[build]\nbefore='must-never-run.wang'\n");
         rejects(build_win64_stock_deadline_source(&source, None), "E_TYPED_TASK_EXECUTOR");
-        case.policy("[dependencies]\nunused={path='never-opened'}\n");
+        case.policy("[dependencies]\nUnused={path='never-opened'}\n");
         rejects(build_win64_stock_deadline_source(&source, None), "E_TYPED_TASK_EXECUTOR");
         case.policy("");
         fs::write(&source, TEXT.replace("Io.Println(result);", "Io.Println(7);")).unwrap();

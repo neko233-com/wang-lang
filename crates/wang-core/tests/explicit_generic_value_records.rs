@@ -12,8 +12,8 @@ fn check(main: &str) -> Result<Arc<CheckedProject>, Vec<Diagnostic>> {
 #[test]
 fn explicit_and_inferred_pod_arguments_share_exact_qualified_layouts() {
     let project = check(MAIN).unwrap();
-    let west = project.modules[project.entry].aliases["west"];
-    let east = project.modules[project.entry].aliases["east"];
+    let west = project.modules[project.entry].aliases["West"];
+    let east = project.modules[project.entry].aliases["East"];
     assert_ne!(west, east);
     let instances: Vec<_> = project.structs.values().filter(|d| d.is_value && d.generic_instance.is_some()).collect();
     assert_eq!(instances.len(), 3, "explicit/inferred annotations must reuse one instance per qualified type");
@@ -39,14 +39,14 @@ fn rejects_same_name_other_module_private_class_general_and_oversized_arguments(
     let shadow = "struct int32 { code:int32; } struct Envelope<T> { item:T; tag:int32; } fn main(){ const child = new int32 {code:1}; const v: Envelope<int32> = new Envelope {item:child,tag:1}; }";
     let errors = check(shadow).expect_err("primitive name must not assert a same-spelled nominal record");
     assert!(errors.iter().any(|e| e.code.as_deref() == Some("E_GENERIC_CLASS_ANNOTATION")), "{errors:?}");
-    let prefix = "import \"West.wang\" as west; import \"East.wang\" as east; struct Envelope<T> { item:T; tag:int32; } ";
+    let prefix = "import \"West.wang\" as West; import \"East.wang\" as East; struct Envelope<T> { item:T; tag:int32; } ";
     for (body, code) in [
-        ("const x = new east.Leaf { code:1, weight:1.0 }; const v = new Envelope<west.Leaf> { item:x, tag:1 };", "E_GENERIC_CLASS_ARGS"),
-        ("const x = new east.Leaf { code:1, weight:1.0 }; const v: Envelope<west.Leaf> = new Envelope { item:x, tag:1 };", "E_GENERIC_CLASS_ANNOTATION"),
-        ("const x = new west.Leaf { code:1, weight:1.0 }; const v = new Envelope<west.HiddenLeaf> { item:x, tag:1 };", "HiddenLeaf"),
-        ("const x = new west.NotValue {code:1}; const v = new Envelope<west.NotValue> { item:x, tag:1 };", "E_GENERIC_CLASS_ARGS"),
-        ("const x = new west.Leaf { code:1, weight:1.0 }; const v = new Envelope<List<int32>> { item:x, tag:1 };", "E_GENERIC_CLASS_ARGS"),
-        ("const x = new west.WideLeaf { first:1, second:2 }; const v = new Envelope<west.WideLeaf> { item:x, tag:1 };", "E_VALUE_LAYOUT"),
+        ("const x = new East.Leaf { code:1, weight:1.0 }; const v = new Envelope<West.Leaf> { item:x, tag:1 };", "E_GENERIC_CLASS_ARGS"),
+        ("const x = new East.Leaf { code:1, weight:1.0 }; const v: Envelope<West.Leaf> = new Envelope { item:x, tag:1 };", "E_GENERIC_CLASS_ANNOTATION"),
+        ("const x = new West.Leaf { code:1, weight:1.0 }; const v = new Envelope<West.HiddenLeaf> { item:x, tag:1 };", "HiddenLeaf"),
+        ("const x = new West.NotValue {code:1}; const v = new Envelope<West.NotValue> { item:x, tag:1 };", "E_GENERIC_CLASS_ARGS"),
+        ("const x = new West.Leaf { code:1, weight:1.0 }; const v = new Envelope<List<int32>> { item:x, tag:1 };", "E_GENERIC_CLASS_ARGS"),
+        ("const x = new West.WideLeaf { first:1, second:2 }; const v = new Envelope<West.WideLeaf> { item:x, tag:1 };", "E_VALUE_LAYOUT"),
     ] {
         let source = format!("{prefix} fn main() {{ {body} }}");
         let errors = check(&source).expect_err("expected rejection");

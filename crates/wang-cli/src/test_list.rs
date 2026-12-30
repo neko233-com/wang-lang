@@ -48,11 +48,12 @@ fn failure(message: String) -> Vec<Diagnostic> {
 fn collect(
     root: &Path,
     filter: Option<&str>,
+    exact: bool,
     group: Option<&str>,
     profile: Option<&str>,
 ) -> Result<(usize, Vec<Test>, Vec<Excluded>), Vec<Diagnostic>> {
     let selected = catalog_paths(root, group, None)?;
-    collect_checked(selected, filter, profile, testing::build_test_project)
+    collect_checked(selected, filter, exact, profile, testing::build_test_project)
 }
 
 fn catalog_paths(
@@ -68,6 +69,7 @@ fn catalog_paths(
 fn collect_checked(
     selected: Vec<SelectedTestFile>,
     filter: Option<&str>,
+    exact: bool,
     profile: Option<&str>,
     mut load: impl FnMut(&Project, Option<&str>) -> Result<Build, Vec<Diagnostic>>,
 ) -> Result<(usize, Vec<Test>, Vec<Excluded>), Vec<Diagnostic>> {
@@ -79,7 +81,7 @@ fn collect_checked(
         validate_profile(&project, profile).map_err(failure)?;
         let build = load(&project, profile)?;
         let first = excluded.len();
-        let mut cases = testing::discover_cases(&build.program, filter, |name, module, reason| {
+        let mut cases = testing::discover_cases_matching(&build.program, filter, exact, |name, module, reason| {
             excluded.push(Excluded {
                 file: file.clone(),
                 function: name.to_owned(),
@@ -105,11 +107,12 @@ fn collect_checked(
 pub fn query(
     root: &Path,
     filter: Option<&str>,
+    exact: bool,
     group: Option<&str>,
     profile: Option<&str>,
     compact: bool,
 ) {
-    emit(collect(root, filter, group, profile), None, compact);
+    emit(collect(root, filter, exact, group, profile), None, compact);
 }
 
 pub fn query_member(member: String, prepared: Result<testing::PreparedMemberTests, String>, compact: bool) {
@@ -201,6 +204,7 @@ struct WorkspaceManifest {
 fn workspace_catalog(
     path: &Path,
     filter: Option<&str>,
+    exact: bool,
     group: Option<&str>,
     profile: Option<&str>,
 ) -> Result<Vec<WorkspaceMember>, Vec<Diagnostic>> {
@@ -225,7 +229,7 @@ fn workspace_catalog(
     let mut catalog = Vec::with_capacity(paths.len());
     for (member, label, selected) in paths {
         let mut front = SourceWatchSession::local_only();
-        let (files, tests, excluded) = collect_checked(selected, filter, profile, |project, selected_profile| {
+        let (files, tests, excluded) = collect_checked(selected, filter, exact, profile, |project, selected_profile| {
             front.build_project(project, selected_profile)
         }).map_err(|errors| member_diagnostics(member, &label, errors))?;
         let skipped = tests.iter().filter(|case| case.skip_reason.is_some()).count();
@@ -254,11 +258,12 @@ fn member_diagnostics(member: &Project, label: &str, mut diagnostics: Vec<Diagno
 pub fn query_workspace(
     path: &Path,
     filter: Option<&str>,
+    exact: bool,
     group: Option<&str>,
     profile: Option<&str>,
     compact: bool,
 ) {
-    let (ok, members, diagnostics) = match workspace_catalog(path, filter, group, profile) {
+    let (ok, members, diagnostics) = match workspace_catalog(path, filter, exact, group, profile) {
         Ok(members) => (true, members, vec![]),
         Err(errors) => (false, vec![], errors.iter().map(|d| {
             serde_json::from_str(&d.json_line()).expect("valid diagnostic JSON")

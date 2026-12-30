@@ -22,14 +22,14 @@ fn single(manifest: &str, code: &str) -> TrustedSnapshot {
 
 fn graph(second: bool) -> TrustedSnapshot {
     let (entry, logic) = if second {
-        (r#"import "other.wang" as other; import "logic.wang" as logic;"#, r#"
+        (r#"import "other.wang" as Other; import "logic.wang" as Logic;"#, r#"
 fn stamp() -> int64 { return Time.NowMs(); }
 
 @WangSymbol(id = "damage")
 pub fn damage_new(input: int64) -> int64 { return input + stamp() + 200; }
 "#)
     } else {
-        (r#"import "logic.wang" as logic; import "other.wang" as other;"#, r#"
+        (r#"import "logic.wang" as Logic; import "other.wang" as Other;"#, r#"
 fn stamp() -> int64 { return Time.NowMs(); }
 
 @WangSymbol(id = "damage")

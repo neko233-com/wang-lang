@@ -126,7 +126,7 @@ fn unused_unsupported_code_never_falls_back_to_runtime() {
 
 #[test]
 fn checked_trap_uses_the_imported_expression_and_shared_numeric_message() {
-    let entry = "import \"maths.wang\" as m; @ConstEval fn Required() -> int32 { return m.Fault(9); } fn main() {}";
+    let entry = "import \"maths.wang\" as M; @ConstEval fn Required() -> int32 { return M.Fault(9); } fn main() {}";
     let helper = "pub fn Fault(n: int32) -> int32 { return n / (n-n); }";
     let sources = [
         ("main.wang".into(), entry.into()),

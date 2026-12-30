@@ -80,8 +80,8 @@ pub fn execute_vm_test_case(
     let _restore = changes_cwd.then(|| RestoreCwd(std::env::current_dir().unwrap()));
     let started = Instant::now();
     let mut vm = Vm::new(TestHost::default());
-    if let Some(allowed) = allowed { vm.set_allowed_modules(Some(allowed)); }
-    let diagnostics = match vm.load(program.clone(), false) {
+    let setup = vm.set_allowed_modules(allowed).map_err(|message| vec![crate::Diagnostic::error_code(None, crate::Span::default(), "E_MODULE_POLICY_NAME", message)]);
+    let diagnostics = match setup.and_then(|()| vm.load(program.clone(), false)) {
         Ok(()) => vm.run_function(case.module, &case.name, Vec::<Value>::new()).err(),
         Err(diags) => Some(diags),
     };
@@ -227,6 +227,7 @@ fn relative_label(root: &Path, file: &Path) -> Result<String, String> {
 pub struct TestOptions<'a> {
     pub group: Option<&'a str>,
     pub strict: bool,
+    pub exact: bool,
     pub profile: Option<&'a str>,
     pub quiet: bool,
 }
@@ -406,24 +407,43 @@ pub fn discover_cases(
     filter: Option<&str>,
     excluded: impl FnMut(&str, usize, &'static str),
 ) -> Result<Vec<TestCase>, String> {
-    discover_cases_in(program, filter, None, excluded)
+    discover_cases_matching(program, filter, false, excluded)
+}
+
+#[doc(hidden)]
+pub fn test_name_matches(name: &str, filter: Option<&str>, exact: bool) -> bool {
+    filter.is_none_or(|part| if exact { name == part } else { name.contains(part) })
+}
+
+#[doc(hidden)]
+pub fn discover_cases_matching(
+    program: &crate::checker::CheckedProject,
+    filter: Option<&str>,
+    exact: bool,
+    excluded: impl FnMut(&str, usize, &'static str),
+) -> Result<Vec<TestCase>, String> {
+    discover_cases_in(program, filter, exact, None, excluded)
 }
 
 fn discover_cases_in(
     program: &crate::checker::CheckedProject,
     filter: Option<&str>,
+    exact: bool,
     owner: Option<usize>,
     mut excluded: impl FnMut(&str, usize, &'static str),
 ) -> Result<Vec<TestCase>, String> {
+    if exact && filter.is_none() { return Err("exact test matching requires a name".into()); }
     let mut cases = Vec::new();
+    let mut exact_matches = Vec::new();
     for meta in &program.reflection.functions {
         if !meta.annotations.iter().any(|a| a.name == crate::ast::test_annotation::TEST)
-            || filter.is_some_and(|part| !meta.name.contains(part))
+            || !test_name_matches(&meta.name, filter, exact)
         {
             continue;
         }
         let Some(f) = program.functions.get(&meta.key) else { continue };
         if owner.is_some_and(|entry| f.module != entry) { continue; }
+        if exact { exact_matches.push(f.module); }
         let platform = test_platform(&meta.name, &meta.annotations)?;
         let skip_reason = if platform.is_some_and(|os| os != std::env::consts::OS) {
             Some("platform")
@@ -450,6 +470,10 @@ fn discover_cases_in(
             platform: platform.map(str::to_owned),
             skip_reason,
         });
+    }
+    if exact_matches.len() > 1 {
+        exact_matches.sort_unstable();
+        return Err(format!("ambiguous exact test name {} in modules {:?}", filter.unwrap_or_default(), exact_matches));
     }
     Ok(cases)
 }
@@ -642,9 +666,15 @@ fn run_one_file(
             None => build_test(path, options.profile)?,
         }.program
     };
-    let cases = discover_cases(&program, filter, |name, _, reason| {
-        eprintln!("[wang] skipping `{name}`: {reason}");
+    let mut invalid = Vec::new();
+    let cases = discover_cases_matching(&program, filter, options.exact, |name, module, reason| {
+        if options.strict {
+            invalid.push(format!("{name} (module {module}): {reason}"));
+        } else {
+            eprintln!("[wang] skipping `{name}`: {reason}");
+        }
     })?;
+    if !invalid.is_empty() { return Err(format!("invalid selected @Test signature: {}", invalid.join("; "))); }
     run_checked_file(path, program, cases, jobs, verbose, prefix, options, None)
 }
 

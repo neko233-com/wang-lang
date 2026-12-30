@@ -82,7 +82,7 @@ fn scoped_window_checks_range_before_reader_and_requires_bytes_capability() {
         .iter()
         .any(|d| d.message.contains("read window range out of bounds")));
     assert!(vm.host().take_out().is_empty());
-    vm.set_allowed_modules(Some(&Default::default()));
+    vm.set_allowed_modules(Some(&Default::default())).unwrap();
     let issue = vm.load(project, false).unwrap_err();
     assert!(issue.iter().any(|d| d.message.contains("Bytes")));
 }

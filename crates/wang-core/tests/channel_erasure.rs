@@ -60,12 +60,12 @@ fn erased_channel_destinations_fail_with_the_original_operand_span() {
 #[test]
 fn preserving_a_nominal_payload_keeps_its_checked_channel_type() {
     let source = r#"
-import "left.wang" as left;
-fn relay(input: Channel<left.Mode>) -> Channel<left.Mode> {
-    return input as Channel<left.Mode>;
+import "left.wang" as Left;
+fn relay(input: Channel<Left.Mode>) -> Channel<Left.Mode> {
+    return input as Channel<Left.Mode>;
 }
 fn main() {
-    const input: Channel<left.Mode> = Channel.Create(1);
+    const input: Channel<Left.Mode> = Channel.Create(1);
     const opaque: any = relay(input) as any;
 }
 "#;
@@ -80,10 +80,10 @@ fn main() {
     .unwrap();
 
     let bad = r#"
-import "left.wang" as left;
-import "right.wang" as right;
-fn unrelated(value: Channel<left.Mode>) -> Channel<right.Mode> {
-    return value as Channel<right.Mode>;
+import "left.wang" as Left;
+import "right.wang" as Right;
+fn unrelated(value: Channel<Left.Mode>) -> Channel<Right.Mode> {
+    return value as Channel<Right.Mode>;
 }
 fn main() {}
 "#;

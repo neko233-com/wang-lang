@@ -27,7 +27,7 @@ fn restricted_vm_rejects_out_of_policy_module() {
     let mut vm = Vm::new(BufferHost::new());
     // Allow only `core`; `io` is not in the set.
     let allowed: BTreeSet<String> = BTreeSet::from(["core".to_string()]);
-    vm.set_allowed_modules(Some(&allowed));
+    vm.set_allowed_modules(Some(&allowed)).unwrap();
 
     let err = vm
         .load(project, false)
@@ -42,6 +42,6 @@ fn restricted_vm_rejects_out_of_policy_module() {
 fn unrestricted_vm_loads_open_program() {
     let project = program();
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(None);
+    vm.set_allowed_modules(None).unwrap();
     vm.load(project, false).expect("unrestricted load must succeed");
 }

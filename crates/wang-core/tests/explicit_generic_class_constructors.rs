@@ -29,7 +29,7 @@ fn initializer<'a>(body: &'a Body, name: &str) -> &'a Expr {
 fn explicit_and_inferred_generic_constructors_share_nominal_instances() {
     let p = check(MAIN).unwrap();
     assert_eq!(WEST, EAST);
-    let west = p.modules[p.entry].aliases["west"];
+    let west = p.modules[p.entry].aliases["West"];
     let east = p.modules[p.entry].aliases["east"];
     assert_ne!(west, east);
     let body = executable_body(&p, &p.functions[&format!("m{}::main", p.entry)])
@@ -88,29 +88,29 @@ fn explicit_and_inferred_generic_constructors_share_nominal_instances() {
 #[test]
 fn explicit_generic_constructor_integer_literals_fit_without_type_erasure_or_escape() {
     let source = |body: &str| format!(
-        "import \"West.wang\" as west; class Plain {{ coordinate:int32; }} fn main() {{ {body} }}"
+        "import \"West.wang\" as West; class Plain {{ coordinate:int32; }} fn main() {{ {body} }}"
     );
-    let default_integer = check(&source("const ok = new west.Cell<int32,bool> {coordinate:7, occupied:true};")).unwrap();
+    let default_integer = check(&source("const ok = new West.Cell<int32,bool> {coordinate:7, occupied:true};")).unwrap();
     assert!(default_integer.structs.values().any(|d| d.generic_instance.as_ref().is_some_and(|g|
         g.concrete_types == [Type::Int(IntTy::I32), Type::Bool]
     )));
 
-    let narrow_integer = check(&source("const ok = new west.Cell<int8,bool> {coordinate:-128, occupied:true};")).unwrap();
+    let narrow_integer = check(&source("const ok = new West.Cell<int8,bool> {coordinate:-128, occupied:true};")).unwrap();
     assert!(narrow_integer.structs.values().any(|d| d.generic_instance.as_ref().is_some_and(|g|
         g.concrete_types == [Type::Int(IntTy::I8), Type::Bool]
     )));
-    let overflow = check(&source("const bad = new west.Cell<int8,bool> {coordinate:128, occupied:true};")).unwrap_err();
+    let overflow = check(&source("const bad = new West.Cell<int8,bool> {coordinate:128, occupied:true};")).unwrap_err();
     assert!(overflow.iter().any(|d| d.message.contains("integer literal `128` does not fit in `int8`")));
 
     for (body, named, diagnostic) in [
-        ("const bad = new west.Cell<uint8,bool> {coordinate:-1, occupied:true};", Some("-1"), "E_INT_LITERAL_RANGE"),
-        ("const small:int8 = 7; const bad = new west.Cell<int32,bool> {coordinate:small, occupied:true};", Some("small"), "E_GENERIC_CLASS_ARGS"),
-        ("const bad = new west.Cell<bool,int32> {coordinate:7, occupied:true};", Some("7"), "E_GENERIC_CLASS_ARGS"),
-        ("const bad = new west.Cell<int32> {coordinate:7, occupied:true};", None, "E_GENERIC_CLASS_ARGS"),
-        ("const bad = new west.Cell<List<int32>,bool> {coordinate:7, occupied:true};", None, "E_GENERIC_CLASS_ARGS"),
-        ("const bad = new west.Cell<any,bool> {coordinate:7, occupied:true};", Some("any"), "E_GENERIC_CLASS_ARGS"),
+        ("const bad = new West.Cell<uint8,bool> {coordinate:-1, occupied:true};", Some("-1"), "E_INT_LITERAL_RANGE"),
+        ("const small:int8 = 7; const bad = new West.Cell<int32,bool> {coordinate:small, occupied:true};", Some("small"), "E_GENERIC_CLASS_ARGS"),
+        ("const bad = new West.Cell<bool,int32> {coordinate:7, occupied:true};", Some("7"), "E_GENERIC_CLASS_ARGS"),
+        ("const bad = new West.Cell<int32> {coordinate:7, occupied:true};", None, "E_GENERIC_CLASS_ARGS"),
+        ("const bad = new West.Cell<List<int32>,bool> {coordinate:7, occupied:true};", None, "E_GENERIC_CLASS_ARGS"),
+        ("const bad = new West.Cell<any,bool> {coordinate:7, occupied:true};", Some("any"), "E_GENERIC_CLASS_ARGS"),
         ("const bad = new Plain<int32> {coordinate:7};", None, "E_GENERIC_CLASS_TARGET"),
-        ("var bad:west.Cell<int32,bool> = new west.Cell<int32,bool> {coordinate:7, occupied:true};", None, "E_GENERIC_CLASS_TARGET"),
+        ("var bad:West.Cell<int32,bool> = new West.Cell<int32,bool> {coordinate:7, occupied:true};", None, "E_GENERIC_CLASS_TARGET"),
     ] {
         let src = source(body);
         let issues = check(&src).unwrap_err();

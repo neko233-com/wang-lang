@@ -72,7 +72,7 @@ fn load_time_rejects_ptr_when_policy_narrowed() {
     let project = open_project("fn probe() -> int32 { const p = Ptr.Null(); return 0; }");
     let mut vm = Vm::new(BufferHost::new());
     let allowed: BTreeSet<String> = BTreeSet::from(["Io".to_string()]);
-    vm.set_allowed_modules(Some(&allowed));
+    vm.set_allowed_modules(Some(&allowed)).unwrap();
     let errors = vm
         .load(project, false)
         .expect_err("load must reject the out-of-policy pointer use");
@@ -89,7 +89,7 @@ fn execution_backstop_denies_ptr_after_policy_narrowed() {
     vm.load(project, false).unwrap();
 
     let allowed: BTreeSet<String> = BTreeSet::from(["Io".to_string()]);
-    vm.set_allowed_modules(Some(&allowed));
+    vm.set_allowed_modules(Some(&allowed)).unwrap();
     let errors = vm
         .run_function(0, "probe", vec![])
         .expect_err("call must be refused by the execution backstop");
@@ -109,7 +109,7 @@ fn source_with_ptr_is_rejected_by_host_policy_without_token() {
         profiles: Default::default(),
     };
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(Some(&denied.effective_allow(None)));
+    vm.set_allowed_modules(Some(&denied.effective_allow(None))).unwrap();
     let errors = vm
         .load(program.clone(), false)
         .expect_err("host policy without NativePointer must reject the program");
@@ -124,7 +124,7 @@ fn source_with_ptr_is_rejected_by_host_policy_without_token() {
         profiles: Default::default(),
     };
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(Some(&permitted.effective_allow(None)));
+    vm.set_allowed_modules(Some(&permitted.effective_allow(None))).unwrap();
     vm.load(program, false)
         .expect("token in host allow list must admit the program");
 }

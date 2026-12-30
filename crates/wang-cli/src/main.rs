@@ -38,6 +38,8 @@ mod native_build_session;
 mod native_release_publish;
 mod private_symbol_build;
 mod native_test;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod unix_test_capture;
 mod package_graph;
 mod cache_info;
 mod project_write;
@@ -532,14 +534,17 @@ enum Command {
         /// Compact output for --list.
         #[arg(long, requires = "list")]
         json: bool,
-        /// Reject empty runs and unsupported compiled test cases.
+        /// Reject empty runs, invalid selected test signatures and unsupported compiled test cases.
         #[arg(long)]
         strict: bool,
         /// Only print failures and the final summary.
         #[arg(long, short = 'q', conflicts_with = "verbose")]
         quiet: bool,
-        /// Only run tests whose name contains this substring.
+        /// Only run tests whose name contains this substring (or exact name with --exact).
         filter: Option<String>,
+        /// Require an exact case-sensitive function name, rather than a substring.
+        #[arg(long, requires = "filter", conflicts_with = "list_groups")]
+        exact: bool,
         /// Number of parallel test workers.
         #[arg(long, short = 'j', default_value_t = 4)]
         jobs: usize,
@@ -562,9 +567,9 @@ enum Command {
         /// WBC test execution limit per case, excluding compilation (default 60s).
         #[arg(long, requires = "wbc")]
         wbc_timeout_ms: Option<std::num::NonZeroU64>,
-        /// Win64 native tests only: override the 60-second execution limit per file, excluding queue and AOT.
+        /// Native test execution limit per file (default 60s), excluding queue and AOT.
         #[arg(long, requires = "native", conflicts_with_all = ["list", "list_groups"],
-            hide = !cfg!(all(windows, target_arch = "x86_64")))]
+            hide = !cfg!(any(target_os = "macos", target_os = "linux", all(windows, target_arch = "x86_64"))))]
         native_timeout_ms: Option<std::num::NonZeroU64>,
         /// Native tests only: legacy persistent executable cache path (currently bypassed; ordinary builds, directory untouched).
         #[arg(long, requires = "native", conflicts_with_all = ["list", "list_groups"])]
@@ -1006,11 +1011,11 @@ fn main() {
             json,
         } => cmd_analysis(&path, serve, &addr, idle_timeout, top, json),
         Command::Test {
-            path, workspace_member: Some(member), filter, group, profile, list, json,
+            path, workspace_member: Some(member), filter, exact, group, profile, list, json,
             verbose, quiet, strict, ..
         } => {
             let prepared = wang_core::testing::prepare_member_tests(
-                &path, &member, profile.as_deref(), group.as_deref(), filter.as_deref(),
+                &path, &member, profile.as_deref(), group.as_deref(), filter.as_deref(), exact,
             );
             if list {
                 test_list::query_member(member, prepared, json);
@@ -1021,20 +1026,20 @@ fn main() {
                 }))
             }
         }
-        Command::Test { path, filter, group, profile, list: true, json, all, .. } => {
+        Command::Test { path, filter, exact, group, profile, list: true, json, all, .. } => {
             if all {
-                test_list::query_workspace(&path, filter.as_deref(), group.as_deref(), profile.as_deref(), json);
+                test_list::query_workspace(&path, filter.as_deref(), exact, group.as_deref(), profile.as_deref(), json);
             } else {
-                test_list::query(&path, filter.as_deref(), group.as_deref(), profile.as_deref(), json);
+                test_list::query(&path, filter.as_deref(), exact, group.as_deref(), profile.as_deref(), json);
             }
             Ok(())
         }
         Command::Test {
-            path, filter, group, profile, wbc: true, wbc_timeout_ms, jobs, strict,
+            path, filter, exact, group, profile, wbc: true, wbc_timeout_ms, jobs, strict,
             result_json, verbose, quiet, ..
         } => {
             test_result::run_wbc(
-                &path, filter.as_deref(), group.as_deref(), profile.as_deref(),
+                &path, filter.as_deref(), exact, group.as_deref(), profile.as_deref(),
                 strict, jobs, Duration::from_millis(wbc_timeout_ms.map_or(60_000, |ms| ms.get())),
                 result_json, verbose, quiet,
             );
@@ -1042,11 +1047,12 @@ fn main() {
         }
         Command::WbcTestChild { archive, handle } => wbc_test::run_child(&archive, handle),
         Command::Test {
-            path, filter, group, profile, strict, jobs, result_json: true, ..
+            path, filter, exact, group, profile, strict, jobs, result_json: true, ..
         } => {
             test_result::run(
                 &path,
                 filter.as_deref(),
+                exact,
                 group.as_deref(),
                 profile.as_deref(),
                 strict, jobs, false,
@@ -1054,14 +1060,14 @@ fn main() {
             Ok(())
         }
         Command::Test {
-            path, filter, jobs, verbose, all, native, profile,
+            path, filter, exact, jobs, verbose, all, native, profile,
             group, list_groups, strict, quiet, native_timeout_ms, native_cache_dir, ..
         } => cmd_test(
             &path, filter.as_deref(), jobs, verbose, all, native, list_groups,
             native_timeout_ms.map(|ms| Duration::from_millis(ms.get())),
             native_cache_dir.as_deref(),
             wang_core::testing::TestOptions {
-                group: group.as_deref(), strict, quiet, profile: profile.as_deref(),
+                group: group.as_deref(), strict, exact, quiet, profile: profile.as_deref(),
             },
         ),
         Command::Task { name, args, list } => cmd_task(&path_of("."), name.as_deref(), &args, list),
@@ -2600,6 +2606,7 @@ fn cmd_build_bin_inner(
         } else if selector.split_once(':').is_some_and(|(tag, _)| tag.eq_ignore_ascii_case("pkg")) {
             return Err("use `--prune=pkg:KEY` with the exact direct dependency key".into());
         } else {
+            if selector.starts_with("package:"){wang_core::manifest::validate_authority_key(selector)?;}
             pruning.insert(selector.to_owned());
         }
     }
@@ -2913,8 +2920,8 @@ fn cmd_test(
 ) -> Result<(), String> {
     use wang_core::testing;
     if native && !list_groups {wang_aot::targets::admit_native(None,false)?;}
-    if native_timeout.is_some() && !cfg!(all(windows, target_arch = "x86_64")) {
-        return Err("--native-timeout-ms requires Windows x64 native execution".into());
+    if native_timeout.is_some() && !cfg!(any(target_os = "macos", target_os = "linux", all(windows, target_arch = "x86_64"))) {
+        return Err("--native-timeout-ms requires supervised Mac, Linux or Windows x64 native execution".into());
     }
     let run = |root: &Path, selected: &[testing::SelectedTestFile]| {
         if list_groups {
@@ -3145,7 +3152,7 @@ fn run_hook(project: &Project, profile: Option<&str>, phase: &str, rel: &str) ->
         format!("build hook `{phase}` failed to compile: {rel}")
     })?;
     let mut vm = Vm::new(StdHost::with_args(Vec::new()));
-    vm.set_allowed_modules(build.allowed_modules.as_ref());
+    vm.set_allowed_modules(build.allowed_modules.as_ref())?;
     vm.load(build.program, false)
         .map_err(|diags| render_diagnostics(&diags))?;
     match vm.run() {

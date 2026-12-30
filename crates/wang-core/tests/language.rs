@@ -35,9 +35,9 @@ fn closed_enums_reject_invalid_declarations_and_uses() {
         let files = [("main.wang".to_string(), format!("{source}\nfn main() {{}}"))];
         assert!(build_sources("main.wang", &files).is_err(), "{source}");
     }
-    for body in ["const a = other.hidden.One;", "const a: other.hidden = other.Read();"] {
+    for body in ["const a = Other.hidden.One;", "const a: Other.hidden = Other.Read();"] {
         let files = [
-            ("main.wang".to_string(), format!("import \"other.wang\" as other; fn main() {{ {body} }}")),
+            ("main.wang".to_string(), format!("import \"other.wang\" as Other; fn main() {{ {body} }}")),
             ("other.wang".to_string(), "enum hidden { One = 1 } pub fn Read() -> hidden { return hidden.One; }".to_string()),
         ];
         let err = build_sources("main.wang", &files).unwrap_err();
@@ -165,13 +165,13 @@ fn main() {
 #[test]
 fn builtin_datetime_and_cron_need_no_dependency() {
     let source = r#"
-import datetime;
-import cron;
+import DateTime;
+import Cron;
 
 fn main() {
-    const stamp = datetime.of_at(2024, 2, 29, 12, 34, 56, 480);
+    const stamp = DateTime.of_at(2024, 2, 29, 12, 34, 56, 480);
     Io.Println(stamp.to_iso8601());
-    const schedule = cron.parse_at("*/15 9-18 * * MON-FRI", 480);
+    const schedule = Cron.parse_at("*/15 9-18 * * MON-FRI", 480);
     Io.Println(schedule.matches_date(2026, 12, 7, 9, 30));
 }
 "#;
@@ -351,15 +351,15 @@ fn cross_module_interface_uses_dot_paths() {
         ),
         (
             "main.wang".to_string(),
-            r#"import "shape.wang" as shape;
+            r#"import "shape.wang" as Shape;
 
-class Circle implements shape.Shape {
+class Circle implements Shape.Shape {
     r: float64;
     fn area() -> float64 { return 3.0 * self.r * self.r; }
 }
 
 fn main() {
-    const s: shape.Shape = new Circle { r: 2.0 };
+    const s: Shape.Shape = new Circle { r: 2.0 };
     Io.Println("area={s.area()}");
 }
 "#
@@ -567,7 +567,7 @@ fn multi_file_project_builds_and_runs() {
     .unwrap();
     fs::write(
         dir.join("src/main.wang"),
-        "import \"room.wang\" as room;\nfn main() { Io.Println(room.label()); }\n",
+        "import \"room.wang\" as Room;\nfn main() { Io.Println(Room.label()); }\n",
     )
     .unwrap();
     fs::write(
@@ -668,7 +668,7 @@ class Rect implements Shape {
 }
 
 fn measure(shape: Shape) -> float64 {
-    return shape.area();
+    return Shape.area();
 }
 
 fn main() {
@@ -1036,11 +1036,11 @@ fn uppercase_names_are_public_and_lowercase_names_are_private() {
         (
             "main.wang".to_string(),
             r#"
-import "lib.wang" as lib;
+import "lib.wang" as FixtureLib;
 
 fn main() {
-    Io.Println(lib.PublicApi());
-    Io.Println(lib.hiddenApi());
+    Io.Println(FixtureLib.PublicApi());
+    Io.Println(FixtureLib.hiddenApi());
 }
 "#
             .to_string(),
@@ -1074,10 +1074,10 @@ fn lowercase_methods_are_private_across_modules() {
         (
             "main.wang".to_string(),
             r#"
-import "lib.wang" as lib;
+import "lib.wang" as FixtureLib;
 
 fn main() {
-    const box = new lib.Box { value: 1 };
+    const box = new FixtureLib.Box { value: 1 };
     Io.Println(box.ReadValue());
     Io.Println(box.hidden());
 }
@@ -1290,10 +1290,10 @@ fn binary_rejects_invalid_windows_and_unrepresentable_values() {
         ("xor_bytes(b, Bytes.New(7))", "mismatched lengths"),
     ] {
         let src = format!(
-            r#"import binary;
+            r#"import Binary;
 fn main() {{
     const b = Crypto.HexDecodeBytes("8000000000000000");
-    binary.{operation};
+    Binary.{operation};
 }}"#
         );
         let program = build_sources("main.wang", &[("main.wang".into(), src)]).unwrap();

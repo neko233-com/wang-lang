@@ -144,10 +144,10 @@ fn readonly_pairs_qualify_same_named_classes_across_modules_with_optional_getter
     let class = "pub class Two<T,U> { readonly first:T; readonly second:U; \
         pub fn right()->U { return self.second; } }";
     let p = build_sources("main.wang", &[
-        ("main.wang".into(), r#"import "a.wang" as a; import "b.wang" as b;
+        ("main.wang".into(), r#"import "a.wang" as A; import "b.wang" as B;
             fn main() {
-                const x = new a.Two { second:8, first:true };
-                const y = new b.Two { first:true, second:9 };
+                const x = new A.Two { second:8, first:true };
+                const y = new B.Two { first:true, second:9 };
                 Io.Println(x.right());
                 Io.Println(y.right());
             }"#.into()),

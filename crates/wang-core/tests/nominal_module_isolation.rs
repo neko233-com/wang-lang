@@ -7,11 +7,11 @@ use wang_core::driver::build_sources;
 use wang_core::{BufferHost, CheckedProject, Diagnostic, Type, Value, Vm};
 
 const MAIN: &str = r#"
-import "left.wang" as left;
-import "right.wang" as right;
+import "left.wang" as Left;
+import "right.wang" as Right;
 
-fn make_left() -> left.Packet { return new left.Packet { score: 1 }; }
-fn make_right() -> right.Packet { return new right.Packet { score: 2 }; }
+fn make_left() -> Left.Packet { return new Left.Packet { score: 1 }; }
+fn make_right() -> Right.Packet { return new Right.Packet { score: 2 }; }
 
 fn main() {}
 "#;
@@ -28,8 +28,8 @@ fn project() -> Result<Arc<CheckedProject>, Vec<Diagnostic>> {
 #[test]
 fn nested_composites_keep_distinct_qualified_keys_per_module() {
     let project = project().unwrap();
-    let left = project.modules[project.entry].aliases["left"];
-    let right = project.modules[project.entry].aliases["right"];
+    let left = project.modules[project.entry].aliases["Left"];
+    let right = project.modules[project.entry].aliases["Right"];
     let left_pkt = Type::Struct(format!("m{left}::Packet"));
     let right_pkt = Type::Struct(format!("m{right}::Packet"));
 
@@ -66,8 +66,8 @@ fn nested_composites_keep_distinct_qualified_keys_per_module() {
 #[test]
 fn vm_objects_carry_qualified_keys_not_display_short_names() {
     let project = project().unwrap();
-    let left = project.modules[project.entry].aliases["left"];
-    let right = project.modules[project.entry].aliases["right"];
+    let left = project.modules[project.entry].aliases["Left"];
+    let right = project.modules[project.entry].aliases["Right"];
     let mut vm = Vm::new(BufferHost::new());
     vm.load(project.clone(), false).unwrap();
 
@@ -89,9 +89,9 @@ fn vm_objects_carry_qualified_keys_not_display_short_names() {
 fn cross_module_nominal_values_do_not_coerce_into_each_other() {
     let swapped = format!(
         r#"
-        import "left.wang" as left;
-        import "right.wang" as right;
-        fn swap(a: left.Packet) -> right.Packet {{ return a; }}
+        import "left.wang" as Left;
+        import "right.wang" as Right;
+        fn swap(a: Left.Packet) -> Right.Packet {{ return a; }}
         fn main() {{}}
         "#
     );

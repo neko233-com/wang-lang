@@ -29,9 +29,11 @@ fn initializer<'a>(body: &'a Body, target: &str) -> Option<&'a Expr> {
 #[test]
 fn readonly_generic_local_annotations_preserve_existing_checked_identity() {
     let p = check(MAIN).unwrap();
+    let ownership = wang_core::ownership::check(&p);
+    assert!(ownership.is_empty(), "{ownership:?}");
     assert_eq!(WEST, EAST);
-    let west = p.modules[p.entry].aliases["west"];
-    let east = p.modules[p.entry].aliases["east"];
+    let west = p.modules[p.entry].aliases["West"];
+    let east = p.modules[p.entry].aliases["East"];
     assert_ne!(west, east);
 
     let body = executable_body(&p, &p.functions[&format!("m{}::main", p.entry)]).unwrap().unwrap();
@@ -54,8 +56,11 @@ fn readonly_generic_local_annotations_preserve_existing_checked_identity() {
     }
     for (name, expected) in [("inside_near", &west_ty), ("inside_far", &east_ty), ("after", &west_ty)] {
         let expression = init(name);
-        assert!(matches!(&expression.kind, ExprKind::Call { .. }));
-        assert_eq!(&p.types[expression.id as usize], expected);
+        let ExprKind::Call { callee, .. } = &expression.kind else { panic!("checked call") };
+        let ExprKind::Field { base, name } = &callee.kind else { panic!("checked method") };
+        assert_eq!(name, "Coordinate");
+        assert_eq!(&p.types[base.id as usize], expected);
+        assert_eq!(p.types[expression.id as usize], Type::Int(IntTy::I8));
     }
     let update = init("updated");
     assert_eq!(p.types[update.id as usize], west_ty);
@@ -69,34 +74,44 @@ fn readonly_generic_local_annotations_preserve_existing_checked_identity() {
 
 #[test]
 fn readonly_generic_local_annotations_do_not_infer_types_or_enable_escape() {
-    let declarations = "import \"West.wang\" as west; import \"East.wang\" as east; \
+    let declarations = "import \"West.wang\" as West; import \"East.wang\" as East; \
         class Pair<A,B> { readonly a:A; readonly b:B; }";
     let bindings = "const west_coordinate:int8 = 7; const east_coordinate:int8 = 8; \
-        const w = new west.Cell { coordinate:west_coordinate, occupied:true }; \
-        const e = new east.Cell { coordinate:east_coordinate, occupied:false }; \
+        const w = new West.Cell { coordinate:west_coordinate, occupied:true }; \
+        const e = new East.Cell { coordinate:east_coordinate, occupied:false }; \
         const pair = new Pair { a:w, b:e };";
 
     for (tail, expected) in [
-        ("const bad:east.Cell<int8,bool> = w;", "E_GENERIC_CLASS_ANNOTATION"),
-        ("const bad:west.Cell<bool,int8> = w;", "E_GENERIC_CLASS_ANNOTATION"),
-        ("const bad:Pair<east.Cell<int8,bool>,west.Cell<int8,bool>> = pair;", "E_GENERIC_CLASS_ANNOTATION"),
-        ("const bad:west.Cell<int8,bool> = new west.Cell { coordinate:7, occupied:true };", "E_GENERIC_CLASS_ANNOTATION"),
-        ("const bad:west.Cell<int8,bool,int8> = w;", "E_GENERIC_CLASS_ANNOTATION"),
-        ("var bad:west.Cell<int8,bool> = w;", "E_GENERIC_CLASS_TARGET"),
-        ("const same:west.Cell<int8,bool> = w; const boxed:any = same;", "E_GENERIC_CLASS_TARGET"),
-        ("const same:west.Cell<int8,bool> = w; const list = [same];", "E_GENERIC_CLASS_TARGET"),
+        ("const bad:East.Cell<int8,bool> = w;", "E_GENERIC_CLASS_ANNOTATION"),
+        ("const bad:West.Cell<bool,int8> = w;", "E_GENERIC_CLASS_ANNOTATION"),
+        ("const bad:Pair<East.Cell<int8,bool>,West.Cell<int8,bool>> = pair;", "E_GENERIC_CLASS_ANNOTATION"),
+        ("const bad:West.Cell<int8,bool> = new West.Cell { coordinate:7, occupied:true };", "E_GENERIC_CLASS_ANNOTATION"),
+        ("const bad:West.Cell<int8,bool,int8> = w;", "E_GENERIC_CLASS_ANNOTATION"),
+        ("var bad:West.Cell<int8,bool> = w;", "E_GENERIC_CLASS_TARGET"),
+        ("const same:West.Cell<int8,bool> = w; const boxed:any = same;", "E_GENERIC_CLASS_TARGET"),
+        ("const same:West.Cell<int8,bool> = w; const list = [same];", "E_GENERIC_CLASS_TARGET"),
     ] {
         let source = format!("{declarations} fn main() {{ {bindings} {tail} }}");
         let issues = check(&source).unwrap_err();
         assert!(issues.iter().any(|d| d.code.as_deref() == Some(expected)), "{issues:?}");
     }
     for decl in [
-        "fn consume(value:west.Cell<int8,bool>) {}",
-        "fn produce()->west.Cell<int8,bool> { const coordinate:int8=1; return new west.Cell {coordinate:coordinate, occupied:true}; }",
-        "async fn no_local() { const coordinate:int8=1; const bad:west.Cell<int8,bool> = new west.Cell {coordinate:coordinate, occupied:true}; }",
+        "fn consume(value:West.Cell<int8,bool>) {}",
+        "fn produce()->West.Cell<int8,bool> { const coordinate:int8=1; return new West.Cell {coordinate:coordinate, occupied:true}; }",
+        "async fn no_local() { const coordinate:int8=1; const bad:West.Cell<int8,bool> = new West.Cell {coordinate:coordinate, occupied:true}; }",
     ] {
         let source = format!("{declarations} {decl} fn main() {{}}");
         let issues = check(&source).unwrap_err();
         assert!(issues.iter().any(|d| d.code.as_deref() == Some("E_GENERIC_CLASS_TARGET")), "{issues:?}");
     }
+}
+
+
+#[test]
+fn borrowed_nested_owner_return_is_explicitly_rejected() {
+    let source = MAIN.replacen("readonly near: Near;", "readonly near: Near; fn NearCell() -> Near { return self.near; }", 1);
+    assert_ne!(source, MAIN);
+    let project = check(&source).unwrap();
+    let issues = wang_core::ownership::check(&project);
+    assert!(issues.iter().any(|d| d.code.as_deref() == Some("E_BORROW_ESCAPE")), "{issues:?}");
 }

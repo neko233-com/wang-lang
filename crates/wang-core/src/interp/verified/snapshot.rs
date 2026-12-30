@@ -94,6 +94,7 @@ impl TrustedSnapshot {
     pub(super) fn check(self, intake: Intake) -> Result<Candidate, Vec<Diagnostic>> {
         let Self { manifest, files, revision } = self;
         let policy = &manifest.modules;
+        policy.validate_canonical().map_err(|message|error("E_MODULE_POLICY_NAME", &message))?;
         let allowed = match intake {
             Intake::Trusted => (!policy.is_default()).then(|| policy.effective_allow(None)),
             Intake::PreviewWorker => Some(BTreeSet::new()),

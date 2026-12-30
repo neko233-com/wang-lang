@@ -101,7 +101,7 @@ fn undefined_symbols(bytes: &[u8]) -> BTreeSet<String> {
 fn windows_x64_cross_json_wide_unicode_and_atomics_keep_runtime_boundaries() {
     let bytes = win64_object(
         r#"
-import sync;
+import Sync;
 
 fn main() {
     const text = "0123456789abcd字";

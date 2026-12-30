@@ -144,7 +144,7 @@ fn execute(options: &Options) -> Result<i32, Vec<Diagnostic>> {
         data = Some(Value::str(raw));
     }
     let mut vm = Vm::new(StdHost::with_args(options.args.clone()));
-    vm.set_allowed_modules(build.allowed_modules.as_ref());
+    vm.set_allowed_modules(build.allowed_modules.as_ref()).map_err(|message|vec![wang_core::Diagnostic::error_code(None,wang_core::Span::default(),"E_MODULE_POLICY_NAME",message)])?;
     let module = build.program.entry;
     vm.load(build.program, false)?;
     if entry == ScriptEntry::ExplicitMain {

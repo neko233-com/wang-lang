@@ -4376,18 +4376,18 @@ fn main() {}\n";
 
     #[test]
     fn lowers_stdlib_fs_virtual_path_and_index_helpers() {
-        let source = "import fs;\n\
+        let source = "import FileSystem;\n\
 pub fn probe() -> int {\n\
-    const ok = fs.virtual_path(\"a/./b/../c\");\n\
+    const ok = FileSystem.virtual_path(\"a/./b/../c\");\n\
     Assert(ok.ok);\n\
     AssertEq(ok.value, \"a/c\");\n\
-    const bad = fs.virtual_path(\"../escape\");\n\
+    const bad = FileSystem.virtual_path(\"../escape\");\n\
     Assert(!bad.ok);\n\
     AssertEq(bad.code, \"parent_escape\");\n\
-    const resolved = fs.resolve_virtual(\"base/x\", \"z\");\n\
+    const resolved = FileSystem.resolve_virtual(\"base/x\", \"z\");\n\
     Assert(resolved.ok);\n\
     AssertEq(resolved.value, \"base/x/z\");\n\
-    const indexed = fs.index_virtual_files(\"root\", [\"a/b\", \"c\"], 10, 100000, 100000);\n\
+    const indexed = FileSystem.index_virtual_files(\"root\", [\"a/b\", \"c\"], 10, 100000, 100000);\n\
     Assert(indexed.ok);\n\
     AssertEq(indexed.keys.Join(\",\"), \"root/a/b,root/c\");\n\
     return indexed.keys.Len();\n\
@@ -4457,11 +4457,11 @@ pub fn size() -> int32 { return backing.Len(); }\n"
             ),
             (
                 "main.wang".to_string(),
-                "import \"shared.wang\" as shared;\n\
+                "import \"shared.wang\" as Shared;\n\
 fn main() {\n\
-    AssertEq(shared.seed, 7);\n\
-    AssertEq(shared.size(), 4);\n\
-    AssertEq(shared.backing.AsString(), \"wang\");\n\
+    AssertEq(Shared.seed, 7);\n\
+    AssertEq(Shared.size(), 4);\n\
+    AssertEq(Shared.backing.AsString(), \"wang\");\n\
 }\n"
                     .to_string(),
             ),
@@ -4496,7 +4496,7 @@ fn main() {\n\
     fn lowers_json_paths_probe_with_imported_main() {
         let paths = include_str!("../../../../tests/JsonPaths.test.wang");
         let probe = r#"
-import "paths.wang" as paths;
+import "paths.wang" as Paths;
 
 fn main() {
     const args = Os.Args();
@@ -4513,7 +4513,7 @@ fn main() {
         }
         return;
     }
-    paths.verify_paths();
+    Paths.verify_paths();
     doc.Set("items[1].id", Json.FromString("A"));
     doc.Put("count", Json.FromI64(2));
     Io.Println(doc);
@@ -4697,9 +4697,9 @@ fn main() {}
     #[test]
     fn lowers_bigint_division_with_multi_limb_list_insert() {
         let source = r#"
-import bigint;
+import BigInt;
 pub fn quotient() -> string {
-    return bigint.div("1000000000000000000000000000000", "1000000000000000000");
+    return BigInt.div("1000000000000000000000000000000", "1000000000000000000");
 }
 fn main() {}
 "#;

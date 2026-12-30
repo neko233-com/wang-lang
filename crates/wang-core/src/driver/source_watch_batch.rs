@@ -147,7 +147,7 @@ impl ManualSourceWatch {
         let build = super::check_loaded(&project, None, loaded)?;
         crate::interp::check_source_watch_entry_mode(&build.program)?;
         config.recheck().map_err(|_| stop())?;
-        vm.set_allowed_modules(build.allowed_modules.as_ref());
+        vm.set_allowed_modules(build.allowed_modules.as_ref()).map_err(|message|vec![crate::Diagnostic::error_code(None,crate::Span::default(),"E_MODULE_POLICY_NAME",message)])?;
         vm.load(build.program, false)?;
         // marker and config deny changes through completion of the initial load.
         Ok(Self { marker_root, boundary, initial_config: config.bytes().to_vec(), project,

@@ -537,6 +537,9 @@ impl ReloadPolicy {
             Self::Keep | Self::HostedSource => return Ok(installed.as_ref()),
             Self::Source(next) | Self::SourceWatch { allowed: next, .. } => (next, "source watch"),
         };
+        if let Some(error)=checked.as_ref().and_then(|names|names.iter().find_map(|name|crate::manifest::validate_authority_key(name).err())) {
+            return Err(vec![Diagnostic::error_code(None,Span::default(),"E_MODULE_POLICY_NAME",error)]);
+        }
         if let Some(previous) = installed {
             let escalation = match checked {
                 None => Some("the candidate is unrestricted".to_string()),
@@ -688,6 +691,7 @@ pub struct Vm<H:Host>{
     pub(crate) net: NetRegistry,
     /// Modules permitted by the project policy. `None` = unrestricted.
     allowed_modules: Option<BTreeSet<String>>,
+    invalid_module_policy: Option<String>,
     /// Optional host manifest profile name for `module <X> not allowed by profile <Y>`.
     host_profile: Option<String>,
     /// 已加载的 wanglib/1 hybrid 模块注册表（含方法槽表与热更改绑）。
@@ -764,6 +768,7 @@ impl<H: Host> Vm<H> {
             #[cfg(not(target_arch = "wasm32"))]
             net: NetRegistry::new(),
             allowed_modules: None,
+            invalid_module_policy: None,
             host_profile: None,
             hybrid,
         }
@@ -771,8 +776,16 @@ impl<H: Host> Vm<H> {
 
     /// Inject the project's permitted module set. `None` leaves the VM
     /// unrestricted (open default policy).
-    pub fn set_allowed_modules(&mut self, allowed: Option<&BTreeSet<String>>) {
-        self.allowed_modules = allowed.map(|names|names.iter().map(|name|crate::manifest::module_policy_key(name)).collect());
+    pub fn set_allowed_modules(&mut self, allowed: Option<&BTreeSet<String>>) -> Result<(), String> {
+        if let Some(error)=allowed.and_then(|names|names.iter().find_map(|name|crate::manifest::validate_authority_key(name).err())){
+            // Fail-closed even when a foreign caller ignores the Result.
+            self.allowed_modules=Some(BTreeSet::new());
+            self.invalid_module_policy=Some(error.clone());
+            return Err(error);
+        }
+        self.invalid_module_policy=None;
+        self.allowed_modules=allowed.cloned();
+        Ok(())
     }
 
     /// Attach the host manifest profile name used for module-denial diagnostics.
@@ -1565,6 +1578,9 @@ impl<H: Host> Vm<H> {
         policy: ReloadPolicy,
         cold_phase: PublicationPhase,
     ) -> Result<(), LoadFailure> {
+        if let Some(message)=&self.invalid_module_policy {
+            return Err(LoadFailure::Preflight(vec![Diagnostic::error_code(None,Span::default(),"E_MODULE_POLICY_NAME",message.clone())]));
+        }
         let hosted = matches!(&policy, ReloadPolicy::HostedSource);
         if hosted != project.is_hosted_source_only()
             || self.project.as_ref().is_some_and(|old| old.is_hosted_source_only() != hosted)
@@ -1913,6 +1929,9 @@ impl<H: Host> Vm<H> {
     }
 
     fn check_wbc_capabilities(&self, bytes: &[u8]) -> Result<(), RuntimeError> {
+        if let Some(message)=&self.invalid_module_policy {
+            return Err(RuntimeError::new(0,Span::default(),message.clone()).with_code("E_MODULE_POLICY_NAME"));
+        }
         let image = crate::hybrid::Lib2Image::decode(bytes).map_err(|error| {
             RuntimeError::new(0, Span::default(), format!("WBC decode failed: {error}"))
         })?;
@@ -1923,9 +1942,9 @@ impl<H: Host> Vm<H> {
             .map(|policy| policy.effective_allow(None));
         let selected_profile = image.selected_profile.as_deref();
         for capability in &image.required_capabilities {
-            let canonical=crate::manifest::module_policy_key(capability);
+            let canonical=capability;
             if let Some(allowed) = &self.allowed_modules {
-                if !allowed.contains(&canonical) {
+                if !allowed.contains(canonical) {
                     let message = match self.host_profile.as_deref() {
                         Some(profile) => {
                             format!("module `{capability}` not allowed by profile `{profile}`")
@@ -1939,7 +1958,7 @@ impl<H: Host> Vm<H> {
                 }
             }
             if let Some(allowed) = &archive_allow {
-                if !allowed.contains(&canonical) {
+                if !allowed.contains(canonical) {
                     let message = match selected_profile {
                         Some(profile) => {
                             format!("module `{capability}` not allowed by profile `{profile}`")

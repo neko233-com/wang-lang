@@ -65,8 +65,8 @@ fn creates_concrete_checked_bodies_with_fresh_ids_and_reuses_instances() {
 #[test]
 fn distinguishes_same_short_template_name_by_qualified_module() {
     let project = build_sources("main.wang", &[
-        ("main.wang".into(), r#"import "a.wang" as a; import "b.wang" as b;
-            fn main() { Io.Println(a.Choose(true,1.25,2.5)); Io.Println(b.Choose(true,1.25,2.5)); }"#.into()),
+        ("main.wang".into(), r#"import "a.wang" as A; import "b.wang" as B;
+            fn main() { Io.Println(A.Choose(true,1.25,2.5)); Io.Println(B.Choose(true,1.25,2.5)); }"#.into()),
         ("a.wang".into(), "@Specialize pub fn Choose<T>(left:bool,a:T,b:T)->T { if (left) { return a; } return b; }".into()),
         ("b.wang".into(), "@Specialize pub fn Choose<T>(left:bool,a:T,b:T)->T { if (left) { return b; } return a; }".into()),
     ]).unwrap();
@@ -132,9 +132,9 @@ fn concrete_generic_methods_reuse_normal_receiver_resolution_and_nominal_identit
         fn main() {
             const a = new Chooser { left:true };
             const b = new Inverted { left:true };
-            Io.Println(a.Pick(1.25,2.5));
-            Io.Println(b.Pick(1.25,2.5));
-            Io.Println(a.Pick(false,true));
+            Io.Println(A.Pick(1.25,2.5));
+            Io.Println(B.Pick(1.25,2.5));
+            Io.Println(A.Pick(false,true));
         }
     "#).unwrap();
     let instances: Vec<_> = project.functions.values().filter_map(|f| {
@@ -397,12 +397,12 @@ fn integer_add_refuses_unproven_shapes_and_unchecked_callers() {
 fn plain_generic_instances_keep_qualified_slots_and_operand_order() {
     let project = build_sources("main.wang", &[
         ("main.wang".into(), r#"
-            import "a.wang" as a;
-            import "b.wang" as b;
+            import "a.wang" as A;
+            import "b.wang" as B;
             fn main() {
-                Io.Println(a.Pick(1.25,"player"));
-                Io.Println(b.Pick(1.25,"player"));
-                Io.Println(a.Pick(2.5,"npc"));
+                Io.Println(A.Pick(1.25,"player"));
+                Io.Println(B.Pick(1.25,"player"));
+                Io.Println(A.Pick(2.5,"npc"));
             }
         "#.into()),
         ("a.wang".into(), "pub fn Pick<T,U>(other: U, value: T) -> T { return value; }".into()),
@@ -621,8 +621,8 @@ fn qualified_forwarding_refuses_misbound_slots_mixed_domains_and_cycles() {
     rejects(&chain(17), "E_GENERIC_BUDGET");
 
     let diagnostics = build_sources("main.wang", &[
-        ("main.wang".into(), r#"import "lib.wang" as lib;
-            fn wrong<T>(value:T)->T { return lib.target(value); }"#.into()),
+        ("main.wang".into(), r#"import "lib.wang" as FixtureLib;
+            fn wrong<T>(value:T)->T { return FixtureLib.target(value); }"#.into()),
         ("lib.wang".into(), "pub fn target<T>(value:T)->T { return value; }".into()),
     ]).unwrap_err();
     assert!(diagnostics.iter().any(|diag| diag.code.as_deref() == Some("E_GENERIC_DECL")

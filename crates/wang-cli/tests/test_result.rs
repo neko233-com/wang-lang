@@ -251,3 +251,44 @@ fn structured_parallel_files_restore_cwd_and_preserve_order() {
         assert_eq!(doc["files"][0]["cases"][1]["name"], "beta_restored");
     }
 }
+
+#[test]
+fn exact_selection_and_strict_signature_fail_closed() {
+    let suite = Suite::new("exact");
+    suite.write("Selection.test.wang", "@Test fn WantedExtra() { Assert(true); }\n@Test fn InvalidArgument(value: int32) { Assert(value == 1); }\n");
+    let fuzzy = suite.result(&["Selection.test.wang", "Wanted", "--strict", "--result-json"], true);
+    assert_eq!(fuzzy["exact"], false);
+    assert_eq!(fuzzy["counts"]["passed"], 1);
+    let missing = suite.result(&["Selection.test.wang", "Wanted", "--exact", "--strict", "--result-json"], false);
+    assert_eq!(missing["exact"], true);
+    assert_eq!(missing["counts"]["total"], 0);
+    let exact = suite.result(&["Selection.test.wang", "WantedExtra", "--exact", "--strict", "--result-json"], true);
+    assert_eq!(exact["counts"]["passed"], 1);
+    assert_eq!(exact["files"][0]["cases"][0]["name"], "WantedExtra");
+    let strict = suite.result(&["Selection.test.wang", "--strict", "--result-json"], false);
+    assert_eq!(strict["files"][0]["status"], "build-error");
+    assert_eq!(strict["files"][0]["excluded"][0]["function"], "InvalidArgument");
+    assert_eq!(strict["counts"]["total"], 0);
+    assert!(!suite.run(&["Selection.test.wang", "--strict"]).status.success());
+    assert!(!suite.run(&["Selection.test.wang", "Wanted", "--exact", "--strict"]).status.success());
+    let list = suite.run(&["Selection.test.wang", "Wanted", "--exact", "--list", "--json"]);
+    assert!(list.status.success());
+    let list: Value = serde_json::from_slice(&list.stdout).unwrap();
+    assert_eq!(list["total"], 0);
+    let absent = suite.run(&["Selection.test.wang", "--exact"]);
+    assert_eq!(absent.status.code(), Some(2));
+}
+
+#[test]
+fn exact_ambiguous_imported_name_refuses_not_first() {
+    let suite = Suite::new("exact-ambiguous");
+    suite.write("Other.wang", "@Test fn Same() { Assert(true); }\n");
+    suite.write("Case.test.wang", "import \"Other.wang\" as Other;\n@Test fn Same() { Assert(true); }\n");
+    let all = suite.result(&["Case.test.wang", "Same", "--strict", "--result-json"], true);
+    assert_eq!(all["counts"]["passed"], 2);
+    assert_ne!(all["files"][0]["cases"][0]["module"], all["files"][0]["cases"][1]["module"]);
+    let exact = suite.result(&["Case.test.wang", "Same", "--exact", "--strict", "--result-json"], false);
+    assert!(exact["files"][0]["diagnostics"][0]["message"].as_str().unwrap().contains("ambiguous exact test name"));
+    assert_eq!(exact["counts"]["total"], 0);
+    assert!(!suite.run(&["Case.test.wang", "Same", "--exact", "--list", "--json"]).status.success());
+}

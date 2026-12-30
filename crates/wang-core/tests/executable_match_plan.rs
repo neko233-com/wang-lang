@@ -112,7 +112,7 @@ fn match_none_context_does_not_coerce_other_values_or_change_fallback() {
         ("main.wang".into(), alias.into()),
         ("ordinary.wang".into(), "pub fn None() -> int32 { return 81; }".into()),
     ]).is_ok());
-    let alias = "import \"ordinary.wang\" as Option; import \"present.wang\" as ordinary; fn main() { const x = match (true) { true => Option.None(), false => ordinary.value() }; }";
+    let alias = "import \"ordinary.wang\" as Option; import \"present.wang\" as Ordinary; fn main() { const x = match (true) { true => Option.None(), false => Ordinary.value() }; }";
     let errors = build_sources("main.wang", &[
         ("main.wang".into(), alias.into()),
         ("ordinary.wang".into(), "pub fn None() -> Option<bool> { return Option.None(); }".into()),
@@ -228,11 +228,11 @@ fn nested_option_holes_do_not_retype_concrete_or_unbounded_results() {
 
     let aliased = r#"
         import "empty.wang" as Option;
-        import "present.wang" as producer;
+        import "present.wang" as Producer;
         fn f(flag:bool, n:uint64) {
             const value = match (flag) {
                 true => match (flag) { true => Option.None(), false => Option.None() },
-                false => producer.Present(n),
+                false => Producer.Present(n),
             };
         }
     "#;

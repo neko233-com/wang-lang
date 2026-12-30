@@ -25,6 +25,7 @@ impl HostPolicy {
     /// profile table. An empty policy with a profile name is allowed when the
     /// host only wants the profile label for diagnostics.
     pub fn validate(&self) -> Result<(), String> {
+        if let Some(policy)=&self.modules{policy.validate_canonical()?;}
         let Some(profile) = self.profile.as_deref() else {
             return Ok(());
         };

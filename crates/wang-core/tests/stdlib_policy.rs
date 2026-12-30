@@ -29,7 +29,7 @@ fn capabilities(program: &CheckedProject) -> Vec<&str> {
 
 fn assert_runs(build: &Build) {
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(build.allowed_modules.as_ref());
+    vm.set_allowed_modules(build.allowed_modules.as_ref()).unwrap();
     vm.load(build.program.clone(), false).unwrap();
     assert_eq!(vm.run().unwrap(), 0);
 }
@@ -40,26 +40,26 @@ fn script(src: &str, profile: Option<&str>) -> Result<Build, Vec<Diagnostic>> {
     // Permit every namespace used by the package. A diagnostic from inside
     // the implementation would not prove that the import edge was checked.
     manifest.modules.allow = [
-        "baseenc", "bigint", "binary", "checksum", "framing", "decimal", "flags", "heap", "timer",
-        "csvstream", "uri", "utf8", "yamlconfig", "Json", "Bytes", "List", "Map", "Simd", "Panic", "ToString", "Assert",
+        "package:BaseEnc", "package:BigInt", "package:Binary", "package:Checksum", "package:Framing", "package:Decimal", "package:Flags", "package:Heap", "package:Timer",
+        "package:CsvStream", "package:Uri", "package:Utf8", "package:YamlConfig", "Json", "Bytes", "List", "Map", "Simd", "Panic", "ToString", "Assert",
     ]
         .into_iter().map(String::from).collect();
     manifest.modules.profiles.insert("limited".into(), ModuleProfile {
         allow: manifest.modules.allow.clone(),
-        deny: vec!["bigint".into()],
+        deny: vec!["package:BigInt".into()],
     });
     manifest.modules.profiles.insert("closed".into(), ModuleProfile::default());
     manifest.modules.profiles.insert("no-heap".into(), ModuleProfile {
         allow: manifest.modules.allow.clone(),
-        deny: vec!["heap".into()],
+        deny: vec!["package:Heap".into()],
     });
     manifest.modules.profiles.insert("no-utf8".into(), ModuleProfile {
         allow: manifest.modules.allow.clone(),
-        deny: vec!["utf8".into()],
+        deny: vec!["package:Utf8".into()],
     });
     manifest.modules.profiles.insert("no-binary".into(), ModuleProfile {
         allow: manifest.modules.allow.clone(),
-        deny: vec!["binary".into()],
+        deny: vec!["package:Binary".into()],
     });
     let project = Project {
         entry: root.join("probe.wang"),
@@ -72,13 +72,13 @@ fn script(src: &str, profile: Option<&str>) -> Result<Build, Vec<Diagnostic>> {
 
 #[test]
 fn package_gate_uses_name_not_alias_and_preserves_span() {
-    let src = "import bigint as wide; fn main() {}";
+    let src = "import BigInt as Wide; fn main() {}";
     script(src, None).expect("permitted package");
     for profile in ["limited", "closed"] {
         let errors = script(src, Some(profile)).err().expect("import must fail");
         let d = &errors[0];
         assert_eq!(d.code.as_deref(), Some("E_MODULE_DENIED"));
-        assert!(d.message.contains("bigint") && d.message.contains(profile));
+        assert!(d.message.contains("BigInt") && d.message.contains(profile));
         assert!(d.file.as_ref().unwrap().path.ends_with("probe.wang"));
         assert_eq!(d.span.unwrap().start, 0);
         assert!(d.notes.iter().any(|n| n.starts_with("allowed modules:")));
@@ -87,27 +87,27 @@ fn package_gate_uses_name_not_alias_and_preserves_span() {
 
 #[test]
 fn builtin_authorization_applies_to_a_real_package_dependency() {
-    let src = r#"import decimal as price; fn main() { Assert(price.add("0.1", "0.2") == "0.3"); }"#;
+    let src = r#"import Decimal as Price; fn main() { Assert(Price.add("0.1", "0.2") == "0.3"); }"#;
     let errors = script(src, Some("limited")).err().expect("nested denial");
     let d = &errors[0];
     assert_eq!(d.code.as_deref(), Some("E_MODULE_DENIED"));
-    assert!(d.message.contains("bigint"));
+    assert!(d.message.contains("BigInt"));
     assert!(d.file.as_ref().unwrap().path.ends_with("Decimal.wang"));
 
     let build = script(src, None).unwrap();
-    assert_eq!(capabilities(&build.program), ["decimal", "bigint"]);
+    assert_eq!(capabilities(&build.program), ["Decimal", "BigInt"]);
     assert_eq!(build.program.modules.len(), 3);
     assert_runs(&build);
 }
 
 #[test]
 fn aliases_reuse_source_and_unreferenced_packages_do_not_enter_build() {
-    let src = "import bigint as a; import bigint as b; fn main() {}";
+    let src = "import BigInt as A; import BigInt as B; fn main() {}";
     let build = script(src, None).unwrap();
     assert_eq!(build.program.modules.len(), 2);
     let entry = &build.program.modules[build.program.entry];
-    assert_eq!(entry.aliases["a"], entry.aliases["b"]);
-    assert_eq!(capabilities(&build.program), ["bigint"]);
+    assert_eq!(entry.aliases["A"], entry.aliases["B"]);
+    assert_eq!(capabilities(&build.program), ["BigInt"]);
     let allowed = build.allowed_modules.as_ref().expect("explicit allow list");
     assert!(allowed.contains("package:BigInt"));
     assert!(!allowed.contains("package:Cron"));
@@ -128,15 +128,15 @@ fn aliases_reuse_source_and_unreferenced_packages_do_not_enter_build() {
 fn runtime_policy_cannot_ignore_a_real_import() {
     let program = build_sources(
         "main.wang",
-        &[("main.wang".into(), "import bigint as num; fn main() {}".into())],
+        &[("main.wang".into(), "import BigInt as Num; fn main() {}".into())],
     )
     .unwrap();
     let policy = ModulePolicy {
-        deny: vec!["bigint".into()],
+        deny: vec!["package:BigInt".into()],
         ..ModulePolicy::default()
     };
     let mut vm = Vm::new(BufferHost::new());
-    vm.set_allowed_modules(Some(&policy.effective_allow(None)));
+    vm.set_allowed_modules(Some(&policy.effective_allow(None))).unwrap();
     let errors = vm.load(program, false).unwrap_err();
     assert!(
         errors.iter().any(|error| error.message.contains("package:BigInt")),
@@ -145,17 +145,23 @@ fn runtime_policy_cannot_ignore_a_real_import() {
 }
 
 #[test]
-fn explicit_link_beats_embedded_source_and_file_stems_are_not_capabilities() {
+fn explicit_link_cannot_shadow_builtin_and_file_stems_are_not_capabilities() {
     let sources = [
-        ("main.wang".into(), "import bigint as lib; fn main() { lib.custom(); }".into()),
+        ("main.wang".into(), "import BigInt as LibAlias; fn main() { LibAlias.custom(); }".into()),
         ("vendor/math.wang".into(), "pub fn custom() {}".into()),
     ];
-    let links = HashMap::from([(("main.wang".into(), "bigint".into()), "vendor/math.wang".into())]);
+    let links = HashMap::from([(("main.wang".into(), "BigInt".into()), "vendor/math.wang".into())]);
+    assert!(build_sources_with_links("main.wang", &sources, &links).is_err());
+    let sources = [
+        ("main.wang".into(), "import VendorMath as LibAlias; fn main() { LibAlias.custom(); }".into()),
+        ("vendor/math.wang".into(), "pub fn custom() {}".into()),
+    ];
+    let links = HashMap::from([(("main.wang".into(), "VendorMath".into()), "vendor/math.wang".into())]);
     let loaded = build_sources_with_links("main.wang", &sources, &links).unwrap();
-    assert_eq!(loaded.imported_packages().collect::<Vec<_>>(), ["bigint"]);
+    assert_eq!(loaded.imported_packages().collect::<Vec<_>>(), ["VendorMath"]);
     assert_eq!(loaded.modules.len(), 2);
     let local = build_sources("main.wang", &[
-        ("main.wang".into(), r#"import "bigint.wang" as local; fn main() { local.f(); }"#.into()),
+        ("main.wang".into(), r#"import "bigint.wang" as Local; fn main() { Local.f(); }"#.into()),
         ("bigint.wang".into(), "pub fn f() {}".into()),
     ]).unwrap();
     assert_eq!(local.imported_packages().count(), 0);
@@ -165,13 +171,13 @@ fn explicit_link_beats_embedded_source_and_file_stems_are_not_capabilities() {
 fn restricted_reload_checks_transitive_import_before_installing() {
     let old = build_sources("main.wang", &[("main.wang".into(), "fn main() {}".into())]).unwrap();
     let next = build_sources("main.wang", &[
-        ("main.wang".into(), r#"import "helper.wang" as helper; fn main() {}"#.into()),
-        ("helper.wang".into(), "import bigint as x; pub fn f() {}".into()),
+        ("main.wang".into(), r#"import "helper.wang" as Helper; fn main() {}"#.into()),
+        ("helper.wang".into(), "import BigInt as X; pub fn f() {}".into()),
     ]).unwrap();
     let mut vm = Vm::new(BufferHost::new());
-    let allow: BTreeSet<_> = ["Bytes", "List", "ToString", "Panic", "x"].into_iter()
+    let allow: BTreeSet<_> = ["Bytes", "List", "ToString", "Panic", "X"].into_iter()
         .map(String::from).collect();
-    vm.set_allowed_modules(Some(&allow));
+    vm.set_allowed_modules(Some(&allow)).unwrap();
     vm.load(old.clone(), false).unwrap();
     let errors = vm.load(next, true).unwrap_err();
     assert_eq!(errors[0].code.as_deref(), Some("E_MODULE_DENIED"));
@@ -182,56 +188,56 @@ fn restricted_reload_checks_transitive_import_before_installing() {
 
 #[test]
 fn baseenc_strict_binary_codec_does_not_require_crypto_or_text_packages() {
-    let src = r#"import baseenc as labels;
+    let src = r#"import BaseEnc as Labels;
         fn main() {
-            const id = labels.base64url(false).decode_limited("-_8", 2);
+            const id = Labels.base64url(false).decode_limited("-_8", 2);
             Assert(id.ok);
-            Assert(labels.base32(true).encode(id.data) == "7P7Q====");
-            Assert(!labels.base64(false).decode("-_8").ok);
+            Assert(Labels.base32(true).encode(id.data) == "7P7Q====");
+            Assert(!Labels.base64(false).decode("-_8").ok);
         }"#;
     let errors = script(src, Some("closed")).err().expect("denied baseenc");
     assert_eq!(errors[0].code.as_deref(), Some("E_MODULE_DENIED"));
-    assert!(errors[0].message.contains("baseenc"));
+    assert!(errors[0].message.contains("BaseEnc"));
     let build = script(src, None).unwrap();
-    assert_eq!(capabilities(&build.program), ["baseenc"]);
+    assert_eq!(capabilities(&build.program), ["BaseEnc"]);
     assert_eq!(build.program.modules.len(), 2);
     assert_runs(&build);
 }
 
 #[test]
 fn checksum_is_not_a_crypto_or_transport_wrapper() {
-    let src = r#"import checksum as sum;
+    let src = r#"import Checksum as SumCodec;
         fn main() {
-            Assert(sum.crc32c(b"123456789") == 3808858755);
-            Assert(sum.adler32(b"abc") == 38600999);
+            Assert(SumCodec.crc32c(b"123456789") == 3808858755);
+            Assert(SumCodec.adler32(b"abc") == 38600999);
         }"#;
     let errors = script(src, Some("closed")).err().expect("denied checksum");
     assert_eq!(errors[0].code.as_deref(), Some("E_MODULE_DENIED"));
-    assert!(errors[0].message.contains("checksum"));
+    assert!(errors[0].message.contains("Checksum"));
     let build = script(src, Some("no-binary")).unwrap();
-    assert_eq!(capabilities(&build.program), ["checksum"]);
+    assert_eq!(capabilities(&build.program), ["Checksum"]);
     assert_eq!(build.program.modules.len(), 2);
     assert_runs(&build);
 }
 
 #[test]
 fn framing_archive_does_not_require_server_or_transport() {
-    let src = r#"import framing as wire;
+    let src = r#"import Framing as Wire;
         fn main() {
-            const frame = wire.frame_varint(b"abc");
-            const reader = wire.decoder("varint", 3);
+            const frame = Wire.frame_varint(b"abc");
+            const reader = Wire.decoder("varint", 3);
             Assert(!reader.next(frame.Slice(0, 2), 0).ready);
             Assert(reader.next(frame, 2).payload.AsString() == "abc");
             Assert(reader.finish() == "");
         }"#;
     let errors = script(src, Some("no-binary")).err().expect("denied transitive import");
     assert_eq!(errors[0].code.as_deref(), Some("E_MODULE_DENIED"));
-    assert!(errors[0].message.contains("binary"));
+    assert!(errors[0].message.contains("Binary"));
     let build = script(src, None).unwrap();
-    assert_eq!(capabilities(&build.program), ["framing", "binary", "Simd"]);
+    assert_eq!(capabilities(&build.program), ["Framing", "Binary", "Simd"]);
     assert_eq!(build.program.modules.len(), 3);
     let allowed = build.allowed_modules.as_ref().expect("explicit allow list");
-    for name in ["server", "Net", "Sys", "fs"] {
+    for name in ["package:Server", "Net", "Sys", "package:FileSystem"] {
         assert!(!allowed.contains(name));
     }
     assert_runs(&build);
@@ -240,7 +246,7 @@ fn framing_archive_does_not_require_server_or_transport() {
 #[test]
 fn framing_rejects_invalid_decoder_settings() {
     for (format, limit, reason) in [("xml", 1, "unknown format"), ("be", -1, "negative limit")] {
-        let src = format!(r#"import framing; fn main() {{ framing.decoder("{format}", {limit}); }}"#);
+        let src = format!(r#"import Framing; fn main() {{ Framing.decoder("{format}", {limit}); }}"#);
         let build = script(&src, None).unwrap();
         let mut vm = Vm::new(BufferHost::new());
         vm.load(build.program, false).unwrap();
@@ -251,46 +257,46 @@ fn framing_rejects_invalid_decoder_settings() {
 
 #[test]
 fn uri_archive_keeps_only_its_utf8_dependency_and_obeys_denials() {
-    let src = r#"import uri as link;
+    let src = r#"import Uri as Link;
         fn main() {
-            const result = link.resolve("https://shop.test/orders/", "../search?q=tea+pot");
+            const result = Link.resolve("https://shop.test/orders/", "../search?q=tea+pot");
             Assert(result.path == "/search");
-            Assert(link.form(result.query, 1).values("q").Get(0) == "tea pot");
-            Assert(!link.unescape("%FF").ok);
+            Assert(Link.form(result.query, 1).values("q").Get(0) == "tea pot");
+            Assert(!Link.unescape("%FF").ok);
         }"#;
-    for (profile, name) in [("closed", "uri"), ("no-utf8", "utf8")] {
+    for (profile, name) in [("closed", "Uri"), ("no-utf8", "Utf8")] {
         let errors = script(src, Some(profile)).err().expect("import denied");
         assert_eq!(errors[0].code.as_deref(), Some("E_MODULE_DENIED"));
         assert!(errors[0].message.contains(name));
     }
     let build = script(src, None).unwrap();
-    assert_eq!(capabilities(&build.program), ["uri", "utf8"]);
+    assert_eq!(capabilities(&build.program), ["Uri", "Utf8"]);
     assert_eq!(build.program.modules.len(), 3);
     assert_runs(&build);
 
-    let standalone = script("import utf8; fn main() { Assert(utf8.valid(b\"hi\")); }", None).unwrap();
-    assert_eq!(capabilities(&standalone.program), ["utf8"]);
+    let standalone = script("import Utf8; fn main() { Assert(Utf8.valid(b\"hi\")); }", None).unwrap();
+    assert_eq!(capabilities(&standalone.program), ["Utf8"]);
     assert_eq!(standalone.program.modules.len(), 2);
     assert_runs(&standalone);
 }
 
 #[test]
 fn csvstream_is_standalone_and_keeps_its_policy() {
-    let src = r#"import csvstream as table;
+    let src = r#"import CsvStream as TableCodec;
         fn main() {
-            const r = table.reader(",", 2, 30, 1);
+            const r = TableCodec.reader(",", 2, 30, 1);
             Assert(r.feed("x,\"a").ok);
             const batch = r.feed("\"\"b\"\r");
             Assert(batch.rows.Get(0).fields.Get(1) == "a\"b");
-            Assert(table.encode_rows(batch.rows, ",") == "\"x\",\"a\"\"b\"\r\n");
+            Assert(TableCodec.encode_rows(batch.rows, ",") == "\"x\",\"a\"\"b\"\r\n");
             Assert(r.feed("\n").ok);
             Assert(r.finish().rows.Len() == 0);
         }"#;
     let errors = script(src, Some("closed")).err().expect("import denied");
     assert_eq!(errors[0].code.as_deref(), Some("E_MODULE_DENIED"));
-    assert!(errors[0].message.contains("csvstream"));
+    assert!(errors[0].message.contains("CsvStream"));
     let build = script(src, None).unwrap();
-    assert_eq!(capabilities(&build.program), ["csvstream"]);
+    assert_eq!(capabilities(&build.program), ["CsvStream"]);
     assert_eq!(build.program.modules.len(), 2);
     assert_runs(&build);
 }
@@ -312,11 +318,11 @@ fn csvstream_configuration_errors_are_not_data_errors() {
             "expected one delimiter other than quote, CR, LF or BOM",
         ),
         (
-            r#"encode_rows([new csvstream.Row { fields: fields }], ",")"#,
+            r#"encode_rows([new CsvStream.Row { fields: fields }], ",")"#,
             "at least one field",
         ),
     ] {
-        let src = format!("import csvstream; fn main() {{ const fields: List<string> = List.New(); const rows: List<csvstream.Row> = List.New(); csvstream.{call}; }}");
+        let src = format!("import CsvStream; fn main() {{ const fields: List<string> = List.New(); const rows: List<CsvStream.Row> = List.New(); CsvStream.{call}; }}");
         let program = build_sources("main.wang", &[("main.wang".into(), src)]).unwrap();
         let mut vm = Vm::new(BufferHost::new());
         vm.load(program, false).unwrap();
@@ -327,25 +333,25 @@ fn csvstream_configuration_errors_are_not_data_errors() {
 
 #[test]
 fn timer_archive_keeps_only_its_real_dependency_and_enforces_transitive_policy() {
-    let src = r#"import timer as ticks; fn main() {
-        const q = ticks.schedule(0, 2);
+    let src = r#"import Timer as Ticks; fn main() {
+        const q = Ticks.schedule(0, 2);
         Assert(q.every("job", 10, 10));
         const batch = q.advance(42, 1);
         Assert(batch.events.Get(0).skipped == 3);
         Assert(q.wait_ms() == 8);
     }"#;
-    for (profile, name) in [("closed", "timer"), ("no-heap", "heap")] {
+    for (profile, name) in [("closed", "Timer"), ("no-heap", "Heap")] {
         let errors = script(src, Some(profile)).err().expect("package must be denied");
         assert_eq!(errors[0].code.as_deref(), Some("E_MODULE_DENIED"));
         assert!(errors[0].message.contains(name), "{errors:?}");
     }
     let build = script(src, None).unwrap();
     assert_eq!(build.program.modules.len(), 3);
-    assert_eq!(capabilities(&build.program), ["timer", "heap"]);
+    assert_eq!(capabilities(&build.program), ["Timer", "Heap"]);
     assert_runs(&build);
 
-    let only_heap = script("import heap; fn main() { heap.max_queue(); }", None).unwrap();
-    assert_eq!(capabilities(&only_heap.program), ["heap"]);
+    let only_heap = script("import Heap; fn main() { Heap.max_queue(); }", None).unwrap();
+    assert_eq!(capabilities(&only_heap.program), ["Heap"]);
     assert_eq!(only_heap.program.modules.len(), 2);
     assert_runs(&only_heap);
 }
@@ -357,7 +363,7 @@ fn timer_rejects_invalid_construction() {
         ("0, 0", "capacity must be positive"),
         ("0, -1", "capacity must be positive"),
     ] {
-        let src = format!("import timer; fn main() {{ timer.schedule({args}); }}");
+        let src = format!("import Timer; fn main() {{ Timer.schedule({args}); }}");
         let program = build_sources("main.wang", &[("main.wang".into(), src)]).unwrap();
         let mut vm = Vm::new(BufferHost::new());
         vm.load(program, false).unwrap();
@@ -368,16 +374,16 @@ fn timer_rejects_invalid_construction() {
 
 #[test]
 fn flags_does_not_pull_in_the_host_or_business_packages() {
-    let src = r#"import flags as f; fn main() {
-        const p = f.parser("sample");
+    let src = r#"import Flags as FCodec; fn main() {
+        const p = FCodec.parser("sample");
         p.flag("verbose", "v", "");
         Assert(p.parse(["-v"]).enabled("verbose"));
     }"#;
     let denied = script(src, Some("closed")).err().expect("closed profile");
     assert_eq!(denied[0].code.as_deref(), Some("E_MODULE_DENIED"));
-    assert!(denied[0].message.contains("flags"));
+    assert!(denied[0].message.contains("Flags"));
     let build = script(src, None).unwrap();
-    assert_eq!(capabilities(&build.program), ["flags"]);
+    assert_eq!(capabilities(&build.program), ["Flags"]);
     assert_eq!(build.program.modules.len(), 2);
     assert_runs(&build);
 }
@@ -394,7 +400,7 @@ fn flags_rejects_invalid_definitions() {
         (r#"p.many("a", "", " ", "");"#, "empty value label"),
         (r#"p.require("other");"#, "unknown required option"),
     ] {
-        let src = format!(r#"import flags; fn main() {{ const p = flags.parser("sample"); {body} }}"#);
+        let src = format!(r#"import Flags; fn main() {{ const p = Flags.parser("sample"); {body} }}"#);
         let program = build_sources("main.wang", &[("main.wang".into(), src)]).unwrap();
         let mut vm = Vm::new(BufferHost::new());
         vm.load(program, false).unwrap();
@@ -416,7 +422,7 @@ fn yamlconfig_rejects_ambiguous_documents() {
         ("a: &anchor", "unsupported scalar"),
         ("a: [1, 2]", "unsupported scalar"),
     ] {
-        let src = format!("import yamlconfig; fn main() {{ yamlconfig.parse(r#\"{input}\"#); }}");
+        let src = format!("import YamlConfig; fn main() {{ YamlConfig.parse(r#\"{input}\"#); }}");
         let program = build_sources("main.wang", &[("main.wang".into(), src)]).unwrap();
         let mut vm = Vm::new(BufferHost::new());
         vm.load(program, false).unwrap();
@@ -436,7 +442,7 @@ fn decimal_errors_include_inexact_and_invalid_options() {
         (r#"pow("1.2",1000001)"#, "places outside"),
         (r#"pow("2",-3)"#, "negative exponent"),
     ] {
-        let src = format!("import decimal; fn main() {{ decimal.{expr}; }}");
+        let src = format!("import Decimal; fn main() {{ Decimal.{expr}; }}");
         let program = build_sources("main.wang", &[("main.wang".into(), src)]).unwrap();
         let mut vm = Vm::new(BufferHost::new());
         vm.load(program, false).unwrap();
@@ -458,7 +464,7 @@ fn bigint_runtime_errors_are_explicit() {
         (r#"from_base("ff",15)"#, "digit outside radix"),
         (r#"from_base("-",2)"#, "missing digits"),
     ] {
-        let src = format!("import bigint; fn main() {{ bigint.{operation}; }}");
+        let src = format!("import BigInt; fn main() {{ BigInt.{operation}; }}");
         let program = build_sources("main.wang", &[("main.wang".into(), src)]).unwrap();
         let mut vm = Vm::new(BufferHost::new());
         vm.load(program, false).unwrap();
@@ -469,19 +475,19 @@ fn bigint_runtime_errors_are_explicit() {
 
 #[test]
 fn yamlconfig_checked_preserves_existing_package_profile() {
-    let src = r#"import yamlconfig; fn main() {
-        const old = yamlconfig.parse("a: 1");
+    let src = r#"import YamlConfig; fn main() {
+        const old = YamlConfig.parse("a: 1");
         Assert(Json.AsI64(Json.Get(old, "a")) == 1);
-        const checked = yamlconfig.try_parse_number_text("a: 1\na: 2", 64, 32, 4, 8);
+        const checked = YamlConfig.try_parse_number_text("a: 1\na: 2", 64, 32, 4, 8);
         Assert(!checked.ok);
         Assert(checked.code == "duplicate_key");
     }"#;
     // The existing allowed package stays standalone even when Utf8 is denied.
     let build = script(src, Some("no-utf8")).unwrap();
-    assert_eq!(capabilities(&build.program), ["yamlconfig"]);
+    assert_eq!(capabilities(&build.program), ["YamlConfig"]);
     assert_eq!(build.program.modules.len(), 2);
     assert_runs(&build);
     let errors = script(src, Some("closed")).err().expect("package denial");
     assert_eq!(errors[0].code.as_deref(), Some("E_MODULE_DENIED"));
-    assert!(errors[0].message.contains("yamlconfig"));
+    assert!(errors[0].message.contains("YamlConfig"));
 }

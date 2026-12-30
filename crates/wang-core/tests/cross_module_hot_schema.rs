@@ -5,33 +5,33 @@ use wang_core::{driver::{build_sources,build_project},manifest::Project,BufferHo
 use wang_core::hybrid::{build::build_lib2,bytecode::Value as BcValue,container::Lib2Image,vm::HybridRegistry};
 use wang_core::wanglib::ArchiveTarget;
 const OLD:&str=r#"
-import "Alpha.wang" as alpha;
-import "Beta.wang" as beta;
+import "Alpha.wang" as Alpha;
+import "Beta.wang" as Beta;
 @WangSchema(id="game.root",version=1)
-class Root { @WangField(id=1) first:alpha.Actor; @WangField(id=2) second:beta.Actor; @WangField(id=3) actors:List<alpha.Actor>; }
-hot var left:alpha.Actor=new alpha.Actor{hp:11};
-hot var right:beta.Actor=new beta.Actor{hp:23};
-hot var actors:List<alpha.Actor> = List.New();
+class Root { @WangField(id=1) first:Alpha.Actor; @WangField(id=2) second:Beta.Actor; @WangField(id=3) actors:List<Alpha.Actor>; }
+hot var left:Alpha.Actor=new Alpha.Actor{hp:11};
+hot var right:Beta.Actor=new Beta.Actor{hp:23};
+hot var actors:List<Alpha.Actor> = List.New();
 hot var root:Root=new Root{first:left,second:right,actors:actors};
 pub fn Seed()->int { actors.Push(left); return 1; }
-pub fn GetLeft()->alpha.Actor{return left;}
-pub fn GetRight()->beta.Actor{return right;}
-pub fn Actors()->List<alpha.Actor>{return actors;}
+pub fn GetLeft()->Alpha.Actor{return left;}
+pub fn GetRight()->Beta.Actor{return right;}
+pub fn Actors()->List<Alpha.Actor>{return actors;}
 pub fn Read()->int{return root.first.hp*100+root.second.hp;}
 fn main(){}
 "#;
 const NEW:&str=r#"
-import "Beta.wang" as beta;
-import "Alpha.wang" as alpha;
+import "Beta.wang" as Beta;
+import "Alpha.wang" as Alpha;
 @WangSchema(id="game.root",version=2)
-class Root { @WangField(id=2) rightSide:beta.Actor; @WangField(id=3) players:List<alpha.Actor>; @WangField(id=1) leftSide:alpha.Actor; }
-hot var left:alpha.Actor=new alpha.Actor{health:-1,level:99};
-hot var right:beta.Actor=new beta.Actor{health:-2,level:99};
-hot var actors:List<alpha.Actor> = List.New();
+class Root { @WangField(id=2) rightSide:Beta.Actor; @WangField(id=3) players:List<Alpha.Actor>; @WangField(id=1) leftSide:Alpha.Actor; }
+hot var left:Alpha.Actor=new Alpha.Actor{health:-1,level:99};
+hot var right:Beta.Actor=new Beta.Actor{health:-2,level:99};
+hot var actors:List<Alpha.Actor> = List.New();
 hot var root:Root=new Root{rightSide:right,players:actors,leftSide:left};
-pub fn GetLeft()->alpha.Actor{return left;}
-pub fn GetRight()->beta.Actor{return right;}
-pub fn Actors()->List<alpha.Actor>{return actors;}
+pub fn GetLeft()->Alpha.Actor{return left;}
+pub fn GetRight()->Beta.Actor{return right;}
+pub fn Actors()->List<Alpha.Actor>{return actors;}
 pub fn Read()->int{return root.leftSide.health*100+root.rightSide.health;}
 pub fn Verify()->int{
     AssertEq(root.leftSide.health,11); AssertEq(root.rightSide.health,23);
@@ -69,7 +69,7 @@ fn handle(v:BcValue)->u64{match v{BcValue::Ref(n)=>n,other=>panic!("{other:?}")}
 #[test]
 fn actual_source_vm_same_display_cross_module_graph_and_reordered_imports(){
     let old=source(false);let new=source(true);
-    assert_ne!(old.modules[old.entry].aliases["alpha"],new.modules[new.entry].aliases["alpha"]);
+    assert_ne!(old.modules[old.entry].aliases["Alpha"],new.modules[new.entry].aliases["Alpha"]);
     let mut vm=Vm::new(BufferHost::default());vm.load(old,false).unwrap();
     assert!(matches!(vm.run_function(0,"Seed",vec![]).unwrap(),Value::Int(1)));
     let Value::Obj(left)=vm.globals()["m0::left"].clone()else{panic!("left")};

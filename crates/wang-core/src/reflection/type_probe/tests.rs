@@ -2,8 +2,8 @@ use super::{resolve, Probe};
 use crate::driver::build_sources;
 
 const ORDERS: [&str; 2] = [
-    r#"import "a.wang" as a; import "b.wang" as b;"#,
-    r#"import "b.wang" as b; import "a.wang" as a;"#,
+    r#"import "a.wang" as A; import "b.wang" as B;"#,
+    r#"import "b.wang" as B; import "a.wang" as A;"#,
 ];
 const CLASS: &str = "pub class Shared { units: int32; }";
 const ROLE: &str = "pub interface Shared { fn quantity() -> int32; }";
