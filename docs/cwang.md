@@ -794,3 +794,30 @@ pairs registers before layout and tracks constant islands. PE verification
 still binds exact bytes. Hello, combined provider introspection and the
 OpenSpine CLI linked. Windows ARM64 execution, arbitrary frames, FP save
 groups, PAC, probes and the visible window remain unqualified.
+
+### Win64 isolated Dev sessions
+
+`Sys.FsReadPrivateSessionToken()` returns `Result<bytes,string>`. On Windows
+x64 stock0 this operation takes no path argument. It uses the current
+sandbox root, requires read and traversal, opens the components relative to
+held parents, checks the local NTFS volume and rejects reparse points.
+The session root, data, cache and tmp require the current owner and a
+protected single-owner inheritable full-control DACL. The exact token file
+must have one link and a matching file DACL. The native helper checks
+identity and protections before and after the bounded read. Callers must
+clear returned bytes and keep all session material out of argv and logs.
+The VM and WBC return Unsupported. Other native targets do not admit this
+call. There is no implicit POSIX permission or ReFS fallback.
+
+For maintainer rebuilds use the existing runtime builder with
+`-PrivateSessionOnly`, then `-TypesOnly`. The private COFF is linked only
+for the typed entry. The build validates source and image hashes, the
+exact named OS imports and the independent Windows types marker.
+
+The Windows x64 1.1.0 candidate with SHA-256
+`ae93d92511651fd0e8b92f70a6c50f68e979d2995ab99c2a7dd0cc2d4f92cf4a`
+passed the synthetic private session gate. An absent file, bad alphabet,
+short token, hard link and extra ACE all failed. A conforming session and
+the same session after unlinking the extra name passed. ReFS rejected the
+session. The workspace check with locked offline dependencies and the
+focused 25-test AOT group passed. This is local candidate evidence only.

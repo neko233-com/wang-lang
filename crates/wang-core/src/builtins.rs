@@ -7695,7 +7695,7 @@ fn sys_call_native_values(
             "Sys.FontFaceInfo" | "Sys.FontFaceShape" | "Sys.FontFaceRaster" | "Sys.FontFaceOutline" | "Sys.FontFaceRasterRegion" | "Sys.FontFaceShapeAtSize" => Ok(fs_range_value(Err("Unsupported"))),
             "Sys.GuiSurfaceOpen" | "Sys.GuiTextureUpload" | "Sys.GuiCpuWindowOpen" => Ok(fs_reader_i64_value(Err("Unsupported"))),
             "Sys.GuiSubmitFrame" | "Sys.GuiSurfaceClose" | "Sys.GuiTextureClose" | "Sys.GuiWindowResize" | "Sys.GuiWindowSetIcon" | "Sys.GuiWindowClose" | "Sys.GuiCpuWindowBegin" | "Sys.GuiCpuWindowWriteTile" | "Sys.GuiCpuWindowCommit" | "Sys.GuiCpuWindowCancel" => Ok(fs_reader_bool_value(Err("Unsupported"))),
-            "Sys.GuiReadback" | "Sys.MsiAuthoringDatabase" | "Sys.GuiWindowAppDirectory" | "Sys.GuiWindowInfo" | "Sys.GuiWindowPoll" | "Sys.GuiCpuWindowReadbackTile" => Ok(fs_range_value(Err("Unsupported"))),
+            "Sys.GuiReadback" | "Sys.MsiAuthoringDatabase" | "Sys.FsReadPrivateSessionToken" | "Sys.GuiWindowAppDirectory" | "Sys.GuiWindowInfo" | "Sys.GuiWindowPoll" | "Sys.GuiCpuWindowReadbackTile" => Ok(fs_range_value(Err("Unsupported"))),
             "Sys.FsOpenByteReader" => {
                 let result = (|| -> Result<i64, SysErr> {
                     let input = arg_str(0)?;
@@ -8446,7 +8446,7 @@ fn sys_call_wasm<H: Host>(
         "Sys.FontFaceInfo" | "Sys.FontFaceShape" | "Sys.FontFaceRaster" | "Sys.FontFaceOutline" | "Sys.FontFaceRasterRegion" | "Sys.FontFaceShapeAtSize" => Ok(fs_range_value(Err("Unsupported"))),
         "Sys.GuiSurfaceOpen" | "Sys.GuiTextureUpload" | "Sys.GuiCpuWindowOpen" => Ok(fs_reader_i64_value(Err("Unsupported"))),
         "Sys.GuiSubmitFrame" | "Sys.GuiSurfaceClose" | "Sys.GuiTextureClose" | "Sys.GuiWindowResize" | "Sys.GuiWindowSetIcon" | "Sys.GuiWindowClose" | "Sys.GuiCpuWindowBegin" | "Sys.GuiCpuWindowWriteTile" | "Sys.GuiCpuWindowCommit" | "Sys.GuiCpuWindowCancel" => Ok(fs_reader_bool_value(Err("Unsupported"))),
-        "Sys.GuiReadback" | "Sys.MsiAuthoringDatabase" | "Sys.GuiWindowAppDirectory" | "Sys.GuiWindowInfo" | "Sys.GuiWindowPoll" | "Sys.GuiCpuWindowReadbackTile" => Ok(fs_range_value(Err("Unsupported"))),
+        "Sys.GuiReadback" | "Sys.MsiAuthoringDatabase" | "Sys.FsReadPrivateSessionToken" | "Sys.GuiWindowAppDirectory" | "Sys.GuiWindowInfo" | "Sys.GuiWindowPoll" | "Sys.GuiCpuWindowReadbackTile" => Ok(fs_range_value(Err("Unsupported"))),
         "Sys.FsOpenByteReader" | "Sys.FsByteReaderSize" | "Sys.FsOpenNewByteWriter" | "Sys.FsOpenCooperatingByteWriter" | "Sys.FsAppendByteWriter" => Ok(fs_reader_i64_value(Err("Unsupported"))),
         "Sys.FsAbortByteWriter" => Ok(fs_reader_bool_value(Err("Unsupported"))),
         "Sys.FsCommitByteWriter" => Ok(sys_err_value("Unsupported",String::new(),String::new())),

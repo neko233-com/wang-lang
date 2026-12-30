@@ -8784,6 +8784,13 @@ fn map_method(
                 .call_runtime(builder, dispatch, &[op_value, slots[0], slots[1], slots[2]])
                 .ok_or_else(|| format!("AOT `{name}` returned no value"));
         }
+        if name == "Sys.FsReadPrivateSessionToken" {
+            if !args.is_empty() || !self.stock_no_external_ffi || !self.self_link_win64 {
+                return Err("private session reader requires native stock Windows x64".into());
+            }
+            let entry=self.hosted_import("wang_win_private_session_token",&[],&[types::I64])?;
+            return self.call_runtime(builder,entry,&[]).ok_or_else(||"invalid private session result".into());
+        }
         if matches!(name,"Sys.FsByteReaderValidatePrivate"|"Sys.FsReadPrivateByteReader") {
             let target=self.module.isa().triple();
             let supported=(target.operating_system==OperatingSystem::Linux

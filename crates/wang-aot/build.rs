@@ -124,6 +124,8 @@ fn main() {
     let win_gui_error=win_d3d12_stock_asset::validate(&package).err();
     generated.push_str(&format!("pub const WIN_D3D12_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",win_gui_error.as_deref()));
     let win_cpu_window_error=win_cpu_window_stock_asset::validate(&package).err();
+    let private_session_error=win_cpu_window_stock_asset::validate_session(&package).err();
+    generated.push_str(&format!("pub const WIN_SESSION_VALIDATION_ERROR: Option<&str> = {:?};\n",private_session_error.as_deref()));
     generated.push_str(&format!("pub const WIN_CPU_WINDOW_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",win_cpu_window_error.as_deref()));
     let win_arm64_error=win_arm64_base_asset::validate(&package).err();
     generated.push_str(&format!("pub const WIN_ARM64_BASE_VALIDATION_ERROR: Option<&str> = {:?};\n",win_arm64_error.as_deref()));

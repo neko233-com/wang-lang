@@ -12,6 +12,7 @@ D3d12Exports.txt text eol=lf
 D3d12Imports.txt text eol=lf
 
 CpuWindowImports.txt text eol=lf
+PrivateSessionImports.txt text eol=lf
 gui_cpu_window_abi.txt text eol=lf
 
 font_stock_abi.txt text eol=lf

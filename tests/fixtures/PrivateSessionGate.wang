@@ -1,0 +1,12 @@
+// Run only against a disposable synthetic sandbox supplied by the test owner.
+// No session material is put on the command line or printed on failure.
+import OperatingSystem;
+
+fn main() {
+    const args=OperatingSystem.args();
+    Assert(args.Len()==1 && (args.Get(0)=="allow" || args.Get(0)=="deny"));
+    const result=Sys.FsReadPrivateSessionToken();
+    const accepted=Result.IsOk(result);
+    Io.Println(accepted);
+    Assert(accepted==(args.Get(0)=="allow"));
+}

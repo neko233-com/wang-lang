@@ -1939,12 +1939,12 @@ fn assert_sections_non_overlapping(
 }
 
 fn external_dll(symbol: &str) -> Result<&'static str, String> {
-    if symbol.starts_with("wang_") {
+    if symbol.starts_with("wang_") || symbol.starts_with("wg_") {
         return Err(format!(
             "unresolved internal runtime symbol `{symbol}`; run pwsh -NoProfile -File scripts/build-aot-runtime.ps1 and rebuild wang-cli"
         ));
     }
-    for row in include_str!("../CpuWindowImports.txt").lines() {
+    for row in include_str!("../CpuWindowImports.txt").lines().chain(include_str!("../PrivateSessionImports.txt").lines()) {
         if let Some((dll, name)) = row.split_once('!') {
             if name == symbol {
                 return Ok(dll);
@@ -1973,6 +1973,8 @@ mod dll_classify_test {
 
     #[test]
     fn missing_runtime_is_not_a_windows_import() {
+        assert!(super::external_dll("wg_read_private_session").is_err());
+        assert_eq!(super::external_dll("GetSecurityInfo").unwrap(), "advapi32.dll");
         let message = super::external_dll("wang_map_clear").unwrap_err();
         assert!(message.contains("wang_map_clear") && message.contains("build-aot-runtime.ps1"));
         assert_eq!(super::external_dll("GetStdHandle").unwrap(), "kernel32.dll");

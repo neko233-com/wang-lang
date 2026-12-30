@@ -215,6 +215,8 @@ pub(super) fn stock_win_cache_runtime_identity() -> &'static [u8;32] {
             ("cpu-window-sha",include_bytes!("../../assets/runtime-x64-windows-cpu-window.sha256").as_slice()),
             ("cpu-window-sources",include_bytes!("../../assets/runtime-x64-windows-cpu-window.sources").as_slice()),
             ("cpu-window-object",include_bytes!("../../assets/runtime-x64-windows-cpu-window.obj").as_slice()),
+            ("private-session-object",include_bytes!("../../assets/runtime-x64-windows-private-session.obj").as_slice()),
+            ("private-session-sources",include_bytes!("../../assets/runtime-x64-windows-private-session.sources").as_slice()),
         ] {field(name.as_bytes());field(bytes);}
         input.finalize().into()
     })
@@ -304,6 +306,16 @@ pub(super) fn prepare_ordinary_pe(
     code: &[u8], object_label: &Path, subsystem: WindowsSubsystem,
 ) -> Result<PreparedWin64Pe, AotError> {
     let mut objects = embedded_objects(code)?;
+    {
+        use object::{Object,ObjectSymbol};
+        let file=object::File::parse(code).map_err(|e|AotError::linker_internal(e.to_string()))?;
+        if file.symbols().any(|s|s.is_undefined() && s.name().ok()==Some("wang_win_private_session_token")) {
+            if let Some(error)=WIN_SESSION_VALIDATION_ERROR {
+                return Err(AotError::unsupported(format!("invalid private session COFF: {error}")));
+            }
+            objects.push(include_bytes!("../../assets/runtime-x64-windows-private-session.obj"));
+        }
+    }
     // Admit the provider only for a checked CPU-window import. The same
     // ordinary runtime then serves containers, file I/O and application args.
     if super::win_cpu_window_stock::requested(code).map_err(AotError::unsupported)? {

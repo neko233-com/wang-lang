@@ -8551,9 +8551,10 @@ impl Checker {
                     }if valid{Type::InlineSum(InlineSum::Result(payload,SumPayload::OwnedStr))}else{Type::Error}
                 }
             }
-            "Sys.FsOpenByteReader" | "Sys.FsByteReaderSize" | "Sys.FsReadByteReaderRange" | "Sys.FsCloseByteReader" | "Sys.FsByteReaderValidatePrivate" | "Sys.FsReadPrivateByteReader" => {
+            "Sys.FsOpenByteReader" | "Sys.FsByteReaderSize" | "Sys.FsReadByteReaderRange" | "Sys.FsCloseByteReader" | "Sys.FsByteReaderValidatePrivate" | "Sys.FsReadPrivateByteReader" | "Sys.FsReadPrivateSessionToken" => {
                 let i64ty = Type::Int(IntTy::I64);
                 let (expected, payload) = match name {
+                    "Sys.FsReadPrivateSessionToken" => (vec![], SumPayload::OwnedBytes),
                     "Sys.FsOpenByteReader" => (vec![Type::Str], SumPayload::Signed(SumWidth::W64)),
                     "Sys.FsByteReaderSize" => (vec![i64ty], SumPayload::Signed(SumWidth::W64)),
                     "Sys.FsReadByteReaderRange" => (vec![i64ty.clone(), i64ty.clone(), i64ty], SumPayload::OwnedBytes),

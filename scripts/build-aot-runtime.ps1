@@ -28,7 +28,8 @@ param(
     [Parameter(ParameterSetName = 'All')][switch]$Force,
     [Parameter(ParameterSetName = 'All')][switch]$Verify,
     [Parameter(ParameterSetName = 'Types')][switch]$TypesOnly,
-    [Parameter(ParameterSetName = 'CpuWindow')][switch]$CpuWindowOnly
+    [Parameter(ParameterSetName = 'CpuWindow')][switch]$CpuWindowOnly,
+    [Parameter(ParameterSetName = 'PrivateSession')][switch]$PrivateSessionOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -208,7 +209,7 @@ function Invoke-RuntimeCompiler($entry, [string]$entryFlags) {
     }
 }
 
-if ($CpuWindowOnly) {
+if ($CpuWindowOnly -or $PrivateSessionOnly) {
     # Maintainer-only. The Wang CLI embeds this exact COFF and verifies its
     # source closure and import set. Never discover a compiler at app build time.
     $name = 'runtime-x64-windows-cpu-window'
@@ -216,6 +217,12 @@ if ($CpuWindowOnly) {
     $entry = [pscustomobject]@{ Source = Join-Path $srcDir 'GuiCpuWindowTypes.c'; Object = $stage }
     $inputs = 'GuiCpuWindowTypes.c','GuiCpuWindowProvider.c','GuiCpuWindowProvider.h',
               'GuiCpuWindowRuntime.inc','gui_cpu_window_abi.txt','CpuWindowImports.txt'
+    if ($PrivateSessionOnly) {
+        $name = 'runtime-x64-windows-private-session'
+        $stage = Join-Path $assetDir ".$name.stage"
+        $entry = [pscustomobject]@{ Source = Join-Path $srcDir 'PrivateSessionWindows.c'; Object = $stage }
+        $inputs = 'PrivateSessionWindows.c','PrivateSessionWindows.h','PrivateSessionImports.txt'
+    }
     $snapshot = {
         foreach ($file in $inputs) {
             $digest = (Get-FileHash -LiteralPath (Join-Path $srcDir $file)).Hash.ToLowerInvariant()
@@ -229,12 +236,12 @@ if ($CpuWindowOnly) {
         $hash = (Get-FileHash -LiteralPath $stage).Hash.ToLowerInvariant()
         Invoke-RuntimeCompiler $entry "$clFlags /std:c11"
         if ((Get-FileHash -LiteralPath $stage).Hash -ne $hash -or ((& $snapshot) -join "`n") -cne $before) {
-            throw 'Windows CPU window build is not reproducible or inputs changed.'
+            throw "Build of $name is not reproducible or inputs changed."
         }
         [IO.File]::Move($stage, (Join-Path $assetDir "$name.obj"), $true)
         [IO.File]::WriteAllText((Join-Path $assetDir "$name.sources"), "$before`n")
         [IO.File]::WriteAllText((Join-Path $assetDir "$name.sha256"), "$hash`n")
-        Write-Host "Win64 CPU window COFF sha256=$hash"
+        Write-Host "$name COFF sha256=$hash"
     } finally {
         if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage }
     }

@@ -968,6 +968,7 @@ pub const BUILTIN_GUI_CPU_WINDOW_READBACK_TILE:u32=941;
 pub const BUILTIN_GUI_WINDOW_RESIZE:u32=942;
 pub const BUILTIN_GUI_WINDOW_SET_ICON:u32=943;
 pub const BUILTIN_GUI_WINDOW_APP_DIRECTORY:u32=944;
+pub const BUILTIN_FS_READ_PRIVATE_SESSION_TOKEN:u32=945;
 const _:()=assert!(BUILTIN_GUI_CPU_WINDOW_OPEN==BUILTIN_FONT_FACE_SHAPE_AT_SIZE+1&&BUILTIN_GUI_CPU_WINDOW_READBACK_TILE==941);
 pub(crate) fn raw_tls_builtin(name:&str)->Option<(u32,bool)>{
     Some(match name{
@@ -1391,6 +1392,7 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_USING_IS_OK=>BuiltinSig{params:R1,ret:I64},
         BUILTIN_USING_READER_RANGE=>BuiltinSig{params:&[R,I64,I64],ret:R},
         BUILTIN_FS_BYTE_READER_SIZE | BUILTIN_FS_CLOSE_BYTE_READER | BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE => BuiltinSig { params: &[I64], ret: R },
+        BUILTIN_FS_READ_PRIVATE_SESSION_TOKEN => BuiltinSig { params: &[], ret: R },
         BUILTIN_FS_READ_PRIVATE_BYTE_READER => BuiltinSig { params: &[I64,I64], ret: R },
         BUILTIN_FS_READ_BYTE_READER_RANGE => BuiltinSig { params: &[I64, I64, I64], ret: R },
         BUILTIN_FS_READ_BYTE_RANGE => BuiltinSig { params: &[R, I64, I64], ret: R },

@@ -222,6 +222,7 @@ fn builtin_family(id: u32) -> Option<&'static str> {
         wang_core::hybrid::bytecode::BUILTIN_MSI_AUTHORING_DATABASE => "msi-stock-native-only",
         wang_core::hybrid::bytecode::BUILTIN_FONT_FACE_BEGIN | wang_core::hybrid::bytecode::BUILTIN_FONT_FACE_APPEND | wang_core::hybrid::bytecode::BUILTIN_FONT_FACE_FINISH | wang_core::hybrid::bytecode::BUILTIN_FONT_FACE_ABORT | wang_core::hybrid::bytecode::BUILTIN_FONT_FACE_CLOSE | wang_core::hybrid::bytecode::BUILTIN_FONT_FACE_INFO | wang_core::hybrid::bytecode::BUILTIN_FONT_FACE_SHAPE | wang_core::hybrid::bytecode::BUILTIN_FONT_FACE_RASTER | wang_core::hybrid::bytecode::BUILTIN_FONT_FACE_OUTLINE | wang_core::hybrid::bytecode::BUILTIN_FONT_FACE_RASTER_REGION | wang_core::hybrid::bytecode::BUILTIN_FONT_FACE_SHAPE_AT_SIZE => "font-stock-native-only",
         wang_core::hybrid::bytecode::BUILTIN_GUI_SURFACE_OPEN | wang_core::hybrid::bytecode::BUILTIN_GUI_SUBMIT_FRAME | wang_core::hybrid::bytecode::BUILTIN_GUI_READBACK | wang_core::hybrid::bytecode::BUILTIN_GUI_SURFACE_CLOSE | wang_core::hybrid::bytecode::BUILTIN_GUI_TEXTURE_UPLOAD | wang_core::hybrid::bytecode::BUILTIN_GUI_TEXTURE_CLOSE => "gui-stock-native-only",
+        wang_core::hybrid::bytecode::BUILTIN_FS_READ_PRIVATE_SESSION_TOKEN => "private-session-stock-native-only",
         933..=944 => "cpu-window-stock-native-only",
         id if (BUILTIN_MAP_ADD_IF_ABSENT_BASE..BUILTIN_MAP_CONDITIONAL_LIMIT).contains(&id) => "map-conditional",
         id if (BUILTIN_SET_ADD_RANGE_BASE..BUILTIN_SET_BULK_LIMIT).contains(&id) => "set-bulk",
