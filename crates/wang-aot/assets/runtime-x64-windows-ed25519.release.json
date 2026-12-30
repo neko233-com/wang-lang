@@ -3,9 +3,9 @@
   "target": "x86_64-pc-windows-msvc",
   "format": "PE32+/AMD64",
   "provider_abi": "wang_crypto_verify_ed25519 3 i64 i64",
-  "asset_sha256": "c2593d5d1100eb3c3b961acb15da8831e63f9d4fc9d4fee96b7cba9a65225984",
-  "asset_bytes": 436736,
-  "source_manifest_sha256": "3eeb85206b490b4b2eab008c8fbee79a10f24aee2c01a83fbc6fff36e3f04150",
+  "asset_sha256": "249e57b65e4485fea105f441acd368c70e9736c082f1db1999f632584d09d2e9",
+  "asset_bytes": 435712,
+  "source_manifest_sha256": "c2e320d601675508552f6b5411866604e053a2d5f113b14d611031b02ae2beea",
   "notices_sha256": "77d0a5fde75784e685f77589d3b3a1133393c5e38ebbc3d2e4455f7734fe309c",
   "exports_sha256": "98fedb9967036782b1369562cf4f35a468ec609a0a34829e15d0f2dcfec8ca1b",
   "imports_sha256": "167c20f42adda856354e6288a63981db64de9547560ce242757897c6bf65a737",
@@ -23,5 +23,7 @@
   "rust_archive_sha256": "7ad36828df7536190a64c77cde69f883dca0c09a328bcba1e9226aa1f92c3308",
   "remapped_build_paths": true,
   "sdk_stubs_redistributed": false,
-  "raw_seed_bytes_each": 4096
+  "raw_seed_bytes_each": 4096,
+  "runtime_source_head": "307ff4ae3b926bf07f8c517d410e4435d4ce796e",
+  "physical_windows_runtime": "not qualified; private structural only"
 }

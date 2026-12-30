@@ -49,6 +49,7 @@ pub mod wbc_backend;
 mod linker;
 mod elf_stock;
 mod win_ed_stock;
+mod win_secure_stock;
 mod win_d3d12_stock;
 mod secure_stock_abi;
 mod gui_stock_abi;
@@ -1503,7 +1504,7 @@ struct AotCompiler<'a> {
     hosted_win64_leaf: bool,
     self_link_win64: bool,
     stock_no_external_ffi: bool,
-    reachable_ed: bool,
+    reachable_prelinked_secure: bool,
     pruned_names: HashSet<String>,
     prune_implicit_json_defaults: bool,
     pruned_packages: BTreeSet<String>,
@@ -1752,7 +1753,7 @@ impl<'a> AotCompiler<'a> {
             hosted_win64_leaf,
             self_link_win64: in_tree_win64,
             stock_no_external_ffi: false,
-            reachable_ed: false,
+            reachable_prelinked_secure: false,
             root_plan: None,
             typed_plan,
             #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -1784,9 +1785,9 @@ impl<'a> AotCompiler<'a> {
             test_entries,
             hybrid: AotHybridMeta::new(),
         };
-        let (retained, reachable_ed) = compiler.collect_reachable()?;
+        let (retained, reachable_prelinked_secure) = compiler.collect_reachable()?;
         compiler.retained_by = retained;
-        compiler.reachable_ed = reachable_ed;
+        compiler.reachable_prelinked_secure = reachable_prelinked_secure;
         compiler.reachable = compiler.retained_by.keys()
             .map(|key| program.functions[key].clone()).collect();
         if compiler.has_typed_owner() && (!compiler.self_link_win64 || compiler.reachable.len() != 2
@@ -1830,7 +1831,7 @@ impl<'a> AotCompiler<'a> {
     }
 
     fn collect_reachable(&self) -> Result<(BTreeMap<String, RetainedBy>,bool), String> {
-        let mut reachable_ed=false;
+        let mut reachable_prelinked_secure=false;
         let mut queue = VecDeque::new();
         let mut retained = BTreeMap::new();
         let mut enqueue = |queue: &mut VecDeque<String>, key: String, reason: RetainedBy| {
@@ -1860,7 +1861,7 @@ impl<'a> AotCompiler<'a> {
         for global in globals {
             if let Some(expr) = &global.init {
                 let mut calls = BTreeSet::new();
-                collect_calls_expr(expr, self.program, &mut calls,&mut reachable_ed);
+                collect_calls_expr(expr, self.program, &mut calls,&mut reachable_prelinked_secure);
                 for call in calls {
                     enqueue(&mut queue, call, RetainedBy::Initializer(global.key.clone()));
                 }
@@ -1875,13 +1876,13 @@ impl<'a> AotCompiler<'a> {
             }
             if let Some(body) = executable_body(self.program, f).map_err(|e| e.to_string())? {
                 let mut calls = BTreeSet::new();
-                collect_calls_block(body, self.program, &mut calls,&mut reachable_ed);
+                collect_calls_block(body, self.program, &mut calls,&mut reachable_prelinked_secure);
                 for call in calls {
                     enqueue(&mut queue, call, RetainedBy::Caller(key.clone()));
                 }
             }
         }
-        Ok((retained,reachable_ed))
+        Ok((retained,reachable_prelinked_secure))
     }
 
     fn declare_functions(&mut self) -> Result<(), String> {
@@ -2739,12 +2740,12 @@ impl<'a> AotCompiler<'a> {
             }
         };
         let reference=self.module.declare_func_in_func(id, func);
-        // Exact reachable Ed stock profile only: every admitted named
+        // Exact reachable prelinked secure stock profile only: every admitted named
         // runtime function is a verified executable address within the same
         // bounded PE image. Never hint a raw OS import or ordinary profile.
-        if self.stock_no_external_ffi&&self.self_link_win64&&self.reachable_ed {
+        if self.stock_no_external_ffi&&self.self_link_win64&&self.reachable_prelinked_secure {
             let decl=self.module.declarations().get_function_decl(id);
-            if decl.linkage==Linkage::Import&&decl.name.as_deref().is_some_and(win_ed_stock::colocated_runtime_import){
+            if decl.linkage==Linkage::Import&&decl.name.as_deref().is_some_and(win_secure_stock::colocated_runtime_import){
                 func.dfg.ext_funcs[reference].colocated=true;
             }
         }
@@ -8224,8 +8225,8 @@ fn map_method(
             return Ok(out);
         }
         if name == "Net.TlsRawClientConfig" {
-            if !(tls_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && targets::is_stock_apple(self.module.isa().triple()))) {
-                return Err("native raw TLS requires stock0 Linux x64 musl or Apple arm64 (historical hosted Linux musl only)".into());
+            if !(tls_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) {
+                return Err("native raw TLS requires stock0 Linux x64 musl, Apple arm64 or Windows x64 MSVC (historical hosted Linux musl only)".into());
             }
             if args.len() != 1 || self.expr_type(args[0].id)? != Type::Bytes {
                 return Err("raw TLS configuration requires a concrete byte owner".into());
@@ -8236,8 +8237,8 @@ fn map_method(
             return self.call_runtime(builder, entry, &[ca]).ok_or_else(|| "invalid raw TLS operation".into());
         }
         if name == "Net.TlsH2ClientConfig" || name == "Net.TlsH2ServerConfig" {
-            if !(tls_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && targets::is_stock_apple(self.module.isa().triple()))) {
-                return Err("native H2 ALPN requires stock0 Linux x64 musl or Apple arm64 (historical hosted Linux musl only)".into());
+            if !(tls_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) {
+                return Err("native H2 ALPN requires stock0 Linux x64 musl, Apple arm64 or Windows x64 MSVC (historical hosted Linux musl only)".into());
             }
             let server = name == "Net.TlsH2ServerConfig";
             if args.len() != if server { 2 } else { 1 } {
@@ -8305,8 +8306,8 @@ fn map_method(
             "Net.TlsCloseSession" => Some(11), _ => None,
         };
         if let Some(op) = tls_op {
-            if !(tls_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && targets::is_stock_apple(self.module.isa().triple()))) {
-                return Err("native TLS requires stock0 Linux x64 musl or Apple arm64 (historical hosted Linux musl only)".into());
+            if !(tls_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) {
+                return Err("native TLS requires stock0 Linux x64 musl, Apple arm64 or Windows x64 MSVC (historical hosted Linux musl only)".into());
             }
             let values = self.eval_args(builder, state, args)?;
             let zero = builder.ins().iconst(types::I64, 0);
@@ -8319,7 +8320,7 @@ fn map_method(
             return self.call_runtime(builder, entry, &call_args).ok_or_else(|| "invalid TLS operation".into());
         }
         if name == "Net.H2OpenForHttps" {
-            if !(h2_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && targets::is_stock_apple(self.module.isa().triple()))) || args.len() != 1 || self.expr_type(args[0].id)? != Type::Bool {
+            if !(h2_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) || args.len() != 1 || self.expr_type(args[0].id)? != Type::Bool {
                 return Err("native H2 HTTPS mode requires a supported secure target and a concrete bool".into());
             }
             let values = self.eval_args(builder, state, args)?;
@@ -8328,8 +8329,8 @@ fn map_method(
             return self.call_runtime(builder, entry, &[server]).ok_or_else(|| "invalid H2 HTTPS mode".into());
         }
         if let Some(op) = h2_link::operation(name) {
-            if !(h2_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && targets::is_stock_apple(self.module.isa().triple()))) {
-                return Err("native H2C requires stock0 Linux x64 musl or Apple arm64 (historical hosted Linux musl only)".into());
+            if !(h2_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) {
+                return Err("native H2C requires stock0 Linux x64 musl, Apple arm64 or Windows x64 MSVC (historical hosted Linux musl only)".into());
             }
             if args.len() != op.operands.len() {
                 return Err(format!("AOT {name} needs {} checked operands", op.operands.len()));
@@ -8354,8 +8355,8 @@ fn map_method(
             return self.call_runtime(builder, entry, &call_args).ok_or_else(|| "invalid H2C operation".into());
         }
         if let Some(op) = h3_link::operation(name) {
-            if !(h3_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && targets::is_stock_apple(self.module.isa().triple()))) {
-                return Err("native H3 requires stock0 Linux x64 musl or Apple arm64 (historical hosted Linux musl only)".into());
+            if !(h3_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) {
+                return Err("native H3 requires stock0 Linux x64 musl, Apple arm64 or Windows x64 MSVC (historical hosted Linux musl only)".into());
             }
             if args.len()!=op.operands.len(){return Err(format!("AOT {name} needs {} checked operands", op.operands.len()));}
             for (arg,expected) in args.iter().zip(op.operands){
@@ -10497,45 +10498,45 @@ fn literal_string(expr: &Expr) -> Option<String> {
     None
 }
 
-fn collect_calls_block(block: &Body, program: &CheckedProject, calls: &mut BTreeSet<String>, reachable_ed:&mut bool) {
+fn collect_calls_block(block: &Body, program: &CheckedProject, calls: &mut BTreeSet<String>, reachable_prelinked_secure:&mut bool) {
     for instruction in block.executable_prefix() {
         match &instruction.op {
             Statement::Bind { init, .. } | Statement::PropagateResult { operand: init, .. } => {
-                collect_calls_expr(init, program, calls, reachable_ed)
+                collect_calls_expr(init, program, calls, reachable_prelinked_secure)
             }
             Statement::Assign(store) => {
                 for operand in store.operands() {
-                    collect_calls_expr(operand, program, calls, reachable_ed);
+                    collect_calls_expr(operand, program, calls, reachable_prelinked_secure);
                 }
             }
-            Statement::Evaluate(expr) => collect_calls_expr(expr, program, calls, reachable_ed),
+            Statement::Evaluate(expr) => collect_calls_expr(expr, program, calls, reachable_prelinked_secure),
             Statement::Branch { condition, if_true, if_false } => {
-                collect_calls_expr(condition, program, calls, reachable_ed);
-                collect_calls_block(if_true, program, calls, reachable_ed);
+                collect_calls_expr(condition, program, calls, reachable_prelinked_secure);
+                collect_calls_block(if_true, program, calls, reachable_prelinked_secure);
                 if let Some(block) = if_false {
-                    collect_calls_block(block, program, calls, reachable_ed);
+                    collect_calls_block(block, program, calls, reachable_prelinked_secure);
                 }
             }
             Statement::While { condition, body, .. } => {
-                collect_calls_expr(condition, program, calls, reachable_ed);
-                collect_calls_block(body, program, calls, reachable_ed);
+                collect_calls_expr(condition, program, calls, reachable_prelinked_secure);
+                collect_calls_block(body, program, calls, reachable_prelinked_secure);
             }
             Statement::Range { bounds, body, .. } => {
-                collect_calls_expr(&bounds.start, program, calls, reachable_ed);
-                collect_calls_expr(&bounds.end, program, calls, reachable_ed);
-                collect_calls_block(body, program, calls, reachable_ed);
+                collect_calls_expr(&bounds.start, program, calls, reachable_prelinked_secure);
+                collect_calls_expr(&bounds.end, program, calls, reachable_prelinked_secure);
+                collect_calls_block(body, program, calls, reachable_prelinked_secure);
             }
-            Statement::Return(Some(value)) => collect_calls_expr(value, program, calls, reachable_ed),
+            Statement::Return(Some(value)) => collect_calls_expr(value, program, calls, reachable_prelinked_secure),
             // Match emit_task_spawn: the checked call, not an arbitrary
             // identically named function from another module, owns the edge.
-            Statement::Spawn(call) => collect_calls_expr(call, program, calls, reachable_ed),
-            Statement::Scope(block) => collect_calls_block(block, program, calls, reachable_ed),
+            Statement::Spawn(call) => collect_calls_expr(call, program, calls, reachable_prelinked_secure),
+            Statement::Scope(block) => collect_calls_block(block, program, calls, reachable_prelinked_secure),
             Statement::Jump(_) | Statement::Return(None) => {}
         }
     }
 }
 
-fn collect_calls_expr(expr: &Expr, program: &CheckedProject, calls: &mut BTreeSet<String>, reachable_ed:&mut bool) {
+fn collect_calls_expr(expr: &Expr, program: &CheckedProject, calls: &mut BTreeSet<String>, reachable_prelinked_secure:&mut bool) {
     // A named query callback is an identifier, not a Call expression.
     if let Some(Res::FnRef { module, name } | Res::DelegateRef {module,name,..} | Res::ScopedCallableRef{module,name,..}) = program.resolutions.get(expr.id as usize) {
         calls.insert(format!("m{}::{}", module, name));
@@ -10568,7 +10569,8 @@ fn collect_calls_expr(expr: &Expr, program: &CheckedProject, calls: &mut BTreeSe
                         }
                     }
                 }
-                CallTarget::Builtin("Crypto.VerifyEd25519") => {*reachable_ed=true;}
+                CallTarget::Builtin("Crypto.VerifyEd25519") => {*reachable_prelinked_secure=true;}
+                CallTarget::Builtin(name) if win_secure_stock::source_builtin(name) => {*reachable_prelinked_secure=true;}
                 CallTarget::ScopedCallable{..} | CallTarget::Delegate { .. } | CallTarget::Builtin(_) | CallTarget::ResultCombinator { .. }
                 | CallTarget::OptionCombinator { .. } | CallTarget::OptionOkOr { .. }
                 | CallTarget::BuiltinMethod { .. }
@@ -10578,53 +10580,53 @@ fn collect_calls_expr(expr: &Expr, program: &CheckedProject, calls: &mut BTreeSe
             // A direct FnRef operand (e.g. Task.Launch or a query predicate)
             // is retained by the recursive visit, not by guessing its name.
             for operand in plan.operands() {
-                collect_calls_expr(operand, program, calls, reachable_ed);
+                collect_calls_expr(operand, program, calls, reachable_prelinked_secure);
             }
         }
-        ExprKind::Unary { expr, .. } => collect_calls_expr(expr, program, calls, reachable_ed),
-        ExprKind::Await(expr) => collect_calls_expr(expr, program, calls, reachable_ed),
+        ExprKind::Unary { expr, .. } => collect_calls_expr(expr, program, calls, reachable_prelinked_secure),
+        ExprKind::Await(expr) => collect_calls_expr(expr, program, calls, reachable_prelinked_secure),
         ExprKind::Match { .. } => {
             let plan = MatchPlan::checked(expr, &program.resolutions).expect("checked match expression");
-            collect_calls_expr(plan.subject, program, calls, reachable_ed);
+            collect_calls_expr(plan.subject, program, calls, reachable_prelinked_secure);
             for arm in plan.arms() {
-                arm.pattern.visit_constants(&mut |e| collect_calls_expr(e, program, calls, reachable_ed));
+                arm.pattern.visit_constants(&mut |e| collect_calls_expr(e, program, calls, reachable_prelinked_secure));
                 if let Some(guard) = arm.guard {
-                    collect_calls_expr(guard, program, calls, reachable_ed);
+                    collect_calls_expr(guard, program, calls, reachable_prelinked_secure);
                 }
-                collect_calls_expr(arm.result, program, calls, reachable_ed);
+                collect_calls_expr(arm.result, program, calls, reachable_prelinked_secure);
             }
         }
         ExprKind::Binary { left, right, .. } => {
-            collect_calls_expr(left, program, calls, reachable_ed);
-            collect_calls_expr(right, program, calls, reachable_ed);
+            collect_calls_expr(left, program, calls, reachable_prelinked_secure);
+            collect_calls_expr(right, program, calls, reachable_prelinked_secure);
         }
         ExprKind::Range { start, end } => {
-            collect_calls_expr(start, program, calls, reachable_ed);
-            collect_calls_expr(end, program, calls, reachable_ed);
+            collect_calls_expr(start, program, calls, reachable_prelinked_secure);
+            collect_calls_expr(end, program, calls, reachable_prelinked_secure);
         }
-        ExprKind::Field { base, .. } => collect_calls_expr(base, program, calls, reachable_ed),
+        ExprKind::Field { base, .. } => collect_calls_expr(base, program, calls, reachable_prelinked_secure),
         ExprKind::Index { base, index } => {
-            collect_calls_expr(base, program, calls, reachable_ed);
-            collect_calls_expr(index, program, calls, reachable_ed);
+            collect_calls_expr(base, program, calls, reachable_prelinked_secure);
+            collect_calls_expr(index, program, calls, reachable_prelinked_secure);
         }
         ExprKind::Array(items) => {
             for item in items {
-                collect_calls_expr(item, program, calls, reachable_ed);
+                collect_calls_expr(item, program, calls, reachable_prelinked_secure);
             }
         }
         ExprKind::StructLit { .. } => {
             if let Ok(plan) = ConstructorPlan::lower(program, expr) {
                 for field in plan.initializers().flatten() {
-                    collect_calls_expr(field.expression, program, calls, reachable_ed);
+                    collect_calls_expr(field.expression, program, calls, reachable_prelinked_secure);
                 }
             }
         }
-        ExprKind::Cast { expr, .. } => collect_calls_expr(expr, program, calls, reachable_ed),
+        ExprKind::Cast { expr, .. } => collect_calls_expr(expr, program, calls, reachable_prelinked_secure),
         ExprKind::Str(_) => {
             let plan = TextPlan::lower(expr).expect("checked text expression");
             for operand in plan.operands() {
                 if let TextOperand::Display(expr) = operand {
-                    collect_calls_expr(expr, program, calls, reachable_ed);
+                    collect_calls_expr(expr, program, calls, reachable_prelinked_secure);
                 }
             }
         }
@@ -10846,6 +10848,10 @@ fn require_stock_official_provider(object:&[u8],stock_linux:bool,stock_apple:boo
     }
     if gui{if !stock_apple{return Err(AotError::unsupported(GUI_NATIVE_UNSUPPORTED));}if elf_stock::official_provider_imports(object).map_err(AotError::unsupported)?{if let Some(e)=linker::APPLE_GUI_SECURE_STOCK_VALIDATION_ERROR{return Err(AotError::unsupported(format!("CWANG=0 combined GUI and secure provider asset invalid: {e}")));}return Ok(());}if let Some(e)=linker::APPLE_GUI_STOCK_VALIDATION_ERROR{return Err(AotError::unsupported(format!("CWANG=0 GUI provider asset invalid: {e}")));}}
 
+    if stock_win && win_secure_stock::requested(object).map_err(AotError::unsupported)? {
+        if let Some(e)=linker::WIN_SECURE_STOCK_VALIDATION_ERROR{return Err(AotError::unsupported(format!("CWANG=0 Windows secure provider asset invalid: {e}")));}
+        return Ok(());
+    }
     if stock_win && win_ed_stock::requested(object).map_err(AotError::unsupported)? {
         if msi_stock_abi::provider_imports(object).map_err(AotError::unsupported)? {return Err(AotError::unsupported("combined Windows MSI and Ed25519 provider is not bundled; no fallback"));}
         if let Some(e)=linker::WIN_ED_STOCK_VALIDATION_ERROR{return Err(AotError::unsupported(format!("CWANG=0 Windows Ed25519 provider asset invalid: {e}")));}
@@ -10988,9 +10994,10 @@ fn build_bin_impl_symbols(
     };
     let obj_path = dir.join(obj_name);
     let win_gui=stock_win&&win_d3d12_stock::requested(&object).map_err(AotError::unsupported)?;
-    let win_ed=stock_win&&!win_gui&&win_ed_stock::requested(&object).map_err(AotError::unsupported)?;
-    if (win_ed||win_gui)&&(origin.is_some()||plugins||subsystem!=WindowsSubsystem::Console||!matches!(requirement,LinkRequirement::Configured)){return Err(AotError::unsupported("Windows optional stock profile supports ordinary console builds only; no fallback"));}
-    let prepared = if self_link_win64 && !win_ed&&!win_gui {
+    let win_secure=stock_win&&!win_gui&&win_secure_stock::requested(&object).map_err(AotError::unsupported)?;
+    let win_ed=stock_win&&!win_gui&&!win_secure&&win_ed_stock::requested(&object).map_err(AotError::unsupported)?;
+    if (win_ed||win_gui||win_secure)&&(origin.is_some()||plugins||subsystem!=WindowsSubsystem::Console||!matches!(requirement,LinkRequirement::Configured)){return Err(AotError::unsupported("Windows optional stock profile supports ordinary console builds only; no fallback"));}
+    let prepared = if self_link_win64 && !win_ed&&!win_gui&&!win_secure {
         let start = std::time::Instant::now();
         let prepared = if origin.is_some() {
             linker::prepare_typed_pe(&object, &obj_path, typed_frame)?
@@ -11006,8 +11013,8 @@ fn build_bin_impl_symbols(
     } else {
         None
     };
-    let stock_image=if stock_linux||stock_apple||win_ed||win_gui {
-        let image=if stock_linux {elf_stock::prepare(&object)} else if stock_apple {macho_stock::prepare(&object)} else if win_gui{win_d3d12_stock::prepare(&object)} else {win_ed_stock::prepare(&object)}.map_err(AotError::unsupported)?;
+    let stock_image=if stock_linux||stock_apple||win_ed||win_gui||win_secure {
+        let image=if stock_linux {elf_stock::prepare(&object)} else if stock_apple {macho_stock::prepare(&object)} else if win_gui{win_d3d12_stock::prepare(&object)} else if win_secure{win_secure_stock::prepare(&object)} else {win_ed_stock::prepare(&object)}.map_err(AotError::unsupported)?;
         create_output()?;
         Some(image)
     } else {None};
@@ -11203,11 +11210,12 @@ fn build_selected_tests_impl(
     };
     let obj_path = out_dir.join(obj_name);
     let win_gui=stock_win&&win_d3d12_stock::requested(&object).map_err(AotError::unsupported)?;
-    let win_ed=stock_win&&!win_gui&&win_ed_stock::requested(&object).map_err(AotError::unsupported)?;
-    let prepared = (self_link_win64&&!win_ed&&!win_gui).then(|| {
+    let win_secure=stock_win&&!win_gui&&win_secure_stock::requested(&object).map_err(AotError::unsupported)?;
+    let win_ed=stock_win&&!win_gui&&!win_secure&&win_ed_stock::requested(&object).map_err(AotError::unsupported)?;
+    let prepared = (self_link_win64&&!win_ed&&!win_gui&&!win_secure).then(|| {
         linker::prepare_ordinary_pe(&object, &obj_path, WindowsSubsystem::Console)
     }).transpose()?;
-    let stock_image=if stock_linux||stock_apple||win_ed||win_gui {Some(if stock_linux {elf_stock::prepare(&object)} else if stock_apple {macho_stock::prepare(&object)} else if win_gui{win_d3d12_stock::prepare(&object)} else {win_ed_stock::prepare(&object)}.map_err(AotError::unsupported)?)} else {None};
+    let stock_image=if stock_linux||stock_apple||win_ed||win_gui||win_secure {Some(if stock_linux {elf_stock::prepare(&object)} else if stock_apple {macho_stock::prepare(&object)} else if win_gui{win_d3d12_stock::prepare(&object)} else if win_secure{win_secure_stock::prepare(&object)} else {win_ed_stock::prepare(&object)}.map_err(AotError::unsupported)?)} else {None};
     fs::create_dir_all(out_dir)
         .map_err(|e| AotError::config(format!("cannot create {}: {}", out_dir.display(), e)))?;
     if !whm.is_empty() {

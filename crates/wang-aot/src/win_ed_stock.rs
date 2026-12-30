@@ -332,7 +332,7 @@ fn effective(t: Target, a: i128) -> Result<usize, String> {
     }
     Ok(v)
 }
-fn secure_official_set(bytes: &[u8]) -> Result<BTreeSet<String>, String> {
+pub(super) fn secure_official_set(bytes: &[u8]) -> Result<BTreeSet<String>, String> {
     let f = object::File::parse(bytes).map_err(|e| bad(e.to_string()))?;
     let mut set = BTreeSet::new();
     for s in f.symbols().filter(|s| s.is_undefined()) {
