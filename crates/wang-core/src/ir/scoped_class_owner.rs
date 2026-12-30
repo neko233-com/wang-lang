@@ -101,10 +101,27 @@ impl Proof<'_>{
             _=>None,
         }
     }
-    fn checked_field_receiver(&self,expr:&Expr,base:&Expr,field:&str,name:&str,owner:&str)->bool{
+    fn checked_field_receiver(&self,expr:&Expr,base:&Expr,field:&str,name:&str,owner:&str,read:bool)->bool{
         let Some(parent)=self.origin(base,name,owner,0)else{return false;};
         if !matches!(self.project.resolutions.get(expr.id as usize),Some(Res::None)){return false;}
-        self.project.structs.get(parent).is_some_and(|def|!def.is_value&&def.field_type(field)==self.project.types.get(expr.id as usize))
+        let Ok(crate::ir::FieldPlan::Instance(member))=crate::ir::FieldPlan::lower(self.project,expr)else{return false;};
+        if member.receiver.id!=base.id||member.name!=field||member.definition.key!=parent||member.definition.is_value{return false;}
+        let Some(slot)=member.slot()else{return false;};
+        let Some(actual)=self.project.types.get(expr.id as usize)else{return false;};
+        // Contextual widening changes the checked expression carrier, not
+        // the nominal field. The existing WBC emitter reads the declared
+        // signed I32 slot then performs the checked I32-to-I64 widening.
+        // No new class owner, erased reference or mutation proof is granted.
+        slot.ty==actual || (read&&self.allow_var&&matches!((slot.ty,actual),
+            (Type::Int(crate::types::IntTy::I32),Type::Int(crate::types::IntTy::I64))))
+    }
+    fn exact_assignment_target(&self,expr:&Expr,name:&str,owner:&str)->bool{
+        if let ExprKind::Field{base,name:field}=&expr.kind {
+            if self.origin(base,name,owner,0).is_some(){
+                return self.checked_field_receiver(expr,base,field,name,owner,false);
+            }
+        }
+        true
     }
     fn pattern(&mut self,pattern:&MatchPattern,name:&str,owner:&str)->bool{
         match pattern{
@@ -127,7 +144,7 @@ impl Proof<'_>{
             ExprKind::Ident(binding) if binding==name=>allowed&&self.origin(expr,name,owner,0).is_some(),
             ExprKind::Ident(_)|ExprKind::Int(_)|ExprKind::WideInt(_)|ExprKind::Float(_)|ExprKind::Bool(_)|ExprKind::BytesLit(_)|ExprKind::EnumVariant{..}=>true,
             ExprKind::Field{base,name:field}=>{
-                let field_ok=self.checked_field_receiver(expr,base,field,name,owner);
+                let field_ok=self.checked_field_receiver(expr,base,field,name,owner,true);
                 self.expr(base,name,owner,field_ok)
             },
             ExprKind::Call{callee,args}=>{
@@ -175,7 +192,7 @@ impl Proof<'_>{
                         self.block(body,binding,owner,Some(init.id))
                     }else{(binding!=name||declaration==Some(init.id))&&self.expr(init,name,owner,false)}
                 },
-                Stmt::Assign{target,value,..}=>self.origin(target,name,owner,0).is_none()&&self.expr(target,name,owner,false)&&self.expr(value,name,owner,false),
+                Stmt::Assign{target,value,..}=>self.origin(target,name,owner,0).is_none()&&self.exact_assignment_target(target,name,owner)&&self.expr(target,name,owner,false)&&self.expr(value,name,owner,false),
                 Stmt::Expr(e)=>self.expr(e,name,owner,false),
                 Stmt::If{cond,then_block,else_block,..}=>self.expr(cond,name,owner,false)&&self.block(then_block,name,owner,declaration)&&else_block.as_ref().is_none_or(|b|self.block(b,name,owner,declaration)),
                 Stmt::While{cond,body,..}=>self.expr(cond,name,owner,false)&&self.block(body,name,owner,declaration),
