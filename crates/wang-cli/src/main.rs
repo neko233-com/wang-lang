@@ -531,6 +531,12 @@ enum Command {
         /// List checked test functions as JSON, without hooks or execution.
         #[arg(long, conflicts_with_all = ["list_groups", "strict", "quiet", "verbose", "native", "jobs"])]
         list: bool,
+        /// Plan affected test files from explicit changed paths without execution.
+        #[arg(long, requires_all = ["list", "json", "changed"], conflicts_with_all = ["all", "workspace_member"])]
+        affected: bool,
+        /// Changed path relative to PATH (repeat for every changed path).
+        #[arg(long, requires = "affected", value_name = "PATH")]
+        changed: Vec<PathBuf>,
         /// Compact output for --list.
         #[arg(long, requires = "list")]
         json: bool,
@@ -1025,6 +1031,10 @@ fn main() {
                     strict, quiet, ..Default::default()
                 }))
             }
+        }
+        Command::Test { path, filter, exact, group, profile, affected: true, changed, .. } => {
+            test_list::query_affected(&path, filter.as_deref(), exact, group.as_deref(), profile.as_deref(), &changed);
+            Ok(())
         }
         Command::Test { path, filter, exact, group, profile, list: true, json, all, .. } => {
             if all {

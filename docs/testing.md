@@ -42,6 +42,10 @@ wang test . --strict -q -j 8
 
 在已发现的多项目工作区中，`wang test --all` 的每个成员只发现自己的测试文件，不递归进入另一个成员。VM、native 与 `--list-groups` 共用该选集；组路径仍相对当前成员。若父成员未选中自有用例，`--all --strict` 会记录该成员失败，仍继续执行子成员。显式单文件、普通目录递归和只读 `--list --json` 不变。
 
+### 只读增量测试计划
+
+`wang test ROOT --list --json --affected --changed Shared.wang --changed Tests/Unit.test.wang` emits `wang-tests-affected/1`, with stable selected/unselected file rows, reasons, matching runnable and skipped counts, and explicit fallback. Changed paths must be relative to ROOT (the parent for a single test file); include every change. The checked current source graph and ordinary test-entry loader are reused; no lifecycle hook or test is executed. Missing/deleted/unrecognized source, resource/manifest/lock/policy changes, aliases or outside paths select the full catalog within the requested scope. Tests with unknown/dynamic runtime authority are conservatively included. `--group`, positional name filter and `--exact` retain their ordinary selection semantics; workspace member/all planning is not yet supported. This is not historical coverage proof: compare baseline inventory using the existing tools/test-plan workflow, and run a full suite before a release.
+
 ### Windows x64 原生测试文件的进程归属
 
 ```pwsh

@@ -332,3 +332,51 @@ fn workspace_catalog_keeps_same_name_members_and_nested_tests_separate() {
     assert!(!base.join("wang.lock").exists());
     assert!(!base.join("unit/child/wang.lock").exists());
 }
+
+#[test]
+fn affected_checked_dependencies_and_conservative_fallback() {
+    let suite = Suite::new();
+    suite.write("Shared.wang", "pub fn Value() -> int { return 1; }");
+    suite.write("Other.wang", "pub fn Value() -> int { return 2; }");
+    suite.write("Alpha.test.wang", "import \"Shared.wang\" as Shared; @Test fn Alpha() { AssertEq(Shared.Value(), 1); } @Skip @Test fn Absent() {}");
+    suite.write("Beta.test.wang", "import \"Other.wang\" as Other; @Test fn Beta() { AssertEq(Other.Value(), 2); }");
+    suite.write("Dynamic.test.wang", "@Test fn Dynamic() { Assert(Fs.Exists(\"Shared.wang\")); }");
+    suite.write("Unused.wang", "fn Unused() {}");
+    let plan = |args: &[&str]| {
+        let mut flags = vec![".", "--list", "--json", "--affected"];
+        flags.extend_from_slice(args);
+        let result = suite.run(&flags);
+        assert!(result.status.success(), "{result:?}");
+        let doc: Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(doc["format"], "wang-tests-affected/1");
+        assert_eq!(doc["ok"], true);
+        assert_eq!(doc["historical_dependencies_verified"], false);
+        doc
+    };
+    let first = plan(&["--changed", "Shared.wang"]);
+    assert_eq!(first["selected_files"], 2);
+    assert_eq!(first["selected_runnable"], 2);
+    assert_eq!(first["runnable"], 3);
+    assert_eq!(first["full_scope_fallback"], false);
+    assert_eq!(first["test_files"][0]["file"], "Alpha.test.wang");
+    assert_eq!(first["test_files"][0]["selected"], true);
+    assert_eq!(first["test_files"][0]["skipped"], 1);
+    assert_eq!(first["test_files"][1]["file"], "Beta.test.wang");
+    assert_eq!(first["test_files"][1]["selected"], false);
+    assert_eq!(first["test_files"][2]["selected"], true);
+    assert_eq!(first, plan(&["--changed", "Shared.wang", "--changed", "Shared.wang"]));
+    let other = plan(&["--changed", "Other.wang"]);
+    assert_eq!(other["test_files"][0]["selected"], false);
+    assert_eq!(other["test_files"][1]["selected"], true);
+    let exact = plan(&["Alpha", "--exact", "--changed", "Shared.wang"]);
+    assert_eq!(exact["exact"], true);
+    assert_eq!(exact["selected_runnable"], 1);
+    for change in ["Unused.wang", "Deleted.wang", "wang.toml", "../Other.wang", "Resource.txt"] {
+        let doc = plan(&["--changed", change]);
+        assert_eq!(doc["full_scope_fallback"], true, "{change}");
+        assert_eq!(doc["selected_files"], 3);
+    }
+    assert!(!suite.run(&["--list", "--json", "--affected"]).status.success());
+    assert!(!suite.run(&["--list", "--json", "--changed", "Shared.wang"]).status.success());
+    assert!(!suite.run(&["--list", "--json", "--affected", "--all", "--changed", "Shared.wang"]).status.success());
+}
