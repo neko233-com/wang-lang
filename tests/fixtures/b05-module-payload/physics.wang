@@ -1,8 +1,8 @@
-import "./motion.wang" as wire;
+import "./motion.wang" as Wire;
 
-fn sample(speed: int32) -> wire.Motion {
+fn sample(speed: int32) -> Wire.Motion {
     Io.Println(10);
-    return wire.Motion.Moving(speed);
+    return Wire.Motion.Moving(speed);
 }
 
 fn test_speed(speed: int32) -> bool {
@@ -12,9 +12,9 @@ fn test_speed(speed: int32) -> bool {
 
 fn Score(speed: int32) -> int32 {
     return match (sample(speed)) {
-        wire.Motion.Moving(value) if (test_speed(value)) => value + 1,
-        wire.Motion.Moving(value) => value,
-        wire.Motion.Idle() => -1,
-        wire.Motion.Disabled() => -2,
+        Wire.Motion.Moving(value) if (test_speed(value)) => value + 1,
+        Wire.Motion.Moving(value) => value,
+        Wire.Motion.Idle() => -1,
+        Wire.Motion.Disabled() => -2,
     };
 }

@@ -1,5 +1,5 @@
 // Fresh OS entropy, no network or authentication. Never log generated values.
-import baseenc;
+import BaseEnc;
 fn FreshHex(count:int64)->Result<string,string>{
     const random=Crypto.SecureRandomBytes(count);
     if(!Result.IsOk(random)){return Result.Error(Result.ErrorOr(random,"EntropyUnavailable"));}
@@ -8,7 +8,7 @@ fn FreshHex(count:int64)->Result<string,string>{
 fn FreshWebSocketClientKey()->Result<string,string>{
     const random=Crypto.SecureRandomBytes(16);
     if(!Result.IsOk(random)){return Result.Error(Result.ErrorOr(random,"EntropyUnavailable"));}
-    return Result.Ok(baseenc.base64(true).encode(Result.UnwrapOr(random,Bytes.New(0))));
+    return Result.Ok(BaseEnc.base64(true).encode(Result.UnwrapOr(random,Bytes.New(0))));
 }
 @Test
 fn FreshProtocolFormatsWithoutLogging(){
@@ -18,7 +18,7 @@ fn FreshProtocolFormatsWithoutLogging(){
     Assert(tokenText.Len()==64&&Crypto.HexDecodeBytes(tokenText).Len()==32);
     Assert(nonceText.Len()==48&&Crypto.HexDecodeBytes(nonceText).Len()==24);
     Assert(maskText.Len()==8&&Crypto.HexDecodeBytes(maskText).Len()==4);
-    const keyText=Result.UnwrapOr(wsKey,"");const decoded=baseenc.base64(true).decode(keyText);
+    const keyText=Result.UnwrapOr(wsKey,"");const decoded=BaseEnc.base64(true).decode(keyText);
     Assert(keyText.Len()==24&&decoded.ok&&decoded.data.Len()==16);
     const invalid=FreshHex(0);Assert(!Result.IsOk(invalid));AssertEq(Result.ErrorOr(invalid,""),"InvalidLength");
 }

@@ -1,12 +1,12 @@
-import "fixtures/b05-source-payload-call/motion.wang" as state;
-import "./fixtures/b05-source-payload-call/motion.wang" as also;
-import "fixtures/b05-source-payload-call/physics.wang" as physics;
+import "fixtures/b05-source-payload-call/motion.wang" as State;
+import "./fixtures/b05-source-payload-call/motion.wang" as Also;
+import "fixtures/b05-source-payload-call/physics.wang" as Physics;
 
 var operands: int32 = 0;
 
-fn initial() -> state.Motion {
+fn initial() -> State.Motion {
     operands = operands * 10 + 1;
-    return state.Motion.Idle();
+    return State.Motion.Idle();
 }
 
 fn mark(value: int32, digit: int32) -> int32 {
@@ -14,33 +14,33 @@ fn mark(value: int32, digit: int32) -> int32 {
     return value;
 }
 
-fn read(state: also.Motion) -> int32 {
+fn read(state: Also.Motion) -> int32 {
     return match (state) {
-        also.Motion.Idle() => -1,
-        also.Motion.Moving(speed) => speed,
-        also.Motion.Disabled() => -2,
+        Also.Motion.Idle() => -1,
+        Also.Motion.Moving(speed) => speed,
+        Also.Motion.Disabled() => -2,
     };
 }
 
 fn exercise(emit: bool) {
     const original = initial();
-    const advanced: also.Motion = physics.step(original, mark(7, 2));
-    const backwards = physics.Seed(mark(-8, 3));
-    const stopped = physics.step(backwards, mark(8, 4));
-    const score = physics.Score(stopped);
+    const advanced: Also.Motion = Physics.step(original, mark(7, 2));
+    const backwards = Physics.Seed(mark(-8, 3));
+    const stopped = Physics.step(backwards, mark(8, 4));
+    const score = Physics.Score(stopped);
     AssertEq(read(original), -1);
     AssertEq(read(advanced), 7);
     AssertEq(read(backwards), -8);
     AssertEq(score, 0);
     AssertEq(operands, 1234);
-    AssertEq(physics.Trace(), 4345);
+    AssertEq(Physics.Trace(), 4345);
     if (emit) {
         Io.Println(read(original));
         Io.Println(read(advanced));
         Io.Println(read(backwards));
         Io.Println(score);
         Io.Println(operands);
-        Io.Println(physics.Trace());
+        Io.Println(Physics.Trace());
     }
 }
 

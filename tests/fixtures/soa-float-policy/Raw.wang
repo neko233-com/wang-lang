@@ -1,7 +1,7 @@
-import soa;
+import Soa;
 
 fn main() {
-    const column = soa.float32_column(1);
+    const column = Soa.float32_column(1);
     column.set_bits(0, 4290847557);
     AssertEq(column.get_bits(0), 4290847557 as uint32);
 }

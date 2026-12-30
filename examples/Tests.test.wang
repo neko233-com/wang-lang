@@ -1,64 +1,64 @@
-import baseenc;
-import bigint;
-import binary;
-import binary_float;
-import checksum;
-import datetime;
-import decimal;
-import cron;
-import csvstream;
-import flags;
-import framing;
-import fs;
-import heap;
-import hit2d;
-import io;
-import minstd;
-import os;
-import png;
-import server;
-import soa;
-import timer;
-import uri;
-import utf8;
-import wav;
-import yamlconfig;
+import BaseEnc;
+import BigInt;
+import Binary;
+import BinaryFloat;
+import Checksum;
+import DateTime;
+import Decimal;
+import Cron;
+import CsvStream;
+import Flags;
+import Framing;
+import FileSystem;
+import Heap;
+import Hit2D;
+import IoStreams;
+import MinStd;
+import OperatingSystem;
+import Png;
+import Server;
+import Soa;
+import Timer;
+import Uri;
+import Utf8;
+import Wav;
+import YamlConfig;
 
 @Test
 fn test_binary_inventory_code() {
-    const codec = baseenc.base64url(false);
+    const codec = BaseEnc.base64url(false);
     const shelf = codec.decode_limited("-_8", 2);
     Assert(shelf.ok);
     AssertEq(shelf.data[0], 251);
     AssertEq(shelf.data[1], 255);
-    AssertEq(baseenc.base32(true).encode(shelf.data), "7P7Q====");
+    AssertEq(BaseEnc.base32(true).encode(shelf.data), "7P7Q====");
     AssertEq(codec.decode("-_9").code, "non_canonical");
 }
 
 @Test
 fn test_order_link_and_text() {
     const item = "茶/42";
-    AssertEq(utf8.count(item.AsBytes()), 4);
-    const link = uri.resolve("https://shop.test/v1/orders/", uri.escape(item) + "?tag=A+B&tag=C%2BD");
+    AssertEq(Utf8.count(item.AsBytes()), 4);
+    const link = Uri.resolve("https://shop.test/v1/orders/", Uri.escape(item) + "?tag=A+B&tag=C%2BD");
     Assert(link.ok);
     AssertEq(link.path, "/v1/orders/%E8%8C%B6%2F42");
-    AssertEq(uri.form(link.query, 2).values("tag").Join(","), "A B,C+D");
+    AssertEq(Uri.form(link.query, 2).values("tag").Join(","), "A B,C+D");
 }
 
 @Test
 fn test_csvstream_order_row() {
-    const line = csvstream.encode_row(["0001", "A,B", "19.99"], ",");
-    const result = csvstream.parse(line, ",", 3, 64, 1);
+    const line = CsvStream.encode_row(["0001", "A,B", "19.99"], ",");
+    const result = CsvStream.parse(line, ",", 3, 64, 1);
     Assert(result.ok);
     AssertEq(result.rows.Get(0).fields.Join("|"), "0001|A,B|19.99");
 }
 
 @Test
 fn test_room_frame_budget() {
-    const q = heap.max_queue();
+    const q = Heap.max_queue();
     Assert(q.push("save", 10));
     Assert(q.push("expire", 20));
-    const clock = timer.schedule(0, 2);
+    const clock = Timer.schedule(0, 2);
     Assert(clock.after(q.pop().key, 50));
     Assert(clock.after(q.pop().key, 50));
     const frame = clock.advance(50, 1);
@@ -69,7 +69,7 @@ fn test_room_frame_budget() {
 
 @Test
 fn test_flags_for_order_report() {
-    const p = flags.parser("order-report [options] FILE");
+    const p = Flags.parser("order-report [options] FILE");
     p.flag("pretty", "p", "Indent JSON");
     p.many("status", "s", "STATUS", "Select status");
     const args = p.parse(["-pspaid", "orders.yaml", "--status=refunded"]);
@@ -81,59 +81,59 @@ fn test_flags_for_order_report() {
 
 @Test
 fn test_order_from_config() {
-    const cfg = yamlconfig.parse("order:\n  price: '19.99'\n  count: 3\n");
+    const cfg = YamlConfig.parse("order:\n  price: '19.99'\n  count: 3\n");
     const price = Json.AsString(Json.Get(cfg, "order.price"));
     const count = Json.AsI64(Json.Get(cfg, "order.count"));
-    AssertEq(decimal.mul(price, ToString(count)), "59.97");
+    AssertEq(Decimal.mul(price, ToString(count)), "59.97");
 }
 
 @Test
 fn test_decimal_exact_price() {
-    const total = decimal.mul("19.99", "3");
-    AssertEq(decimal.round(total, 2, "exact"), "59.97");
+    const total = Decimal.mul("19.99", "3");
+    AssertEq(Decimal.round(total, 2, "exact"), "59.97");
 }
 
 @Test
 fn test_bigint_exact_totals() {
-    const total = bigint.add("18446744073709551615", "1");
-    AssertEq(bigint.to_base(total, 16), "10000000000000000");
-    AssertEq(bigint.div(total, "4294967296"), "4294967296");
+    const total = BigInt.add("18446744073709551615", "1");
+    AssertEq(BigInt.to_base(total, 16), "10000000000000000");
+    AssertEq(BigInt.div(total, "4294967296"), "4294967296");
 }
 
 @Test
 fn test_message_crc32c() {
-    const state = checksum.new_crc32c();
+    const state = Checksum.new_crc32c();
     state.write(b"1234");
-    AssertEq(state.combine(checksum.crc32c(b"56789"), 5), 3808858755);
+    AssertEq(state.combine(Checksum.crc32c(b"56789"), 5), 3808858755);
 }
 
 @Test
 fn test_binary_stock_adjustment() {
-    const packet = framing.frame_varint(binary.varint(-150));
-    const d = framing.decoder("varint", 10);
+    const packet = Framing.frame_varint(Binary.varint(-150));
+    const d = Framing.decoder("varint", 10);
     Assert(!d.next(packet.Slice(0, 2), 0).ready);
     const step = d.next(packet.Slice(2, 3), 0);
     Assert(step.ok && step.ready);
-    AssertEq(binary.read_varint(step.payload, 0).value, -150);
+    AssertEq(Binary.read_varint(step.payload, 0).value, -150);
     AssertEq(d.finish(), "");
 }
 
 @Test
 fn test_binary_protocol_field() {
     const buf = Bytes.New(4);
-    binary.write_le(buf, 0, 3, 66051);
+    Binary.write_le(buf, 0, 3, 66051);
     AssertEq(Crypto.HexEncode(buf), "03020100");
-    AssertEq(binary.read_be(buf, 0, 3), 197121);
+    AssertEq(Binary.read_be(buf, 0, 3), 197121);
 }
 
 @Test
 fn test_binary_float_uv_pair() {
     const packet = Bytes.New(5);
     packet[0] = 1;
-    AssertEq(binary_float.put_float16_le(packet, 1, 0.125), 2);
-    AssertEq(binary_float.put_float16_le(packet, 3, 0.75), 2);
+    AssertEq(BinaryFloat.put_float16_le(packet, 1, 0.125), 2);
+    AssertEq(BinaryFloat.put_float16_le(packet, 3, 0.75), 2);
     AssertEq(Crypto.HexEncode(packet), "010030003a");
-    AssertEq(binary_float.read_float16_le(packet, 3), 0.75);
+    AssertEq(BinaryFloat.read_float16_le(packet, 3), 0.75);
 }
 
 @Test
@@ -141,8 +141,8 @@ fn test_binary_float_telemetry_field() {
     const packet = Bytes.New(10);
     packet[0] = 2;
     packet[9] = 9;
-    binary_float.write_float64_be(packet, 1, -12.5);
-    AssertEq(binary_float.read_float64_be(packet, 1), -12.5);
+    BinaryFloat.write_float64_be(packet, 1, -12.5);
+    AssertEq(BinaryFloat.read_float64_be(packet, 1), -12.5);
     AssertEq(packet[0], 2);
     AssertEq(packet[9], 9);
 }
@@ -200,29 +200,29 @@ fn test_assert_ne() {
 
 @Test
 fn test_datetime_is_builtin() {
-    const leap = datetime.of_at(2024, 2, 29, 12, 34, 56, 480);
+    const leap = DateTime.of_at(2024, 2, 29, 12, 34, 56, 480);
     AssertEq(leap.format("yyyy-MM-dd HH:mm:ss ZZ"), "2024-02-29 12:34:56 +08:00");
     AssertEq(leap.to_iso8601(), "2024-02-29T12:34:56+08:00");
     AssertEq(leap.plus_days(1).to_date_string(), "2024-03-01");
-    AssertEq(datetime.parse_iso("2024-02-29T12:34:56Z").to_epoch_ms(), 1709210096000);
+    AssertEq(DateTime.parse_iso("2024-02-29T12:34:56Z").to_epoch_ms(), 1709210096000);
 }
 
 @Test
 fn test_cron_is_builtin() {
-    const schedule = cron.parse_at("*/15 9-18 * * MON-FRI", 480);
+    const schedule = Cron.parse_at("*/15 9-18 * * MON-FRI", 480);
     Assert(schedule.matches_date(2026, 12, 7, 9, 30));
     AssertEq(schedule.next_after(1796607000000), 1796607900000);
 }
 
 @Test
 fn test_fs_os_smoke() {
-    const dir = fs.temp_dir("smoke");
-    const path = fs.join(dir, "note.txt");
-    fs.write_text(path, "wang");
-    AssertEq(fs.read_text(path), "wang");
-    Assert(fs.exists(path));
-    Assert(os.cwd().Len() > 0);
-    Assert(os.platform() == "windows" || os.platform() == "linux" || os.platform() == "macos");
+    const dir = FileSystem.temp_dir("smoke");
+    const path = FileSystem.join(dir, "note.txt");
+    FileSystem.write_text(path, "wang");
+    AssertEq(FileSystem.read_text(path), "wang");
+    Assert(FileSystem.exists(path));
+    Assert(OperatingSystem.cwd().Len() > 0);
+    Assert(OperatingSystem.platform() == "windows" || OperatingSystem.platform() == "linux" || OperatingSystem.platform() == "macos");
 }
 
 @Skip
@@ -318,36 +318,36 @@ fn test_string_concat_churn() {
 
 @Test
 fn test_io_handle_roundtrip() {
-    const dir = fs.temp_dir("io-smoke");
-    const path = fs.join(dir, "smoke.txt");
-    const h = io.open(path, "w");
-    io.write(h, "io ");
-    io.write(h, "smoke");
-    io.close(h);
-    AssertEq(io.read_all(path), "io smoke");
+    const dir = FileSystem.temp_dir("io-smoke");
+    const path = FileSystem.join(dir, "smoke.txt");
+    const h = IoStreams.open(path, "w");
+    IoStreams.write(h, "io ");
+    IoStreams.write(h, "smoke");
+    IoStreams.close(h);
+    AssertEq(IoStreams.read_all(path), "io smoke");
 
-    const r = io.open(path, "r");
-    io.seek(r, 3, 0);
-    AssertEq(io.read(r, 16), "smoke");
-    io.close(r);
+    const r = IoStreams.open(path, "r");
+    IoStreams.seek(r, 3, 0);
+    AssertEq(IoStreams.read(r, 16), "smoke");
+    IoStreams.close(r);
 }
 
 @Test
 fn test_server_echo_smoke() {
-    const srv = server.bind("127.0.0.1:0");
-    server.start(srv, "echo");
-    const client = server.rpc_client(server.addr(srv));
+    const srv = Server.bind("127.0.0.1:0");
+    Server.start(srv, "echo");
+    const client = Server.rpc_client(Server.addr(srv));
     const payload: bytes = b"smoke";
     const reply = client.call(payload);
     AssertEq(reply.Len(), 5);
     AssertEq(reply[0], 115);
     client.close();
-    server.shutdown(srv, 1000);
+    Server.shutdown(srv, 1000);
 }
 
 @Test
 fn test_position_columns() {
-    const p = soa.int32_table(4, 2);
+    const p = Soa.int32_table(4, 2);
     p.store4(0, 0, Simd.Int32x4(1, 2, 3, 4));
     p.store4(1, 0, Simd.Add(p.load4(0, 0), p.load4(0, 0)));
     AssertEq(p.get(1, 3), 8);
@@ -356,42 +356,42 @@ fn test_position_columns() {
 @Test
 fn test_png_atlas_export() {
     const pixels = Crypto.HexDecodeBytes("7f12408000");
-    const result = png.encode_rgba8(pixels, 1, 1, 1, 4, 73);
+    const result = Png.encode_rgba8(pixels, 1, 1, 1, 4, 73);
     Assert(result.ok);
-    AssertEq(result.data.Len(), png.encoded_len_rgba8(1, 1));
+    AssertEq(result.data.Len(), Png.encoded_len_rgba8(1, 1));
     AssertEq(Crypto.HexEncode(result.data.Slice(0, 8)), "89504e470d0a1a0a");
     AssertEq(Crypto.HexEncode(result.data.Slice(48, 53)), "0012408000");
 }
 
 @Test
 fn test_minstd_spawn_checkpoint() {
-    const first = minstd.draw_below(2147483646, 1073741824, 3);
+    const first = MinStd.draw_below(2147483646, 1073741824, 3);
     AssertEq(first.index, 856088760);
     AssertEq(first.consumed, 3);
-    const checkpoint = minstd.advance(2147483646, first.consumed as int64);
-    const replay = minstd.draw_below(checkpoint as int32, 1073741824, 3);
+    const checkpoint = MinStd.advance(2147483646, first.consumed as int64);
+    const replay = MinStd.draw_below(checkpoint as int32, 1073741824, 3);
     AssertEq(replay.index, 232763009);
     AssertEq(replay.state, 232763010);
 }
 
 @Test
 fn test_hit2d_triangle_selection() {
-    const map = soa.int32_table(3, 2);
+    const map = Soa.int32_table(3, 2);
     map.set(0, 1, 8);
     map.set(1, 2, 8);
-    AssertEq(hit2d.locate(map, 0, 1, 0, 3, 3, hit2d.point(3, 4)), 1);
-    AssertEq(hit2d.locate(map, 0, 1, 0, 3, 3, hit2d.point(4, 4)), 2);
-    AssertEq(hit2d.locate(map, 0, 1, 0, 3, 3, hit2d.point(4, 5)), 0);
+    AssertEq(Hit2D.locate(map, 0, 1, 0, 3, 3, Hit2D.point(3, 4)), 1);
+    AssertEq(Hit2D.locate(map, 0, 1, 0, 3, 3, Hit2D.point(4, 4)), 2);
+    AssertEq(Hit2D.locate(map, 0, 1, 0, 3, 3, Hit2D.point(4, 5)), 0);
 }
 
 @Test
 fn test_wav_stereo_frames() {
     const pcm = Crypto.HexDecodeBytes("0080ff7f0100ffff");
-    const output = wav.encode_pcm16(pcm, 0, 2, 2, 48000, 52);
+    const output = Wav.encode_pcm16(pcm, 0, 2, 2, 48000, 52);
     Assert(output.ok);
-    const meta = wav.inspect_pcm16(output.data, 0, 52, 2, 2);
+    const meta = Wav.inspect_pcm16(output.data, 0, 52, 2, 2);
     Assert(meta.ok);
     AssertEq(meta.pcm_offset, 44);
     AssertEq(meta.frames, 2);
-    AssertEq(binary.read_signed_le(output.data, meta.pcm_offset + 6, 2), -1);
+    AssertEq(Binary.read_signed_le(output.data, meta.pcm_offset + 6, 2), -1);
 }

@@ -3,8 +3,8 @@ name = "soa-float-policy"
 entry = "Raw.wang"
 
 [modules]
-allow = ["soa", "soa_float", "binary", "Bytes", "Panic", "Simd", "AssertEq", "Math"]
+allow = ["package:Soa", "package:SoaFloat", "package:Binary", "Bytes", "Panic", "Simd", "AssertEq", "Math", "List", "Assert"]
 
 [modules.profiles.raw]
-allow = ["soa", "soa_float", "binary", "Bytes", "Panic", "Simd", "AssertEq", "Math"]
+allow = ["package:Soa", "package:SoaFloat", "package:Binary", "Bytes", "Panic", "Simd", "AssertEq", "Math", "List", "Assert"]
 deny = ["Math"]

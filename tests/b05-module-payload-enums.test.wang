@@ -1,21 +1,21 @@
-import "fixtures/b05-module-payload/motion.wang" as one;
-import "./fixtures/b05-module-payload/motion.wang" as also;
-import "fixtures/b05-module-payload/physics.wang" as physics;
+import "fixtures/b05-module-payload/motion.wang" as One;
+import "./fixtures/b05-module-payload/motion.wang" as Also;
+import "fixtures/b05-module-payload/physics.wang" as Physics;
 
-fn read(state: one.Motion) -> int32 {
+fn read(state: One.Motion) -> int32 {
     return match (state) {
-        one.Motion.Idle() => -1,
-        also.Motion.Moving(speed) => speed,
-        one.Motion.Disabled() => -2,
+        One.Motion.Idle() => -1,
+        Also.Motion.Moving(speed) => speed,
+        One.Motion.Disabled() => -2,
     };
 }
 
 fn validate_imports() {
-    const moving: one.Motion = also.Motion.Moving(9);
+    const moving: One.Motion = Also.Motion.Moving(9);
     AssertEq(read(moving), 9);
-    AssertEq(read(also.Motion.Idle()), -1);
-    AssertEq(read(one.Motion.Disabled()), -2);
-    Assert(also.Legacy.Active != one.Legacy.Inactive);
+    AssertEq(read(Also.Motion.Idle()), -1);
+    AssertEq(read(One.Motion.Disabled()), -2);
+    Assert(Also.Legacy.Active != One.Legacy.Inactive);
 }
 
 @Test
@@ -25,11 +25,11 @@ fn quoted_named_enum_imports_share_identity() {
 
 fn main() {
     validate_imports();
-    const moving: one.Motion = also.Motion.Moving(9);
+    const moving: One.Motion = Also.Motion.Moving(9);
     Io.Println(read(moving));
-    Io.Println(physics.Score(-7));
-    Io.Println(physics.Score(0));
-    Io.Println(physics.Score(7));
-    Io.Println(read(also.Motion.Disabled()));
-    Io.Println(also.Legacy.Active);
+    Io.Println(Physics.Score(-7));
+    Io.Println(Physics.Score(0));
+    Io.Println(Physics.Score(7));
+    Io.Println(read(Also.Motion.Disabled()));
+    Io.Println(Also.Legacy.Active);
 }

@@ -1,5 +1,5 @@
 // Trusted service smoke. Run from a disposable, writable working directory.
-import os;
+import OperatingSystem;
 
 fn request(op: string, format: string, input: string, output: string) -> json {
     const q = Json.Object();
@@ -58,7 +58,7 @@ fn roundtrip(root: string, format: string, multi: bool) {
 
 fn main() {
     AssertEq(Json.Type(Sys.ServiceArchive(Json.Object())), "null");
-    const args = os.args();
+    const args = OperatingSystem.args();
     if (args.Len() == 1) {
         // External interoperability fixtures pass a trusted JSON request file.
         const q = Sys.ServiceJson(Json.FromString(args.Get(0)));

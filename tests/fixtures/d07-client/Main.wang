@@ -1,7 +1,7 @@
-import "logic.wang" as logic;
+import "logic.wang" as Logic;
 
 pub fn frame() -> int64 {
-    return logic.advance();
+    return Logic.advance();
 }
 
 fn main() -> int64 {
