@@ -442,17 +442,17 @@ fn run_file(
             run_case(&build.program, build.allowed_modules.as_ref(), &case, changes_cwd)
         } else {
             let started = Instant::now();
-            let (status, output, diagnostic) = match prepared.as_ref().unwrap() {
+            let (status, output, diagnostic,case_elapsed) = match prepared.as_ref().unwrap() {
                 Ok(prepared) => prepared.run(&case, wbc.unwrap().1),
                 Err(error) => {
                     let mut diagnostic = Diagnostic::error_plain(error.message.clone());
                     diagnostic.code = Some(if error.unsupported { "E_WBC_INCOMPLETE" } else { "E_WBC_TEST_PREPARE" }.into());
-                    (if error.unsupported { "unsupported" } else { "fail" }, String::new(), Some(diagnostic))
+                    (if error.unsupported { "unsupported" } else { "fail" }, String::new(), Some(diagnostic),None)
                 },
             };
             CaseRow {
                 name: case.name.clone(), module: case.module, platform: case.platform.clone(),
-                status, elapsed_ms: started.elapsed().as_millis(), skip_reason: None, output,
+                status, elapsed_ms: case_elapsed.unwrap_or_else(||started.elapsed().as_millis()), skip_reason: None, output,
                 diagnostics: diagnostic.map(|diagnostic| crate::inspect::query_diagnostics(&[diagnostic])).unwrap_or_default(),
             }
         };

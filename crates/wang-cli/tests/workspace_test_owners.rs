@@ -20,12 +20,12 @@ impl WorkspaceFixture {
 name = "parent"
 entry = "src/main.wang"
 [dependencies]
-nested = { path = "child" }
+Nested = { path = "child" }
 [build]
 before = "hooks/before.wang"
 on_fail = "hooks/fail.wang"
 "#);
-        fixture.write("packages/app/src/main.wang", "import nested; fn main() -> int32 { return nested.answer() - 7; }");
+        fixture.write("packages/app/src/main.wang", "import Nested; fn main() -> int32 { return Nested.answer() - 7; }");
         fixture.write("packages/app/hooks/before.wang", "fn main() { Io.Println(\"parent-before\"); }");
         fixture.write("packages/app/hooks/fail.wang", "fn main() { Io.Println(\"parent-on-fail\"); }");
         fixture.write("packages/app/child/wang.toml", r#"
@@ -38,7 +38,7 @@ before = "hooks/before.wang"
         fixture.write("packages/app/child/src/main.wang", "pub fn answer() -> int32 { return 7; }");
         fixture.write("packages/app/child/hooks/before.wang", "fn main() { Io.Println(\"child-before\"); }");
         fixture.write("packages/app/child/tests/smoke.test.wang",
-            "import \"../src/main.wang\" as local; @Test fn child_only() { AssertEq(local.answer(), 7); }");
+            "import \"../src/main.wang\" as Local; @Test fn child_only() { AssertEq(Local.answer(), 7); }");
         fs::create_dir(fixture.0.join("tmp")).unwrap();
         fixture
     }
@@ -149,7 +149,7 @@ fn nested_workspace_test_files_are_owned_by_their_discovered_member() {
     // This ordinary directory shares a prefix with the child member root
     // but is not a workspace member. The parent's test still belongs to it.
     fixture.write("packages/app/child-extra/tests/smoke.test.wang",
-        "import nested; @Test fn parent_only() { AssertEq(nested.answer(), 7); }");
+        "import Nested; @Test fn parent_only() { AssertEq(Nested.answer(), 7); }");
     check_ownership(&fixture, false, true);
     #[cfg(all(windows, target_arch = "x86_64"))]
     check_ownership(&fixture, true, true);

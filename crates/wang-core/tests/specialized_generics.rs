@@ -132,9 +132,9 @@ fn concrete_generic_methods_reuse_normal_receiver_resolution_and_nominal_identit
         fn main() {
             const a = new Chooser { left:true };
             const b = new Inverted { left:true };
-            Io.Println(A.Pick(1.25,2.5));
-            Io.Println(B.Pick(1.25,2.5));
-            Io.Println(A.Pick(false,true));
+            Io.Println(a.Pick(1.25,2.5));
+            Io.Println(b.Pick(1.25,2.5));
+            Io.Println(a.Pick(false,true));
         }
     "#).unwrap();
     let instances: Vec<_> = project.functions.values().filter_map(|f| {

@@ -1,12 +1,12 @@
-import "left.wang" as left;
-import "right.wang" as right;
+import "left.wang" as Left;
+import "right.wang" as Right;
 
 @Extension("Note")
 pub fn observe(_receiver:any) -> int32 { return 5; }
 
 fn main() {
-    const a = new left.Cell { value:7 };
-    const b = new right.Cell { item:9 };
+    const a = new Left.Cell { value:7 };
+    const b = new Right.Cell { item:9 };
     const first = a.Get();
     const second = b.Get();
     Io.Println(first);

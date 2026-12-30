@@ -268,6 +268,28 @@ mod tests {
     #[test]
     fn raw_call_forwards_fourteen_integer_arguments() {
         let args: Vec<Value> = (1i64..=14).map(Value::Int).collect();
+        // External FFI is opt-in. Exercise both stock refusal and the exact
+        // hosted ABI without mutating process-global environment in parallel tests.
+        const ISOLATED: &str = "WANG_TEST_RAW_CALL_CWANG";
+        if std::env::var_os(ISOLATED).is_none() {
+            for mode in ["0", "1"] {
+                let result = std::process::Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", "ffi::tests::raw_call_forwards_fourteen_integer_arguments"])
+                    .env(ISOLATED, "1")
+                    .env("CWANG", mode)
+                    .output().unwrap();
+                let log = String::from_utf8_lossy(&result.stdout);
+                assert!(result.status.success() && log.contains("1 passed; 0 failed"), "{log}");
+            }
+            return;
+        }
+        if std::env::var_os("CWANG").is_some_and(|value| value == "0") {
+            let error = call_raw(sum14 as *const () as usize, &args, RawRet::I64, 0, Span::default())
+                .unwrap_err();
+            assert_eq!(error.message, "external C FFI requires CWANG=1");
+            return;
+        }
+        assert_eq!(std::env::var("CWANG").as_deref(), Ok("1"));
         let got = call_raw(sum14 as *const () as usize, &args, RawRet::I64, 0, Span::default())
             .expect("14 integer arguments must be supported");
         match got {

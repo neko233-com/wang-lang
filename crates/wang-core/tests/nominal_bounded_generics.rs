@@ -70,7 +70,7 @@ fn bound_generic_parser_and_checker_do_not_admit_erased_or_structural_bindings()
     assert_eq!(decl.type_params.as_slice(), &[String::from("T")]);
     let [(0, bound)] = decl.type_bounds.as_slice() else { panic!("one ordinal bound") };
     assert!(matches!(&bound.kind, TypeRefKind::Named { module: Some(alias), name, args }
-        if alias == "rules" && name == "ICounter" && args.is_empty()));
+        if alias == "Rules" && name == "ICounter" && args.is_empty()));
 
     let prefix = "interface I { fn Read(v: int32) -> int32; }
         interface Other { fn Read(v: int32) -> int32; }

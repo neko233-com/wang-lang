@@ -25,6 +25,22 @@ pub(crate) fn capture_wbc_child(archive: &Path, handle: u32, timeout: Duration, 
     Ok((capture.status.is_some_and(|status| status.success()), capture.stdout, capture.stderr, issue))
 }
 
+#[cfg(all(windows,target_arch="x86_64"))]
+pub(crate) fn capture_wbc_batch_child(archive:&Path,handles:&[u32],timeout:Duration,limit:usize)
+    -> std::io::Result<(Option<i32>,Vec<u8>,Vec<u8>,Option<String>)>
+{
+    let exe=std::env::current_exe()?;
+    let archive=archive.to_str().ok_or_else(||std::io::Error::other("WBC scratch path is not Unicode"))?;
+    if archive.contains('"'){return Err(std::io::Error::other("invalid WBC scratch path"));}
+    let rows=handles.iter().map(u32::to_string).collect::<Vec<_>>().join(" ");
+    let tail=format!("wbc-test-batch-child \"{archive}\" {rows}");
+    let mut image=windows_job::Image::new(&exe);
+    image.tail=&tail;
+    let capture=image.capture_native_test_with_limits(timeout,limit)?;
+    let issue=(!capture.issues.is_empty()).then(||capture.issues.join("; "));
+    Ok((capture.status.and_then(|s|s.code()),capture.stdout,capture.stderr,issue))
+}
+
 fn execution_limit(requested: Option<Duration>) -> Duration {
     requested.unwrap_or(Duration::from_secs(60))
 }

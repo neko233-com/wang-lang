@@ -6,6 +6,17 @@
 
 ## [Unreleased]
 
+## [1.0.11] - 2026-12-30
+
+### Release
+
+- This source version is the 1.0.11 candidate. Primary Mac arm64 is verified first, followed by the remaining four official desktop targets; all five must qualify before a complete release or any release asset is published. The previous global stable release remains unchanged during qualification.
+- Canonical PascalCase builtin and local module imports, explicit `package:Name` authority, reviewed source migration tooling, and fail-closed retired source/authority identities; historical signed artifact bytes are not rewritten.
+- Scoped checked class/container ownership, explicit moves, WBC lexical scalar spills, package graph syntax/archive/scalar reuse, and selected native root/collection lifetime fixes. Existing remaining architecture limits are tracked in PLAN.
+- Primary Mac stock0 profiles include mixed font/secure/GUI, raw TLS, checked pair select and bounded single-owner timer service. Nonprimary binaries require their own current source/ABI/signature verification.
+- Strict structured test results, exact selection, affected checked graph planning, bounded JSONL and output capture, typed Mock, observed asynchronous task failure, and bounded WBC cooperative console output. Checked DateTime constructors and arithmetic reject invalid values and signed overflow instead of silently normalizing/wrapping.
+- 本源码版本为 1.0.11 候选；先完成 Mac 主平台验收，再完成其余四个正式桌面目标；五平台全部验收后统一发布，不提前更改旧的全局稳定版本。规范模块、所有权、计时器、测试和日期时间行为按当前实际证据收口；其他平台待独立回归。
+
 ## [1.0.10] - 2026-12-29
 
 ### Release

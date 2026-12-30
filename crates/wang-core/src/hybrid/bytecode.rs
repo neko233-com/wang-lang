@@ -924,6 +924,8 @@ pub const BUILTIN_NET_TLS_RAW_READ:u32=901;
 pub const BUILTIN_NET_TLS_RAW_CLOSE_NOTIFY:u32=902;
 pub const BUILTIN_NET_TLS_RAW_TRANSPORT_EOF:u32=903;
 pub const BUILTIN_NET_TLS_RAW_CLOSE_SESSION:u32=904;
+pub const BUILTIN_RC_OPTION_PARAM_BIND:u32=905;
+pub const BUILTIN_OWNER_DEMOTE_TEMP:u32=906;
 const _:()=assert!(BUILTIN_NET_TLS_RAW_CLIENT_CONFIG==BUILTIN_SCALAR_SUM_END_TEMPS+1);
 pub(crate) fn raw_tls_builtin(name:&str)->Option<(u32,bool)>{
     Some(match name{
@@ -1285,7 +1287,7 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_CHANNEL_SEND_U64 | BUILTIN_CHANNEL_TRY_SEND_U64 => {
             BuiltinSig { params: &[R, I64], ret: I64 }
         }
-        BUILTIN_OWNER_BIND | BUILTIN_OWNER_RELEASE => BuiltinSig { params: R1, ret: R },
+        BUILTIN_OWNER_BIND | BUILTIN_OWNER_RELEASE | BUILTIN_RC_OPTION_PARAM_BIND | BUILTIN_OWNER_DEMOTE_TEMP => BuiltinSig { params: R1, ret: R },
         BUILTIN_OWNER_END_TEMPS => BuiltinSig { params: &[], ret: I64 },
         BUILTIN_SCALAR_SUM_BIND|BUILTIN_SCALAR_SUM_RELEASE=>BuiltinSig{params:R1,ret:R},
         BUILTIN_SCALAR_SUM_END_TEMPS=>BuiltinSig{params:&[],ret:I64},
@@ -1964,6 +1966,7 @@ impl std::error::Error for BytecodeError {}
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WbcSuspend {
+    pub(super) channel_wait: Option<Arc<super::channel_wait::ChannelWaitLease>>,
     pub(crate) pc: usize,
     pub(crate) target: u64,
     pub(crate) regs: Vec<Value>,
@@ -1997,11 +2000,16 @@ impl From<BytecodeError> for VmError {
 }
 
 /// 宿主接口：对象与外部方法由宿主实现；VM 只持有引用键（`u64`）。
+#[doc(hidden)]
+pub enum ChannelReceive { Ready(i64), Pending(Arc<super::channel_wait::ChannelWaitLease>) }
 pub trait VmHost {
+    fn cooperative_channel_receive_i64(&mut self,_args:&[Value],_can_park:bool)->Result<ChannelReceive,VmError>{Err(VmError::Native("E_WBC_COROUTINE_CHANNEL: exact channel host required".into()))}
     /// New WBC calls borrow their argument handles. An owned return or throw
     /// transfers to the caller; a parked task takes its frame along instead.
     fn enter_owner_frame(&mut self, _resumed: bool) {}
     fn leave_owner_frame(&mut self, _result: &Result<Value, VmError>) {}
+    fn begin_counted_parameter_transfer(&mut self,_args:&[Value]) {}
+    fn clear_retired_parameter_claims(&mut self,_args:&[Value],_regs:&mut [Value]) {}
     fn end_owner_temporaries(&mut self, _regs: &mut [Value]) -> Result<(), VmError> {
         Err(VmError::Native("WBC host does not support scoped owners".into()))
     }
@@ -3444,6 +3452,16 @@ pub(crate) fn run_with_pinned_methods(
     run_method(unit, entry, args, host, ctx, method_codes, &mut depth)
 }
 
+/// Internal companion to the sealed PureTestBatch. Its constructor has
+/// verified the complete image and the exact direct non-effectful roots.
+pub(super) fn run_preverified_pure_test(
+    unit:&CodeUnit,entry:usize,host:&mut dyn VmHost,ctx:&VerifyContext,
+)->Result<Value,VmError>{
+    let _transfer=resource::TransferScope::enter();
+    let mut depth=0usize;
+    run_method(unit,entry,&[],host,ctx,&HashMap::new(),&mut depth)
+}
+
 fn find_exception_handler(
     mc: &MethodCode,
     pc: usize,
@@ -3631,6 +3649,7 @@ fn checked_parked_memory_budget_is_bounded_and_raii(){
 }
 #[derive(Debug)]
 pub(crate) struct WbcResumeFrame {
+    pub(super) channel_wait: Option<Arc<super::channel_wait::ChannelWaitLease>>,
     pub(crate) charge:Option<FrameCharge>,
     pub(crate) affine:Option<AffineFrameKey>,
     pub(super) pins: Vec<Pin>,
@@ -3828,7 +3847,7 @@ thread_local! {
     static WBC_CURRENT_TASK: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
-fn wbc_current_task_id() -> Option<u64> {
+pub(super) fn wbc_current_task_id() -> Option<u64> {
     WBC_CURRENT_TASK.with(|slot| slot.get())
 }
 
@@ -4385,6 +4404,9 @@ pub(super) fn next_affine_key()->Option<AffineFrameKey>{coroutine::next_affine_k
 pub(super) fn matches_affine_key(key:AffineFrameKey)->bool{coroutine::matches_affine_key(key)}
 pub(super) fn coroutine_worker_id()->Option<usize>{coroutine::worker_id()}
 
+pub(super) fn notify_channel_waiter(lease:&Arc<super::channel_wait::ChannelWaitLease>){
+    let mut table=wbc_task_table().lock().expect("task table poisoned");table.channel_ready(lease);
+}
 pub(super) fn coroutine_preflight(unit:&CodeUnit,local:usize,virtual_targets:&HashMap<MethodHandle,Vec<usize>>)->Result<(),VmError>{coroutine::preflight(unit,local,virtual_targets)}
 
 fn wbc_task_cycle(target: u64) -> bool {
@@ -4648,6 +4670,9 @@ fn join_wbc_task(
         let (method, worker_args, deadline_at) = {
             let mut guard = wbc_task_table().lock().expect("task table poisoned");
             if let Some(current) = wbc_current_task_id() {
+                // Cancellation belongs to the waiting task. Never wait for or
+                // observe a target terminal result after the caller is cancelled.
+                if wbc_cancelled_locked(&guard,current){return Err(VmError::Native("operation cancelled".into()));}
                 if wbc_task_is_ancestor(&guard, id, current) {
                     return Ok(WbcJoined::Cycle);
                 }
@@ -4776,7 +4801,7 @@ fn run_wbc_task_builtin(
         }
         BUILTIN_TASK_CANCEL => {
             let id = task_arg(0)?;
-            let (accepted, token, mut dropped_frame, drop_inputs) = {
+            let (accepted, mut dropped_frame, drop_inputs) = {
                 let mut table = wbc_task_table().lock().expect("task table poisoned");
                 refresh_wbc_deadline(&mut table, id);
                 let Some(task) = table.get_mut(&id) else {
@@ -4798,20 +4823,12 @@ fn run_wbc_task_builtin(
                         drop_inputs = task.drop_inputs.take();
                     }
                 }
-                // Scoped token tasks are independently cancellable; only
-                // preserve the existing detached Task.LaunchWith WBC behavior.
-                let token = if task.detached { task.token } else { None };
+                // Explicit token cancellation is separate from cancelling one
+                // task. A shared token and sibling workers remain unchanged.
                 if accepted { table.cancel_tree(id); }
                 if dropped_frame { table.unpark(id); }
-                (accepted, token, dropped_frame, drop_inputs)
+                (accepted, dropped_frame, drop_inputs)
             };
-            if let Some(handle) = token {
-                let cancel_id = handle & 0xFFFF_FFFF;
-                let mut cancels = wbc_cancel_table().lock().expect("cancel table poisoned");
-                if let Some(flag) = cancels.get_mut(&cancel_id) { flag.request(); }
-                drop(cancels);
-                wbc_task_table().lock().unwrap().cancel_token(cancel_id);
-            }
             let mut claimed_inputs = false;
             if let Some(drop_inputs) = drop_inputs {
                 if drop_inputs() {
@@ -4915,16 +4932,14 @@ fn run_wbc_task_builtin(
         }
         BUILTIN_TASK_CANCEL_AND_JOIN => {
             let id = task_arg(0)?;
-            let (token, mut dropped_frame, drop_inputs) = {
+            let (mut dropped_frame, drop_inputs) = {
                 let mut table = wbc_task_table().lock().expect("task table poisoned");
                 refresh_wbc_deadline(&mut table, id);
-                let mut token = None;
                 let mut dropped_frame = false;
                 let mut drop_inputs = None;
                 if let Some(task) = table.get_mut(&id) {
                     if task.state == WbcTaskState::Pending {
                         task.cancel_requested = true;
-                        token = if task.detached { task.token } else { None };
                         if !task.resuming && task.suspended.as_ref().is_some_and(|frame|frame.affine.is_none()) {
                             task.suspended = None;
                             task.body_done = true;
@@ -4940,7 +4955,7 @@ fn run_wbc_task_builtin(
                     table.unpark(id);
                     finalize_wbc_tasks(&mut table, id);
                 }
-                (token, dropped_frame, drop_inputs)
+                (dropped_frame, drop_inputs)
             };
             if let Some(drop_inputs) = drop_inputs {
                 if drop_inputs() {
@@ -4957,17 +4972,6 @@ fn run_wbc_task_builtin(
             }
             if dropped_frame {
                 wbc_task_condvar().notify_all();
-            }
-            if let Some(handle) = token {
-                let cancel_id = handle & 0xFFFF_FFFF;
-                if let Some(flag) = wbc_cancel_table()
-                    .lock()
-                    .expect("cancel table poisoned")
-                    .get_mut(&cancel_id)
-                {
-                    flag.request();
-                }
-                wbc_task_table().lock().unwrap().cancel_token(cancel_id);
             }
             match join_wbc_task(id, unit, host, ctx, method_codes, depth)? {
                 WbcJoined::Cycle => Ok(Value::I64(0)),
@@ -5706,7 +5710,10 @@ fn run_body(
             Op::CallLocal => {
                 let callee = ins.imm as usize;
                 let call_args = regs[b..b + c].to_vec();
-                match run_method(unit, callee, &call_args, host, ctx, method_codes, depth) {
+                host.begin_counted_parameter_transfer(&call_args);
+                let result=run_method(unit,callee,&call_args,host,ctx,method_codes,depth);
+                host.clear_retired_parameter_claims(&call_args,&mut regs);
+                match result {
                     Ok(value) => {
                         if unit.methods[callee].sig.ret != RegType::Void {
                             regs[a] = value;
@@ -5748,7 +5755,10 @@ fn run_body(
                 let target = host.resolve_virtual(&receiver,method)?;
                 host.validate_virtual_args(method,&call_args)?;
                 if let Some(&local) = method_codes.get(&target) {
-                    match run_method(unit, local as usize, &call_args, host, ctx, method_codes, depth) {
+                    host.begin_counted_parameter_transfer(&call_args);
+                    let result=run_method(unit,local as usize,&call_args,host,ctx,method_codes,depth);
+                    host.clear_retired_parameter_claims(&call_args,&mut regs);
+                    match result {
                         Ok(value) => {
                             host.validate_virtual_result(method,value)?;
                             if unit.methods[local as usize].sig.ret != RegType::Void {
@@ -5789,6 +5799,18 @@ fn run_body(
                 }
                 let call_args = regs[b..b+c].to_vec();
                 host.validate_builtin_resource_args(ins.imm,&call_args)?;
+                if coroutine::active() && ins.imm==BUILTIN_CHANNEL_RECEIVE_I64 {
+                    if *depth!=1 || pending_unwind.is_some(){return Err(VmError::Native("E_WBC_COROUTINE_CHANNEL: receive requires direct root frame".into()));}
+                    let can_park=host.suspend_check(&regs)?;
+                    match host.cooperative_channel_receive_i64(&call_args,can_park)?{
+                        ChannelReceive::Ready(value)=>{regs[a]=Value::I64(value);resume_skip=None;},
+                        ChannelReceive::Pending(lease)=>return Err(VmError::Suspend(Box::new(WbcSuspend{
+                            pc,target:lease.target(),channel_wait:Some(lease),
+                            pins:regs.iter().copied().filter_map(resource::borrow).collect(),regs,
+                        }))),
+                    }
+                    pins.write(a,regs[a]);pc+=1;continue;
+                }
                 if resume_skip==Some(pc){
                     resume_skip = None;
                 } else if *depth == 1 && is_suspendable_await(ins.imm) {
@@ -5819,6 +5841,7 @@ fn run_body(
                                 return Err(VmError::Suspend(Box::new(WbcSuspend {
                                     pc,
                                     target,
+                                    channel_wait:None,
                                     pins: regs.iter().copied().filter_map(resource::borrow).collect(),
                                     regs,
                                 })));
@@ -6154,7 +6177,7 @@ mod tests {
     fn scoped_owner_helpers_require_ref_slots_and_exact_arity() {
         let (natives, fields) = empty_ctx();
         let ctx = VerifyContext { natives: &natives, fields: &fields };
-        for builtin in [BUILTIN_OWNER_BIND, BUILTIN_OWNER_RELEASE] {
+        for builtin in [BUILTIN_OWNER_BIND, BUILTIN_OWNER_RELEASE, BUILTIN_RC_OPTION_PARAM_BIND, BUILTIN_OWNER_DEMOTE_TEMP] {
             let method = |ty, argc| MethodCode {
                 sig: MethodSig::new(vec![ty], RegType::Ref),
                 num_regs: 2,

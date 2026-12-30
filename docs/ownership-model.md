@@ -781,3 +781,10 @@ Mac 主平台 source、WBC、native 各 10/10，包含原先失败的 List/Map m
 WBC 采用独立类型操作及必需证书，拒绝未知/未证明的容器操作。目前全局容器
 根的任务限制仍为保守策略；未宣称所有容器形态、跨线程全局共享、热更新或
 其他平台全部通过。
+
+
+### WBC scoped local owner and synchronous-view lifetime (1.0.11 candidate)
+
+A worker-owned Rc/Weak/Option carrier may cross a verified affine park only with exact tracked local allocation identity, bounded graph charge, valid unique mutable-byte controls, and no foreign or unproved strong cycle. A direct/virtual typed RcOption parameter transfers only an exact actual parent temporary receipt or creates an independent counted owner; repeated same temporary arguments remain independent. Guard-false and normal match arms retire exact payload claims, results retain their own claim before release, and direct call throw retires exact transferred aliases. Scoped callable/delegate/worker boundaries cannot adopt the direct-call receipt. This is not general caught-match, arbitrary cross-thread class or erased-container lifetime support.
+
+A completed synchronous cooperative helper retires its exact created unique unpinned MemView handles only when not returned and not retained by a global or hidden alias. A returned candidate transfers to the parent's checked frame; live view and aliased byte-buffer suspension checks are unchanged. Actual exact candidate `19288ecafadc442e51ecff0a412456cf11882c54a51b6a16c2f52f67e5a05618`: WeakClassUpgrade 4/4 strict WBC including repeated/owned nested count; AsyncViewBoundary 1/1 strict WBC; new direct owner transfer/cancel/throw and view-return/hidden-alias/ordinary controls passed. The existing source live-view rejection remains green. RcOptionAsyncFrame 1/1 and IndexTaskTraps 3/3 on the immediately preceding precise candidate; immutable literal const worker byte/view snapshots preserve original initialization, alias/backing/offset and reject unproved raw foreign globals, not mutable reference sharing.

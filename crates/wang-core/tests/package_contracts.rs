@@ -21,10 +21,10 @@ fn compile(
         single_file: true,
     };
     if deny {
-        project.manifest.modules.deny.push(name.into());
+        project.manifest.modules.deny.push(format!("package:{name}"));
     }
-    let suffix = if alias { " as item" } else { "" };
-    let qualifier = if alias { "item" } else { name };
+    let suffix = if alias { " as Item" } else { "" };
+    let qualifier = if alias { "Item" } else { name };
     let body = expression.replace('$', qualifier);
     let text = format!("import {name}{suffix}; fn main() {{ Assert({body}); }}");
     build_script(&project, None, text, ScriptInput::None).map(|(build, _)| build)
@@ -37,10 +37,10 @@ fn execute(program: std::sync::Arc<wang_core::CheckedProject>) {
 }
 
 macro_rules! package {
-    ($name:ident,$expr:literal) => {
+    ($name:ident,$canonical:literal,$expr:literal) => {
         mod $name {
             use super::*;
-            const NAME: &str = stringify!($name);
+            const NAME: &str = $canonical;
             #[test]
             fn direct_import() {
                 execute(compile(NAME, $expr, false, false).unwrap().program);
@@ -83,23 +83,23 @@ macro_rules! package {
 }
 
 package!(
-    bigint,
+    bigint, "BigInt",
     r#"$.add("18446744073709551615", "1") == "18446744073709551616""#
 );
-package!(binary, r#"$.read_be(b"AB", 0, 2) == 16706"#);
-package!(datetime, "$.is_leap_year(2000)");
-package!(decimal, r#"$.add("0.1", "0.2") == "0.3""#);
+package!(binary, "Binary", r#"$.read_be(b"AB", 0, 2) == 16706"#);
+package!(datetime, "DateTime", "$.is_leap_year(2000)");
+package!(decimal, "Decimal", r#"$.add("0.1", "0.2") == "0.3""#);
 package!(
-    cron,
+    cron, "Cron",
     r#"$.parse("*/5 * * * *").matches_date(2024, 1, 1, 9, 5)"#
 );
-package!(cli, r#"$.visible_len($.red("ok")) == 2"#);
-package!(stopwatch, "$.create().elapsed_ms() == 0");
-package!(os, "$.platform().Len() > 0");
-package!(fs, r#"$.is_absolute($.normalize("."))"#);
-package!(sync, "$.once_claim().try_claim() && !$.once().is_completed()");
+package!(cli, "Cli", r#"$.visible_len($.red("ok")) == 2"#);
+package!(stopwatch, "Stopwatch", "$.create().elapsed_ms() == 0");
+package!(os, "OperatingSystem", "$.platform().Len() > 0");
+package!(fs, "FileSystem", r#"$.is_absolute($.normalize("."))"#);
+package!(sync, "Sync", "$.once_claim().try_claim() && !$.once().is_completed()");
 package!(
-    io,
+    io, "IoStreams",
     r#"Json.AsBool(Json.Get($.watch_snapshot("."), "is_dir"))"#
 );
-package!(server, "$.unpack_i64($.pack_i64(-7, 1)) == -7");
+package!(server, "Server", "$.unpack_i64($.pack_i64(-7, 1)) == -7");

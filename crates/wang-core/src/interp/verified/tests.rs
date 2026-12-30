@@ -49,7 +49,7 @@ fn graph(next: bool) -> TrustedSnapshot {
     let method = if next { "added" } else { "value" };
     let main = format!(r#"{imports}
         @WangSymbol(id = "entrypoint")
-        pub fn {entry}() -> int {{ return service.{method}() + Aux.value(); }}"#);
+        pub fn {entry}() -> int {{ return Service.{method}() + Aux.value(); }}"#);
     let manifest = if next { MANIFEST.replace("\"app\"", "\"renamed\"") } else { MANIFEST.into() };
     TrustedSnapshot::new(manifest, vec![
         ("src/main.wang".into(), main),

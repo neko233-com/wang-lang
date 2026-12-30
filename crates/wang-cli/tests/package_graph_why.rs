@@ -48,12 +48,12 @@ fn exact_root_explanation_keeps_same_names_separate_and_bounds_incoming_routes()
     let owned = Owned(support::exclusive_temp_dir("package-graph-why"));
     let root = &owned.0;
     package(root, "", "app",
-        "[dependencies]\nleft={path='vendor/left'}\nright={path='vendor/right'}\nother={path='vendor/other'}\n",
-        "import left as first;\nimport right as second;\nimport other;\nfn main() { Assert(false); Io.Println(first.answer()+second.answer()+other.value()); }\n");
-    package(root, "vendor/left", "left", "[dependencies]\nleaf={path='../common'}\n",
-        "import leaf as Shared;\npub fn answer() -> int32 { return Shared.value(); }\n");
-    package(root, "vendor/right", "right", "[dependencies]\nleaf={path='../common'}\n",
-        "import leaf as Shared;\npub fn answer() -> int32 { return Shared.value(); }\n");
+        "[dependencies]\nLeft={path='vendor/left'}\nRight={path='vendor/right'}\nOther={path='vendor/other'}\n",
+        "import Left as First;\nimport Right as Second;\nimport Other;\nfn main() { Assert(false); Io.Println(First.answer()+Second.answer()+Other.value()); }\n");
+    package(root, "vendor/left", "left", "[dependencies]\nLeaf={path='../common'}\n",
+        "import Leaf as Shared;\npub fn answer() -> int32 { return Shared.value(); }\n");
+    package(root, "vendor/right", "right", "[dependencies]\nLeaf={path='../common'}\n",
+        "import Leaf as Shared;\npub fn answer() -> int32 { return Shared.value(); }\n");
     package(root, "vendor/common", "same-leaf", "", "pub fn value() -> int32 { return 7; }\n");
     package(root, "vendor/other", "same-leaf", "", "pub fn value() -> int32 { return 9; }\n");
     fs::write(root.join("vendor/common/wang.lock"), "version = 1\n").unwrap();
@@ -71,7 +71,7 @@ fn exact_root_explanation_keeps_same_names_separate_and_bounds_incoming_routes()
     let route = report["route"].as_array().unwrap();
     assert_eq!(route.len(), 2);
     assert_eq!(route[0]["from"]["package_root"], ".");
-    assert_eq!(route[0]["alias"], "first");
+    assert_eq!(route[0]["alias"], "First");
     assert_eq!(route[0]["to"]["package_root"], "vendor/left");
     assert_eq!(route[1]["alias"], "Shared");
     assert_eq!(route[1]["to"]["package_id"], report["target"]["id"]);

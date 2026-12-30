@@ -92,8 +92,13 @@ fn immediate_and_layout_queries_evaluate_dynamic_operands_once_in_order() {
 
 #[test]
 fn shadowed_namespace_does_not_grant_or_require_an_intrinsic_capability() {
-    let p = build_sources("main.wang", &[
+    let reserved = build_sources("main.wang", &[
         ("main.wang".into(), r#"import "local.wang" as Simd; fn main() { Simd.Add(7, 8); }"#.into()),
+        ("local.wang".into(), "pub fn Add(x: int32, y: int32) -> int32 { return x + y; }".into()),
+    ]).err().expect("native namespace alias must be refused");
+    assert!(reserved.iter().any(|d| d.code.as_deref() == Some("E_MODULE_ALIAS_CASE")), "{reserved:?}");
+    let p = build_sources("main.wang", &[
+        ("main.wang".into(), r#"import "local.wang" as LocalSimd; fn main() { LocalSimd.Add(7, 8); }"#.into()),
         ("local.wang".into(), "pub fn Add(x: int32, y: int32) -> int32 { return x + y; }".into()),
     ]).unwrap();
     assert!(!p.resolutions.iter().any(|r| matches!(r, Res::Simd { .. })));

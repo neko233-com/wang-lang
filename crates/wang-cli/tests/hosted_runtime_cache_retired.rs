@@ -21,6 +21,7 @@ fn run(root: &Path, out: &str, cc: &Path) -> std::process::Output {
         .env("WANG_HOME", root.join("home"))
         .env("GIT_ALLOW_PROTOCOL", "none")
         .env("WANG_AOT_TIMING", "1")
+        .env("CWANG", "1")
         .env("CC", cc)
         .env_remove("WANG_AOT_CC")
         .args(["build-bin", ".", "--out", out, "--no-plugins"])

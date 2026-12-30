@@ -68,14 +68,14 @@ fn main() {}
 
 #[test]
 fn required_and_scalar_dependencies_are_ready_in_both_diamond_orders() {
-    for (first, second) in [("left", "right"), ("right", "left")] {
+    for (first, first_alias, second, second_alias) in [("left", "Left", "right", "Right"), ("right", "Right", "left", "Left")] {
         let entry = format!(
             r#"
-import "{first}.wang" as {first};
-import "{second}.wang" as {second};
+import "{first}.wang" as {first_alias};
+import "{second}.wang" as {second_alias};
 fn main() {{
-    Io.Println(right.observed_size());
-    Io.Println(right.observed_scalar());
+    Io.Println(Right.observed_size());
+    Io.Println(Right.observed_scalar());
 }}
 "#
         );

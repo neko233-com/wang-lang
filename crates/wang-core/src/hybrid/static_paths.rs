@@ -12,8 +12,16 @@ use crate::ast::{
 };
 use crate::checker::ModuleUnit;
 
-/// 标准库 `fs` 模块的合成路径。
-const FS_MODULE_PATH: &str = "<wang-stdlib>/fs.wang";
+/// Exact immutable FileSystem package identity, whether loaded from disk
+/// or through the memory linker. A local file alias is never an embedded
+/// package authority; an archive collision may assign a numeric suffix.
+fn is_stock_filesystem(target:&ModuleUnit)->bool{
+    let path=target.path.as_str();
+    let identified=path=="FileSystem"||path=="<wang-stdlib>/FileSystem.wang"||
+        path.strip_prefix("<wang-stdlib>/").and_then(|p|p.strip_suffix("/FileSystem.wang"))
+            .is_some_and(|id|!id.is_empty()&&id.bytes().all(|b|b.is_ascii_digit()));
+    identified&&crate::builtin_packages::lookup("FileSystem").is_some_and(|stock|stock.source==target.source.text)
+}
 
 /// 标准库 `fs.wang` 中首参（或全部路径参数）为文件路径的函数。
 fn stdlib_fs_path_args(name: &str) -> Option<&'static [usize]> {
@@ -140,10 +148,7 @@ pub(crate) fn collect(modules: &[ModuleUnit]) -> Vec<String> {
     for module in modules {
         let mut fs_aliases = BTreeSet::new();
         for (alias, target) in &module.aliases {
-            if modules
-                .get(*target)
-                .is_some_and(|target| target.path == FS_MODULE_PATH || target.path == "fs")
-            {
+            if !module.source_file_aliases.contains(alias)&&modules.get(*target).is_some_and(is_stock_filesystem) {
                 fs_aliases.insert(alias.clone());
             }
         }

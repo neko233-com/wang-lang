@@ -475,7 +475,7 @@ impl Vm<crate::host::StdHost> {
         let Some(proof) = plan.checked(program) else { return Exit::Hard; };
         if !queue.is_linked_fixed() || !owner.owns_worker_scope_signal(id, &flag) { return Exit::Hard; }
         if flag.is_cancelled() { return Exit::Cancelled; }
-        let mut vm = Self::new(StdHost::new());
+        let mut vm = Self::new(queue.worker_host());
         vm.attach_scheduler(queue);
         vm.mark_worker();
         vm.enter_task(Some(id), flag.clone());

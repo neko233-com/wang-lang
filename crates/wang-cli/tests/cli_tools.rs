@@ -239,15 +239,15 @@ pub fn view(tag: Result<int8, uint32>) -> int64 {
 }
 "#).unwrap();
     std::fs::write(dir.join("main.wang"), r#"
-import "numeric_sums.wang" as nums;
+import "numeric_sums.wang" as Nums;
 fn read(value: Option<uint32>) -> uint32 {
     return match (value) { Option.None() => 1, Option.Some(payload) => payload };
 }
 fn main() {
     Io.Println(read(Option.None()));
     Io.Println(read(Option.Some(0)));
-    Io.Println(nums.view(nums.tagged(false)));
-    Io.Println(nums.view(nums.tagged(true)));
+    Io.Println(Nums.view(Nums.tagged(false)));
+    Io.Println(Nums.view(Nums.tagged(true)));
 }
 "#).unwrap();
     let expected = b"1\n0\n-128\n4294967295\n";
@@ -284,12 +284,12 @@ pub fn read(value: Result<int32, int32>) -> int32 {
 }
 "#).unwrap();
     std::fs::write(dir.join("main.wang"), r#"
-import "result_api.wang" as api;
+import "result_api.wang" as Api;
 fn main() {
-    Io.Println(api.read(api.choose(true, 0)));
-    Io.Println(api.read(api.choose(false, 0)));
-    Io.Println(api.read(api.choose(false, -2147483648)));
-    Io.Println(api.read(api.choose(true, 2147483647)));
+    Io.Println(Api.read(Api.choose(true, 0)));
+    Io.Println(Api.read(Api.choose(false, 0)));
+    Io.Println(Api.read(Api.choose(false, -2147483648)));
+    Io.Println(Api.read(Api.choose(true, 2147483647)));
 }
 "#).unwrap();
     compare_vm_archive_native(dir, b"0\n1\n-2147483648\n2147483647\n");
@@ -313,15 +313,15 @@ pub fn read(value: Option<bool>) -> int32 {
 }
 "#).unwrap();
     std::fs::write(dir.join("main.wang"), r#"
-import "optional_api.wang" as api;
+import "optional_api.wang" as Api;
 fn main() {
     var slot: Option<bool> = Option.None();
-    Io.Println(api.read(slot));
-    slot = api.choose(true, false);
-    Io.Println(api.read(slot));
-    slot = api.choose(true, true);
-    Io.Println(api.read(slot));
-    Io.Println(api.read(api.choose(false, true)));
+    Io.Println(Api.read(slot));
+    slot = Api.choose(true, false);
+    Io.Println(Api.read(slot));
+    slot = Api.choose(true, true);
+    Io.Println(Api.read(slot));
+    Io.Println(Api.read(Api.choose(false, true)));
 }
 "#).unwrap();
     compare_vm_archive_native(dir, b"0\n1\n2\n0\n");
@@ -333,14 +333,14 @@ fn imported_match_variants_use_their_defining_module() {
     let dir = &project.0;
     std::fs::write(dir.join("state.wang"), "pub enum Status { Busy = 3, Ready = 4 }").unwrap();
     std::fs::write(dir.join("main.wang"), r#"
-import "state.wang" as state;
-fn status(value: state.Status) -> string {
+import "state.wang" as State;
+fn status(value: State.Status) -> string {
     return match (value) {
-        state.Status.Busy => "busy",
-        state.Status.Ready => "ready",
+        State.Status.Busy => "busy",
+        State.Status.Ready => "ready",
     };
 }
-fn main() { Io.Println(status(state.Status.Ready)); }
+fn main() { Io.Println(status(State.Status.Ready)); }
 "#).unwrap();
     let doc = compare_vm_archive_native(dir, b"ready\n");
     assert_import(&doc["retention"], "state.wang", None, false);
@@ -355,17 +355,17 @@ pub fn Echo(value: State) -> State { return value; }
 pub enum State { Error = -7, Ready = 12 }
 "#).unwrap();
     std::fs::write(dir.join("main.wang"), r#"
-import "states.wang" as states;
-var current: states.State = states.State.Ready;
-class Job { state: states.State; }
+import "states.wang" as States;
+var current: States.State = States.State.Ready;
+class Job { state: States.State; }
 fn reset() -> local { return local.New; }
 enum local { New = 5, Old = 6, }
 fn main() {
-    const job = new Job { state: states.Echo(current) };
+    const job = new Job { state: States.Echo(current) };
     Io.Println(job.state);
-    job.state = states.State.Error;
-    Io.Println(job.state == states.State.Error);
-    Io.Println(ToString(states.Echo(job.state)));
+    job.state = States.State.Error;
+    Io.Println(job.state == States.State.Error);
+    Io.Println(ToString(States.Echo(job.state)));
     Io.Println(reset());
 }
 "#).unwrap();
@@ -384,7 +384,7 @@ pub fn Replace() -> int {
 }
 "#).unwrap();
     std::fs::write(dir.join("main.wang"), r#"
-import "counter.wang" as counter;
+import "counter.wang" as Counter;
 var selected: int = 0;
 fn change_index() -> int {
     selected = 1;
@@ -392,12 +392,12 @@ fn change_index() -> int {
 }
 fn main() {
     const Total: int = 99;
-    counter.Total = 7;
-    Io.Println(counter.Total + counter.Replace());
-    Io.Println(counter.Total);
-    counter.Total = 5;
-    counter.Total += counter.Replace();
-    Io.Println(counter.Total);
+    Counter.Total = 7;
+    Io.Println(Counter.Total + Counter.Replace());
+    Io.Println(Counter.Total);
+    Counter.Total = 5;
+    Counter.Total += Counter.Replace();
+    Io.Println(Counter.Total);
     Io.Println(Total);
     const items: List<int> = List.New();
     items.Push(10);
@@ -434,13 +434,13 @@ fn source_extension_template_and_native_edges() {
 name = "probe"
 entry = "main.wang"
 [dependencies]
-labels = { path = "labels" }
+Labels = { path = "labels" }
 "#).unwrap();
     let lib = dir.join("labels/src/Lib.wang");
     let source = fs::read_to_string(&lib).unwrap();
     fs::write(lib, format!("{source}\n@Extension\npub fn unused(x: string) -> string {{ return x; }}\n")).unwrap();
     fs::write(dir.join("main.wang"), r#"
-import labels as tags;
+import Labels as Tags;
 var trace: string = "";
 fn mark(x: string) -> string { trace = trace + x; return x; }
 fn main() {
@@ -449,7 +449,7 @@ fn main() {
 }
 "#).unwrap();
     let doc = compare_vm_archive_native(dir, b"[LXR]\nXLR\n");
-    assert_import(&doc["retention"], "Lib.wang", Some("labels"), false);
+    assert_import(&doc["retention"], "Lib.wang", Some("Labels"), false);
 }
 
 #[test]
@@ -468,23 +468,23 @@ pub fn tag_text(x: string) -> string {{ return "{name}" + x; }}
 "#)).unwrap();
     }
     fs::write(dir.join("bridge.wang"), r#"
-import "a.wang" as a;
+import "a.wang" as A;
 pub fn tagged(x: string) -> string { return x.Tag(); }
 "#).unwrap();
-    let indirect = run(r#"import "bridge.wang" as bridge; fn main() { Io.Println("x".Tag()); }"#);
+    let indirect = run(r#"import "bridge.wang" as Bridge; fn main() { Io.Println("x".Tag()); }"#);
     assert!(!indirect.status.success());
     assert!(String::from_utf8_lossy(&indirect.stderr).contains("no method"));
-    let dual = r#"import "b.wang" as b; import "a.wang" as a;"#;
+    let dual = r#"import "b.wang" as B; import "a.wang" as A;"#;
     let conflict = run(&format!(r#"{dual} fn main() {{ Io.Println("x".Tag()); }}"#));
     assert!(!conflict.status.success());
-    assert!(String::from_utf8_lossy(&conflict.stderr).contains("a.tag_text, b.tag_text"));
+    assert!(String::from_utf8_lossy(&conflict.stderr).contains("A.tag_text, B.tag_text"));
     let ok = run(&format!(r#"{dual}
 fn Tag(x: string) -> string {{ return "local" + x; }}
-fn main() {{ Io.Println(a.tag_text("x") + b.tag_text("x") + "x".Tag()); }}
+fn main() {{ Io.Println(A.tag_text("x") + B.tag_text("x") + "x".Tag()); }}
 "#));
     assert!(ok.status.success(), "{ok:?}");
     assert_eq!(ok.stdout, b"axbxlocalx\n");
-    let aliases = run(r#"import "a.wang" as one; import "a.wang" as two;
+    let aliases = run(r#"import "a.wang" as One; import "a.wang" as Two;
 fn main() { Io.Println("x".Tag()); }"#);
     assert!(aliases.status.success(), "{aliases:?}");
     assert_eq!(aliases.stdout, b"ax\n");
@@ -531,7 +531,7 @@ pub class Hidden { name: string; }
 "#).unwrap();
     let main = dir.join("main.wang");
     let app = |body: &str| fs::write(&main, format!(
-        r#"import "hidden.wang" as hidden; fn main() {{ {body} }}"#
+        r#"import "hidden.wang" as Hidden; fn main() {{ {body} }}"#
     )).unwrap();
     app(r#"Io.Println(Reflect.Get("fn:action", "Route", "value"));"#);
     let doc = compare_vm_archive_native(dir, b"ONLY_PUBLIC_ROUTE_42\n");
@@ -607,7 +607,7 @@ fn json_root_writes_match_across_backends() {
     let dir = &project.0;
     std::fs::copy(repo_root().join("tests/JsonPaths.test.wang"), dir.join("paths.wang")).unwrap();
     std::fs::write(dir.join("probe.wang"), r#"
-import "paths.wang" as paths;
+import "paths.wang" as Paths;
 
 fn main() {
     const args = Os.Args();
@@ -624,7 +624,7 @@ fn main() {
         }
         return;
     }
-    paths.verify_paths();
+    Paths.verify_paths();
     doc.Set("items[1].id", Json.FromString("A"));
     doc.Put("count", Json.FromI64(2));
     Io.Println(doc);
@@ -971,7 +971,7 @@ fn native_pruning_removes_global_data_and_rejects_reachable_calls() {
         r#"var flag: string = "WANG_PRUNED_DATA_942E"; pub fn show() { Io.Println(flag); }"#,
     ).unwrap();
     let main = dir.join("main.wang");
-    std::fs::write(&main, r#"import "extra.wang" as extra; fn main() { Io.Println("kept"); }"#).unwrap();
+    std::fs::write(&main, r#"import "extra.wang" as Extra; fn main() { Io.Println("kept"); }"#).unwrap();
     let build = |dest: &str, options: &[&str]| {
         wang().current_dir(&dir)
             .args(["build-bin", "main.wang", "--no-plugins", "-o", dest])
@@ -1002,7 +1002,7 @@ fn native_pruning_removes_global_data_and_rejects_reachable_calls() {
         pub fn show() { Io.Println(0); }
         pub fn worker() { Io.Println(1234); }
     "#).unwrap();
-    std::fs::write(&main, r#"import "extra.wang" as extra;
+    std::fs::write(&main, r#"import "extra.wang" as Extra;
         fn worker() { Io.Println(1); }
         fn main() { wang func worker(); }
     "#).unwrap();
@@ -1018,7 +1018,7 @@ fn native_pruning_removes_global_data_and_rejects_reachable_calls() {
     assert!(run.status.success(), "{run:?}");
     assert!(!String::from_utf8_lossy(&run.stdout).contains("1234"), "{run:?}");
     for (source, module) in [
-        (r#"import "extra.wang" as extra; fn main() { extra.show(); }"#, "extra"),
+        (r#"import "extra.wang" as Extra; fn main() { Extra.show(); }"#, "extra"),
         (r#"fn main() { Io.Println("blocked"); }"#, "io"),
     ] {
         std::fs::write(&main, source).unwrap();
@@ -1675,12 +1675,17 @@ fn build_bin_appends_the_plugin_host_without_a_sidecar() {
     let host = dir.join("fake_wang_host.bin");
     std::fs::write(&host, vec![0x5au8; 4096]).expect("write fake host");
     let out_dir = dir.join("out");
+    let refused = wang().arg("build-bin").arg(&source).arg("-o").arg(dir.join("stock-refused"))
+        .arg("--plugins").env("CWANG","0").env("WANG_HOST_RUNTIME",&host).output().unwrap();
+    assert!(!refused.status.success() && String::from_utf8_lossy(&refused.stderr).contains("stock native plugin host is not admitted"),"{refused:?}");
+    assert!(!dir.join("stock-refused").join(format!("main{}",std::env::consts::EXE_SUFFIX)).exists());
     let build = wang()
         .arg("build-bin")
         .arg(&source)
         .arg("-o")
         .arg(&out_dir)
         .arg("--plugins")
+        .env("CWANG", "1")
         .env("WANG_HOST_RUNTIME", &host)
         .output()
         .expect("run wang build-bin");
@@ -2362,20 +2367,20 @@ pub class Reader {
 pub fn make() -> Reader { return new Reader { value: 2 }; }
 "#).unwrap();
     std::fs::write(dir.join("main.wang"), r#"
-import "./Left.wang" as left;
-import "./Right.wang" as right;
+import "./Left.wang" as Left;
+import "./Right.wang" as Right;
 class Pair {
-    a: left.Reader;
-    b: right.Reader;
+    a: Left.Reader;
+    b: Right.Reader;
 }
 fn main() {
-    const pair = new Pair { a: left.make(), b: right.make() };
+    const pair = new Pair { a: Left.make(), b: Right.make() };
     Assert(pair.a.read() == 11 && pair.a.only_left() == 101);
     Assert(pair.b.read() == 22 && pair.b.only_right() == 202);
-    const ls: List<left.Reader> = List.New();
-    const rs: Map<string, right.Reader> = Map.New();
-    ls.Push(left.make());
-    rs.Set("r", right.make());
+    const ls: List<Left.Reader> = List.New();
+    const rs: Map<string, Right.Reader> = Map.New();
+    ls.Push(Left.make());
+    rs.Set("r", Right.make());
     Assert(ls.Get(0).only_left() == 101 && rs.Get("r").only_right() == 202);
     Assert(ls.Get(0).read() == 11 && rs.Get("r").read() == 22);
     Io.Println("nominal receivers checked");

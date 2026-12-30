@@ -144,3 +144,38 @@ fn mock_bool_and_integer_are_not_interchangeable() {
     assert!(cases[2]["diagnostics"][0]["notes"][0].as_str().unwrap().contains("not a bool"));
     assert!(cases[2]["output"].as_str().unwrap().contains("not a bool"));
 }
+
+#[test]
+fn pure_batch_matches_individual_and_effect_case_keeps_isolation() {
+    let suite=Suite::new();
+    let mut source=String::new();
+    for i in 0..12 {
+        source.push_str(&format!("@Test fn Vector{i:02}() {{ AssertEq(Math.Iabs(-{i}), {i}); }}\n"));
+    }
+    source.push_str(r#"
+@Test fn LocalFresh() { const a: List<int64> = List.New(); AssertEq(a.Len(), 0); a.Push(42); AssertEq(a.Get(0), 42); }
+@Test fn Negative() { Assert(false); }
+@Test fn Effect() { Io.Println("separate-process-marker"); Assert(true); }
+"#);
+    suite.write("Mixed.test.wang",&source);
+    let run=|limit:&str|{
+        Command::new(env!("CARGO_BIN_EXE_wang")).current_dir(&suite.0)
+            .env("WANG_TEST_BATCH_TRACE","1")
+            .args(["test","Mixed.test.wang","--wbc","--strict","--result-json","--wbc-timeout-ms",limit])
+            .output().unwrap()
+    };
+    // Under one second explicitly uses the prior per-case supervised lane.
+    let old=run("999"); let batch=run("1000");
+    for output in [&old,&batch]{assert_eq!(output.status.code(),Some(1),"{output:?}");}
+    let trace=String::from_utf8_lossy(&batch.stderr);
+    assert!(trace.contains("pure-batch executing=14"),"{trace}");
+    assert!(!String::from_utf8_lossy(&old.stderr).contains("pure-batch executing="));
+    let old:Value=serde_json::from_slice(&old.stdout).unwrap();
+    let batch:Value=serde_json::from_slice(&batch.stdout).unwrap();
+    assert_eq!(batch["counts"],old["counts"]);
+    assert_eq!(batch["counts"],json!({"files":1,"passed":14,"failed":1,"skipped":0,"unsupported":0,"total":15}));
+    let identities=|v:&Value|v["files"][0]["cases"].as_array().unwrap().iter()
+        .map(|c|(c["name"].as_str().unwrap().to_owned(),c["module"].as_u64().unwrap(),c["status"].as_str().unwrap().to_owned())).collect::<Vec<_>>();
+    assert_eq!(identities(&batch),identities(&old));
+    assert!(batch["files"][0]["cases"].as_array().unwrap().iter().any(|c|c["name"]=="Effect" && c["output"].as_str().unwrap().contains("separate-process-marker")));
+}

@@ -99,3 +99,47 @@ fn ordinary_owned_offer_rolls_back_before_admission_when_later_handle_is_borrowe
     assert!(Arc::ptr_eq(&kept, &moved));
     assert!(budget.take_worker_input(Value::Int(3)).unwrap_err().contains("copied value limit"));
 }
+
+#[test]
+fn erased_sequence_snapshot_preserves_checked_descriptor_and_copy_limits() {
+    use crate::{ir::erased_collection::{Descriptor,ErasedCollection},types::{IntTy,Type}};
+    use std::rc::Rc;
+    let narrow=Type::Int(IntTy::I32);
+    let wide=Type::Int(IntTy::I64);
+    let list=Descriptor::of(&Type::List(Box::new(narrow.clone()))).unwrap();
+    let wrong=Descriptor::of(&Type::List(Box::new(wide))).unwrap();
+    let readonly=Descriptor::of(&Type::ReadOnlyList(Box::new(narrow))).unwrap();
+    let original=Value::list(vec![Value::Int(7)]);
+    let wrap=|descriptor,inner| Value::ErasedCollection(Rc::new(ErasedCollection::new(descriptor,inner).unwrap()));
+    let input=wrap(list,original.clone());
+    let mut exact=PayloadCopy {remaining_values:2,..PayloadCopy::new()};
+    let Value::ErasedCollection(copied)=exact.copy(&input).unwrap().into_value() else {panic!("lost exact erasure")};
+    assert_eq!(exact.remaining_values,0);
+    assert_eq!(copied.descriptor(),list);
+    assert!(copied.restore(wrong).is_none());
+    let Value::List(old)=&original else {unreachable!()};
+    let Value::List(new)=copied.restore(list).unwrap() else {unreachable!()};
+    assert!(!Rc::ptr_eq(old,&new));
+    old.borrow_mut()[0]=Value::Int(42);
+    assert!(matches!(new.borrow().as_slice(),[Value::Int(7)]));
+    let ro=wrap(readonly,original.clone());
+    let Value::ErasedCollection(copy)=SendValue::from_value(&ro).unwrap().into_value() else {unreachable!()};
+    assert_eq!(copy.descriptor(),readonly);
+    assert!(copy.restore(list).is_none());
+    assert!(copy.restore(readonly).is_some());
+    let empty=wrap(list,Value::list(vec![]));
+    let Value::ErasedCollection(empty)=SendValue::from_value(&empty).unwrap().into_value() else {unreachable!()};
+    assert_eq!(empty.descriptor(),list);
+    assert!(empty.restore(wrong).is_none());
+
+    let borrowed=old.borrow_mut();
+    assert!(SendValue::from_value(&input).unwrap_err().contains("mutably borrowed"));
+    drop(borrowed);
+    old.borrow_mut()[0]=input.clone();
+    let cyclic=SendValue::from_value(&input);
+    old.borrow_mut().clear(); // break synthetic cycle before assertions
+    assert!(cyclic.unwrap_err().contains("cyclic sequence"));
+    let mut tiny=PayloadCopy {remaining_values:1,..PayloadCopy::new()};
+    old.borrow_mut().push(Value::Int(9));
+    assert!(tiny.copy(&input).unwrap_err().contains("copied value limit"));
+}

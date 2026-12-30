@@ -15,7 +15,7 @@ use std::collections::HashMap;
 struct Host<'a>{inner:HybridHost<'a>,created:Option<u64>}
 impl VmHost for Host<'_>{
     fn call_native(&mut self,_:MethodHandle,_:&[Value])->Result<Value,VmError>{
-        Err(VmError::Suspend(Box::new(WbcSuspend{pc:1,target:7,regs:vec![],pins:vec![]})))
+        Err(VmError::Suspend(Box::new(WbcSuspend{channel_wait:None,pc:1,target:7,regs:vec![],pins:vec![]})))
     }
     fn new_object(&mut self,ty:TypeHandle)->Result<u64,VmError>{self.inner.new_object(ty)}
     fn get_field(&mut self,o:u64,f:FieldHandle)->Result<Value,VmError>{self.inner.get_field(o,f)}

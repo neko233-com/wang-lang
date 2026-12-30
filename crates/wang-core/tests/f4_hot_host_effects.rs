@@ -277,7 +277,7 @@ const startup = prepare();
         assert_eq!(diag.code.as_deref(), Some("E_HOT_RELOAD_UNCOMMITTED_IO"));
         assert!(diag.message.contains("Sys.FsWriteText") && diag.message.contains("startup"));
         let source = diag.file.as_ref().unwrap();
-        assert!(source.path.ends_with("Fs.wang"), "{diag:?}");
+        assert_eq!(source.path, std::path::Path::new("FileSystem"), "{diag:?}");
         let line = source.line_col(diag.span.unwrap().start).0;
         assert!(source.line_text(line).contains("Sys.FsWriteText("));
 

@@ -361,9 +361,9 @@
       "aot": true,
       "native_windows_x64_tests": false,
       "wasm": false,
-      "capability": "explicit_native_linux_x64_musl_tls",
+      "capability": "explicit_stock_raw_tls_host_and_native_target_scoped",
       "default_link": false,
-      "description": "Opt-in shared verified raw TLS1.3 TCP transport with bounded plaintext negotiation, secure-only byte windows, exact endpoint/name and pure policy; TLS native Linux x64 only"
+      "description": "Opt-in verified raw TLS1.3 TCP facade: bounded plaintext negotiation, secure-only byte windows and exact trust. Version-bound actual stock native Linux x64 musl and Apple arm64, ordinary VM/WBC raw host only; Windows native, H1/H2/server host and cooperative parity remain unqualified (see docs/tlsraw.md)."
     }
   ],
   "libraries": [

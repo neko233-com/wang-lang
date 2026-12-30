@@ -595,6 +595,8 @@ enum Command {
     /// Internal isolated child for the checked WBC test runner.
     #[command(hide = true)]
     WbcTestChild { archive: PathBuf, handle: u32 },
+    #[command(hide = true)]
+    WbcTestBatchChild { archive: PathBuf, handles: Vec<u32> },
     /// Run a task from wang.tasks.toml (Taskfile-style CI shortcuts).
     Task {
         /// Task name; omit to list tasks.
@@ -1066,6 +1068,7 @@ fn main() {
             Ok(())
         }
         Command::WbcTestChild { archive, handle } => wbc_test::run_child(&archive, handle),
+        Command::WbcTestBatchChild { archive, handles } => wbc_test::run_batch_child(&archive, &handles),
         Command::Test {
             path, filter, exact, group, profile, strict, jobs, result_json: true, ..
         } => {

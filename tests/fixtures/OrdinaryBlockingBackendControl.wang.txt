@@ -1,0 +1,2 @@
+async fn Blocking(output:Channel<int64>){ Assert(output.TrySend(999)); Time.SleepMs(5); }
+fn main(){ const output:Channel<int64> =Channel.Create(1); const task=Blocking(output); Assert(task.Join()); Assert(!task.IsFailed()); AssertEq(output.Receive(),999); output.Close(); Io.Println("ordinary-blocking-ok"); }

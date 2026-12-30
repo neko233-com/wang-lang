@@ -14,6 +14,7 @@ pub mod abi;
 pub mod build;
 pub mod bytecode;
 mod console;
+#[doc(hidden)] pub mod channel_wait;
 #[cfg(test)]
 mod scoped_callable_suspend_test;
 pub mod container;

@@ -8,8 +8,8 @@ use wang_core::driver::build_sources;
 fn field_target_native_keeps_all_ambiguous_declarations_even_without_value_rows() {
     let p = build_sources("main.wang", &[
         ("main.wang".into(), r#"
-            import "left.wang" as left;
-            import "right.wang" as right;
+            import "left.wang" as Left;
+            import "right.wang" as Right;
             fn lookup(target: string) -> string {
                 return Reflect.FieldType(target, "absent");
             }

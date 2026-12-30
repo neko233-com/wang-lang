@@ -133,7 +133,7 @@ impl Vm<StdHost> {
         let Some((f, body, local, init)) = plan.rebind(project, module, name) else {
             return Err(Diagnostic::error_plain("checked ordinary Receive suffix lost its proof"));
         };
-        let mut vm = Self::new(StdHost::new());
+        let mut vm = Self::new(scheduler.worker_host());
         vm.attach_scheduler(scheduler);
         vm.mark_worker();
         vm.enter_task(Some(task), cancel);

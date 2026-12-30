@@ -108,10 +108,18 @@ fn growth_requires_a_synchronous_standalone_bool_binding_and_settled_int32_lengt
 
 #[test]
 fn growth_uses_resolution_not_the_spelling_of_a_user_function() {
+    let source = r#"import "other.wang" as Bytes;
+            fn main() { const ok = Bytes.TryGrow(1, 2); }"#;
+    let provider = "pub fn TryGrow(a: int32, b: int32) -> bool { return a < b; }";
+    let errors = build_sources("main.wang", &[
+        ("main.wang".into(), source.into()),
+        ("other.wang".into(), provider.into()),
+    ]).unwrap_err();
+    assert!(errors.iter().any(|e| e.code.as_deref() == Some("E_MODULE_ALIAS_CASE")), "{errors:?}");
+    let legal = source.replace("Bytes", "UserBytes");
     let project = build_sources("main.wang", &[
-        ("main.wang".into(), r#"import "other.wang" as Bytes;
-            fn main() { const ok = Bytes.TryGrow(1, 2); }"#.into()),
-        ("other.wang".into(), "pub fn TryGrow(a: int32, b: int32) -> bool { return a < b; }".into()),
+        ("main.wang".into(), legal),
+        ("other.wang".into(), provider.into()),
     ]).unwrap();
     let worker = &project.functions[&project.main_key().unwrap()];
     let body = executable_body(&project, worker).unwrap().unwrap();

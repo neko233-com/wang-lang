@@ -157,7 +157,7 @@ fn files_args_and_relative_imports() {
         "tools/math.wang",
         "pub fn double(n: int) -> int { return n * 2; }",
     );
-    s.put("tools/有 空格.script.wang","\u{feff}#!/usr/bin/env -S wang script\r\nimport \"math.wang\" as m\r\nconst n = m.double(21)\r\nIo.Println(args[0])\r\nIo.Println(Os.Args()[1])\r\nn");
+    s.put("tools/有 空格.script.wang","\u{feff}#!/usr/bin/env -S wang script\r\nimport \"math.wang\" as M\r\nconst n = M.double(21)\r\nIo.Println(args[0])\r\nIo.Println(Os.Args()[1])\r\nn");
     for prefix in [vec![], vec!["-f"], vec!["--file"]] {
         let mut args = prefix;
         args.extend(["tools/有 空格.script.wang", "--", "a b", "--flag"]);
@@ -169,7 +169,7 @@ fn files_args_and_relative_imports() {
 fn stdin_source_and_inline_base() {
     let s = Sandbox::new();
     s.put("helper.wang", "pub fn name() -> string { return \"ok\"; }");
-    let source = "import \"helper.wang\"\nhelper.name()";
+    let source = "import \"helper.wang\" as Helper\nHelper.name()";
     for args in [vec![], vec!["-"]] {
         assert_eq!(s.script(&args, source, 0).0, "ok\n");
     }
@@ -398,13 +398,13 @@ fn source_report_checks_input_and_counts_file_types() {
 #[test]
 fn path_dependencies_follow_the_nearest_project() {
     let s = Sandbox::new();
-    s.put("app/wang.toml","[package]\nname=\"scriptapp\"\nversion=\"1.0.0\"\n[dependencies]\nutil={path=\"../util\"}\n");
+    s.put("app/wang.toml","[package]\nname=\"scriptapp\"\nversion=\"1.0.0\"\n[dependencies]\nUtil={path=\"../util\"}\n");
     s.put(
         "util/wang.toml",
         "[package]\nname=\"util\"\nversion=\"1.0.0\"\nentry=\"src/lib.wang\"\n",
     );
     s.put("util/src/lib.wang", "pub fn value() -> int { return 42; }");
-    s.put("app/sub/test.script.wang", "import util\nutil.value()");
+    s.put("app/sub/test.script.wang", "import Util\nUtil.value()");
     assert_eq!(s.script(&["app/sub/test.script.wang"], "", 0).0, "42\n");
 }
 

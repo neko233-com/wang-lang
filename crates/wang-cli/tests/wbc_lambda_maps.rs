@@ -75,11 +75,11 @@ fn lambda_helpers_respect_module_visibility_and_local_shadowing() {
         scratch.0.join("score.wang"),
         "pub fn Scale(n: int32) -> int32 { return n * 3; } fn hidden(n: int32) -> int32 { return n; }",
     ).unwrap();
-    let source = r#"import "score.wang" as scoring;
+    let source = r#"import "score.wang" as Scoring;
 fn main() {
     const n = 10;
     const xs: List<int32> = [1, 3];
-    const ys = xs.Map(n => scoring.Scale(n));
+    const ys = xs.Map(n => Scoring.Scale(n));
     AssertEq(n, 10);
     Io.Println(ys[1]);
 }
@@ -96,7 +96,7 @@ fn main() {
     let private = cli(&scratch.0, &["check", "main.wang"]);
     assert!(!private.status.success(), "{private:?}");
     assert!(String::from_utf8_lossy(&private.stderr).contains("is private"), "{private:?}");
-    let shadowed = source.replace("const n = 10;", "const n = 10; const scoring = 1;");
+    let shadowed = source.replace("const n = 10;", "const n = 10; const Scoring = 1;");
     fs::write(scratch.0.join("main.wang"), shadowed).unwrap();
     let captured = cli(&scratch.0, &["check", "main.wang"]);
     assert!(!captured.status.success(), "{captured:?}");

@@ -90,5 +90,8 @@ mod tests{
         assert!(sig.capture_signature(&[]).is_none());
         assert!(sig.capture_signature(&[Type::Str]).is_none());
         assert!(sig.capture_signature(&[Type::Void]).is_none());
+        let option=Type::RcOption(Box::new(Type::Rc(Box::new(DelegateScalar::I64.ty()))));
+        assert!(sig.capture_signature(&[option.clone()]).is_none());
+        assert!(ScopedCallableSig::from_return(&option).is_none());
     }
 }

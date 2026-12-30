@@ -51,10 +51,10 @@ fn nested_member_defaults_preserve_aliases_and_are_not_reapplied() {
         hot var b: Room = make();
         hot var c: Room = make();
         fn main() {
-            Io.Println(A.hp);
-            Io.Println(A.session.phase);
-            A.session.phase = Phase.Active;
-            Io.Println(B.session.phase);
+            Io.Println(a.hp);
+            Io.Println(a.session.phase);
+            a.session.phase = Phase.Active;
+            Io.Println(b.session.phase);
             Io.Println(c.session.phase);
         }
     "#;
@@ -102,11 +102,11 @@ fn exact_module_selects_the_default_and_retains_its_active_member_across_swaps()
     // A homonym in another module must not supply a missing member.
     reject(
         &mut vm,
-        project(first, "b", "Ready", "Ready = 7", "Other = 43"),
+        project(first, "B", "Ready", "Ready = 7", "Other = 43"),
         "37\n",
     );
     vm.load(
-        project(first, "b", "Ready", "Ready = 7", "Ready = 43"),
+        project(first, "B", "Ready", "Ready = 7", "Ready = 43"),
         true,
     )
     .unwrap();
@@ -114,9 +114,9 @@ fn exact_module_selects_the_default_and_retains_its_active_member_across_swaps()
     assert_eq!(vm.host().take_out(), "37\n43\n");
     // Even a valid Idle default must never replace the live Ready value.
     for (owner, right) in [
-        ("a", "Ready = 43"),
-        ("b", "Recycled = 43"),
-        ("b", "Ready = 44"),
+        ("A", "Ready = 43"),
+        ("B", "Recycled = 43"),
+        ("B", "Ready = 44"),
     ] {
         reject(
             &mut vm,
@@ -125,7 +125,7 @@ fn exact_module_selects_the_default_and_retains_its_active_member_across_swaps()
         );
     }
     vm.load(
-        project(second, "b", "Idle", "Ready = 7", "Ready = 43"),
+        project(second, "B", "Idle", "Ready = 7", "Ready = 43"),
         true,
     )
     .unwrap();

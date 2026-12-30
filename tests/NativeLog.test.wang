@@ -13,7 +13,10 @@ fn log_sample(appender: string, path: string) {
     Log.SetFormat("json");
     Log.SetLevel("Trace");
     const max_value: uint64 = -1 as uint64;
-    Log.Trace("\{} \{} \{} \{} \{} \{}", "a\n\"b", -42, true, 3.25, "场景", max_value);
+    const max_small: uint32 = -1 as uint32;
+    const max_byte: uint8 = 255;
+    const max_short: uint16 = 65535;
+    Log.Trace("\{} \{} \{} \{} \{} \{} \{} \{} \{} \{} \{} \{}", "a\n\"b", -42, true, 3.25, "场景", max_value, false, max_small, max_byte, max_short, -1, (0 as uint64));
     Log.Error("done");
     Log.Flush();
 }
@@ -30,7 +33,7 @@ fn pinned_clock_and_both_layouts_are_exact() {
     log_sample("file", path);
     AssertEq(Log.Level(), "TRACE");
     AssertEq(FileSystem.read_text(dir + "/app-2025-12-10.1.log"), "2025-12-10T13:20:00.000Z INFO  [引擎] be stdlib check\n2025-12-10T13:20:00.000Z WARN  [引擎] be stdlib warn\n");
-    const trace = r#"{"timestamp":"2025-12-10T13:20:00.000Z","level":"TRACE","logger":"引擎","message":"a\n\"b -42 true 3.25 场景 18446744073709551615","fields":null,"stack":null,"code":null,"span":null}"#;
+    const trace = r#"{"timestamp":"2025-12-10T13:20:00.000Z","level":"TRACE","logger":"引擎","message":"a\n\"b -42 true 3.25 场景 18446744073709551615 false 4294967295 255 65535 -1 0","fields":null,"stack":null,"code":null,"span":null}"#;
     const error_line = r#"{"timestamp":"2025-12-10T13:20:00.000Z","level":"ERROR","logger":"引擎","message":"done","fields":null,"stack":null,"code":null,"span":null}"#;
     AssertEq(FileSystem.read_text(path), trace + "\n" + error_line + "\n");
     FileSystem.grant("delete");
@@ -59,9 +62,9 @@ fn utf8_log_path_rotates_by_bytes_without_splitting_records() {
     FileSystem.revoke("delete");
 }
 
-fn disable_logging() -> int64 {
+fn disable_logging() -> bool {
     Log.SetLevel("off");
-    return 1;
+    return true;
 }
 
 @Test

@@ -24,9 +24,9 @@ use std::time::{Duration, Instant, SystemTime};
 use wang_core::driver::{build, SourceWatchSnapshot};
 
 const MAIN: &str = r#"
-import "dep.wang" as dep;
+import "dep.wang" as Dep;
 fn main() {
-    const observed = dep.value();
+    const observed = Dep.value();
     Io.Println("value={observed}");
     var tick = 0;
     while (tick < 600) {
@@ -530,13 +530,13 @@ fn hold(file: string) {
 }
 "#;
     const A: &str = r#"
-import "dep.wang" as dep;
+import "dep.wang" as Dep;
 hot var count: int64 = 10;
 fn main() {
     count += 1;
-    Io.Println("A-live:{count}:{dep.value()}");
+    Io.Println("A-live:{count}:{Dep.value()}");
     hold("first.release");
-    Io.Println("A-during-open:{count}:{dep.value()}");
+    Io.Println("A-during-open:{count}:{Dep.value()}");
     // Root-main loop: a checked commit may take over at its safe points.
     var ticks: int64 = 0;
     while (ticks < 1000) {
@@ -547,16 +547,16 @@ fn main() {
 }
 "#;
     const D: &str = r#"
-import "dep.wang" as dep;
+import "dep.wang" as Dep;
 hot var count: int64 = 90;
 fn main() {
-    Io.Println("D-live:{count}:{dep.value()}");
+    Io.Println("D-live:{count}:{Dep.value()}");
     hold("second.release");
-    Io.Println("D-after-reject:{count}:{dep.value()}");
+    Io.Println("D-after-reject:{count}:{Dep.value()}");
 }
 "#;
     const BAD: &str = r#"
-import "dep.wang" as dep;
+import "dep.wang" as Dep;
 hot var count: int64 = 70;
 fn main() -> int64 { return "not an int64"; }
 "#;
@@ -1099,7 +1099,7 @@ fn invalid_utf8_watch_does_not_expand_into_dependency_package() {
     let external = Fixture::new();
     let main = fixture.0.join("main.wang");
     let mut project = Project::discover(&main).unwrap();
-    project.manifest.dependencies.insert("external".into(), Dependency {
+    project.manifest.dependencies.insert("External".into(), Dependency {
         path: Some(external.0.to_str().unwrap().into()),
         ..Dependency::default()
     });
@@ -1108,7 +1108,7 @@ fn invalid_utf8_watch_does_not_expand_into_dependency_package() {
     let baseline = SourceWatchSnapshot::for_build(&initial, None);
     fs::write(external.0.join("wang.toml"), "[package]\nname='external'\nentry='main.wang'\n").unwrap();
     fs::write(external.0.join("dep.wang"), [0xff]).unwrap();
-    replace_input(&main, "import external; fn main() {}");
+    replace_input(&main, "import External; fn main() {}");
     let before = baseline.recapture();
     let diagnostics = session.build_project(&project, None).err().unwrap();
     assert!(diagnostics.iter().any(|d| d.message.contains("cannot read")), "{diagnostics:?}");

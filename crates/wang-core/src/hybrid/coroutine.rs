@@ -161,18 +161,25 @@ impl WbcTaskTable {
     }
     pub(super) fn park(&mut self, id: u64, frame: WbcResumeFrame) {
         let target = frame.target;
+        let channel_ready=frame.channel_wait.as_ref().map(|lease|lease.ready());
         if let Some(task) = self.tasks.get_mut(&id) {
             if task.body_done { return; }
             task.suspended = Some(frame);
             task.resuming = false;
             self.waiting.insert(id,target);
             self.waiters.entry(target).or_default().insert(id);
-            if self.tasks.get(&target).is_none_or(|t| t.state != WbcTaskState::Pending)
+            if channel_ready.unwrap_or_else(||self.tasks.get(&target).is_none_or(|t| t.state != WbcTaskState::Pending))
                 || wbc_cancelled_locked(self, id) { self.enqueue(id); }
             signal();
         }
     }
+    pub(super) fn channel_ready(&mut self,lease:&Arc<crate::hybrid::channel_wait::ChannelWaitLease>){
+        let id=lease.id();
+        let exact=self.waiting.get(&id)==Some(&lease.target())&&self.tasks.get(&id).and_then(|t|t.suspended.as_ref()).and_then(|f|f.channel_wait.as_ref()).is_some_and(|current|Arc::ptr_eq(current,lease));
+        if exact&&lease.ready(){self.enqueue(id);signal();}
+    }
     pub(super) fn unpark(&mut self, id: u64) {
+        if let Some(lease)=self.tasks.get(&id).and_then(|t|t.suspended.as_ref()).and_then(|f|f.channel_wait.as_ref()){lease.unregister();}
         if let Some(target) = self.waiting.remove(&id) { remove_edge(&mut self.waiters,target,id); }
         // Stale FIFO entries are consumed and ignored by the event service.
     }
@@ -288,7 +295,8 @@ fn service() {
                     continue;
                 }
                 let target = table.waiting[&id];
-                if !cancelled&&table.get(&target).is_some_and(|t| t.state == WbcTaskState::Pending) { continue; }
+                let channel_ready=table.get(&id).and_then(|t|t.suspended.as_ref()).and_then(|f|f.channel_wait.as_ref()).map(|lease|lease.ready());
+                if !cancelled&&!channel_ready.unwrap_or_else(||table.get(&target).is_none_or(|t|t.state!=WbcTaskState::Pending)){continue;}
                 table.unpark(id);
                 let entry = table.get_mut(&id).and_then(|t| {
                     t.resuming = true;
@@ -351,6 +359,7 @@ fn permitted_builtin(id:u32)->bool {
     (is_suspendable_await(id)&&id!=BUILTIN_TASK_AWAIT_REF) || matches!(id,
         BUILTIN_MATH_ABS..=BUILTIN_MATH_PI | BUILTIN_FLOAT64_TO_BITS..=BUILTIN_FLOAT32_FROM_BITS
         | BUILTIN_ASSERT_BOOL..=BUILTIN_ASSERT_NE_REF | BUILTIN_PANIC
+        | BUILTIN_I32_TO_STRING | BUILTIN_I64_TO_STRING | BUILTIN_CHANNEL_RECEIVE_I64
         | BUILTIN_TIME_NOW_MS | BUILTIN_TIME_NOW_US | BUILTIN_THREAD_ID
         | BUILTIN_IO_PRINT | BUILTIN_IO_PRINTLN | BUILTIN_IO_EPRINTLN
         | BUILTIN_TASK_AFTER_MS | BUILTIN_TASK_COOPERATIVE_AFTER_MS | BUILTIN_TASK_DEADLINE_FAILURE_CODE | BUILTIN_TASK_CANCEL..=BUILTIN_TASK_IS_FAILED
@@ -360,12 +369,13 @@ fn permitted_builtin(id:u32)->bool {
         | BUILTIN_CHANNEL_TRY_RECEIVE_OPTION_I64 | BUILTIN_CHANNEL_TRY_RECEIVE_OPTION_U64 | BUILTIN_CHANNEL_TRY_RECEIVE_ANY
         | BUILTIN_CHANNEL_SEND_U32..=BUILTIN_CHANNEL_TRY_SEND_U64
         | BUILTIN_TASK_WIDE_TAG..=BUILTIN_TASK_WIDE_READ_F64
-        | BUILTIN_OWNER_BIND..=BUILTIN_OWNER_END_TEMPS | BUILTIN_SCALAR_SUM_BIND..=BUILTIN_SCALAR_SUM_END_TEMPS
+        | BUILTIN_OWNER_BIND..=BUILTIN_OWNER_END_TEMPS | BUILTIN_SCALAR_SUM_BIND..=BUILTIN_SCALAR_SUM_END_TEMPS | BUILTIN_RC_OPTION_PARAM_BIND | BUILTIN_OWNER_DEMOTE_TEMP
         | BUILTIN_OWNERSHIP_REF..=BUILTIN_OWNERSHIP_F64
         | BUILTIN_REF_EQUALS | BUILTIN_STRING_COMPARE | BUILTIN_STRING_EQUALS | BUILTIN_STRING_LEN
         | BUILTIN_TASK_LIST_NEW..=BUILTIN_TASK_LIST_CLEAR
         | BUILTIN_NET_MONOTONIC_MS | BUILTIN_NET_TCP_AWAIT_READY | BUILTIN_NET_TCP_SEND_WINDOW | BUILTIN_NET_TCP_RECV_INTO
         | BUILTIN_BYTES_NEW | BUILTIN_BYTES_FROM_STRING | BUILTIN_BYTES_LEN | BUILTIN_BYTES_AS_STRING
+        | BUILTIN_BYTES_SLICE | BUILTIN_BYTES_VIEW | BUILTIN_MEMVIEW_SUB | BUILTIN_MEMVIEW_GET
         | BUILTIN_BYTES_GET | BUILTIN_BYTES_SET)
 }
 fn permitted_instruction(ins:Instruction)->bool {
@@ -381,6 +391,8 @@ fn permitted_instruction(ins:Instruction)->bool {
     }
 }
 pub(super) fn preflight(unit:&CodeUnit, local:usize,virtual_targets:&HashMap<MethodHandle,Vec<usize>>)->Result<(),VmError>{
+    let root=local;
+    let root_receive=unit.methods.get(root).is_some_and(|m|m.code.iter().any(|i|i.op==Op::CallBuiltin&&i.imm==BUILTIN_CHANNEL_RECEIVE_I64));
     let mut visited = BTreeSet::new();
     let mut stack = vec![local];
     let mut instructions = 0usize;
@@ -393,9 +405,16 @@ pub(super) fn preflight(unit:&CodeUnit, local:usize,virtual_targets:&HashMap<Met
             if !permitted_instruction(instruction) {
                 return Err(VmError::Native(format!("E_WBC_COROUTINE_BLOCKING: unsupported cooperative instruction {:?}/{}",instruction.op,instruction.imm)));
             }
-            if instruction.op==Op::CallLocal {stack.push(instruction.imm as usize);}
+            if instruction.op==Op::CallBuiltin&&instruction.imm==BUILTIN_CHANNEL_RECEIVE_I64&&local!=root {
+                return Err(VmError::Native("E_WBC_COROUTINE_CHANNEL: receive requires direct root frame".into()));
+            }
+            if instruction.op==Op::CallLocal {
+                if root_receive&&instruction.imm as usize==root{return Err(VmError::Native("E_WBC_COROUTINE_CHANNEL: recursive receive root cannot suspend".into()));}
+                stack.push(instruction.imm as usize);
+            }
             if instruction.op==Op::CallVirtual {
                 let targets=virtual_targets.get(&MethodHandle(instruction.imm)).filter(|t|!t.is_empty()).ok_or_else(||VmError::Native("E_WBC_COROUTINE_BLOCKING: unproved virtual target".into()))?;
+                if root_receive&&targets.contains(&root){return Err(VmError::Native("E_WBC_COROUTINE_CHANNEL: recursive receive root cannot suspend".into()));}
                 stack.extend(targets.iter().copied());
             }
         }
@@ -455,7 +474,25 @@ mod tests {
         while !ok(){ assert!(Instant::now()<end,"coroutine did not settle"); std::thread::sleep(Duration::from_millis(1)); }
     }
     fn frame(target:u64,pin:Pin)->WbcResumeFrame {
-        WbcResumeFrame { charge:None,affine:None,pins:vec![pin],pc:0,target,random:crate::interp::GameRandom::default(),nominal_namespace:None,regs:vec![],shared:vec![],owners:vec![] }
+        WbcResumeFrame { channel_wait:None,charge:None,affine:None,pins:vec![pin],pc:0,target,random:crate::interp::GameRandom::default(),nominal_namespace:None,regs:vec![],shared:vec![],owners:vec![] }
+    }
+    #[test]
+    fn direct_receive_preflight_rejects_nested_and_recursive_only() {
+        fn method(code:Vec<Instruction>)->MethodCode{
+            MethodCode{sig:MethodSig::new(vec![],RegType::I64),num_regs:1,pool:vec![],handlers:vec![],code}
+        }
+        let recv=Instruction::new(Op::CallBuiltin,0,0,1,BUILTIN_CHANNEL_RECEIVE_I64);
+        let call=|target|Instruction::new(Op::CallLocal,0,0,0,target);
+        let ret=Instruction::new(Op::Ret,0,1,0,0);
+        let paths=HashMap::new();
+        for code in [vec![method(vec![recv,call(0),ret])],
+                     vec![method(vec![recv,call(1),ret]),method(vec![call(0),ret])],
+                     vec![method(vec![call(1),ret]),method(vec![recv,ret])]]{
+            let error=preflight(&CodeUnit{methods:code},0,&paths).unwrap_err();
+            assert!(matches!(error,VmError::Native(text) if text.starts_with("E_WBC_COROUTINE_CHANNEL:")));
+        }
+        assert!(preflight(&CodeUnit{methods:vec![method(vec![recv,ret])]},0,&paths).is_ok());
+        assert!(preflight(&CodeUnit{methods:vec![method(vec![call(0),ret])]},0,&paths).is_ok());
     }
     #[test]
     fn indexed_coroutine_pool_parks_128_and_reuses_four_workers() {

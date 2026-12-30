@@ -7,8 +7,8 @@ use std::fs;
 const CHECK: &str = "{\"format\":\"wang-check-session/1\",\"op\":\"check\"}\n";
 const QUIT: &str = "{\"format\":\"wang-check-session/1\",\"op\":\"quit\"}\n";
 const MANIFEST: &str = "[package]\nname='session'\nentry='main.wang'\n";
-const DEP: &str = "[dependencies]\ndep={path='../dep'}\n";
-const PROFILE: &str = "[modules.profiles.local]\nallow=['dep','Io']\n";
+const DEP: &str = "[dependencies]\nDep={path='../dep'}\n";
+const PROFILE: &str = "[modules.profiles.local]\nallow=['Dep','Io']\n";
 
 struct Tree(PathBuf);
 
@@ -42,7 +42,7 @@ impl Tree {
 
     fn dependency(&self) {
         self.put("app/wang.toml", &format!("{MANIFEST}{DEP}{PROFILE}"));
-        self.put("app/main.wang", "import dep;\nfn main() { Io.Println(dep.value()); }\n");
+        self.put("app/main.wang", "import Dep;\nfn main() { Io.Println(Dep.value()); }\n");
         self.put("dep/wang.toml", "[package]\nname='dep'\nentry='lib.wang'\n");
         self.put("dep/lib.wang", "pub struct Point { x: uint32; }\npub fn value() -> int { return 3; }\n");
     }
@@ -202,13 +202,13 @@ fn local_admission_precedes_resolution_and_root_changes_require_restart() {
     compare(&mut session, &input, OwnershipMode::Relaxed, true);
     // Do not invoke the ordinary resolver on deliberately nonlocal edges.
     for spec in ["{git='fixture'}", "{git='fixture',path='../dep'}"] {
-        f.put("app/wang.toml", &format!("{MANIFEST}[dependencies]\ndep={spec}\n{PROFILE}"));
+        f.put("app/wang.toml", &format!("{MANIFEST}[dependencies]\nDep={spec}\n{PROFILE}"));
         let doc = document(CHECK_FORMAT, session.check(&input, OwnershipMode::Relaxed));
         assert_eq!(doc["diagnostics"][0]["code"], "E_CHECK_SESSION_NONLOCAL", "{doc}");
     }
     f.dependency();
-    f.put("dep/wang.toml", "[package]\nname='dep'\nentry='lib.wang'\n[dependencies]\ndep={git='fixture'}\n");
-    f.put("dep/lib.wang", "import dep as nested;\npub fn value() -> int { return 3; }");
+    f.put("dep/wang.toml", "[package]\nname='dep'\nentry='lib.wang'\n[dependencies]\nDep={git='fixture'}\n");
+    f.put("dep/lib.wang", "import Dep as Nested;\npub fn value() -> int { return 3; }");
     let denied = document(CHECK_FORMAT, session.check(&input, OwnershipMode::Relaxed));
     assert_eq!(denied["diagnostics"][0]["code"], "E_CHECK_SESSION_NONLOCAL", "{denied}");
     f.dependency();

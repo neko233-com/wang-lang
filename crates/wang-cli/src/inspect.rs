@@ -409,7 +409,7 @@ mod enum_symbol_tests {
     #[test]
     fn equal_names_keep_their_own_module_and_enum_kind() {
         let project = build_sources("main.wang", &[
-            ("main.wang".into(), r#"import "left.wang" as a; import "right.wang" as b;
+            ("main.wang".into(), r#"import "left.wang" as A; import "right.wang" as B;
                 enum Motion { Idle = 0, Move = 1 }
                 fn main() {}"#.into()),
             ("left.wang".into(), "pub enum Motion { Idle(), Move(bool) }".into()),
@@ -417,7 +417,7 @@ mod enum_symbol_tests {
         ]).unwrap();
         let doc = symbols(&project);
         assert_eq!(row(&doc, "m0::Motion")["type_id"], "enum:10:m0::Motion");
-        for alias in ["a", "b"] {
+        for alias in ["A", "B"] {
             let owner = project.modules[project.entry].aliases[alias];
             let key = format!("m{owner}::Motion");
             let declaration = row(&doc, &key);

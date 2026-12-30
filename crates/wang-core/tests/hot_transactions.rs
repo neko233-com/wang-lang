@@ -35,10 +35,10 @@ fn nested_class_defaults_are_fresh_and_existing_aliases_survive() {
         hot var b: Room = make();
         hot var c: Room = make();
         fn main() {
-            A.hp += 1;
-            A.profile.stats.level += 1;
-            Io.Println(B.hp);
-            Io.Println(B.profile.stats.level);
+            a.hp += 1;
+            a.profile.stats.level += 1;
+            Io.Println(b.hp);
+            Io.Println(b.profile.stats.level);
             Io.Println(c.profile.stats.level);
             AssertEq(c.profile.stats.name, "");
         }

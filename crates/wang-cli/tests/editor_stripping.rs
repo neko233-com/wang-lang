@@ -25,9 +25,9 @@ fn explicit_and_inferred_editor_entries_dispatch_without_writing_sources() {
     let file = dir.join("Extensions.wang");
     let sdk = dir.join("Api.wang");
     let source = r#"
-        import "Api.wang" as ui;
+        import "Api.wang" as Ui;
         @Editor.Toolbar("Preview", id="preview")
-        fn Preview(r:ui.Request) { Io.Println(r.message); }
+        fn Preview(r:Ui.Request) { Io.Println(r.message); }
         @Editor.Toolbar("Other", id="other")
         fn Other() { Panic("unselected callback executed"); }
     "#;
@@ -66,10 +66,10 @@ fn button_uses_the_bound_handlers_signature() {
     fs::write(
         &file,
         r#"
-        import "Api.wang" as ui;
+        import "Api.wang" as Ui;
         @Editor.Button("Preview", id="preview", onClick=Handle)
         fn Preview() { Panic("must use the bound handler"); }
-        fn Handle(request:ui.Request) { Io.Println(request.message); }
+        fn Handle(request:Ui.Request) { Io.Println(request.message); }
         "#,
     )
     .unwrap();
@@ -91,7 +91,7 @@ fn required_host_and_manual_main_are_mutually_exclusive() {
     let dir = support::exclusive_temp_dir("editor-main");
     let file = dir.join("Extensions.wang");
     fs::write(dir.join("Api.wang"), EDITOR_HOST).unwrap();
-    for import in ["", r#"import "Api.wang" as ui;"#] {
+    for import in ["", r#"import "Api.wang" as Ui;"#] {
         fs::write(
             &file,
             format!(
@@ -338,7 +338,7 @@ fn editor_imports_and_references_from_game_are_rejected() {
     fs::write(dir.join("EDiTor/Tools.wang"), "pub fn Tool() {}").unwrap();
     for text in [
         "@Editor.Only fn Edit() {} fn main(){ Edit(); }",
-        "import \"EDiTor/Tools.wang\" as t; fn main(){t.Tool();}",
+        "import \"EDiTor/Tools.wang\" as T; fn main(){T.Tool();}",
     ] {
         fs::write(&file, text).unwrap();
         assert!(wang()

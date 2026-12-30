@@ -79,6 +79,7 @@ struct WorkerPool {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) struct Scheduler {
+    test_output: std::sync::OnceLock<Arc<crate::host::TestOutput>>,
     pub(crate) fs_grants: Arc<crate::builtins::FsGrants>,
     pool: Mutex<WorkerPool>,
     rx: Option<Arc<Mutex<mpsc::Receiver<Work>>>>,
@@ -174,6 +175,7 @@ impl OwnedScheduler {
             if let Err(panic) = outcome { std::panic::resume_unwind(panic); }
         })?;
         Ok(Self(Arc::new(Scheduler {
+            test_output: std::sync::OnceLock::new(),
             fs_grants, pool: Mutex::new(WorkerPool { sender: Some(sender), threads: vec![worker] }),
             rx: None, state, parallelism: 1, workers: AtomicUsize::new(1),
             blocking_workers: AtomicUsize::new(0), resumable: AtomicUsize::new(0),
@@ -422,7 +424,7 @@ impl ResumeJob {
             delivered.unwrap_or(0)
         };
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let mut vm = Vm::<StdHost>::new(StdHost::new());
+            let mut vm = Vm::<StdHost>::new(self.ticket.0.worker_host());
             vm.attach_scheduler(self.ticket.0.clone());
             vm.mark_worker();
             // A later turn may run on a different OS worker, but in the same profile.
@@ -675,6 +677,7 @@ impl Scheduler {
         }
         let workers = threads.len();
         Arc::new(Self {
+            test_output: std::sync::OnceLock::new(),
             fs_grants,
             pool: Mutex::new(WorkerPool { sender: Some(tx), threads }),
             rx: Some(rx),
@@ -691,6 +694,14 @@ impl Scheduler {
             #[cfg(all(test, target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
             local_io: std::sync::OnceLock::new(),
         })
+    }
+
+    pub(crate) fn attach_test_output(&self, output: Arc<crate::host::TestOutput>) {
+        assert!(self.test_output.set(output).is_ok(), "scheduler test capture already attached");
+    }
+
+    pub(crate) fn worker_host(&self) -> StdHost {
+        self.test_output.get().map_or_else(StdHost::new, |output| StdHost::with_test_output(output.clone()))
     }
 
     pub(crate) fn identity(&self) -> u64 {
@@ -1427,7 +1438,7 @@ fn worker_loop(receive: impl Fn() -> Result<Work, mpsc::RecvError>, _state: Arc<
                 let owner = ordinary.as_ref()?.start();
                 if !owner.owns_worker_scope_signal(id, &flag) { return None; }
                 if flag.is_cancelled() { return Some(Completed::Cancelled); }
-                let mut vm = Vm::<StdHost>::new(StdHost::new());
+                let mut vm = Vm::<StdHost>::new(scheduler.worker_host());
                 vm.attach_scheduler(scheduler.clone());
                 vm.mark_worker();
                 vm.enter_task(Some(id), flag.clone());
@@ -1571,7 +1582,7 @@ fn worker_loop(receive: impl Fn() -> Result<Work, mpsc::RecvError>, _state: Arc<
                     }
                 }
             }
-            let mut vm = Vm::<StdHost>::new(StdHost::new());
+            let mut vm = Vm::<StdHost>::new(scheduler.worker_host());
             vm.attach_scheduler(scheduler.clone());
             vm.mark_worker();
             vm.attach_worker_profile(index, profiler);

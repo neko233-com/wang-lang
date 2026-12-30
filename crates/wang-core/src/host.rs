@@ -101,10 +101,50 @@ pub trait Host {
     }
 }
 
+// Root tests and their admitted scheduler descendants share this capture.
+// The ordinary process host is never redirected, and each test owns a distinct Arc.
+const TEST_STREAM_LIMIT: usize = 1024 * 1024;
+
+pub(crate) fn bounded_append(target: &mut String, text: &str, limit: usize) -> bool {
+    let remaining = limit.saturating_sub(target.len());
+    if text.len() <= remaining { target.push_str(text); return false; }
+    let mut end = remaining;
+    while !text.is_char_boundary(end) { end -= 1; }
+    target.push_str(&text[..end]);
+    true
+}
+
+#[derive(Default)]
+struct CapturedTestOutput {
+    stdout: String,
+    stderr: String,
+    overflow: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct TestOutput(std::sync::Mutex<CapturedTestOutput>);
+
+impl TestOutput {
+    pub(crate) fn write(&self, stderr: bool, text: &str) {
+        let mut state = self.0.lock().expect("test output lock poisoned");
+        let target = if stderr { &mut state.stderr } else { &mut state.stdout };
+        let overflow = bounded_append(target, text, TEST_STREAM_LIMIT);
+        state.overflow |= overflow;
+    }
+
+    pub(crate) fn take(&self) -> (String, bool) {
+        let mut state = self.0.lock().expect("test output lock poisoned");
+        let mut stdout = std::mem::take(&mut state.stdout);
+        stdout.push_str(&std::mem::take(&mut state.stderr));
+        (stdout, state.overflow)
+    }
+}
+
 pub struct StdHost {
     out: Box<dyn Write + Send>,
     err: Box<dyn Write + Send>,
     args: Vec<String>,
+    test_output: Option<std::sync::Arc<TestOutput>>,
 }
 
 impl StdHost {
@@ -113,6 +153,7 @@ impl StdHost {
             out: Box::new(io::stdout()),
             err: Box::new(io::stderr()),
             args: std::env::args().skip(2).collect(),
+            test_output: None,
         }
     }
 
@@ -126,7 +167,13 @@ impl StdHost {
             out: Box::new(io::stdout()),
             err: Box::new(io::stderr()),
             args,
+            test_output: None,
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn with_test_output(output: std::sync::Arc<TestOutput>) -> Self {
+        Self { test_output: Some(output), ..Self::new() }
     }
 }
 
@@ -138,11 +185,13 @@ impl Default for StdHost {
 
 impl Host for StdHost {
     fn print(&mut self, text: &str) {
+        if let Some(output) = &self.test_output { output.write(false, text); return; }
         let _ = self.out.write_all(text.as_bytes());
         let _ = self.out.flush();
     }
 
     fn eprint(&mut self, text: &str) {
+        if let Some(output) = &self.test_output { output.write(true, text); return; }
         let _ = self.err.write_all(text.as_bytes());
         let _ = self.err.flush();
     }

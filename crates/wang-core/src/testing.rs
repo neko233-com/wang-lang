@@ -13,23 +13,12 @@ use crate::Vm;
 // Preserve the isolated input/output and deterministic wall clock of a
 // captured test. Native root tests must honor SleepMs just like workers.
 // BufferHost itself remains nonblocking for embedders and browser VMs.
-const VM_STREAM_LIMIT: usize = 1024 * 1024;
-
 #[derive(Default)]
-struct TestHost(BufferHost, bool);
-
-fn bounded_append(target: &mut String, text: &str, limit: usize) -> bool {
-    let remaining = limit.saturating_sub(target.len());
-    if text.len() <= remaining { target.push_str(text); return false; }
-    let mut end = remaining;
-    while !text.is_char_boundary(end) { end -= 1; }
-    target.push_str(&text[..end]);
-    true
-}
+struct TestHost(BufferHost, Arc<crate::host::TestOutput>);
 
 impl Host for TestHost {
-    fn print(&mut self, text: &str) { self.1 |= bounded_append(&mut self.0.out, text, VM_STREAM_LIMIT); }
-    fn eprint(&mut self, text: &str) { self.1 |= bounded_append(&mut self.0.err, text, VM_STREAM_LIMIT); }
+    fn print(&mut self, text: &str) { self.1.write(false, text); }
+    fn eprint(&mut self, text: &str) { self.1.write(true, text); }
     fn now_ms(&mut self) -> i64 { self.0.now_ms() }
     fn read_line(&mut self) -> Option<String> { self.0.read_line() }
     fn args(&self) -> Vec<String> { self.0.args() }
@@ -90,9 +79,10 @@ pub fn execute_vm_test_case(
     let _read = (!changes_cwd).then(|| CWD.read().unwrap());
     let _restore = changes_cwd.then(|| RestoreCwd(std::env::current_dir().unwrap()));
     let started = Instant::now();
-    let mut vm = Vm::new(TestHost::default());
+    let output = Arc::new(crate::host::TestOutput::default());
+    let mut vm = Vm::new(TestHost(BufferHost::default(), output.clone()));
     #[cfg(not(target_arch = "wasm32"))]
-    vm.begin_test_task_scope();
+    vm.begin_test_task_scope(output.clone());
     let setup = vm.set_allowed_modules(allowed).map_err(|message| vec![crate::Diagnostic::error_code(None, crate::Span::default(), "E_MODULE_POLICY_NAME", message)]);
     let diagnostics = match setup.and_then(|()| vm.load(program.clone(), false)) {
         Ok(()) => vm.run_function(case.module, &case.name, Vec::<Value>::new()).err(),
@@ -109,16 +99,14 @@ pub fn execute_vm_test_case(
             Some(errors)
         }
     };
-    let diagnostics = if vm.host().1 {
+    let (output, exceeded) = output.take();
+    let diagnostics = if exceeded {
         let mut errors = diagnostics.unwrap_or_default();
         errors.push(crate::Diagnostic::error_code(None, crate::Span::default(),
-            "E_TEST_OUTPUT_LIMIT", "VM direct test capture exceeded 1 MiB per stream"));
+            "E_TEST_OUTPUT_LIMIT", "VM test and owned worker capture exceeded 1 MiB per stream"));
         Some(errors)
     } else { diagnostics };
     let elapsed_ms = started.elapsed().as_millis();
-    let host = &mut vm.host().0;
-    let mut output = host.take_out();
-    output.push_str(&host.err);
     VmTestExecution { elapsed_ms, output, diagnostics }
 }
 
@@ -849,7 +837,25 @@ fn run_checked_file(
 
 #[cfg(test)]
 mod bounded_test_output {
-    use super::bounded_append;
+    use crate::host::bounded_append;
+    #[test]
+    fn shared_capture_preserves_per_stream_limit_and_overflow() {
+        use crate::host::TestOutput;
+        let capture = std::sync::Arc::new(TestOutput::default());
+        let worker = capture.clone();
+        std::thread::spawn(move || {
+            worker.write(false, &"x".repeat(1024 * 1024));
+            worker.write(false, "extra");
+            worker.write(true, "stderr");
+        }).join().unwrap();
+        capture.write(true, "-root");
+        let (output, overflow) = capture.take();
+        assert!(overflow);
+        assert_eq!(output.len(), 1024 * 1024 + 11);
+        assert!(output.ends_with("stderr-root"));
+        assert!(!output.contains("extra"));
+    }
+
     #[test]
     fn capture_keeps_utf8_and_marks_overflow() {
         let mut text = String::new();

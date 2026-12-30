@@ -45,13 +45,13 @@ fn parse_doc(out: &std::process::Output) -> Value {
 const MANIFEST: &str = "[package]\nname = \"demo\"\nentry = \"main.wang\"\n";
 
 const MAIN: &str = concat!(
-    "import \"util.wang\" as logic;\n",
-    "import \"other.wang\" as other;\n",
-    "fn visitor(p: logic.Point) -> int32 { return p.x; }\n",
+    "import \"util.wang\" as Logic;\n",
+    "import \"other.wang\" as Other;\n",
+    "fn visitor(p: Logic.Point) -> int32 { return p.x; }\n",
     "fn main() -> int32 {\n",
-    "    const a = logic.Score();\n",
-    "    const b = other.Score();\n",
-    "    const p = new logic.Point { x: 1 };\n",
+    "    const a = Logic.Score();\n",
+    "    const b = Other.Score();\n",
+    "    const p = new Logic.Point { x: 1 };\n",
     "    Assert(false);\n",
     "    return a + b + p.x;\n",
     "}\n",
@@ -92,16 +92,16 @@ fn qualified_cross_module_calls_resolve_to_checked_targets() {
     let references = doc["references"].as_array().unwrap();
     let logic_call = references
         .iter()
-        .find(|r| r["role"] == "qualified-call" && r["via"] == "logic")
-        .expect("logic.Score qualified call");
+        .find(|r| r["role"] == "qualified-call" && r["via"] == "Logic")
+        .expect("Logic.Score qualified call");
     assert_eq!(logic_call["cross_module"], true);
     assert_eq!(logic_call["resolved"], true);
     assert!(logic_call["target_key"].as_str().unwrap().ends_with("::Score"));
 
     let other_call = references
         .iter()
-        .find(|r| r["role"] == "qualified-call" && r["via"] == "other")
-        .expect("other.Score qualified call");
+        .find(|r| r["role"] == "qualified-call" && r["via"] == "Other")
+        .expect("Other.Score qualified call");
     assert_eq!(other_call["cross_module"], true);
     assert_eq!(other_call["resolved"], true);
 
@@ -128,15 +128,15 @@ fn qualified_type_reference_resolves_to_imported_struct() {
     let references = doc["references"].as_array().unwrap();
     let type_ref = references
         .iter()
-        .find(|r| r["role"] == "qualified-type" && r["via"] == "logic")
-        .expect("logic.Point qualified type reference");
+        .find(|r| r["role"] == "qualified-type" && r["via"] == "Logic")
+        .expect("Logic.Point qualified type reference");
     assert_eq!(type_ref["cross_module"], true);
     assert_eq!(type_ref["resolved"], true);
 
     let constructor = references
         .iter()
-        .find(|r| r["role"] == "qualified-constructor" && r["via"] == "logic")
-        .expect("new logic.Point constructor");
+        .find(|r| r["role"] == "qualified-constructor" && r["via"] == "Logic")
+        .expect("new Logic.Point constructor");
     assert_eq!(constructor["cross_module"], true);
     assert_eq!(constructor["resolved"], true);
 }

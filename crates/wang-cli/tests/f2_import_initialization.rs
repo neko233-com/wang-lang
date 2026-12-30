@@ -87,7 +87,7 @@ fn dependency_first_diamond_is_alias_independent_in_source_wbc_and_native() {
 name = "init-order"
 entry = "main.wang"
 [dependencies]
-sharedpkg = { path = "shared_pkg" }
+SharedPkg = { path = "shared_pkg" }
 "#,
     );
     p.write(
@@ -110,15 +110,15 @@ pub fn size() -> int32 { return backing.Len(); }
 "#,
     );
     for (case, reverse, left, right, imported) in [
-        ("left-first", false, "left", "right", "sharedpkg"),
-        ("renamed", false, "zulu", "alfa", "content"),
-        ("right-first", true, "left", "right", "graph"),
+        ("left-first", false, "Left", "Right", "SharedPkg"),
+        ("renamed", false, "Zulu", "Alfa", "Content"),
+        ("right-first", true, "Left", "Right", "Graph"),
     ] {
         p.write(
             "left.wang",
             &format!(
                 r#"
-import sharedpkg as {imported};
+import SharedPkg as {imported};
 const marked: int = mark();
 fn mark() -> int {{ Io.Println("left"); return {imported}.seed; }}
 "#
@@ -128,7 +128,7 @@ fn mark() -> int {{ Io.Println("left"); return {imported}.seed; }}
             "right.wang",
             &format!(
                 r#"
-import sharedpkg as {imported};
+import SharedPkg as {imported};
 pub const snapshot: int = {imported}.seed;
 pub const extent: int32 = peek();
 fn peek() -> int32 {{ Io.Println("right"); return {imported}.size(); }}
@@ -181,25 +181,25 @@ fn cycle_keeps_scalar_default_but_rejects_required_early_read() {
     p.write(
         "main.wang",
         r#"
-import "a.wang";
-fn main() { Io.Println(a.seed); Io.Println(a.cycle_value()); }
+import "a.wang" as A;
+fn main() { Io.Println(A.seed); Io.Println(A.cycle_value()); }
 "#,
     );
     p.write(
         "a.wang",
         r#"
-import "b.wang";
+import "b.wang" as B;
 const within_module: int = local_seed;
 const local_seed: int = 8;
 pub const seed: int = 3;
-pub fn cycle_value() -> int { return b.observed + within_module; }
+pub fn cycle_value() -> int { return B.observed + within_module; }
 "#,
     );
     p.write(
         "b.wang",
         r#"
-import "a.wang";
-pub const observed: int = a.seed + 5;
+import "a.wang" as A;
+pub const observed: int = A.seed + 5;
 "#,
     );
     p.artifacts("main.wang", "cycle", b"3\n5\n");
@@ -207,19 +207,19 @@ pub const observed: int = a.seed + 5;
     p.write(
         "a.wang",
         r#"
-import "b.wang";
+import "b.wang" as B;
 pub const seed: int = 3;
 pub const backing_src = b"wang";
 pub const backing: memview = backing_src.View();
 pub fn size() -> int32 { return backing.Len(); }
-pub fn cycle_value() -> int32 { return b.observed; }
+pub fn cycle_value() -> int32 { return B.observed; }
 "#,
     );
     p.write(
         "b.wang",
         r#"
-import "a.wang";
-pub const observed: int32 = a.size();
+import "a.wang" as A;
+pub const observed: int32 = A.size();
 "#,
     );
     for args in [

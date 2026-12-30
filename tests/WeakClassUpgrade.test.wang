@@ -96,10 +96,44 @@ fn class_ring_keeps_identity_while_strong_owner_lives() {
     AssertEq(weak.StrongCount(), 3);
 }
 
+fn count_two(first: Option<Rc<Boxed>>, second: Option<Rc<Boxed>>, weak: Weak<Boxed>) -> int64 {
+    AssertEq(weak.StrongCount(), 4);
+    const read = match (first) {
+        Option.Some(owner) if (counts(weak, 6, false)) => owner.Get().n,
+        Option.Some(other) if (counts(weak, 6, true)) => other.Get().n,
+        Option.Some(_) => -1,
+        Option.None() => -2,
+    };
+    AssertEq(read, 21);
+    AssertEq(weak.StrongCount(), 4);
+    return match (second) { Option.Some(owner) => owner.Get().n as int64, Option.None() => -1 };
+}
+
+fn read_owned(weak: Weak<Boxed>) -> int64 {
+    const selected = match (weak.Upgrade()) {
+        Option.Some(owner) => owner,
+        Option.None() => Rc.New(new Boxed { n: -1 }),
+    };
+    return selected.Get().n as int64;
+}
+
+@Test
+fn counted_parameter_and_nested_match_result_retire_before_next_operand() {
+    const owner = Rc.New(new Boxed { n: 21 });
+    const weak = owner.Downgrade();
+    const existing = weak.Upgrade();
+    AssertEq(weak.StrongCount(), 2);
+    AssertEq(count_two(existing, existing, weak) + weak.StrongCount(), 23);
+    AssertEq(count_two(weak.Upgrade(), existing, weak) + weak.StrongCount(), 23);
+    AssertEq(read_owned(weak) + weak.StrongCount(), 23);
+    AssertEq(weak.StrongCount(), 2);
+}
+
 fn main() {
     class_weak_live_and_expired_are_counted();
     class_ring_keeps_identity_while_strong_owner_lives();
     class_ring_with_weak_new_runs_live_and_expired();
+    counted_parameter_and_nested_match_result_retire_before_next_operand();
     Io.Println("weak class upgrade passed");
 }
 

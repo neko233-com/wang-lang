@@ -176,7 +176,7 @@ fn main() {
 }
 
 #[test]
-fn a_real_result_namespace_alias_is_not_a_propagation_marker() {
+fn a_distinct_user_namespace_alias_is_not_a_propagation_marker() {
     let source = r#"
 import "provider.wang" as Result;
 fn main() {
@@ -184,17 +184,17 @@ fn main() {
     Io.Println(value);
 }
 "#;
-    let program = build_sources(
-        "main.wang",
-        &[
-            ("main.wang".into(), source.into()),
-            (
-                "provider.wang".into(),
-                "pub fn Try(x: int32) -> int32 { return x + 1; }".into(),
-            ),
-        ],
-    )
-    .unwrap();
+    let provider = "pub fn Try(x: int32) -> int32 { return x + 1; }";
+    let errors = build_sources("main.wang", &[
+        ("main.wang".into(), source.into()),
+        ("provider.wang".into(), provider.into()),
+    ]).unwrap_err();
+    assert!(errors.iter().any(|e| e.code.as_deref() == Some("E_MODULE_ALIAS_CASE")), "{errors:?}");
+    let legal = source.replace("Result", "UserResult");
+    let program = build_sources("main.wang", &[
+        ("main.wang".into(), legal),
+        ("provider.wang".into(), provider.into()),
+    ]).unwrap();
     let mut vm = Vm::new(BufferHost::new());
     vm.load(program, false).unwrap();
     vm.run().unwrap();

@@ -204,13 +204,15 @@ impl HybridHost<'_>{
 
 #[cfg(all(test,not(target_arch="wasm32")))]
 #[test]
-fn listener_owner_cannot_retire_same_integer_in_foreign_registry(){
+fn listener_owner_cannot_retire_foreign_registry(){
     use crate::ir::resource_using::ResourceKind;
     let first=Arc::new(Mutex::new(crate::net::NetRegistry::new()));
     let other=Arc::new(Mutex::new(crate::net::NetRegistry::new()));
     let a=first.lock().unwrap().try_tcp_listen("127.0.0.1:0").unwrap();
     let b=other.lock().unwrap().try_tcp_listen("127.0.0.1:0").unwrap();
-    assert_eq!(a,b,"independent registries intentionally reuse numeric IDs");
+    assert_ne!(a,b,"independent registries have distinct generation-tagged IDs");
+    assert_eq!(other.lock().unwrap().try_close(a),Err("InvalidHandle"));
+    assert_eq!(first.lock().unwrap().try_close(b),Err("InvalidHandle"));
     let token=OwnedToken{raw:Cell::new(Some(a)),kind:ResourceKind::TcpListener,net:Some(first.clone())};
     assert!(token.listener_registry(Some(&other)).is_err());
     assert!(token.listener_registry(None).is_err());

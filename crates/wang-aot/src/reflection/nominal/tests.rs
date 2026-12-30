@@ -52,9 +52,9 @@ fn native_nominal_requires_both_constructor_evidence_and_a_literal_declaration()
 
 #[test]
 fn native_nominal_checks_pruning_even_for_a_known_nonmatch() {
-    for (constructor, selector) in [("Quote", "Other"), ("catalog.Other", "Quote")] {
+    for (constructor, selector) in [("Quote", "Other"), ("Catalog.Other", "Quote")] {
         let main = format!(r#"
-            import "catalog.wang" as catalog;
+            import "catalog.wang" as Catalog;
             class Quote {{ units: int32; }}
             fn main() {{
                 const x: any = new {constructor} {{ units: 1 }};

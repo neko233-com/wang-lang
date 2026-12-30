@@ -96,6 +96,29 @@ fn scoped_wang_calls_match_using_checked_payload_domains() {
 }
 
 #[test]
+fn depth_two_result_preserves_both_nested_lane_identities() {
+    let project = checked(r#"
+fn left(kind: int32) -> Result<Result<bool,int32>, int32> {
+    if (kind == 0) { return Result.Error(-9); }
+    if (kind == 1) { return Result.Ok(Result.Error(-7)); }
+    return Result.Ok(Result.Ok(true));
+}
+fn right(kind: int32) -> Result<int32, Option<uint8>> {
+    if (kind == 0) { return Result.Ok(9); }
+    if (kind == 1) { return Result.Error(Option.None()); }
+    return Result.Error(Option.Some(255));
+}
+fn main() {
+    Assert(left(0) != left(1)); Assert(left(1) != left(2)); Assert(left(2) == left(2));
+    Assert(right(0) != right(1)); Assert(right(1) != right(2)); Assert(right(2) == right(2));
+}
+"#).unwrap();
+    let mut vm = Vm::new(BufferHost::new());
+    vm.load(project, false).unwrap();
+    assert_eq!(vm.run().unwrap(), 0);
+}
+
+#[test]
 fn unsupported_shapes_erasure_aliases_and_shadowed_payloads_are_rejected() {
     for source in [
         "fn f(x:Option< Arc<int64> >) {}",
@@ -105,9 +128,9 @@ fn unsupported_shapes_erasure_aliases_and_shadowed_payloads_are_rejected() {
     ] {
         rejects(source, "E_OPTION_PAYLOAD");
     }
-    rejects("fn f(x:Result<Result<bool,int32>, int32>) {}", "E_RESULT_PAYLOAD");
+    rejects("fn f(x:Result<Result<Result<bool,int32>, int32>, int32>) {}", "E_RESULT_PAYLOAD");
     rejects(
-        "fn f(x:Result<int32, Option<uint8>>) {}",
+        "fn f(x:Result<int32, Option<uint64>>) {}",
         "E_RESULT_PAYLOAD",
     );
     rejects("fn f(x: [Option<uint32>]) {}", "E_OPTION_CONTEXT");

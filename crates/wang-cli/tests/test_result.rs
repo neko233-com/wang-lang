@@ -294,6 +294,74 @@ fn exact_ambiguous_imported_name_refuses_not_first() {
 }
 
 #[test]
+fn structured_worker_output_is_owned_bounded_and_does_not_block_jsonl() {
+    use std::{io::Read, process::Stdio, time::{Duration, Instant}};
+    let suite = Suite::new("worker-output");
+    for (file, marker) in [("Alpha.test.wang", "alpha-only"), ("Beta.test.wang", "beta-only")] {
+        suite.write(file, &format!(r#"
+fn Child() {{ Io.Println("{marker}-child"); }}
+fn Parent() {{
+    Io.Println("{marker}-parent");
+    const child = Task.Launch(Child);
+    Assert(child.Join());
+}}
+@Test fn Owned() {{
+    const task = Task.Launch(Parent);
+    Assert(task.Join());
+    Io.Println("{marker}-root");
+}}
+"#));
+    }
+    for mode in ["--result-jsonl", "--result-json"] {
+        let stdout_path = suite.0.join(format!("{mode}.stdout"));
+        let stderr_path = suite.0.join(format!("{mode}.stderr"));
+        let mut child = Command::new(env!("CARGO_BIN_EXE_wang"))
+            .current_dir(&suite.0).args(["test", ".", mode, "--strict", "-j", "2"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(fs::File::create_new(&stdout_path).unwrap()))
+            .stderr(Stdio::from(fs::File::create_new(&stderr_path).unwrap()))
+            .spawn().unwrap();
+        let begin = Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() { break status; }
+            if begin.elapsed() >= Duration::from_secs(30)
+                || [&stdout_path, &stderr_path].iter().any(|p| fs::metadata(p).unwrap().len() > 2 * 1024 * 1024) {
+                let _ = child.kill(); // only this locally spawned in-process fixture
+                let reap = Instant::now();
+                while child.try_wait().unwrap().is_none() && reap.elapsed() < Duration::from_secs(1) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                panic!("structured worker output stalled or exceeded the bounded fixture budget");
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert!(status.success());
+        let mut stdout = String::new();
+        fs::File::open(stdout_path).unwrap().take(2 * 1024 * 1024 + 1).read_to_string(&mut stdout).unwrap();
+        let mut reports = Vec::new();
+        if mode == "--result-jsonl" {
+            let rows: Vec<Value> = stdout.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+            assert_eq!(rows.len(), 4);
+            assert_eq!(rows.last().unwrap()["complete"], true);
+            assert_eq!(rows.last().unwrap()["ok"], true);
+            reports.extend(rows[1..3].iter().map(|row| row["report"].clone()));
+        } else {
+            let document: Value = serde_json::from_str(&stdout).unwrap();
+            assert_eq!(document["ok"], true);
+            reports.extend(document["files"].as_array().unwrap().iter().cloned());
+        }
+        assert_eq!(reports.len(), 2);
+        for report in reports {
+            let (marker, other) = if report["file"] == "Alpha.test.wang" { ("alpha-only", "beta-only") }
+                else { assert_eq!(report["file"], "Beta.test.wang"); ("beta-only", "alpha-only") };
+            let output = report["cases"][0]["output"].as_str().unwrap();
+            for suffix in ["parent", "child", "root"] { assert_eq!(output.matches(&format!("{marker}-{suffix}")).count(), 1); }
+            assert!(!output.contains(other), "foreign test output: {output}");
+        }
+    }
+}
+
+#[test]
 fn jsonl_stream_file_identity_and_final_failure() {
     let suite = Suite::new("jsonl");
     for i in 0..12 { suite.write(&format!("Case{i}.test.wang"), "@Test fn Passing() { Assert(true); }"); }

@@ -293,10 +293,10 @@ fn write_app(app: &Path, url: &str) {
     fs::write(app.join("empty.gitconfig"), "").unwrap();
     fs::write(
         app.join("wang.toml"),
-        format!("[package]\nname='app'\nentry='main.wang'\n[dependencies]\nlib = {{ git = '{url}', branch = 'main' }}\n"),
+        format!("[package]\nname='app'\nentry='main.wang'\n[dependencies]\nFixtureLib = {{ git = '{url}', branch = 'main' }}\n"),
     )
     .unwrap();
-    fs::write(app.join("main.wang"), "import lib;\nfn main() { Io.Println(lib.answer()); }\n").unwrap();
+    fs::write(app.join("main.wang"), "import FixtureLib;\nfn main() { Io.Println(FixtureLib.answer()); }\n").unwrap();
 }
 
 #[test]
@@ -415,10 +415,10 @@ fn https_origin_selects_stable_requirement_tag_and_updates_within_range() {
     fs::write(app.join("empty.gitconfig"), "").unwrap();
     fs::write(
         app.join("wang.toml"),
-        format!("[package]\nname='app'\nentry='main.wang'\n[dependencies]\nlib = {{ git = '{url}', require = '^1.0.0' }}\n"),
+        format!("[package]\nname='app'\nentry='main.wang'\n[dependencies]\nFixtureLib = {{ git = '{url}', require = '^1.0.0' }}\n"),
     )
     .unwrap();
-    fs::write(app.join("main.wang"), "import lib;\nfn main() { Io.Println(lib.answer()); }\n").unwrap();
+    fs::write(app.join("main.wang"), "import FixtureLib;\nfn main() { Io.Println(FixtureLib.answer()); }\n").unwrap();
 
     // Tag discovery obeys the same TLS verification: missing CA fails before
     // a lock is written, and an inherited no-verify switch is scrubbed.
@@ -517,13 +517,13 @@ fn https_transitive_requirement_selection_and_offline_lock_rebuild() {
     fs::write(
         parent_origin.join("wang.toml"),
         format!(
-            "[package]\nname='parent'\nentry='lib.wang'\n[dependencies]\nshared = {{ git = '{base}/shared.git', require = '^1.0.0' }}\n"
+            "[package]\nname='parent'\nentry='lib.wang'\n[dependencies]\nShared = {{ git = '{base}/shared.git', require = '^1.0.0' }}\n"
         ),
     )
     .unwrap();
     fs::write(
         parent_origin.join("lib.wang"),
-        "import shared;\npub fn answer() -> int { return shared.answer() + 1; }\n",
+        "import Shared;\npub fn answer() -> int { return Shared.answer() + 1; }\n",
     )
     .unwrap();
     git(&parent_origin, &["add", "wang.toml", "lib.wang"]);
@@ -543,13 +543,13 @@ fn https_transitive_requirement_selection_and_offline_lock_rebuild() {
     fs::write(
         app.join("wang.toml"),
         format!(
-            "[package]\nname='app'\nentry='main.wang'\n[dependencies]\nparent = {{ git = '{base}/parent.git', branch = 'main' }}\n"
+            "[package]\nname='app'\nentry='main.wang'\n[dependencies]\nParent = {{ git = '{base}/parent.git', branch = 'main' }}\n"
         ),
     )
     .unwrap();
     fs::write(
         app.join("main.wang"),
-        "import parent;\nfn main() { Io.Println(parent.answer()); }\n",
+        "import Parent;\nfn main() { Io.Println(Parent.answer()); }\n",
     )
     .unwrap();
 
@@ -645,13 +645,13 @@ fn https_subpackage_first_install_and_offline_lock_reuse() {
     fs::write(
         app.join("wang.toml"),
         format!(
-            "[package]\nname='app'\nentry='main.wang'\n[dependencies]\nrender = {{ git_package = {{ origin = '{base}/studio.git', branch = 'main', subdir = 'libs/render' }} }}\n"
+            "[package]\nname='app'\nentry='main.wang'\n[dependencies]\nRender = {{ git_package = {{ origin = '{base}/studio.git', branch = 'main', subdir = 'libs/render' }} }}\n"
         ),
     )
     .unwrap();
     fs::write(
         app.join("main.wang"),
-        "import render;\nfn main() { Io.Println(render.answer()); }\n",
+        "import Render;\nfn main() { Io.Println(Render.answer()); }\n",
     )
     .unwrap();
 
@@ -659,7 +659,7 @@ fn https_subpackage_first_install_and_offline_lock_reuse() {
         &app,
         &home,
         &[("GIT_ALLOW_PROTOCOL", "https"), ("GIT_SSL_NO_VERIFY", "1")],
-        &["get", ".", "--install", "render", "--commit", &commit],
+        &["get", ".", "--install", "Render", "--commit", &commit],
     );
     assert!(!untrusted.status.success(), "{untrusted:?}");
     assert!(!app.join("wang.lock").exists());
@@ -668,7 +668,7 @@ fn https_subpackage_first_install_and_offline_lock_reuse() {
         &app,
         &home,
         &[("GIT_ALLOW_PROTOCOL", "https"), ("GIT_SSL_CAINFO", ca)],
-        &["get", ".", "--install", "render", "--commit", &commit],
+        &["get", ".", "--install", "Render", "--commit", &commit],
     );
     assert!(installed.status.success(), "{installed:?}");
     let lock = fs::read(app.join("wang.lock")).unwrap();
@@ -889,7 +889,7 @@ fn explicit_private_https_scope_install_update_and_refuse_credential_spill() {
     // Tag discovery and independent explicit immutable subpackage install.
     let tagged = scratch.0.join("tagged");
     write_app(&tagged, &url);
-    fs::write(tagged.join("wang.toml"), format!("[package]\nname='app'\nentry='main.wang'\n[dependencies]\nlib={{ git='{url}', require='^1.0.0' }}\n")).unwrap();
+    fs::write(tagged.join("wang.toml"), format!("[package]\nname='app'\nentry='main.wang'\n[dependencies]\nFixtureLib={{ git='{url}', require='^1.0.0' }}\n")).unwrap();
     let tagged_home = scratch.0.join("tagged-home");
     let fetched = call(&tagged, &tagged_home, &auth, &["get", ".", "--update"]);
     no_secret(&fetched);
@@ -897,9 +897,9 @@ fn explicit_private_https_scope_install_update_and_refuse_credential_spill() {
     assert!(fs::read_to_string(tagged.join("wang.lock")).unwrap().contains("v1.1.0"));
     let render = scratch.0.join("render");
     write_app(&render, &url);
-    fs::write(render.join("wang.toml"), format!("[package]\nname='app'\nentry='main.wang'\n[dependencies]\nlib={{ git_package={{ origin='{url}', branch='main', subdir='libs/render' }} }}\n")).unwrap();
+    fs::write(render.join("wang.toml"), format!("[package]\nname='app'\nentry='main.wang'\n[dependencies]\nFixtureLib={{ git_package={{ origin='{url}', branch='main', subdir='libs/render' }} }}\n")).unwrap();
     let render_home = scratch.0.join("render-home");
-    let installed = call(&render, &render_home, &auth, &["get", ".", "--install", "lib", "--commit", &commit]);
+    let installed = call(&render, &render_home, &auth, &["get", ".", "--install", "FixtureLib", "--commit", &commit]);
     no_secret(&installed);
     assert!(installed.status.success(), "{installed:?}");
     let run = wang(&render, &render_home, &[("GIT_ALLOW_PROTOCOL", "none")], &["run", "."]);
@@ -980,10 +980,10 @@ fn https_monorepo_required_ranges_share_highest_compatible_exact_checkout() {
     fs::create_dir_all(&app).unwrap();
     fs::write(app.join("empty.gitconfig"), "").unwrap();
     let manifest = |render: &str, input: &str| format!(
-        "[package]\nname='app'\nentry='main.wang'\n[dependencies]\nrender={{git_package={{origin='{url}', require='{render}', subdir='libs/render'}}}}\ninput={{git_package={{origin='{url}', require='{input}', subdir='libs/input'}}}}\n");
+        "[package]\nname='app'\nentry='main.wang'\n[dependencies]\nRender={{git_package={{origin='{url}', require='{render}', subdir='libs/render'}}}}\nInput={{git_package={{origin='{url}', require='{input}', subdir='libs/input'}}}}\n");
     let good = manifest("^1.0.0", "~1.2.0");
     fs::write(app.join("wang.toml"), &good).unwrap();
-    fs::write(app.join("main.wang"), "import render;\nimport input;\nfn main() { Io.Println(render.answer()+input.answer()); }\n").unwrap();
+    fs::write(app.join("main.wang"), "import Render;\nimport Input;\nfn main() { Io.Println(Render.answer()+Input.answer()); }\n").unwrap();
     let env = [("GIT_ALLOW_PROTOCOL", "https"), ("GIT_SSL_CAINFO", ca.to_str().unwrap())];
     // Merely requiring a version does not grant network access to ordinary
     // get/check/run in the installed Git member graph.
@@ -991,10 +991,10 @@ fn https_monorepo_required_ranges_share_highest_compatible_exact_checkout() {
     assert!(!no_pin.status.success(), "{no_pin:?}");
     assert_eq!(server.requests.load(Ordering::SeqCst), 0);
     assert!(!app.join("wang.lock").exists());
-    let wrong = wang(&app, &home, &env, &["get", ".", "--install", "render", "--commit", &newer]);
+    let wrong = wang(&app, &home, &env, &["get", ".", "--install", "Render", "--commit", &newer]);
     assert!(!wrong.status.success(), "{wrong:?}");
     assert!(!app.join("wang.lock").exists());
-    let installed = wang(&app, &home, &env, &["get", ".", "--install", "render", "--commit", &common]);
+    let installed = wang(&app, &home, &env, &["get", ".", "--install", "Render", "--commit", &common]);
     assert!(installed.status.success(), "{installed:?}");
     let lock = fs::read_to_string(app.join("wang.lock")).unwrap();
     assert!(lock.contains("version = 3"));
@@ -1014,7 +1014,7 @@ fn https_monorepo_required_ranges_share_highest_compatible_exact_checkout() {
         assert!(result.status.success(), "{result:?}");
     }
     // Re-installing a pinned peer with its exact same commit stays offline.
-    let again = wang(&app, &home, &offline, &["get", ".", "--install", "input", "--commit", &common]);
+    let again = wang(&app, &home, &offline, &["get", ".", "--install", "Input", "--commit", &common]);
     assert!(again.status.success(), "{again:?}");
     assert_eq!(server.requests.load(Ordering::SeqCst), request_count);
     assert_eq!(fs::read_to_string(app.join("wang.lock")).unwrap(), lock);
@@ -1028,7 +1028,7 @@ fn https_monorepo_required_ranges_share_highest_compatible_exact_checkout() {
     assert_eq!(fs::read_to_string(app.join("wang.lock")).unwrap(), split_lock);
     fs::write(app.join("wang.lock"), &lock).unwrap();
     fs::write(app.join("wang.toml"), manifest("^2.0.0", "~1.2.0")).unwrap();
-    let conflict = wang(&app, &home, &env, &["get", ".", "--install", "render", "--commit", &common]);
+    let conflict = wang(&app, &home, &env, &["get", ".", "--install", "Render", "--commit", &common]);
     assert!(!conflict.status.success(), "{conflict:?}");
     assert_eq!(fs::read_to_string(app.join("wang.lock")).unwrap(), lock);
     assert_eq!(server.requests.load(Ordering::SeqCst), request_count);
@@ -1039,7 +1039,7 @@ fn https_monorepo_required_ranges_share_highest_compatible_exact_checkout() {
     fs::write(incompatible.join("empty.gitconfig"), "").unwrap();
     fs::write(incompatible.join("wang.toml"), manifest("^2.0.0", "~1.2.0")).unwrap();
     fs::copy(app.join("main.wang"), incompatible.join("main.wang")).unwrap();
-    let rejected = wang(&incompatible, &home, &env, &["get", ".", "--install", "render", "--commit", &common]);
+    let rejected = wang(&incompatible, &home, &env, &["get", ".", "--install", "Render", "--commit", &common]);
     assert!(!rejected.status.success(), "{rejected:?}");
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("E_GIT_VERSION_NO_MATCH"));
     assert!(!incompatible.join("wang.lock").exists());
@@ -1064,8 +1064,8 @@ fn https_explicit_reachable_branch_installs_only_proven_bounded_history() {
     fs::write(origin.join("lib.wang"), "pub fn answer() -> int { return 7; }\n").unwrap();
     let member = origin.join("libs/render");
     fs::create_dir_all(&member).unwrap();
-    fs::write(member.join("wang.toml"), format!("[package]\nname='render'\nentry='lib.wang'\n[dependencies]\nrootlib={{git='{url}', branch='main'}}\n")).unwrap();
-    fs::write(member.join("lib.wang"), "import rootlib;\npub fn render() -> int { return rootlib.answer(); }\n").unwrap();
+    fs::write(member.join("wang.toml"), format!("[package]\nname='render'\nentry='lib.wang'\n[dependencies]\nRootLib={{git='{url}', branch='main'}}\n")).unwrap();
+    fs::write(member.join("lib.wang"), "import RootLib;\npub fn render() -> int { return RootLib.answer(); }\n").unwrap();
     git(&origin, &["add", "wang.toml", "lib.wang", "libs"]);
     git(&origin, &["commit", "-qm", "ancestor"]);
     let ancestor = git(&origin, &["rev-parse", "HEAD"]);
@@ -1101,12 +1101,12 @@ fn https_explicit_reachable_branch_installs_only_proven_bounded_history() {
     let app_for = |name: &str, selector: &str| {
         let app = scratch.0.join(name);
         fs::create_dir(&app).unwrap();
-        fs::write(app.join("wang.toml"), format!("[package]\nname='{name}'\nentry='main.wang'\n[dependencies]\nrender={{git_package={{origin='{url}', {selector}, subdir='libs/render'}}}}\n")).unwrap();
-        fs::write(app.join("main.wang"), "import render;\nfn main() { Io.Println(render.render()); }\n").unwrap();
+        fs::write(app.join("wang.toml"), format!("[package]\nname='{name}'\nentry='main.wang'\n[dependencies]\nRender={{git_package={{origin='{url}', {selector}, subdir='libs/render'}}}}\n")).unwrap();
+        fs::write(app.join("main.wang"), "import Render;\nfn main() { Io.Println(Render.render()); }\n").unwrap();
         app
     };
     let install = |app: &Path, home: &Path, commit: &str, reachable: bool| {
-        let mut args = vec!["get", ".", "--install", "render", "--commit", commit];
+        let mut args = vec!["get", ".", "--install", "Render", "--commit", commit];
         if reachable { args.push("--reachable"); }
         wang(app, home, &env, &args)
     };
@@ -1124,7 +1124,7 @@ fn https_explicit_reachable_branch_installs_only_proven_bounded_history() {
     let rows = text["packages"].as_array().unwrap();
     assert_eq!(rows.len(), 2);
     assert!(rows.iter().all(|row| row["commit"].as_str()==Some(ancestor.as_str())));
-    assert_eq!(rows.iter().find(|row| row["name"].as_str()==Some("render")).unwrap()["subdir"].as_str(), Some("libs/render"));
+    assert_eq!(rows.iter().find(|row| row["name"].as_str()==Some("Render")).unwrap()["subdir"].as_str(), Some("libs/render"));
     let generation = fs::read_dir(home.join("pkg/installed-v1")).unwrap().next().unwrap().unwrap().path();
     let cache = generation.join("repo");
     assert_eq!(git(&cache, &["rev-parse", "HEAD"]), ancestor);
@@ -1210,27 +1210,27 @@ fn https_explicit_multi_source_cold_root_and_member_graph_is_atomic() {
     fs::write(jobs.join("wang.toml"),"[package]\nname='jobsroot'\nentry='Lib.wang'\n").unwrap();
     fs::write(jobs.join("Lib.wang"),"pub fn root() -> int { return 0; }\n").unwrap();
     let child=jobs.join("redis"); fs::create_dir(&child).unwrap();
-    fs::write(child.join("wang.toml"),format!("[package]\nname='child'\nentry='Lib.wang'\n[dependencies]\nbase={{git='{base_url}',branch='main'}}\n")).unwrap();
-    fs::write(child.join("wang.lock"),format!("version = 2\n[[packages]]\nname='base'\ngit='{base_url}'\nselector='branch'\ntag='main'\ncommit='{base_pin}'\n")).unwrap();
-    fs::write(child.join("Lib.wang"),"import base;\npub fn value() -> int { return base.answer(); }\n").unwrap();
+    fs::write(child.join("wang.toml"),format!("[package]\nname='child'\nentry='Lib.wang'\n[dependencies]\nBase={{git='{base_url}',branch='main'}}\n")).unwrap();
+    fs::write(child.join("wang.lock"),format!("version = 2\n[[packages]]\nname='Base'\ngit='{base_url}'\nselector='branch'\ntag='main'\ncommit='{base_pin}'\n")).unwrap();
+    fs::write(child.join("Lib.wang"),"import Base;\npub fn value() -> int { return Base.answer(); }\n").unwrap();
     git(&jobs,&["add","wang.toml","Lib.wang","redis"]); git(&jobs,&["commit","-qm","child exact dependency"]);
     let jobs_pin=git(&jobs,&["rev-parse","HEAD"]);
     git(&scratch.0,&["clone","-q","--bare",jobs.to_str().unwrap(),served.join("jobs.git").to_str().unwrap()]);
     let ca=scratch.0.join("ca.pem"); fs::write(&ca,CA_PEM).unwrap();
     let env=[("GIT_ALLOW_PROTOCOL","https"),("GIT_SSL_CAINFO",ca.to_str().unwrap())]; let offline=[("GIT_ALLOW_PROTOCOL","none")];
     let app_for=|name:&str| { let app=scratch.0.join(name); fs::create_dir(&app).unwrap();
-        fs::write(app.join("wang.toml"),format!("[package]\nname='{name}'\nentry='Main.wang'\n[dependencies]\nbase={{git='{base_url}',branch='main'}}\njobs={{git_package={{origin='{jobs_url}',branch='main',subdir='redis'}}}}\n")).unwrap();
-        fs::write(app.join("Main.wang"),"import jobs;\nfn main() { Io.Println(jobs.value()); }\n").unwrap(); app };
+        fs::write(app.join("wang.toml"),format!("[package]\nname='{name}'\nentry='Main.wang'\n[dependencies]\nBase={{git='{base_url}',branch='main'}}\nJobs={{git_package={{origin='{jobs_url}',branch='main',subdir='redis'}}}}\n")).unwrap();
+        fs::write(app.join("Main.wang"),"import Jobs;\nfn main() { Io.Println(Jobs.value()); }\n").unwrap(); app };
     let app=app_for("cold"); let home=scratch.0.join("cold-home");
-    let install=|app:&Path, home:&Path, base_commit:&str| wang(app,home,&env,&["get",".","--install","jobs","--commit",&jobs_pin,"--install","base","--commit",base_commit,"--reachable"]);
-    let missing=wang(&app,&home,&env,&["get",".","--install","jobs","--commit",&jobs_pin]);
+    let install=|app:&Path, home:&Path, base_commit:&str| wang(app,home,&env,&["get",".","--install","Jobs","--commit",&jobs_pin,"--install","Base","--commit",base_commit,"--reachable"]);
+    let missing=wang(&app,&home,&env,&["get",".","--install","Jobs","--commit",&jobs_pin]);
     assert!(!missing.status.success() && String::from_utf8_lossy(&missing.stderr).contains("E_GIT_PACKAGE_PATH"),"{missing:?}");
     assert!(!app.join("wang.lock").exists());
     let before=server.requests.load(Ordering::SeqCst);
-    let duplicate=wang(&app,&home,&env,&["get",".","--install","jobs","--commit",&jobs_pin,"--install","jobs","--commit",&jobs_pin]);
+    let duplicate=wang(&app,&home,&env,&["get",".","--install","Jobs","--commit",&jobs_pin,"--install","Jobs","--commit",&jobs_pin]);
     assert!(!duplicate.status.success() && String::from_utf8_lossy(&duplicate.stderr).contains("duplicate exact install alias"),"{duplicate:?}");
     assert_eq!(server.requests.load(Ordering::SeqCst),before);
-    let invalid=wang(&app,&home,&env,&["get",".","--install","jobs","--commit",&jobs_pin,"--install","missing","--commit",&base_pin]);
+    let invalid=wang(&app,&home,&env,&["get",".","--install","Jobs","--commit",&jobs_pin,"--install","Missing","--commit",&base_pin]);
     assert!(!invalid.status.success()); assert_eq!(server.requests.load(Ordering::SeqCst),before);
     let refused=install(&app,&home,&side);
     assert!(!refused.status.success() && String::from_utf8_lossy(&refused.stderr).contains("E_GIT_INSTALL_UNREACHABLE"),"{refused:?}");
@@ -1240,8 +1240,8 @@ fn https_explicit_multi_source_cold_root_and_member_graph_is_atomic() {
     let installed=install(&app,&home,&base_pin); assert!(installed.status.success(),"{installed:?}");
     let lock=fs::read(app.join("wang.lock")).unwrap(); let parsed=toml::from_str::<toml::Value>(std::str::from_utf8(&lock).unwrap()).unwrap();
     assert_eq!(parsed["version"].as_integer(),Some(3)); let rows=parsed["packages"].as_array().unwrap(); assert_eq!(rows.len(),2);
-    assert_eq!(rows.iter().find(|r|r["name"].as_str()==Some("base")).unwrap()["commit"].as_str(),Some(base_pin.as_str()));
-    assert_eq!(rows.iter().find(|r|r["name"].as_str()==Some("jobs")).unwrap()["commit"].as_str(),Some(jobs_pin.as_str()));
+    assert_eq!(rows.iter().find(|r|r["name"].as_str()==Some("Base")).unwrap()["commit"].as_str(),Some(base_pin.as_str()));
+    assert_eq!(rows.iter().find(|r|r["name"].as_str()==Some("Jobs")).unwrap()["commit"].as_str(),Some(jobs_pin.as_str()));
     assert_eq!(fs::read_dir(home.join("pkg/installed-v1")).unwrap().count(),2);
     let before=server.requests.load(Ordering::SeqCst);
     let run=wang(&app,&home,&offline,&["run","."]); assert!(run.status.success(),"{run:?}"); assert_eq!(run.stdout,b"42\n");
@@ -1249,7 +1249,7 @@ fn https_explicit_multi_source_cold_root_and_member_graph_is_atomic() {
     // path and relative helper with the exact owned root/member graph.
     fs::create_dir_all(app.join("tests/nested")).unwrap();
     fs::write(app.join("tests/Helper.wang"), "pub fn local_value() -> int { return 1; }\n").unwrap();
-    fs::write(app.join("tests/nested/Installed.test.wang"), "import jobs; import base; import \"../Helper.wang\" as helper;\n@Test fn InstalledExact() { AssertEq(jobs.value()+helper.local_value(),43); AssertEq(base.answer(),42); }\n").unwrap();
+    fs::write(app.join("tests/nested/Installed.test.wang"), "import Jobs; import Base; import \"../Helper.wang\" as Helper;\n@Test fn InstalledExact() { AssertEq(Jobs.value()+Helper.local_value(),43); AssertEq(Base.answer(),42); }\n").unwrap();
     let ordinary_file=wang(&app,&home,&offline,&["check","tests/nested/Installed.test.wang"]);
     assert!(!ordinary_file.status.success() && String::from_utf8_lossy(&ordinary_file.stderr).contains("E_GIT_PACKAGE_SCOPE"),"{ordinary_file:?}");
     let listed=wang(&app,&home,&offline,&["test","tests/nested","--list","--json"]);
@@ -1265,7 +1265,7 @@ fn https_explicit_multi_source_cold_root_and_member_graph_is_atomic() {
     // Two actual native TestFile entries share local + exact installed
     // syntax within one worker, never a checked graph or a lock grant.
     let second_test=app.join("tests/nested/Second.test.wang");
-    fs::write(&second_test, "import jobs; import base; import \"../Helper.wang\" as helper;\n@Test fn SecondExact() { AssertEq(jobs.value()+helper.local_value(),43); AssertEq(base.answer(),42); }\n").unwrap();
+    fs::write(&second_test, "import Jobs; import Base; import \"../Helper.wang\" as Helper;\n@Test fn SecondExact() { AssertEq(Jobs.value()+Helper.local_value(),43); AssertEq(Base.answer(),42); }\n").unwrap();
     let native_batch=|reuse| wang(&app,&home,&[("GIT_ALLOW_PROTOCOL","none"),("WANG_AOT_TIMING","1"),("WANG_TEST_SYNTAX_REUSE",reuse)],&["test","tests/nested","--strict","--native","--verbose","-j","1"]);
     let disabled=native_batch("0"); let enabled=native_batch("1");
     assert!(disabled.status.success() && enabled.status.success(),"{disabled:?} / {enabled:?}");
@@ -1318,11 +1318,11 @@ fn https_explicit_multi_source_cold_root_and_member_graph_is_atomic() {
     let link=wang(&app,&home,&offline,&["test","tests/Link.test.wang","--strict","-j","1"]);
     assert!(!link.status.success() && (String::from_utf8_lossy(&link.stdout).contains("E_GIT_PACKAGE_PATH") || String::from_utf8_lossy(&link.stderr).contains("E_GIT_PACKAGE_PATH")),"{link:?}");
     fs::remove_file(app.join("tests/Link.test.wang")).unwrap();
-    fs::write(app.join("tests/OutsideImport.test.wang"),"import \"../../Outside.test.wang\" as outside;\n@Test fn Rejected() {}\n").unwrap();
+    fs::write(app.join("tests/OutsideImport.test.wang"),"import \"../../Outside.test.wang\" as Outside;\n@Test fn Rejected() {}\n").unwrap();
     let escape=wang(&app,&home,&offline,&["test","tests/OutsideImport.test.wang","--strict","-j","1"]);
     assert!(!escape.status.success() && (String::from_utf8_lossy(&escape.stdout).contains("E_GIT_PACKAGE_PATH") || String::from_utf8_lossy(&escape.stderr).contains("E_GIT_PACKAGE_PATH")),"{escape:?}");
     fs::remove_file(app.join("tests/OutsideImport.test.wang")).unwrap();
-    fs::write(app.join("tests/Undeclared.test.wang"),"import not_a_declared_git_package;\n@Test fn Rejected() {}\n").unwrap();
+    fs::write(app.join("tests/Undeclared.test.wang"),"import NotADeclaredGitPackage;\n@Test fn Rejected() {}\n").unwrap();
     let undeclared=wang(&app,&home,&offline,&["test","tests/Undeclared.test.wang","--strict","-j","1"]);
     assert!(!undeclared.status.success(),"{undeclared:?}");
     fs::remove_file(app.join("tests/Undeclared.test.wang")).unwrap();
@@ -1333,7 +1333,7 @@ fn https_explicit_multi_source_cold_root_and_member_graph_is_atomic() {
     fs::write(app.join("wang.lock"),&lock).unwrap();
     assert_eq!(server.requests.load(Ordering::SeqCst),before);
     let get=wang(&app,&home,&offline,&["get","."]); assert!(get.status.success(),"{get:?}");
-    let repeat=wang(&app,&home,&offline,&["get",".","--install","jobs","--commit",&jobs_pin,"--install","base","--commit",&base_pin,"--reachable"]); assert!(repeat.status.success(),"{repeat:?}");
+    let repeat=wang(&app,&home,&offline,&["get",".","--install","Jobs","--commit",&jobs_pin,"--install","Base","--commit",&base_pin,"--reachable"]); assert!(repeat.status.success(),"{repeat:?}");
     assert_eq!(server.requests.load(Ordering::SeqCst),before); assert_eq!(fs::read(app.join("wang.lock")).unwrap(),lock);
     let conflict=install(&app,&home,&tip); assert!(!conflict.status.success());
     assert_eq!(server.requests.load(Ordering::SeqCst),before); assert_eq!(fs::read(app.join("wang.lock")).unwrap(),lock);
@@ -1352,10 +1352,10 @@ fn exact_file_member_cached_reinstall_is_offline_after_origin_moves() {
     let pin=git(&origin,&["rev-parse","HEAD"]);
     let canonical=origin.canonicalize().unwrap(); let url=format!("file://{}",canonical.display());
     let app=scratch.0.join("application"); fs::create_dir(&app).unwrap();
-    fs::write(app.join("wang.toml"),format!("[package]\nname='application'\nentry='Main.wang'\n[dependencies]\nmember={{git_package={{origin='{url}',branch='main',subdir='member'}}}}\n")).unwrap();
-    fs::write(app.join("Main.wang"),"import member;\nfn main() { Io.Println(member.answer()); }\n").unwrap();
+    fs::write(app.join("wang.toml"),format!("[package]\nname='application'\nentry='Main.wang'\n[dependencies]\nMember={{git_package={{origin='{url}',branch='main',subdir='member'}}}}\n")).unwrap();
+    fs::write(app.join("Main.wang"),"import Member;\nfn main() { Io.Println(Member.answer()); }\n").unwrap();
     let home=scratch.0.join("home"); let offline=[("GIT_ALLOW_PROTOCOL","none")];
-    let args=["get",".","--install","member","--commit",pin.as_str()];
+    let args=["get",".","--install","Member","--commit",pin.as_str()];
     let refused=wang(&app,&home,&offline,&args); assert!(!refused.status.success()); assert!(!app.join("wang.lock").exists());
     let installed=wang(&app,&home,&[("GIT_ALLOW_PROTOCOL","file")],&args); assert!(installed.status.success(),"{installed:?}");
     let lock=fs::read(app.join("wang.lock")).unwrap();
@@ -1382,36 +1382,36 @@ fn https_explicit_root_only_exact_v3_opt_in_preserves_legacy_v2() {
     git(&scratch.0,&["clone","-q","--bare",origin.to_str().unwrap(),served.join("root.git").to_str().unwrap()]);
     let ca=scratch.0.join("ca.pem"); fs::write(&ca,CA_PEM).unwrap(); let env=[("GIT_ALLOW_PROTOCOL","https"),("GIT_SSL_CAINFO",ca.to_str().unwrap())]; let offline=[("GIT_ALLOW_PROTOCOL","none")];
     let app_for=|name:&str,selector:&str| { let app=scratch.0.join(name); fs::create_dir(&app).unwrap();
-        fs::write(app.join("wang.toml"),format!("[package]\nname='{name}'\nentry='Main.wang'\n[dependencies]\nlib={{git='{url}'{selector}}}\n")).unwrap();
-        fs::write(app.join("Main.wang"),"import lib;\nfn main() { Io.Println(lib.answer()); }\n").unwrap(); app };
+        fs::write(app.join("wang.toml"),format!("[package]\nname='{name}'\nentry='Main.wang'\n[dependencies]\nFixtureLib={{git='{url}'{selector}}}\n")).unwrap();
+        fs::write(app.join("Main.wang"),"import FixtureLib;\nfn main() { Io.Println(FixtureLib.answer()); }\n").unwrap(); app };
     let legacy=app_for("legacy",",branch='main'"); let legacy_home=scratch.0.join("legacy-home");
     let ordinary=wang(&legacy,&legacy_home,&env,&["get",".","--update"]); assert!(ordinary.status.success(),"{ordinary:?}");
     let legacy_lock=fs::read(legacy.join("wang.lock")).unwrap(); let parsed=toml::from_str::<toml::Value>(std::str::from_utf8(&legacy_lock).unwrap()).unwrap(); assert_eq!(parsed["version"].as_integer(),Some(2)); assert_eq!(parsed["packages"][0]["commit"].as_str(),Some(tip.as_str()));
     let run=wang(&legacy,&legacy_home,&offline,&["run","."]); assert!(run.status.success(),"{run:?}"); assert_eq!(run.stdout,b"19\n");
     let legacy_get=wang(&legacy,&legacy_home,&offline,&["get","."]); assert!(legacy_get.status.success(),"{legacy_get:?}"); assert_eq!(fs::read(legacy.join("wang.lock")).unwrap(),legacy_lock);
-    let rejected=wang(&legacy,&legacy_home,&env,&["get",".","--install","lib","--commit",&old,"--reachable"]); assert!(!rejected.status.success()); assert_eq!(fs::read(legacy.join("wang.lock")).unwrap(),legacy_lock);
-    let migrated=wang(&legacy,&legacy_home,&env,&["get",".","--install","lib","--commit",&tip]); assert!(migrated.status.success(),"{migrated:?}");
+    let rejected=wang(&legacy,&legacy_home,&env,&["get",".","--install","FixtureLib","--commit",&old,"--reachable"]); assert!(!rejected.status.success()); assert_eq!(fs::read(legacy.join("wang.lock")).unwrap(),legacy_lock);
+    let migrated=wang(&legacy,&legacy_home,&env,&["get",".","--install","FixtureLib","--commit",&tip]); assert!(migrated.status.success(),"{migrated:?}");
     let migration_lock=fs::read(legacy.join("wang.lock")).unwrap(); let parsed=toml::from_str::<toml::Value>(std::str::from_utf8(&migration_lock).unwrap()).unwrap(); assert_eq!(parsed["version"].as_integer(),Some(3)); assert_eq!(parsed["packages"][0]["commit"].as_str(),Some(tip.as_str()));
     assert!(wang(&legacy,&legacy_home,&offline,&["get","."]).status.success()); assert_eq!(fs::read(legacy.join("wang.lock")).unwrap(),migration_lock);
     let unqualified=app_for("unqualified",""); let unqualified_home=scratch.0.join("unqualified-home"); let before=server.requests.load(Ordering::SeqCst);
-    let refused=wang(&unqualified,&unqualified_home,&env,&["get",".","--install","lib","--commit",&old]); assert!(!refused.status.success()); assert!(!unqualified.join("wang.lock").exists()); assert_eq!(server.requests.load(Ordering::SeqCst),before);
+    let refused=wang(&unqualified,&unqualified_home,&env,&["get",".","--install","FixtureLib","--commit",&old]); assert!(!refused.status.success()); assert!(!unqualified.join("wang.lock").exists()); assert_eq!(server.requests.load(Ordering::SeqCst),before);
     let ambiguous=app_for("ambiguous",",branch='main',tag='stable'"); let ambiguous_home=scratch.0.join("ambiguous-home");
-    let refused=wang(&ambiguous,&ambiguous_home,&env,&["get",".","--install","lib","--commit",&old]); assert!(!refused.status.success()); assert!(!ambiguous.join("wang.lock").exists()); assert_eq!(server.requests.load(Ordering::SeqCst),before);
+    let refused=wang(&ambiguous,&ambiguous_home,&env,&["get",".","--install","FixtureLib","--commit",&old]); assert!(!refused.status.success()); assert!(!ambiguous.join("wang.lock").exists()); assert_eq!(server.requests.load(Ordering::SeqCst),before);
     let exact=app_for("exact",",branch='main'"); let home=scratch.0.join("exact-home");
-    let wrong=wang(&exact,&home,&env,&["get",".","--install","lib","--commit",&side,"--reachable"]); assert!(!wrong.status.success() && String::from_utf8_lossy(&wrong.stderr).contains("E_GIT_INSTALL_UNREACHABLE"),"{wrong:?}"); assert!(!exact.join("wang.lock").exists());
-    let installed=wang(&exact,&home,&env,&["get",".","--install","lib","--commit",&old,"--reachable"]); assert!(installed.status.success(),"{installed:?}");
+    let wrong=wang(&exact,&home,&env,&["get",".","--install","FixtureLib","--commit",&side,"--reachable"]); assert!(!wrong.status.success() && String::from_utf8_lossy(&wrong.stderr).contains("E_GIT_INSTALL_UNREACHABLE"),"{wrong:?}"); assert!(!exact.join("wang.lock").exists());
+    let installed=wang(&exact,&home,&env,&["get",".","--install","FixtureLib","--commit",&old,"--reachable"]); assert!(installed.status.success(),"{installed:?}");
     let lock=fs::read(exact.join("wang.lock")).unwrap(); let parsed=toml::from_str::<toml::Value>(std::str::from_utf8(&lock).unwrap()).unwrap(); assert_eq!(parsed["version"].as_integer(),Some(3)); assert_eq!(parsed["packages"][0]["commit"].as_str(),Some(old.as_str())); assert!(parsed["packages"][0].get("subdir").is_none());
     let before=server.requests.load(Ordering::SeqCst);
     let check=wang(&exact,&home,&offline,&["check","."]); assert!(check.status.success(),"{check:?}");
     let run=wang(&exact,&home,&offline,&["run","."]); assert!(run.status.success(),"{run:?}"); assert_eq!(run.stdout,b"17\n");
     fs::create_dir_all(exact.join("tests/nested")).unwrap();
-    fs::write(exact.join("tests/nested/Root.test.wang"),"import lib;\n@Test fn HistoricalExact() { AssertEq(lib.answer(),17); }\n").unwrap();
+    fs::write(exact.join("tests/nested/Root.test.wang"),"import FixtureLib;\n@Test fn HistoricalExact() { AssertEq(FixtureLib.answer(),17); }\n").unwrap();
     let test=wang(&exact,&home,&offline,&["test","tests/nested/Root.test.wang","--strict","-j","1"]);
     assert!(test.status.success(),"{test:?}");
     assert!(wang(&exact,&home,&offline,&["get","."]).status.success());
-    assert!(wang(&exact,&home,&offline,&["get",".","--install","lib","--commit",&old,"--reachable"]).status.success());
+    assert!(wang(&exact,&home,&offline,&["get",".","--install","FixtureLib","--commit",&old,"--reachable"]).status.success());
     let update=wang(&exact,&home,&env,&["get",".","--update"]); assert!(!update.status.success()&&String::from_utf8_lossy(&update.stderr).contains("E_GIT_PACKAGE_OFFLINE"),"{update:?}");
-    let conflict=wang(&exact,&home,&env,&["get",".","--install","lib","--commit",&tip,"--reachable"]); assert!(!conflict.status.success());
+    let conflict=wang(&exact,&home,&env,&["get",".","--install","FixtureLib","--commit",&tip,"--reachable"]); assert!(!conflict.status.success());
     assert_eq!(server.requests.load(Ordering::SeqCst),before); assert_eq!(fs::read(exact.join("wang.lock")).unwrap(),lock);
 }
 
@@ -1433,13 +1433,13 @@ fn exact_nested_monorepo_owner_prefix_matches_both_entry_shadow_orders() {
         let dir=scratch.0.join(name); fs::create_dir(&dir).unwrap();
         fs::write(dir.join("empty.gitconfig"),"").unwrap();
         let (a,b)=if parent_first { ("parent","parent/child") } else { ("parent/child","parent") };
-        fs::write(dir.join("wang.toml"),format!("[package]\nname='app'\nentry='Main.wang'\n[dependencies]\na={{git_package={{origin='{url}',branch='main',subdir='{a}'}}}}\nz={{git_package={{origin='{url}',branch='main',subdir='{b}'}}}}\n")).unwrap();
-        fs::write(dir.join("Main.wang"),"import a; import z; fn main() { Io.Println(a.answer()+z.answer()); }\n").unwrap();dir
+        fs::write(dir.join("wang.toml"),format!("[package]\nname='app'\nentry='Main.wang'\n[dependencies]\nA={{git_package={{origin='{url}',branch='main',subdir='{a}'}}}}\nZ={{git_package={{origin='{url}',branch='main',subdir='{b}'}}}}\n")).unwrap();
+        fs::write(dir.join("Main.wang"),"import A; import Z; fn main() { Io.Println(A.answer()+Z.answer()); }\n").unwrap();dir
     };
     let acquire=[("GIT_ALLOW_PROTOCOL","file")]; let offline=[("GIT_ALLOW_PROTOCOL","none")];
     let home=scratch.0.join("home");
     let valid=app("valid",true);
-    let result=wang(&valid,&home,&acquire,&["get",".","--install","a","--commit",&good]);
+    let result=wang(&valid,&home,&acquire,&["get",".","--install","A","--commit",&good]);
     assert!(result.status.success(),"{result:?}");
     let original=fs::read(valid.join("wang.lock")).unwrap();
     assert_eq!(fs::read_dir(home.join("pkg/installed-v1")).unwrap().count(),1);
@@ -1454,7 +1454,7 @@ fn exact_nested_monorepo_owner_prefix_matches_both_entry_shadow_orders() {
     for (name,parent_first,diagnostic) in [("parent-first",true,"conflicting installed package ownership"),
         ("child-first",false,"uses another package's entry")] {
         let candidate=app(name,parent_first);
-        let result=wang(&candidate,&home,&acquire,&["get",".","--install","a","--commit",&bad]);
+        let result=wang(&candidate,&home,&acquire,&["get",".","--install","A","--commit",&bad]);
         assert!(!result.status.success(),"{result:?}");
         assert!(String::from_utf8_lossy(&result.stderr).contains(diagnostic),"{result:?}");
         assert!(!candidate.join("wang.lock").exists());

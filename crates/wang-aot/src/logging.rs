@@ -2,6 +2,17 @@
 use super::*;
 use cranelift_codegen::ir::{StackSlotData, StackSlotKind};
 
+// Exact on-demand compiler declarations; the renderer exports additional
+// internal helpers, which are intentionally not part of this ABI.
+pub(super) const LOG_RUNTIME_ABI:&[(&str,usize,bool)]=&[
+    ("wang_log_configure",4,false),("wang_log_set_level",1,false),
+    ("wang_log_set_format",1,false),("wang_log_set_appender",1,false),
+    ("wang_log_set_logger",1,false),("wang_log_set_max_lines",1,false),
+    ("wang_log_set_clock",1,false),("wang_log_level",0,true),
+    ("wang_log_event",3,false),("wang_log_enabled",1,true),
+    ("wang_log_uint",1,true),("wang_log_record",4,false),
+];
+
 impl AotCompiler<'_> {
     // The logger ABI uses 64-bit integers and borrowed WangStr pointers only.
     // Import on demand: a program without logging needs no logger entry points.
@@ -12,6 +23,9 @@ impl AotCompiler<'_> {
         args: &[Value],
         returns_value: bool,
     ) -> Result<Value, String> {
+        if !LOG_RUNTIME_ABI.contains(&(symbol,args.len(),returns_value)) {
+            return Err(format!("unknown or mismatched AOT log runtime declaration {symbol}"));
+        }
         let mut sig = Signature::new(self.call_conv);
         sig.params.resize(args.len(), AbiParam::new(types::I64));
         if returns_value {

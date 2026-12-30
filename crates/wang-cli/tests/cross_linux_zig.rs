@@ -3,9 +3,9 @@
 //! Exercises the real `wang` binary with neither `--no-plugins` nor
 //! `TARGET_CC`/`CC_*` set:
 //! 1. Native `build-bin` defaults to pure AOT (`plugins off`).
-//! 2. `--target linux` (musl) cross builds a static ELF via the bundled/auto
-//!    zig cc bootstrap and executes on a matching Linux host.
-//! 3. `--target x86_64-unknown-linux-gnu` (cross host) pins glibc symbol
+//! 2. Stock `--target linux` (musl) links the verified embedded ELF runtime
+//!    and executes on a matching Linux host.
+//! 3. Stock GNU explicitly refuses; the CWANG=1 GNU cross-host control pins glibc symbol
 //!    versions at or below GLIBC_2.39 (Ubuntu 24.04 LTS baseline).
 
 use std::fs;
@@ -29,10 +29,11 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-fn wang_clean(root: &Path, args: &[&str]) -> Output {
+fn wang_clean_mode(root: &Path, args: &[&str], mode:&str) -> Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_wang"));
     cmd.args(args)
         .current_dir(root)
+        .env("CWANG",mode)
         .env_remove("WANG_AOT_CC")
         .env_remove("TARGET_CC")
         .env_remove("CC_x86_64_unknown_linux_gnu")
@@ -40,6 +41,8 @@ fn wang_clean(root: &Path, args: &[&str]) -> Output {
         .env_remove("WANG_ZIG");
     cmd.output().unwrap()
 }
+
+fn wang_clean(root:&Path,args:&[&str])->Output {wang_clean_mode(root,args,"0")}
 
 fn assert_ok(out: &Output, label: &str) {
     assert!(
@@ -143,17 +146,16 @@ fn cross_linux_gnu_pins_glibc_2_39_when_cross_host() {
     let dir = scratch("gnu239");
     let entry = root.join("examples/Hello.wang");
     let gnu_out_dir = dir.join("gnu");
-    let out = wang_clean(
-        &root,
-        &[
-            "build-bin",
-            entry.to_str().unwrap(),
-            "--target",
-            "x86_64-unknown-linux-gnu",
-            "-o",
-            gnu_out_dir.to_str().unwrap(),
-        ],
-    );
+    let args=[
+        "build-bin",entry.to_str().unwrap(),"--target","x86_64-unknown-linux-gnu",
+        "-o",gnu_out_dir.to_str().unwrap(),
+    ];
+    let stock=wang_clean(&root,&args);
+    assert!(!stock.status.success() && String::from_utf8_lossy(&stock.stderr).contains("CWANG=0 stock native target x86_64-unknown-linux-gnu is not implemented"),"{stock:?}");
+    assert!(!gnu_out_dir.join("Hello").exists());
+    // Historical glibc floor check is an explicitly hosted GNU control,
+    // not a qualification of the compiler-owned musl profile.
+    let out=wang_clean_mode(&root,&args,"1");
     assert_ok(&out, "cross build-bin --target x86_64-unknown-linux-gnu");
     let bytes = fs::read(gnu_out_dir.join("Hello")).unwrap();
     assert_eq!(&bytes[..4], b"\x7fELF");

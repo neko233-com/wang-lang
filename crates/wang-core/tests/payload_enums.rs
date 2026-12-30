@@ -64,7 +64,7 @@ fn named_enum_escape_and_same_shape_identity_are_rejected() {
         ("const v = Motion.Move(7); const n = \"{v}\";", "cannot be interpolated"),
         ("const v = Other.Move(7); const m: Motion = v;", "type mismatch"),
         ("const v = Motion.Move(7); const w = v == Other.Move(7);", "same exact nominal declaration"),
-        ("const v = Option.Some(Motion.Move(7));", "requires bool"),
+        ("const v = Option.Some(Motion.Move(7));", "E_OPTION_PAYLOAD"),
         ("const code:int16=7; const v = Motion.Move(code);", "exact int32"),
         ("const v = Motion.Move(2147483648);", "does not fit"),
         ("const chosen = dispatch;", "cannot be used as callable values"),
@@ -77,7 +77,7 @@ fn named_enum_escape_and_same_shape_identity_are_rejected() {
     ] {
         let source = format!("{MOTION} enum Other {{ Idle(), Move(int32) }} fn dispatch(v: Motion)->Motion {{ return v; }} fn worker(v:Motion) {{ }} fn main() {{ {body} }}");
         let diagnostics=build_sources("main.wang",&[("main.wang".into(),source.clone())]).unwrap_err();
-        assert!(diagnostics.iter().any(|d| d.message.contains(needle)), "{source}: {diagnostics:?}");
+        assert!(diagnostics.iter().any(|d| if needle == "E_OPTION_PAYLOAD" { d.code.as_deref() == Some(needle) } else { d.message.contains(needle) }), "{source}: {diagnostics:?}");
     }
 }
 

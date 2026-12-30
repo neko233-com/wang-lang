@@ -114,13 +114,13 @@ fn init_parent(path: &Path, name: &str, shared_url: &str, requirement: &str) -> 
     fs::write(
         path.join("wang.toml"),
         format!(
-            "[package]\nname='{name}'\nentry='lib.wang'\n[dependencies]\nshared = {{ git = '{shared_url}', require = '{requirement}' }}\n"
+            "[package]\nname='{name}'\nentry='lib.wang'\n[dependencies]\nShared = {{ git = '{shared_url}', require = '{requirement}' }}\n"
         ),
     )
     .unwrap();
     fs::write(
         path.join("lib.wang"),
-        "import shared;\npub fn value() -> int32 { return shared.answer(); }\n",
+        "import Shared;\npub fn value() -> int32 { return Shared.answer(); }\n",
     )
     .unwrap();
     git(path, &["add", "wang.toml", "lib.wang"]);
@@ -143,11 +143,11 @@ fn require_selects_highest_matching_tag_and_advances_only_on_update() {
     let app = scratch.0.join("app");
     write_app(
         &app,
-        &format!("lib = {{ git = '{url}', require = '^1.2.0' }}\n"),
+        &format!("FixtureLib = {{ git = '{url}', require = '^1.2.0' }}\n"),
     );
     fs::write(
         app.join("main.wang"),
-        "import lib;\nfn main() { Io.Println(lib.answer()); }\n",
+        "import FixtureLib;\nfn main() { Io.Println(FixtureLib.answer()); }\n",
     )
     .unwrap();
 
@@ -198,7 +198,7 @@ fn invalid_requirements_and_no_matching_tag_are_rejected_before_lock() {
     let combined = scratch.0.join("combined");
     write_app(
         &combined,
-        &format!("lib = {{ git = '{url}', tag = 'v2.0.0', require = '^1.0.0' }}\n"),
+        &format!("FixtureLib = {{ git = '{url}', tag = 'v2.0.0', require = '^1.0.0' }}\n"),
     );
     fs::write(combined.join("main.wang"), "fn main() {}\n").unwrap();
     let rejected = wang(&combined, &home, "file", &["get", "."]);
@@ -209,7 +209,7 @@ fn invalid_requirements_and_no_matching_tag_are_rejected_before_lock() {
     let malformed = scratch.0.join("malformed");
     write_app(
         &malformed,
-        &format!("lib = {{ git = '{url}', require = 'not-a-range' }}\n"),
+        &format!("FixtureLib = {{ git = '{url}', require = 'not-a-range' }}\n"),
     );
     fs::write(malformed.join("main.wang"), "fn main() {}\n").unwrap();
     let rejected = wang(&malformed, &home, "file", &["get", "."]);
@@ -219,7 +219,7 @@ fn invalid_requirements_and_no_matching_tag_are_rejected_before_lock() {
     let unmatched = scratch.0.join("unmatched");
     write_app(
         &unmatched,
-        &format!("lib = {{ git = '{url}', require = '^1.0.0' }}\n"),
+        &format!("FixtureLib = {{ git = '{url}', require = '^1.0.0' }}\n"),
     );
     fs::write(unmatched.join("main.wang"), "fn main() {}\n").unwrap();
     let rejected = wang(&unmatched, &home, "file", &["get", "."]);
@@ -232,14 +232,14 @@ fn invalid_requirements_and_no_matching_tag_are_rejected_before_lock() {
     let valid = scratch.0.join("valid");
     write_app(
         &valid,
-        &format!("lib = {{ git = '{url}', require = '^2.0.0' }}\n"),
+        &format!("FixtureLib = {{ git = '{url}', require = '^2.0.0' }}\n"),
     );
     fs::write(valid.join("main.wang"), "fn main() {}\n").unwrap();
     let installed = wang(&valid, &home, "file", &["get", ".", "--update"]);
     assert!(installed.status.success(), "{installed:?}");
     fs::write(
         valid.join("wang.toml"),
-        format!("[package]\nname='valid'\nentry='main.wang'\n[dependencies]\nlib = {{ git = '{url}', require = '^1.0.0' }}\n"),
+        format!("[package]\nname='valid'\nentry='main.wang'\n[dependencies]\nFixtureLib = {{ git = '{url}', require = '^1.0.0' }}\n"),
     )
     .unwrap();
     let mismatch = wang(&valid, &home, "none", &["get", "."]);
@@ -265,18 +265,18 @@ fn transitive_requirements_converge_or_report_conflict_chain() {
     write_app(
         &app,
         &format!(
-            "left = {{ git = '{left_url}', branch = 'main' }}\nright = {{ git = '{right_url}', branch = 'main' }}\n"
+            "Left = {{ git = '{left_url}', branch = 'main' }}\nRight = {{ git = '{right_url}', branch = 'main' }}\n"
         ),
     );
     fs::write(
         app.join("main.wang"),
-        "import left;\nimport right;\nfn main() { Io.Println(\"{left.value()} {right.value()}\"); }\n",
+        "import Left;\nimport Right;\nfn main() { Io.Println(\"{Left.value()} {Right.value()}\"); }\n",
     )
     .unwrap();
     let converged = wang(&app, &home, "file", &["get", ".", "--update"]);
     assert!(converged.status.success(), "{converged:?}");
     let lock = fs::read_to_string(app.join("wang.lock")).unwrap();
-    assert!(lock.contains("name = \"shared\""), "{lock}");
+    assert!(lock.contains("name = \"Shared\""), "{lock}");
     assert!(lock.contains("tag = \"v1.2.0\""), "{lock}");
     let run = wang(&app, &home, "none", &["run", "main.wang"]);
     assert!(run.status.success(), "{run:?}");
@@ -292,17 +292,17 @@ fn transitive_requirements_converge_or_report_conflict_chain() {
     write_app(
         &conflict,
         &format!(
-            "left2 = {{ git = '{left2_url}', branch = 'main' }}\nright2 = {{ git = '{right2_url}', branch = 'main' }}\n"
+            "Left2 = {{ git = '{left2_url}', branch = 'main' }}\nRight2 = {{ git = '{right2_url}', branch = 'main' }}\n"
         ),
     );
     fs::write(
         conflict.join("main.wang"),
-        "import left2;\nimport right2;\nfn main() { Io.Println(\"{left2.value()} {right2.value()}\"); }\n",
+        "import Left2;\nimport Right2;\nfn main() { Io.Println(\"{Left2.value()} {Right2.value()}\"); }\n",
     )
     .unwrap();
     let rejected = wang(&conflict, &home, "file", &["get", ".", "--update"]);
     assert!(!rejected.status.success(), "{rejected:?}");
     let stderr = String::from_utf8_lossy(&rejected.stderr);
-    assert!(stderr.contains("shared") && stderr.contains("wang.lock"), "{stderr}");
+    assert!(stderr.contains("Shared") && stderr.contains("wang.lock"), "{stderr}");
     assert!(!conflict.join("wang.lock").exists());
 }

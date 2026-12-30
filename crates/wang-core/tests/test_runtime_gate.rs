@@ -25,8 +25,8 @@ fn program() -> Arc<CheckedProject> {
 fn restricted_vm_rejects_out_of_policy_module() {
     let project = program();
     let mut vm = Vm::new(BufferHost::new());
-    // Allow only `core`; `io` is not in the set.
-    let allowed: BTreeSet<String> = BTreeSet::from(["core".to_string()]);
+    // Allow only Math; native Io is not in the set.
+    let allowed: BTreeSet<String> = BTreeSet::from(["Math".to_string()]);
     vm.set_allowed_modules(Some(&allowed)).unwrap();
 
     let err = vm

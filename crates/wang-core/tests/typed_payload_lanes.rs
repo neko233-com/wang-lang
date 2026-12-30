@@ -18,8 +18,8 @@ fn existing_checked_calls_and_matches_use_one_closed_typed_named_case() {
         ("fixtures/b05-typed-payload-lanes/sensor.wang".into(), SENSOR.into()),
         ("fixtures/b05-typed-payload-lanes/physics.wang".into(), PHYSICS.into()),
     ]).unwrap();
-    let owner = program.modules[program.entry].aliases["state"];
-    assert_eq!(program.modules[program.entry].aliases["also"], owner);
+    let owner = program.modules[program.entry].aliases["State"];
+    assert_eq!(program.modules[program.entry].aliases["Also"], owner);
     let mut constructed = [false; 4];
     let mut matched = [false; 4];
     for res in &program.resolutions {

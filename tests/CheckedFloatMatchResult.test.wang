@@ -1,0 +1,36 @@
+fn first(flag: bool, gate: bool, first: float64, second: float64) -> float64 {
+    return match (flag) {
+        true if (gate) => first,
+        true => second,
+        false => 3,
+    };
+}
+
+fn narrow(flag: bool, first: float32) -> float32 {
+    return match (flag) { true => first, false => 3 };
+}
+
+fn number(value: int32, first: float64) -> float64 {
+    return match (value) { 1 => first, _ => 4.5 };
+}
+
+enum Choice { First = 1, Second = 2 }
+
+fn nominal(value: Choice, first: float64) -> float64 {
+    return match (value) { Choice.First => first, Choice.Second => 5.5 };
+}
+
+@Test
+fn exact_float_results_preserve_order_and_ieee_bits() {
+    const minus_zero = Math.Float64FromBits(9223372036854775808);
+    const nan = Math.Float64FromBits(9221120237041090560);
+    AssertEq(Math.Float64ToBits(first(true, true, minus_zero, nan)), 9223372036854775808);
+    Assert(first(true, false, minus_zero, nan) != first(true, false, minus_zero, nan));
+    AssertEq(first(false, true, minus_zero, nan), 3.0);
+    AssertEq(Math.Float32ToBits(narrow(true, Math.Float32FromBits(2147483648))), 2147483648);
+    AssertEq(narrow(false, 0.5), 3.0);
+    AssertEq(Math.Float64ToBits(number(1, minus_zero)), 9223372036854775808);
+    AssertEq(number(2, minus_zero), 4.5);
+    AssertEq(Math.Float64ToBits(nominal(Choice.First, minus_zero)), 9223372036854775808);
+    AssertEq(nominal(Choice.Second, minus_zero), 5.5);
+}

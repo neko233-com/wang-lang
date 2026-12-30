@@ -1,18 +1,18 @@
 #!/usr/bin/env -S wang script
 // Summarize a local source tree, not GitHub adoption or contributor counts.
-import fs
+import FileSystem
 
 if (args.Len() != 1) {
     Io.Eprintln("usage: wang script scripts/WangSourceReport.script.wang -- <directory>")
     return 2
 }
 const root = args[0]
-if (!fs.exists(root)) {
+if (!FileSystem.exists(root)) {
     Io.Eprintln("not found: {root}")
     return 1
 }
 
-const paths = fs.walk(root)
+const paths = FileSystem.walk(root)
 var modules = 0
 var scripts = 0
 var tests = 0

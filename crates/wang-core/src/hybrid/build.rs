@@ -1147,7 +1147,7 @@ fn build_lib2_inner(
         .collect();
     let mut global_keys: Vec<String> = project.globals.keys().cloned().collect();
     global_keys.sort();
-    let mut global_slots: HashMap<String, u32> = global_keys
+    let global_slots: HashMap<String, u32> = global_keys
         .iter()
         .enumerate()
         .map(|(i, key)| (key.clone(), i as u32))
@@ -1156,16 +1156,19 @@ fn build_lib2_inner(
         .globals_in_initialization_order()
         .filter_map(|g| global_slots.get(&g.key).map(|slot| (*slot, g)))
         .collect();
+    // Initialization is an executable obligation even when no lowered
+    // function reads a global. A partial method archive may not erase any
+    // checked module initializer or publish a differently initialized image.
+    if init_entries.len() != global_keys.len() {
+        return Err("E_WBC_INCOMPLETE: mandatory module global initialization order incomplete".into());
+    }
     let mut global_entries: Vec<GlobalEntry> = Vec::new();
     let mut global_init_program = None;
     if !init_entries.is_empty() {
-        let mut ok = true;
         for (i, key) in global_keys.iter().enumerate() {
             let g = &project.globals[key];
-            let Some(reg_type) = global_reg_code(&g.ty) else {
-                ok = false;
-                break;
-            };
+            let reg_type = global_reg_code(&g.ty).ok_or_else(||
+                format!("E_WBC_INCOMPLETE: mandatory module global slot {key} cannot be represented"))?;
             global_entries.push(GlobalEntry {
                 slot: i as u32,
                 module: g.module as u32,
@@ -1175,20 +1178,13 @@ fn build_lib2_inner(
                 hot: g.hot,
             });
         }
-        if ok {
-            global_init_program =
-                crate::ir::register::compile_global_inits(project, 0, &init_entries);
-            if global_init_program.is_none() {
-                ok = false;
-            }
-        }
-        if !ok {
-            global_entries.clear();
-            global_init_program = None;
-        }
+        global_init_program = Some(
+            crate::ir::register::compile_global_inits(project, 0, &init_entries)
+                .ok_or("E_WBC_INCOMPLETE: mandatory module global initializer cannot be lowered")?
+        );
     }
-    let mut globals_enabled = global_init_program.is_some();
-    let (provision, mut failures, mut templates) = loop {
+    let globals_enabled = global_init_program.is_some();
+    let (provision, mut failures, mut templates) = {
         let maps = LowerMaps {
             type_handles: Some(&type_handles),
             field_handles: Some(&field_handles),
@@ -1196,36 +1192,26 @@ fn build_lib2_inner(
             global_slots: globals_enabled.then_some(&global_slots),
         };
         let (provision, failures, templates) = lower_candidates(project, &candidates, &maps, include_main, reuse_scalar);
-        if globals_enabled {
-            if let Some(graph) = &global_init_program {
-                let resolve = |module: usize, name: &str| -> Option<CallTarget> {
-                    let callee = format!("m{module}::{name}");
-                    if provision.contains(&callee) {
-                        return Some(CallTarget::Local(0));
-                    }
-                    if project.functions.get(&callee).is_some_and(|f| f.is_extern) {
-                        return maps
-                            .method_handles
-                            .and_then(|handles| handles.get(&callee).copied())
-                            .map(CallTarget::Native);
-                    }
-                    None
-                };
-                let graph = crate::ir::register::ScalarRegisterGraph::new(graph);
-                if lower_scalar_graph_mapped(&graph, &resolve, &maps).is_ok() {
-                    break (provision, failures, templates);
+        if let Some(graph) = &global_init_program {
+            let resolve = |module: usize, name: &str| -> Option<CallTarget> {
+                let callee = format!("m{module}::{name}");
+                if provision.contains(&callee) {
+                    return Some(CallTarget::Local(0));
                 }
-            }
-            globals_enabled = false;
-            continue;
+                if project.functions.get(&callee).is_some_and(|f| f.is_extern) {
+                    return maps
+                        .method_handles
+                        .and_then(|handles| handles.get(&callee).copied())
+                        .map(CallTarget::Native);
+                }
+                None
+            };
+            let graph = crate::ir::register::ScalarRegisterGraph::new(graph);
+            lower_scalar_graph_mapped(&graph, &resolve, &maps).map_err(|e|
+                format!("E_WBC_INCOMPLETE: mandatory module global initializer unresolved: {e}"))?;
         }
-        break (provision, failures, templates);
+        (provision, failures, templates)
     };
-    if !globals_enabled {
-        global_slots.clear();
-        global_entries.clear();
-        global_init_program = None;
-    }
     let maps = LowerMaps {
         type_handles: Some(&type_handles),
         field_handles: Some(&field_handles),
@@ -2929,6 +2915,34 @@ fn main() {}\n";
             .find(|n| n.ends_with(".fma"))
             .unwrap();
         assert_eq!(registry.call_export(&name, &[]).unwrap(), Value::I64(3));
+    }
+
+    #[test]
+    fn mandatory_unused_global_initializer_cannot_be_omitted() {
+        let entry = "Main.wang";
+        let valid = r#"
+fn effect() -> int64 { Io.Println("INIT-WITNESS"); return 1; }
+const witness: int64 = effect();
+pub fn selected() -> int64 { return 7; }
+fn main() {}
+"#;
+        let make = |source: &str| Build::from_checked(
+            build_sources(entry, &[(entry.into(), source.into())]).unwrap(),
+            PathBuf::from("."), "mandatory-global-init", "0.0.0");
+        let build=make(valid);
+        let (image, _, report)=build_wbc_executable(&build, ArchiveTarget::Server).unwrap();
+        assert!(report.aot_only.is_empty(), "{report:?}");
+        assert_ne!(image.program.as_ref().unwrap().global_init,u32::MAX);
+        assert_eq!(image.program.as_ref().unwrap().globals.len(),1);
+        let invalid=make(&format!("{valid}\nconst unused: ptr = Ptr.Null();\n"));
+        for result in [
+            build_wbc_executable(&invalid, ArchiveTarget::Server),
+            build_lib2(&invalid, ArchiveTarget::Server),
+        ] {
+            let error=result.unwrap_err();
+            assert!(error.contains("E_WBC_INCOMPLETE: mandatory module global slot"), "{error}");
+            assert!(error.contains("unused"), "{error}");
+        }
     }
 
     #[test]

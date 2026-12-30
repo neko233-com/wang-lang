@@ -127,11 +127,11 @@ fn native_class_equality_rejects_unproved_layout_or_origin() {
 fn native_class_equality_never_matches_short_names() {
     let sources = [
         ("main.wang".into(), r#"
-            import "left.wang" as left;
-            import "right.wang" as right;
+            import "left.wang" as Left;
+            import "right.wang" as Right;
             fn main() {
-                const a = new left.Quote { cents: 18 };
-                const b = new right.Quote { cents: 18 };
+                const a = new Left.Quote { cents: 18 };
+                const b = new Right.Quote { cents: 18 };
                 Io.Println(a == b);
             }
         "#.into()),

@@ -118,8 +118,8 @@ fn reflection_new_resolver_uses_distinct_declaration_keys() {
         .collect();
     assert_eq!(cells.len(), 2);
     let (a, b) = (cells[0], cells[1]);
-    assert_ne!(A.module, B.module);
-    assert_ne!(A.key, B.key);
+    assert_ne!(a.module, b.module);
+    assert_ne!(a.key, b.key);
     for order in [[a, b], [b, a]] {
         assert!(matches!(
             DefaultConstructor::resolve("Cell", order.into_iter()),
@@ -127,7 +127,7 @@ fn reflection_new_resolver_uses_distinct_declaration_keys() {
         ));
     }
     let repeated = DefaultConstructor::resolve("Cell", [a, a].into_iter()).unwrap();
-    assert_eq!(repeated.definition().key, A.key);
+    assert_eq!(repeated.definition().key, a.key);
 }
 
 #[test]

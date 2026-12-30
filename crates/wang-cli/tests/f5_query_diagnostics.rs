@@ -71,7 +71,7 @@ fn query_orders_modules_and_locations_and_uses_original_utf8_bytes() {
     // CRLF, a two-byte scalar and a four-byte non-BMP scalar make the
     // distinction between byte offset, character column and UTF-16 visible.
     let main = concat!(
-        "import \"z.wang\" as z;\r\nimport \"a.wang\" as a;\r\n",
+        "import \"z.wang\" as Z;\r\nimport \"a.wang\" as A;\r\n",
         "fn zebra() { const label = \"é🌱\"; const broken: bool = 17; }\r\n",
         "fn alpha() { const broken: bool = 49; }\r\n",
     );
@@ -181,10 +181,10 @@ fn legacy_jsonl_syntax_failure_and_text_mode_keep_their_own_format() {
 
 #[test]
 fn query_locates_missing_and_unreadable_files_in_the_actual_importer() {
-    const MAIN: &str = "import \"helper.wang\" as lib;\r\nfn main() { Io.Println(lib.answer()); }\r\n";
+    const MAIN: &str = "import \"helper.wang\" as Helper;\r\nfn main() { Io.Println(Helper.answer()); }\r\n";
     const PREFIX: &str = "// local dependency\r\n/* é🌱 */ ";
-    const MISSING: &str = "import \"libray.wang\" as missing;";
-    const DIRECTORY: &str = "import \".\" as folder;";
+    const MISSING: &str = "import \"libray.wang\" as Missing;";
+    const DIRECTORY: &str = "import \".\" as Folder;";
     let original = format!("{PREFIX}{MISSING}\r\npub fn answer() -> int {{ return 42; }}\r\n");
     let fixture = Case::new(&[("main.wang", MAIN), ("helper.wang", &original)]);
     let args = ["check", "main.wang", "--json"];
@@ -225,14 +225,14 @@ fn query_locates_missing_and_unreadable_files_in_the_actual_importer() {
     assert_eq!(valid["modules"], 2);
     assert_eq!(valid["functions"], 3);
 
-    let main = MAIN.replace("lib.answer()", "lib.secret()");
+    let main = MAIN.replace("Helper.answer()", "Helper.secret()");
     fs::write(fixture.root.join("main.wang"), &main).unwrap();
     let rejected = fixture.rejected_query(&args);
     let doc: Value = serde_json::from_slice(&rejected.stdout).unwrap();
     let private = &doc["diagnostics"][0];
     assert_eq!(Path::new(private["file"].as_str().unwrap()).file_name().unwrap(), "main.wang");
-    assert!(private["message"].as_str().unwrap().contains("function \x60lib.secret\x60 is private"));
+    assert!(private["message"].as_str().unwrap().contains("function \x60Helper.secret\x60 is private"));
     let start = private["span"]["start"].as_u64().unwrap() as usize;
     let end = private["span"]["end"].as_u64().unwrap() as usize;
-    assert_eq!(&main[start..end], "lib.secret");
+    assert_eq!(&main[start..end], "Helper.secret");
 }

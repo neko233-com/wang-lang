@@ -1,0 +1,109 @@
+{
+  "schema": "wang-test-backend-scope/1",
+  "policy": "Raw results and original exit codes remain authoritative evidence. These exact named cases alone have differing backend scope; required lanes must actually pass, pending_actual is not qualification, and no arbitrary assertion/unsupported status qualifies.",
+  "cases": [
+    {
+      "file": "tests/CheckedLocalCooperativeTimer.test.wang",
+      "case": "CheckedLocalCooperativeTimer",
+      "required": [
+        "wbc"
+      ],
+      "source": {
+        "classification": "expected_refusal",
+        "code": "E_TASK_COOPERATIVE_TARGET"
+      },
+      "native": {
+        "classification": "pending_actual"
+      },
+      "reason": "general local cooperative deadline requires WBC checked executor"
+    },
+    {
+      "file": "tests/CheckedTaskCompletions.test.wang",
+      "case": "RefillEightResidentSlots",
+      "required": [
+        "wbc"
+      ],
+      "source": {
+        "classification": "expected_refusal",
+        "code": "E_TASK_COMPLETION_TARGET"
+      },
+      "native": {
+        "classification": "pending_actual"
+      },
+      "reason": "indexed completion owner is currently WBC-only"
+    },
+    {
+      "file": "tests/CheckedTaskCompletions.test.wang",
+      "case": "SubmissionIdentityNeverWraps",
+      "required": [
+        "wbc"
+      ],
+      "source": {
+        "classification": "expected_refusal",
+        "code": "E_TASK_COMPLETION_TARGET"
+      },
+      "native": {
+        "classification": "pending_actual"
+      },
+      "reason": "indexed completion owner is currently WBC-only"
+    },
+    {
+      "file": "tests/CheckedTaskCompletions.test.wang",
+      "case": "TerminalNotificationIncludesFailureAndCancellation",
+      "required": [
+        "wbc"
+      ],
+      "source": {
+        "classification": "expected_refusal",
+        "code": "E_TASK_COMPLETION_TARGET"
+      },
+      "native": {
+        "classification": "pending_actual"
+      },
+      "reason": "indexed completion owner is currently WBC-only"
+    },
+    {
+      "file": "tests/CheckedWbcCoroutinePool.test.wang",
+      "case": "UnprovedBlockingFailsBeforeBody",
+      "required": [
+        "wbc"
+      ],
+      "source": {
+        "classification": "not_applicable_with_control",
+        "diagnostic": {
+          "code": null,
+          "message": "runtime error: assertion failed",
+          "line": 34,
+          "column": 5,
+          "end_column": 26
+        },
+        "control": "tests/fixtures/OrdinaryBlockingBackendControl.wang.txt"
+      },
+      "native": {
+        "classification": "pending_actual",
+        "control": "tests/fixtures/OrdinaryBlockingBackendControl.wang.txt"
+      },
+      "reason": "checked WBC forbids blocking SleepMs before worker entry; ordinary source/native makes the supported blocking call"
+    },
+    {
+      "file": "tools/wang-fetch/tests/Transport.test.wang",
+      "case": "BinaryFileIsBounded",
+      "required": [],
+      "source": {
+        "classification": "expected_refusal",
+        "diagnostic": {
+          "code": null,
+          "message": "runtime error: external C FFI requires CWANG=1",
+          "line": 32
+        }
+      },
+      "wbc": {
+        "classification": "pending_actual"
+      },
+      "native": {
+        "classification": "pending_actual"
+      },
+      "reason": "explicit external libc fmemopen/fwrite control, not required in CWANG=0 stock release; no external tool/network dependency admitted"
+    }
+  ]
+}

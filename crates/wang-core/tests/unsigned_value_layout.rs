@@ -155,14 +155,26 @@ fn signed_sources_width_changes_and_nonliteral_lanes_are_not_implicit() {
 fn small_carriers_and_wide_locals_use_distinct_alignment_limits() {
     reject(include_str!("../../../tests/fixtures/value-uint32/limit.wang.txt"), "E_VALUE_LAYOUT", None);
     // Alignment pushes this flat record beyond the four-word ABI carrier,
-    // but it is valid as a private, synchronous local (up to eight words).
+    // but it is valid as a private, synchronous local and private typed call.
     let padded = include_str!("../../../tests/fixtures/value-uint32/padded-overflow.wang.txt");
     let project = check(padded).unwrap();
     let wide = project.value_layout("m0::TooWide").unwrap();
     assert!(wide.is_local_wide() && !wide.is_pod());
     assert_eq!((wide.size, wide.align), (24, 8));
     assert_eq!((wide.fields[1].offset, wide.fields[2].offset), (8, 16));
-    reject(&format!("{padded}\nfn consume(value: TooWide) {{}}"), "E_VALUE_LAYOUT", None);
+    let source = padded.replace("fn main() {}", r#"
+fn consume(value: TooWide) -> TooWide { return value; }
+fn main() {
+    const value = new TooWide { first: 4294967295, middle: 18446744073709551615, last: 17 };
+    const copied = consume(value);
+    AssertEq(copied.first, 4294967295); AssertEq(copied.middle, 18446744073709551615); AssertEq(copied.last, 17);
+}
+"#);
+    let mut vm = Vm::new(BufferHost::new());
+    vm.load(check(&source).unwrap(), false).unwrap();
+    assert_eq!(vm.run().unwrap(), 0);
+    let public = format!("{padded}\npub fn consume(value: TooWide) -> TooWide {{ return value; }}");
+    assert!(check(&public).unwrap_err().iter().any(|d| d.code.is_some()), "public wide carrier must remain rejected");
     // Scalar fields total only 28 bytes. Internal and tail padding make 40.
     reject(
         &padded.replace("last: uint32;", "last: uint32; extra: uint64; end: uint32;"),

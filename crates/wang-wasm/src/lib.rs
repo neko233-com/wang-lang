@@ -330,7 +330,7 @@ mod tests {
         let bundle = r#"{
             "entry": "main.wang",
             "files": [
-                {"name": "main.wang", "source": "import \"math.wang\" as m; fn main() { Io.Println(m.double(21)); }"},
+                {"name": "main.wang", "source": "import \"math.wang\" as M; fn main() { Io.Println(M.double(21)); }"},
                 {"name": "math.wang", "source": "pub fn double(v: int32) -> int32 { return v * 2; }"}
             ]
         }"#;

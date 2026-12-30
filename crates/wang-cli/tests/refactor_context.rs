@@ -13,7 +13,7 @@ impl Fixture {
         fixture
     }
     fn query(&self, extra: &[&str], expected_status: i32) -> Value {
-        let at = (MAIN.find("logic.Score").unwrap() + "logic.".len()).to_string();
+        let at = (MAIN.find("Logic.Score").unwrap() + "Logic.".len()).to_string();
         let output = Command::new(env!("CARGO_BIN_EXE_wang")).current_dir(&self.0)
             .args(["refactor", "context", ".", "--file", "Main.wang", "--at-byte", &at])
             .args(extra).output().unwrap();
@@ -32,9 +32,9 @@ impl Drop for Fixture {
 }
 const MANIFEST: &str = "[package]\nname = \"context-probe\"\nentry = \"Main.wang\"\n";
 const MAIN: &str = concat!(
-    "import \"Logic.wang\" as logic;\r\n",
-    "import \"Other.wang\" as other;\r\n",
-    "fn main() { const label = \"é🌱漢字\"; Io.Println(logic.Score() + other.Score()); Assert(false); }\r\n",
+    "import \"Logic.wang\" as Logic;\r\n",
+    "import \"Other.wang\" as Other;\r\n",
+    "fn main() { const label = \"é🌱漢字\"; Io.Println(Logic.Score() + Other.Score()); Assert(false); }\r\n",
 );
 const LOGIC: &str = concat!(
     "fn Score() -> int32 {\r\n",
@@ -155,7 +155,7 @@ fn batch_refuses_all_on_duplicates_invalid_late_selection_stale_or_budget() {
     let fixture = Fixture::new();
     let initial = batch(&fixture, &["Logic.wang:3"], &[], 0);
     let snapshot = initial["report"]["snapshot_sha256"].as_str().unwrap();
-    let call = format!("Main.wang:{}", MAIN.find("logic.Score").unwrap() + "logic.".len());
+    let call = format!("Main.wang:{}", MAIN.find("Logic.Score").unwrap() + "Logic.".len());
     let cases: [(&[&str], &[&str], &str, Value); 5] = [
         (&["Logic.wang:3", "Logic.wang:03"], &[], "E_REFACTOR_INPUT", 1.into()),
         (&["Logic.wang:3", &call], &[], "E_REFACTOR_DUPLICATE_SYMBOL", 1.into()),
@@ -189,7 +189,7 @@ fn batch_sixteen_exact_selectors_have_single_context_parity_and_bound() {
         source.push_str(&format!("fn {name}() -> int32 {{ return {i}; }}\n"));
         names.push(name);
     }
-    fs::write(f.0.join("Main.wang"), "import \"Logic.wang\" as logic;\nfn main() { Assert(false); }\n").unwrap();
+    fs::write(f.0.join("Main.wang"), "import \"Logic.wang\" as Logic;\nfn main() { Assert(false); }\n").unwrap();
     fs::write(f.0.join("Logic.wang"), &source).unwrap();
     let args: Vec<&str> = sites.iter().map(String::as_str).collect();
     let output = batch(&f, &args, &["--max-source-bytes", "2048", "--max-usages", "0"], 0);

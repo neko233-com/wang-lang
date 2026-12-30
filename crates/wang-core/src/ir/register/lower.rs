@@ -414,6 +414,13 @@ pub(super) fn compile(
         shared_classes:wbc_annotations&&!is_method&&!f.is_async&&!project.functions.values().any(|f|f.is_extern),shared_owner_keys:HashMap::new(),collection_owner_specs:HashMap::new(),
     };
     for (i,(_,ty)) in f.params.iter().enumerate(){if let Some(spec)=lower.shared_collection_spec(ty){lower.emit(Op::SharedCollectionOwner{op:super::SharedCollectionOwnerOp::Parameter,dst:Reg(i as u8+offset),input:None,spec,span:f.span})?;}}
+    if wbc_annotations {
+        for (i,(_,ty)) in f.params.iter().enumerate(){
+            if matches!(ty,Type::RcOption(_)){
+                lower.owner_op(crate::hybrid::bytecode::BUILTIN_RC_OPTION_PARAM_BIND,Reg(i as u8+offset),f.span)?;
+            }
+        }
+    }
     if lower.body(body, false)? {
         if result != Kind::Void {
             return None;
@@ -2364,6 +2371,13 @@ impl Lower<'_> {
         if self.kinds[subject.index()] != Kind::InlineSum {
             return None;
         }
+        let owned_match=self.wbc_annotations&&layout.owns_rc();
+        if owned_match{
+            // Identifier subject copies have a distinct counted claim; a
+            // fresh operand already owns the evaluated temporary.
+            self.owner_op(BUILTIN_OWNER_BIND,subject,plan.subject.span)?;
+            self.owner_expressions+=1;
+        }
         let arms: Vec<_> = plan.arms().collect();
         if arms.is_empty() {
             return None;
@@ -2418,12 +2432,16 @@ impl Lower<'_> {
                             layout,
                             span: arm.result.span,
                         })?;
+                        if owned_match&&variant==InlineVariant::Some{
+                            self.owner_op(BUILTIN_OWNER_BIND,payload_reg,arm.result.span)?;
+                        }
                         binding_reg = Some((name.to_owned(), payload_reg));
                     }
                 }
                 _ => return None,
             }
             let has_binding = binding_reg.is_some();
+            let owned_binding=owned_match.then(||binding_reg.as_ref().map(|(_,reg)|*reg)).flatten();
             if let Some((name, reg)) = binding_reg {
                 self.push_scope();
                 self.scopes.last_mut()?.insert(name, LocalBinding::Register(reg));
@@ -2443,7 +2461,14 @@ impl Lower<'_> {
             if has_binding {
                 self.pop_scope()?;
             }
+            let owned_result=owned_match&&self.project.types.get(arm.result.id as usize).is_some_and(is_scoped_owner);
+            if owned_result{self.owner_op(BUILTIN_OWNER_BIND,result,arm.result.span)?;}
             self.emit(Op::Copy(dst, result))?;
+            if owned_match{
+                if let Some(reg)=owned_binding{self.owner_op(BUILTIN_OWNER_RELEASE,reg,arm.result.span)?;}
+                self.owner_op(BUILTIN_OWNER_RELEASE,subject,arm.result.span)?;
+                if owned_result{self.owner_op(crate::hybrid::bytecode::BUILTIN_OWNER_DEMOTE_TEMP,dst,arm.result.span)?;}
+            }
             if is_last {
                 for jump in successes {
                     self.patch(jump);
@@ -2451,9 +2476,13 @@ impl Lower<'_> {
                 return Some(dst);
             }
             successes.push(self.emit(Op::Jump(usize::MAX))?);
-            for miss in misses_pattern.into_iter().chain(misses_guard) {
+            // A failed guard already owns its pattern payload; retire that
+            // claim before the next arm. A failed tag has no such claim.
+            if let Some(miss)=misses_guard{
                 self.patch(miss);
+                if let Some(reg)=owned_binding{self.owner_op(BUILTIN_OWNER_RELEASE,reg,arm.result.span)?;}
             }
+            if let Some(miss)=misses_pattern{self.patch(miss);}
         }
         None
     }
@@ -3151,7 +3180,12 @@ impl Lower<'_> {
                 if matches!(subject_ty, Some(Type::Enum(_))) && matches!(ty, Type::Str) {
                     return self.match_value_with_enum_tail(plan, dst);
                 }
-                return self.match_value(plan.exact_scalar(&project.types, ty)?, dst);
+                let exact = if self.wbc_annotations {
+                    plan.exact_wbc_scalar(&project.types, ty)?
+                } else {
+                    plan.exact_scalar(&project.types, ty)?
+                };
+                return self.match_value(exact, dst);
             }
         }
         if let ExprKind::Cast { expr: inner, .. } = &expr.kind {
@@ -4397,6 +4431,26 @@ impl Lower<'_> {
                     let mut left = self.expr(left)?;
                     let mut right = self.expr(right)?;
                     let mut width = op.integer;
+                    // The checked arithmetic lane is the operation, not the
+                    // contextual result. Compute in that lane before a
+                    // same-sign extension; never reinterpret signedness or
+                    // narrow a wider dynamic operand to make it fit.
+                    if self.wbc_annotations && matches!(operator, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod) {
+                        if let Some(lane) = width {
+                            let operand = Kind::Integer(lane);
+                            if !integer_widens(lane, kind.integer()?) {
+                                return None;
+                            }
+                            left = self.coerce_global_widen(left, operand)?;
+                            right = self.coerce_global_widen(right, operand)?;
+                            let result = if operand == kind { dst } else { self.reg(operand)? };
+                            self.emit(Op::Binary { dst: result, operator, left, right, width: Some(lane), span: expr.span })?;
+                            if result != dst {
+                                self.emit(Op::CastInteger { dst, input: result })?;
+                            }
+                            return Some(dst);
+                        }
+                    }
                     if self.wbc_annotations {
                         let narrow = Kind::Float(crate::types::FloatTy::F32);
                         let wide = Kind::Float(crate::types::FloatTy::F64);
@@ -5141,7 +5195,18 @@ impl Lower<'_> {
                     let mut regs = Vec::with_capacity(call_args.len());
                     regs.push(template);
                     for arg in rest {
-                        regs.push(self.expr(arg)?);
+                        let value = self.expr(arg)?;
+                        // The variadic host ABI carries physical registers, not
+                        // their checked logical scalar kind. Render only the
+                        // bool/unsigned cases that would otherwise be decoded
+                        // as signed integers by the ordinary host conversion.
+                        // Keep all other arguments and logger filtering rules.
+                        let value = match self.kinds[value.index()] {
+                            Kind::Bool | Kind::Integer(Integer::Unsigned(_)) =>
+                                self.render_to_string(value, arg.span)?,
+                            _ => value,
+                        };
+                        regs.push(value);
                     }
                     let builtin = match name.as_str() {
                         "Log.Trace" => BUILTIN_LOG_TRACE,

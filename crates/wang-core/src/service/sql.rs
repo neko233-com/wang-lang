@@ -4,6 +4,8 @@ use rusqlite::{
     types::{Value, ValueRef},
     Connection,
 };
+#[path = "sql_backup.rs"]
+mod backup;
 static DB: Mutex<Option<Connection>> = Mutex::new(None);
 pub fn io(op: &str, d: &V) -> Result<V> {
     let mut lock = DB.lock().unwrap();
@@ -12,7 +14,7 @@ pub fn io(op: &str, d: &V) -> Result<V> {
         return Ok(json!(true));
     }
     if op == "backup" {
-        Connection::open(s(&d["key"]))?.backup("main", s(&d["value"]), None)?;
+        backup::existing_database(Path::new(s(&d["key"])), Path::new(s(&d["value"])))?;
         return Ok(json!(true));
     }
     let conn = lock.as_mut().ok_or("not open")?;

@@ -116,20 +116,29 @@ fn exact_affine_socket_retry_uses_locally_admitted_timer_and_no_replay_on_cancel
     assert!(report.aot_only.is_empty(),"{:?}",report.aot_only);
     let image=Lib2Image::decode(&bytes).unwrap();
     assert!(image.code.methods.iter().flat_map(|m|&m.code).any(|i|i.op==Op::CallBuiltin&&i.imm==BUILTIN_TASK_COOPERATIVE_AFTER_MS));
+    let before=wbc_suspension_count();
     let peer=thread::spawn(move ||{
+        let wait_for_parks=|count,live|{
+            let limit=Instant::now()+Duration::from_secs(2);
+            while wbc_suspension_count()-before<count||readiness::live()<live{
+                assert!(Instant::now()<limit,"peer did not observe exact readiness parks");
+                thread::sleep(Duration::from_millis(1));
+            }
+        };
         let mut success=accept(&listener);let mut byte=[0];success.read_exact(&mut byte).unwrap();assert_eq!(byte,[65]);
         let mut cancel=accept(&listener);cancel.read_exact(&mut byte).unwrap();assert_eq!(byte,[65]);
+        wait_for_parks(2,2); // Neither first response can beat registration.
         let first=Instant::now();
         success.write_all(b"R").unwrap();cancel.write_all(b"R").unwrap();
         success.read_exact(&mut byte).unwrap();assert_eq!(byte,[66]);
         let elapsed=first.elapsed();assert!(elapsed>=Duration::from_millis(140),"deadline shortened: {elapsed:?}");
+        wait_for_parks(4,1); // The final response also waits for its parked consumer.
         success.write_all(b"Z").unwrap();
         assert_eq!(cancel.read(&mut byte).unwrap(),0,"cancelled operation replayed a request");
         elapsed
     });
     let mut registry=HybridRegistry::new();registry.load(&bytes).unwrap();
     let name=registry.export_names().into_iter().find(|n|n.ends_with(".RunRetry")).unwrap();
-    let before=wbc_suspension_count();
     assert_eq!(registry.call_export(&name,&[]).unwrap(),Value::I64(23));
     let elapsed=peer.join().unwrap();
     assert!(wbc_suspension_count()-before>=4,"actual readiness and timer suspensions");

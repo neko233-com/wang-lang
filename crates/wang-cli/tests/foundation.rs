@@ -175,7 +175,7 @@ fn inspect_layout_distinguishes_data_from_reference_and_registers() {
 
 #[test]
 fn ambiguous_names_require_qualification() {
-    let c = Case::new(r#"import "a.wang" as a; import "b.wang" as b; fn main() {}"#);
+    let c = Case::new(r#"import "a.wang" as A; import "b.wang" as B; fn main() {}"#);
     for file in ["a.wang", "b.wang"] {
         fs::write(c.0.join(file), "pub struct Point { x: int32; }").unwrap();
     }

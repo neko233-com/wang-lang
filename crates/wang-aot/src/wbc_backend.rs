@@ -198,7 +198,18 @@ fn builtin_family(id: u32) -> Option<&'static str> {
         624..=635 => "seq-mutate",
         BUILTIN_CANCEL_WITH_TIMEOUT | BUILTIN_TASK_WIDE_AWAIT_I64..=BUILTIN_TASK_WIDE_READ_F64 => "task/cancel",
         BUILTIN_NET_TRY_TCP_CONNECT..=BUILTIN_NET_TRY_TCP_RECV => "net/tcp",
-        BUILTIN_FS_READ_BYTE_RANGE | 792..=796 => "fs",
+        BUILTIN_FS_READ_BYTE_RANGE | 792..=796 | 798..=799 | 802..=805 | 864 => "fs",
+        797 => "net/udp",
+        801 | 878..=883 => "net/tcp",
+        816..=821 | 866..=869 => "lexical resource",
+        824..=851 => "packed lexical owner",
+        860..=863 => "crypto-sha256-stream",
+        865 => "net/close",
+        870..=877 => "task-list",
+        884..=890 => "task/cancel",
+        891..=893 => "scalar-sum-owner",
+        894..=904 => "tls-raw",
+        905..=906 => "ownership",
         806..=808 => "checked collection erasure",
         809 => "checked Channel field",
         wang_core::hybrid::bytecode::BUILTIN_CRYPTO_SECURE_RANDOM_BYTES => "crypto-secure-random",
@@ -1190,7 +1201,23 @@ mod tests {
         for id in BUILTIN_LIST_LAST_INDEX_OF_LIMIT..=795 {
             assert_eq!(builtin_family(id), Some("fs"));
         }
-        for id in [796, 1024, u32::MAX] {
+        for (first,last,family) in [
+            (796,796,"fs"),(797,797,"net/udp"),(798,799,"fs"),
+            (800,800,"crypto-secure-random"),(801,801,"net/tcp"),(802,805,"fs"),
+            (806,808,"checked collection erasure"),(809,809,"checked Channel field"),
+            (810,810,"crypto-ed25519"),(811,814,"gui-stock-native-only"),(815,815,"msi-stock-native-only"),
+            (816,821,"lexical resource"),(822,823,"gui-stock-native-only"),
+            (824,851,"packed lexical owner"),(852,859,"font-stock-native-only"),
+            (860,863,"crypto-sha256-stream"),(864,864,"fs"),(865,865,"net/close"),
+            (866,869,"lexical resource"),(870,877,"task-list"),(878,883,"net/tcp"),
+            (884,890,"task/cancel"),(891,893,"scalar-sum-owner"),(894,904,"tls-raw"),(905,906,"ownership"),
+        ] {
+            for id in first..=last {
+                assert!(builtin_sig(id).is_some(),"WBC verifier missing builtin {id}");
+                assert_eq!(builtin_family(id),Some(family),"WBC builtin family {id}");
+            }
+        }
+        for id in [907, 1024, u32::MAX] {
             assert_eq!(builtin_sig(id), None, "unexpected WBC builtin {id}");
             assert_eq!(builtin_family(id), None, "unknown builtin {id} must be rejected");
         }

@@ -68,13 +68,13 @@ fn write_app(app: &Path, git_url: &str, selector: &str) {
     fs::write(
         app.join("wang.toml"),
         format!(
-            "[package]\nname='app'\nentry='main.wang'\n[dependencies]\nlib = {{ git = '{git_url}'{selector} }}\n"
+            "[package]\nname='app'\nentry='main.wang'\n[dependencies]\nFixtureLib = {{ git = '{git_url}'{selector} }}\n"
         ),
     )
     .unwrap();
     fs::write(
         app.join("main.wang"),
-        "import lib;\nfn main() { Io.Println(lib.answer()); }\n",
+        "import FixtureLib;\nfn main() { Io.Println(FixtureLib.answer()); }\n",
     )
     .unwrap();
 }

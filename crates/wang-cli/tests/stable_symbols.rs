@@ -114,20 +114,20 @@ fn source_namespace_survives_renames_import_reorder_and_checkout_moves() {
         (
             &first,
             r#"
-import "utility.wang" as left;
-import "helper.wang" as right;
+import "utility.wang" as Left;
+import "helper.wang" as Right;
 @WangSymbol(id = "entrypoint")
-pub fn earlier() -> int { return left.value() + right.value(); }
+pub fn earlier() -> int { return Left.value() + Right.value(); }
 fn main() { Panic("queries do not run the entry point"); }
 "#,
         ),
         (
             &second,
             r#"
-import "helper.wang" as swapped;
-import "utility.wang" as renamed;
+import "helper.wang" as Swapped;
+import "utility.wang" as Renamed;
 @WangSymbol(id = "entrypoint")
-pub fn latest() -> int { return swapped.value() + renamed.value(); }
+pub fn latest() -> int { return Swapped.value() + Renamed.value(); }
 fn main() { Panic("queries do not run the entry point"); }
 "#,
         ),
@@ -287,26 +287,26 @@ fn locked_origins_disambiguate_repeated_packages_and_never_repair_cache() {
     let (_, alternate_commit) = install(&home, "alt", "1.0.0", 11);
     let manifest = root_manifest(&format!(
         r#"[dependencies]
-alpha = {{ git = "{REMOTE}", tag = "v1" }}
-beta = {{ git = "{REMOTE}", tag = "v2" }}
-other = {{ git = "{REMOTE}", tag = "alt" }}
+Alpha = {{ git = "{REMOTE}", tag = "v1" }}
+Beta = {{ git = "{REMOTE}", tag = "v2" }}
+Other = {{ git = "{REMOTE}", tag = "alt" }}
 "#
     ));
     write(&workspace.join("wang.toml"), &manifest);
-    let a = lock_entry("alpha", "v1", &old_commit);
-    let b = lock_entry("beta", "v2", &new_commit);
-    let c = lock_entry("other", "alt", &alternate_commit);
+    let a = lock_entry("Alpha", "v1", &old_commit);
+    let b = lock_entry("Beta", "v2", &new_commit);
+    let c = lock_entry("Other", "alt", &alternate_commit);
     let all = format!("version = 2\n{a}{b}{c}");
     write(&workspace.join("wang.lock"), &all);
     let main = workspace.join("src/main.wang");
     write(
         &main,
-        "import alpha as old;\nimport beta as newlib;\nimport other as extra;\nfn main() {}\n",
+        "import Alpha as Old;\nimport Beta as NewLib;\nimport Other as Extra;\nfn main() {}\n",
     );
     let forward = stable(&workspace, &home);
     write(
         &main,
-        "import other as changed;\nimport beta as newer;\nimport alpha as older;\nfn main() {}\n",
+        "import Other as Changed;\nimport Beta as Newer;\nimport Alpha as Older;\nfn main() {}\n",
     );
     let backward = stable(&workspace, &home);
     assert_eq!(forward, backward);
@@ -349,7 +349,7 @@ other = {{ git = "{REMOTE}", tag = "alt" }}
         &workspace.join("wang.lock"),
         &format!(
             "version = 2\n{}{b}{c}",
-            lock_entry("alpha", "v1", &new_commit)
+            lock_entry("Alpha", "v1", &new_commit)
         ),
     );
     rejects(
@@ -368,7 +368,7 @@ other = {{ git = "{REMOTE}", tag = "alt" }}
         &home,
         ".",
         "E_STABLE_SYMBOL_LOCK",
-        "worktree for dependency alpha is dirty",
+        "worktree for dependency Alpha is dirty",
     );
     assert_eq!(
         fs::read_to_string(old.join("lib.wang")).unwrap(),
@@ -432,10 +432,10 @@ fn marked_ids_require_public_unambiguous_source_declarations() {
         write(&module, &format!("{source}\nfn main() {{}}"));
         rejects(&workspace, &workspace, ".", "E_STABLE_SYMBOL", message);
     }
-    write(&module, "import portable;\nfn main() {}");
+    write(&module, "import Portable;\nfn main() {}");
     write(
         &workspace.join("wang.toml"),
-        &root_manifest("[dependencies]\nportable = { path = \"dep\" }"),
+        &root_manifest("[dependencies]\nPortable = { path = \"dep\" }"),
     );
     write(
         &workspace.join("dep/wang.toml"),
@@ -457,7 +457,7 @@ fn marked_ids_require_public_unambiguous_source_declarations() {
     // dependency must not silently change which package owns its declaration.
     write(
         &module,
-        "import \"../dep/lib.wang\" as by_file;\nimport portable as by_package;\nfn main() {}",
+        "import \"../dep/lib.wang\" as ByFile;\nimport Portable as ByPackage;\nfn main() {}",
     );
     rejects(
         &workspace,

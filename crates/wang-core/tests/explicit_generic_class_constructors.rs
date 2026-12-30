@@ -30,7 +30,7 @@ fn explicit_and_inferred_generic_constructors_share_nominal_instances() {
     let p = check(MAIN).unwrap();
     assert_eq!(WEST, EAST);
     let west = p.modules[p.entry].aliases["West"];
-    let east = p.modules[p.entry].aliases["east"];
+    let east = p.modules[p.entry].aliases["East"];
     assert_ne!(west, east);
     let body = executable_body(&p, &p.functions[&format!("m{}::main", p.entry)])
         .unwrap().unwrap();

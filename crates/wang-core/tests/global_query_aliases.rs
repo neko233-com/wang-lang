@@ -79,16 +79,20 @@ fn inner_mutable_and_early_exits_do_not_leak_targets() {
     );
     let issues = build_sources("main.wang", &[("main.wang".into(), unproven.clone())]).unwrap_err();
     let [issue] = issues.as_slice() else { panic!("{issues:?}") };
-    assert_eq!(issue.code.as_deref(), Some("E_GLOBAL_INIT_UNPROVEN_CALL"));
+    assert_eq!(issue.code.as_deref(), Some("E_DELEGATE_ESCAPE"));
     let span = issue.span.unwrap();
-    assert_eq!(&unproven[span.start as usize..span.end as usize], "inspect()");
-    assert!(issue.notes[0].contains("unproven call in `inspect`"));
+    assert_eq!(&unproven[span.start as usize..span.end as usize], "copied");
     let ready = unproven.replace(
         "const observed = inspect();\nconst later_src = b\"ab\";\nconst later: memview = later_src.View();",
         "const later_src = b\"ab\";\nconst later: memview = later_src.View();\nconst observed = inspect();",
     );
     assert_ne!(ready, unproven);
-    accepted(&ready);
+    // Reordering global initialization cannot make a runtime delegate an immutable LINQ predicate.
+    let issues = build_sources("main.wang", &[("main.wang".into(), ready.clone())]).unwrap_err();
+    let [issue] = issues.as_slice() else { panic!("{issues:?}") };
+    assert_eq!(issue.code.as_deref(), Some("E_DELEGATE_ESCAPE"));
+    let span = issue.span.unwrap();
+    assert_eq!(&ready[span.start as usize..span.end as usize], "copied");
     // Both arms are considered. The first returns before the second is scanned.
     accepted(&project(
         "const predicate = safe;

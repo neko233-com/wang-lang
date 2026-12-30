@@ -376,24 +376,36 @@ fn wang_returned_list_is_readable_by_handle() {
 #[test]
 fn container_handle_argument_reaches_wang() {
     let mut e = engine(false);
-    e.eval("fn sum(items: List<int64>) -> int64 { var acc: int64 = 0; var i: int64 = 0; while (i < items.Len()) { acc += items.Get(i as int32); i += 1; } return acc; }", std::ptr::null_mut());
-
-    let handle = e.value_register(wang_core::value::Value::list(vec![
+    assert_eq!(e.eval("var effects:int64=0; fn sum(items: List<int64>) -> int64 { effects+=1; var acc: int64 = 0; var i: int64 = 0; while (i < items.Len()) { acc += items.Get(i as int32); i += 1; } return acc; } fn seen()->int64{return effects;}", std::ptr::null_mut()),WangStatus::Ok);
+    let raw_handle = e.value_register(wang_core::value::Value::list(vec![
         wang_core::value::Value::Int(10),
         wang_core::value::Value::Int(20),
         wang_core::value::Value::Int(30),
     ])).unwrap();
-
-    let arg = WangValue {
-        kind: WangValueKind::Handle as i32,
-        u: handle,
-        ..Default::default()
-    };
-    let mut out = WangValue::default();
-    let status = e.call(None, "sum", &[arg], &mut out);
-    assert_eq!(status, WangStatus::Ok);
-    assert_eq!(out.i, 60); // 10 + 20 + 30
-    assert_eq!(e.value_release(handle), Ok(()));
+    let mut arg = WangValue {kind: WangValueKind::Handle as i32,u:raw_handle,..Default::default()};
+    let mut out = WangValue {kind: WangValueKind::Int as i32,i:999,..Default::default()};
+    // Rust's generic value_register is an opaque guest projection, not the
+    // HostNew authority of the actual C constructor.
+    assert_eq!(e.call(None,"sum",&[arg],&mut out),WangStatus::UnsupportedValue);
+    assert_eq!(out.i,999);
+    assert_eq!(e.call(None,"seen",&[],&mut out),WangStatus::Ok);
+    assert_eq!(out.i,0);
+    assert_eq!(e.value_release(raw_handle),Ok(()));
+    let mut handle=0;
+    assert_eq!(wang_embed::wang_embed_value_new_list(&mut *e,&mut handle),WangStatus::Ok.as_i32());
+    for i in [10,20,30] {
+        let item=WangValue{kind:WangValueKind::Int as i32,i,..Default::default()};
+        assert_eq!(wang_embed::wang_embed_value_push(&mut *e,handle,&item),WangStatus::Ok.as_i32());
+    }
+    arg.u=handle;
+    assert_eq!(e.call(None,"sum",&[arg],&mut out),WangStatus::Ok);
+    assert_eq!(out.i,60);
+    let wrong=WangValue{kind:WangValueKind::Bool as i32,i:1,..Default::default()};
+    assert_ne!(wang_embed::wang_embed_value_push(&mut *e,handle,&wrong),WangStatus::Ok.as_i32());
+    assert_eq!(e.value_len(handle),Ok(3));
+    assert_eq!(e.call(None,"seen",&[],&mut out),WangStatus::Ok);
+    assert_eq!(out.i,1);
+    assert_eq!(e.value_release(handle),Ok(()));
 }
 
 // ---- 13. 1e4 create/release cycles keep RSS and the registry flat ----------
@@ -742,29 +754,38 @@ fn wbc_capability_metadata_enforces_host_allow_list_before_install() {
 }
 
 #[test]
-fn wbc_archive_accepts_host_container_handle_arguments() {
+fn wbc_archive_refuses_erased_host_container_arguments_before_effects() {
     let mut e = engine(false);
     let image = wbc_single(
-        "pub fn count(items: List<int>) -> int { return items.Len(); }\nfn main() {}",
+        "var effects:int64=0; pub fn count(items: List<int>) -> int { effects+=1; return items.Len(); } pub fn seen()->int64{return effects;} pub fn internal()->int{const items:List<int> = List.New();items.Push(1);items.Push(2);items.Push(3);return count(items);} fn main() {}",
     );
     assert_eq!(e.load_archive(&image), WangStatus::Ok);
-    let handle = e
-        .value_register(wang_core::value::Value::list(vec![
-            wang_core::value::Value::Int(1),
-            wang_core::value::Value::Int(2),
-            wang_core::value::Value::Int(3),
-        ]))
-        .unwrap();
-    let arg = WangValue {
-        kind: WangValueKind::Handle as i32,
-        u: handle,
-        ..Default::default()
-    };
-    let mut out = WangValue::default();
-    assert_eq!(e.call(None, "count", &[arg], &mut out), WangStatus::Ok);
-    assert_eq!(out.kind, WangValueKind::Int as i32);
-    assert_eq!(out.i, 3);
-    assert_eq!(e.value_release(handle), Ok(()));
+    let raw_handle = e.value_register(wang_core::value::Value::list(vec![
+        wang_core::value::Value::Int(1),wang_core::value::Value::Int(2),wang_core::value::Value::Int(3),
+    ])).unwrap();
+    let mut host_handle=0;
+    assert_eq!(wang_embed::wang_embed_value_new_list(&mut *e,&mut host_handle),WangStatus::Ok.as_i32());
+    for i in [1,2,3] {
+        let item=WangValue{kind:WangValueKind::Int as i32,i,..Default::default()};
+        assert_eq!(wang_embed::wang_embed_value_push(&mut *e,host_handle,&item),WangStatus::Ok.as_i32());
+    }
+    // Even a valid HostNew handle cannot mint the exact WBC parameter type
+    // absent a verified argument descriptor (the existing Ref0 carrier).
+    for handle in [raw_handle,host_handle] {
+        let arg=WangValue{kind:WangValueKind::Handle as i32,u:handle,..Default::default()};
+        let mut out=WangValue{kind:WangValueKind::Int as i32,i:999,..Default::default()};
+        assert_eq!(e.call(None,"count",&[arg],&mut out),WangStatus::UnsupportedValue);
+        assert_eq!(out.i,999);
+        assert_eq!(e.call(None,"seen",&[],&mut out),WangStatus::Ok);
+        assert_eq!(out.i,0);
+        assert_eq!(e.value_len(handle),Ok(3));
+        assert_eq!(e.value_release(handle),Ok(()));
+    }
+    let mut out=WangValue::default();
+    assert_eq!(e.call(None,"internal",&[],&mut out),WangStatus::Ok);
+    assert_eq!(out.i,3);
+    assert_eq!(e.call(None,"seen",&[],&mut out),WangStatus::Ok);
+    assert_eq!(out.i,1);
 }
 
 #[test]

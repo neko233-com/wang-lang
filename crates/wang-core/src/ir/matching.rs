@@ -129,12 +129,23 @@ impl<'a> MatchPlan<'a> {
     /// A borrowed ordered match with only exact non-owning scalar operands.
     /// Keep a final unguarded wildcard, or prove the final Bool literal is
     /// the only subject left after an earlier unguarded complementary literal.
-    pub(crate) fn exact_scalar(mut self, types: &[Type], result: &Type) -> Option<Self> {
+    pub(crate) fn exact_scalar(self, types: &[Type], result: &Type) -> Option<Self> {
+        self.exact_scalar_result(types, result, false)
+    }
+
+    /// WBC already carries binary32 and binary64 result lanes. Float patterns
+    /// remain outside this proof; only the exact checked arm results may be
+    /// floating-point values.
+    pub(crate) fn exact_wbc_scalar(self, types: &[Type], result: &Type) -> Option<Self> {
+        self.exact_scalar_result(types, result, true)
+    }
+
+    fn exact_scalar_result(mut self, types: &[Type], result: &Type, float_result: bool) -> Option<Self> {
         fn scalar(ty: &Type) -> bool {
             matches!(ty, Type::Bool | Type::Int(_) | Type::UInt(_) | Type::Enum(_))
         }
         let subject = types.get(self.subject.id as usize)?;
-        if !scalar(subject) || !scalar(result) || self.arms.is_empty() {
+        if !scalar(subject) || !(scalar(result) || (float_result && matches!(result, Type::Float(_)))) || self.arms.is_empty() {
             return None;
         }
 

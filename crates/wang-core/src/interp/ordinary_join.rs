@@ -210,7 +210,7 @@ impl Vm<StdHost> {
             (Some(local), JoinCarry::Bool(word)) => Some((local.to_owned(), Value::Bool(word))),
             _ => return Err(missing()),
         };
-        let mut vm = Self::new(StdHost::new());
+        let mut vm = Self::new(scheduler.worker_host());
         vm.attach_scheduler(scheduler);
         vm.mark_worker();
         vm.enter_task(Some(task), cancel);

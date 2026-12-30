@@ -73,7 +73,7 @@ fn widths_and_boundaries_reject_wrong_payloads_without_boxing() {
     );
     rejects(
         "fn f() -> Result<int32, Option<bool>> { return Result.Error(0); }",
-        "E_RESULT_PAYLOAD",
+        "E_OPTION_CONTEXT",
     );
     rejects("fn f() { const r = Result.Error(); }", "E_RESULT_CONSTRUCTOR");
     for source in [

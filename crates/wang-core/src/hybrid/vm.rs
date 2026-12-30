@@ -11,6 +11,7 @@
 //!   映射回主 VM 引用；外部原生方法经闭包/钩子回跳。
 
 mod hot_graph;
+mod worker_byte_globals;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
@@ -302,6 +303,17 @@ impl AdapterValue {
 }
 
 // ------------------------- 镜像符号表 -------------------------
+
+// Use the exact checked source parser for both WBC builtin and method IDs.
+// Width-specific parsing validates the i32 range before its physical carrier.
+fn checked_signed_decimal(width: crate::ir::SignedDecimal, text: &str) -> Result<BcValue, VmError> {
+    width.parse(text)
+        .map(|value| match width {
+            crate::ir::SignedDecimal::I32 => BcValue::I32(value as i32),
+            crate::ir::SignedDecimal::I64 => BcValue::I64(value),
+        })
+        .map_err(|_| VmError::Native(format!("cannot parse `{text}` as {}", width.error_type())))
+}
 
 fn abi_type_to_reg(ty: AbiType) -> RegType {
     match ty {
@@ -638,7 +650,14 @@ struct OwnerFrame {
     depth: usize,
     temps: HashSet<u64>,
     locals: HashSet<u64>,
+    // Exact caller-temporary transfers and one-shot retired receipts.
+    transfer_candidates:HashSet<u64>,
+    transferred_params:HashSet<u64>,
+    retired_params:HashSet<u64>,
     scoped_callables:Vec<u64>,
+    // Views created in a synchronous cooperative helper are not statement
+    // temporaries. Retire only exact unescaped cells at the helper boundary.
+    cooperative_views:Vec<u64>,
     wide_pod_records:Vec<u64>,
     shared_move_tickets:std::collections::BTreeSet<(usize,usize)>,
     using_leases:Vec<u64>,
@@ -681,6 +700,8 @@ pub struct HostHandleTable {
     delegates:HashMap<(usize,u32),u64>,
     scoped_callables:HashMap<u64,ScopedCallableTag>,
     affine_objects:HashMap<usize,std::rc::Weak<crate::value::ObjectCell>>,
+    // Exact worker-created Rc identities; the registry never owns payloads.
+    affine_rc:HashMap<usize,std::rc::Weak<RefCell<HostValue>>>,
     wide_pod_namespaces:HashMap<u64,Arc<()>>,
     has_nested_sum_values:bool,
     using_leases:HashMap<u64,using_resource::Lease>,
@@ -688,6 +709,7 @@ pub struct HostHandleTable {
     /// Test-only mock registry backing WBC `Mock.*` builtins.
     mocks: HashMap<String, HostValue>,
     owner_frames: Vec<OwnerFrame>,
+    pending_counted_transfer:HashSet<u64>,
     owner_depth: usize,
     scalar_sum_owners:bool,
     class_scope:class_lease::Scope,
@@ -715,10 +737,10 @@ impl HostHandleTable {
         // resurrect a stamped cell or mint another pinned/root alias.
         if Self::reject_lexical_cell_insert(&value)||matches!(value,HostValue::WbcClassCollection(_)){return 0;}
         let track = !pinned && self.owner_depth > 0 && (scoped_owner(&value)||(self.scalar_sum_owners&&scoped_scalar_sum(&value)));
+        let helper_view=!pinned&&self.owner_depth>1&&super::bytecode::wbc_cooperative_active()&&matches!(&value,HostValue::MemView(_));
         let handle = self.insert_slot(value, ty, pinned);
-        if track {
-            self.active_owners().temps.insert(handle);
-        }
+        if track { self.active_owners().temps.insert(handle); }
+        if helper_view { self.active_owners().cooperative_views.push(handle); }
         handle
     }
 
@@ -1190,6 +1212,7 @@ fn serialize_wbc_regs(
     }
     Some(WbcResumeFrame {
         charge:None,affine:None,
+        channel_wait:suspend.channel_wait,
         pins: suspend.pins,
         pc: suspend.pc,
         target: suspend.target,
@@ -1266,6 +1289,7 @@ struct WbcChannelState {
 pub struct WbcFieldChannel{raw:u64,pin:Pin}
 
 struct WbcChannel {
+    waiters:super::channel_wait::ChannelWaiters,
     field_namespace:Option<Arc<()>>,
     state: Mutex<WbcChannelState>,
     not_empty: Condvar,
@@ -1323,6 +1347,7 @@ fn create_wbc_channel_with_namespace(capacity:usize,field_namespace:Option<Arc<(
         .ok_or_else(||VmError::Native("WBC Channel ID space exhausted".into()))?;
     let channel = Arc::new(WbcChannel {
         field_namespace,
+        waiters:Default::default(),
         state: Mutex::new(WbcChannelState {
             capacity,
             closed: false,
@@ -1457,7 +1482,9 @@ fn wbc_channel_send(
         if state.queue.len() < state.capacity {
             state.queue.push_back(value);
             channel.not_empty.notify_one();
+            let wakes=channel.waiters.notify();drop(state);
             wbc_channel_bump();
+            for lease in wakes{super::bytecode::notify_channel_waiter(&lease);}
             return Ok(true);
         }
         if try_only {
@@ -1509,7 +1536,9 @@ fn wbc_channel_close(channel: &Arc<WbcChannel>) {
     state.closed = true;
     channel.not_empty.notify_all();
     channel.not_full.notify_all();
+    let wakes=channel.waiters.notify();drop(state);
     wbc_channel_bump();
+    for lease in wakes{super::bytecode::notify_channel_waiter(&lease);}
 }
 
 fn wbc_channel_select(left: &Arc<WbcChannel>, right: &Arc<WbcChannel>) -> Result<i32, VmError> {
@@ -1805,7 +1834,16 @@ fn wbc_ownership_call(
     };
     let err = |message: &str| VmError::Native(message.to_string());
     match name {
-        "Rc.New" => return Ok(HostValue::Rc(Rc::new(RefCell::new(host(1))))),
+        "Rc.New" => {
+            let cell=Rc::new(RefCell::new(host(1)));
+            // A bounded proof registry is separate from ordinary Rc semantics.
+            // Unrecorded cells remain usable, but cannot suspend as local roots.
+            if super::bytecode::in_coroutine_worker()&&handles.affine_rc.len()<affine_frame::MAX_RC_IDENTITIES{
+                let key=Rc::as_ptr(&cell) as usize;
+                handles.affine_rc.insert(key,Rc::downgrade(&cell));
+            }
+            return Ok(HostValue::Rc(cell));
+        },
         "Arc.New" => {
             let shared = Shared::from_value(&host(1)).map_err(VmError::Native)?;
             return Ok(HostValue::Arc(Arc::new(Mutex::new(shared))));
@@ -2596,6 +2634,7 @@ fn default_global_value(ty: RegType) -> BcValue {
 #[derive(Debug, Clone)]
 pub(crate) struct GlobalStorage {
     process_pins: HashMap<usize, Pin>,
+    static_byte_globals: Option<Arc<worker_byte_globals::Snapshot>>,
     slots: Vec<BcValue>,
     kinds: Vec<RegType>,
 }
@@ -2604,6 +2643,7 @@ impl GlobalStorage {
     pub(crate) fn from_entries(entries: &[GlobalEntry]) -> Self {
         let mut storage = Self {
             process_pins: HashMap::new(),
+            static_byte_globals: None,
             slots: Vec::with_capacity(entries.len()),
             kinds: Vec::with_capacity(entries.len()),
         };
@@ -3063,6 +3103,8 @@ mod affine_frame;
 mod class_lease;
 mod shared_class;
 mod typed_class_collection;
+mod pure_test_batch;
+pub use pure_test_batch::{pure_test_handles, PureTestBatch, PURE_TEST_BATCH_LIMIT};
 pub use typed_class_collection::WbcClassCollection;
 pub(super) fn discard_affine_frame(key:super::bytecode::AffineFrameKey){affine_frame::discard(key);}
 
@@ -3073,6 +3115,7 @@ pub struct HybridHost<'a> {
     symbols: Option<&'a LoadedSymbols>,
     /// 与主调用及同代 worker 共享的全局槽位状态。
     globals: Option<Arc<Mutex<GlobalStorage>>>,
+    worker_globals: Option<worker_byte_globals::WorkerGlobals>,
     host_args: Option<Arc<Vec<String>>>,
     reload_slot: Option<WbcReloadSlot>,
     /// 网络/WS 句柄注册表，与 WBC 宿主同代存活。
@@ -3186,12 +3229,17 @@ impl<'a> HybridHost<'a> {
             natives,
             symbols,
             globals,
+            worker_globals: None,
             host_args: None,
             reload_slot: None,
             net: None,
             socket_domain:None,
             lib: None,
         }
+    }
+
+    fn with_worker_globals(mut self, allow_static:bool)->Self {
+        self.worker_globals=Some(worker_byte_globals::WorkerGlobals::new(allow_static));self
     }
 
     fn default_field_value(ty: RegType) -> HostValue {
@@ -3586,6 +3634,7 @@ impl HybridHost<'_> {
             }
             crate::hybrid::bytecode::coroutine_preflight(&unit,local as usize,&targets)
         } else { Ok(()) };
+        if cooperative_preflight.as_ref().err().is_some_and(|e|matches!(e,VmError::Native(text) if text.starts_with("E_WBC_COROUTINE_CHANNEL:"))){return None;}
         let outcome_kind = if resumable {
             symbols.method_outcomes.get(&MethodHandle(method as u32)).copied()
         } else { Some(TaskOutcomeKind::Unit) };
@@ -3697,6 +3746,7 @@ impl HybridHost<'_> {
                 resume_globals.clone(),
                 random,
             )
+            .with_worker_globals(false)
             .with_host_args(resume_host_args.clone())
             .with_net_domain(resume_net.clone(),resume_domain.clone());
             let result = crate::hybrid::bytecode::run_worker_method_from(
@@ -3755,6 +3805,7 @@ impl HybridHost<'_> {
                     globals.clone(),
                     GameRandom::default(),
                 )
+                .with_worker_globals(!resumable && !detached)
                 .with_host_args(host_args.clone())
                 .with_net_domain(net.clone(),domain.clone());
                 let result = crate::hybrid::bytecode::run_worker_method(
@@ -3813,6 +3864,22 @@ impl HybridHost<'_> {
 }
 
 impl VmHost for HybridHost<'_> {
+    fn cooperative_channel_receive_i64(&mut self,args:&[BcValue],can_park:bool)->Result<super::bytecode::ChannelReceive,VmError>{
+        use super::bytecode::ChannelReceive;
+        let [value @ BcValue::Ref(raw)]=args else{return Err(VmError::Native("expected exact Channel receiver".into()));};
+        let channel=wbc_channel_lookup(*value)?;check_field_channel_namespace(&channel,self.symbols)?;
+        let id=super::bytecode::wbc_current_task_id().ok_or_else(||VmError::Native("E_WBC_COROUTINE_CHANNEL: missing worker identity".into()))?;
+        let mut state=channel.state.lock().expect("channel poisoned");
+        if super::bytecode::wbc_current_task_cancelled(){return Err(VmError::Native("operation cancelled".into()));}
+        if let Some(front)=state.queue.front(){
+            let value=match front{WbcChannelValue::I64(v)=>*v,WbcChannelValue::I32(v)=>i64::from(*v),_=>return Err(VmError::Native("channel element is not i64".into()))};
+            state.queue.pop_front();channel.not_full.notify_one();return Ok(ChannelReceive::Ready(value));
+        }
+        if state.closed{return Err(VmError::Native("channel is empty or closed".into()));}
+        if !can_park{return Err(VmError::Native("E_WBC_COROUTINE_FRAME: live value cannot suspend".into()));}
+        let lease=channel.waiters.register(id,*raw).ok_or_else(||VmError::Native("E_WBC_COROUTINE_CHANNEL: wait admission failed".into()))?;
+        Ok(ChannelReceive::Pending(lease))
+    }
     fn make_delegate(&mut self,method:MethodHandle)->Result<u64,VmError>{
         let lib=self.lib.ok_or_else(||VmError::Native("E_DELEGATE_TARGET: missing pinned library".into()))?;
         let namespace=lib.symbols().nominal_namespace.clone();
@@ -4005,8 +4072,23 @@ impl VmHost for HybridHost<'_> {
         self.symbols?.method_outcomes.get(&key).copied()
     }
 
+    fn begin_counted_parameter_transfer(&mut self,args:&[BcValue]){
+        self.handles.pending_counted_transfer.clear();
+        let depth=self.handles.owner_depth;
+        let candidates=if let Some(frame)=self.handles.owner_frames.last().filter(|frame|frame.depth==depth&&!frame.temps.is_empty()){
+            args.iter().filter_map(|arg|match *arg{
+                BcValue::Ref(handle) if frame.temps.contains(&handle)&&matches!(self.handles.resolve(handle),Some(HostValue::LocalRcOption(_)))=>Some(handle),
+                _=>None,
+            }).collect::<HashSet<_>>()
+        }else{HashSet::new()};
+        self.handles.pending_counted_transfer=candidates;
+    }
     fn enter_owner_frame(&mut self, _resumed: bool) {
         self.handles.owner_depth += 1;
+        if !self.handles.pending_counted_transfer.is_empty(){
+            let candidates=std::mem::take(&mut self.handles.pending_counted_transfer);
+            self.handles.active_owners().transfer_candidates=candidates;
+        }
     }
 
     fn leave_owner_frame(&mut self, result: &Result<BcValue, VmError>) {
@@ -4034,11 +4116,22 @@ impl VmHost for HybridHost<'_> {
                 self.handles.active_owners().scoped_callables.push(handle);
             }else{self.handles.remove(handle);}
         }
+        for handle in frame.cooperative_views{
+            if Some(handle)==escape{
+                if self.handles.owner_depth>0{self.handles.active_owners().cooperative_views.push(handle);}
+            }else if matches!(self.handles.resolve(handle),Some(HostValue::MemView(view)) if Rc::strong_count(view)==1){
+                // release_scoped_owner preserves pinned/global references.
+                // A hidden actual view alias retains its backing and therefore
+                // still fails the unchanged suspension ownership check.
+                self.release_scoped_owner(handle);
+            }
+        }
         for handle in frame.wide_pod_records{
             if Some(handle)==escape&&self.handles.owner_depth>0{
                 self.handles.active_owners().wide_pod_records.push(handle);
             }else{self.handles.remove(handle);}
         }
+        let transfers=frame.transferred_params;
         for handle in frame.locals.into_iter().chain(frame.temps) {
             if Some(handle) == escape {
                 if self.handles.owner_depth != 0 {
@@ -4046,6 +4139,27 @@ impl VmHost for HybridHost<'_> {
                 }
             } else {
                 self.release_scoped_owner(handle);
+            }
+        }
+        for handle in transfers{
+            if Some(handle)!=escape&&self.handles.owner_depth!=0{
+                // The caller registers may still contain aliases of this
+                // terminal ticket. Only the exact transfer can retire them.
+                self.handles.active_owners().retired_params.insert(handle);
+            }
+        }
+    }
+
+    fn clear_retired_parameter_claims(&mut self,args:&[BcValue],regs:&mut [BcValue]){
+        // Also clear an admission whose method signature refused before entry.
+        self.handles.pending_counted_transfer.clear();
+        let depth=self.handles.owner_depth;
+        let Some(frame)=self.handles.owner_frames.last_mut().filter(|frame|frame.depth==depth)else{return;};
+        for &arg in args{
+            if let BcValue::Ref(handle)=arg{
+                if frame.retired_params.remove(&handle){
+                    for reg in regs.iter_mut(){if *reg==arg{*reg=BcValue::Ref(0);}}
+                }
             }
         }
     }
@@ -4686,6 +4800,28 @@ impl VmHost for HybridHost<'_> {
             let bits = outcome.payload(expected).ok_or_else(|| VmError::Native("wide TaskOutcome payload not Ready or wrong kind".into()))?;
             return Ok(if expected == WideTaskKind::Float64 { BcValue::F64(f64::from_bits(bits)) } else { BcValue::I64(bits as i64) });
         }
+        if matches!(builtin,super::bytecode::BUILTIN_RC_OPTION_PARAM_BIND|super::bytecode::BUILTIN_OWNER_DEMOTE_TEMP){
+            let [BcValue::Ref(handle)]=args else{return Err(VmError::Native("invalid counted owner operand".into()));};
+            let depth=self.handles.owner_depth;
+            if depth==0{return Err(VmError::Native("missing counted owner frame".into()));}
+            if builtin==super::bytecode::BUILTIN_RC_OPTION_PARAM_BIND{
+                if !matches!(self.handles.resolve(*handle),Some(HostValue::LocalRcOption(_))){return Err(VmError::Native("expected exact Rc Option parameter".into()));}
+                // Transfer an exact evaluated caller temporary into this
+                // owner frame; lexical bindings instead acquire a new claim.
+                let admitted=self.handles.owner_frames.last_mut().is_some_and(|frame|frame.depth==depth&&frame.transfer_candidates.remove(handle));
+                if admitted&&self.handles.owner_frames.iter_mut().rev().find(|frame|frame.depth+1==depth).is_some_and(|frame|frame.temps.remove(handle)){
+                    let frame=self.handles.active_owners();
+                    frame.locals.insert(*handle);frame.transferred_params.insert(*handle);
+                    return Ok(BcValue::Ref(*handle));
+                }
+                return self.handles.bind_owner(*handle,false).map(BcValue::Ref);
+            }
+            if !self.handles.resolve(*handle).is_some_and(scoped_owner)||!self.handles.owner_frames.last_mut().is_some_and(|frame|frame.depth==depth&&frame.locals.remove(handle)){
+                return Err(VmError::Native("invalid or borrowed WBC temporary demotion".into()));
+            }
+            self.handles.active_owners().temps.insert(*handle);
+            return Ok(BcValue::Ref(*handle));
+        }
         if matches!(builtin, BUILTIN_OWNER_BIND | BUILTIN_OWNER_RELEASE | super::bytecode::BUILTIN_SCALAR_SUM_BIND | super::bytecode::BUILTIN_SCALAR_SUM_RELEASE) {
             let scalar=matches!(builtin,super::bytecode::BUILTIN_SCALAR_SUM_BIND|super::bytecode::BUILTIN_SCALAR_SUM_RELEASE);
             if scalar&&!self.symbols.is_some_and(|s|s.scalar_sum_owners_enabled){return Err(VmError::Native("E_WBC_SCALAR_SUM_OWNER: invalid authority".into()));}
@@ -5083,22 +5219,8 @@ impl VmHost for HybridHost<'_> {
                             .ok_or_else(|| VmError::Native("invalid option layout".into()))?;
                         Ok(ret_value(handles, value))
                     }
-                    BUILTIN_PARSE_I32 => {
-                        let text = str_arg(handles, 0)?;
-                        let value = text
-                            .trim()
-                            .parse::<i32>()
-                            .map_err(|_| VmError::Native(format!("cannot parse `{text}` as i32")))?;
-                        Ok(BcValue::I32(value))
-                    }
-                    BUILTIN_PARSE_I64 => {
-                        let text = str_arg(handles, 0)?;
-                        let value = text
-                            .trim()
-                            .parse::<i64>()
-                            .map_err(|_| VmError::Native(format!("cannot parse `{text}` as i64")))?;
-                        Ok(BcValue::I64(value))
-                    }
+                    BUILTIN_PARSE_I32 => checked_signed_decimal(crate::ir::SignedDecimal::I32, &str_arg(handles, 0)?),
+                    BUILTIN_PARSE_I64 => checked_signed_decimal(crate::ir::SignedDecimal::I64, &str_arg(handles, 0)?),
                     BUILTIN_PARSE_F64 => {
                         let text = str_arg(handles, 0)?;
                         let value = text
@@ -6853,18 +6975,8 @@ impl VmHost for HybridHost<'_> {
                 handles,
                 crate::unicode_case::lowercase(&str_arg(handles, 0)?),
             )),
-            BUILTIN_STRING_TO_INT => {
-                let s = str_arg(handles, 0)?;
-                s.parse::<i32>()
-                    .map(BcValue::I32)
-                    .map_err(|_| VmError::Native(format!("cannot parse `{s}` as i32")))
-            }
-            BUILTIN_STRING_TO_I64 => {
-                let s = str_arg(handles, 0)?;
-                s.parse::<i64>()
-                    .map(BcValue::I64)
-                    .map_err(|_| VmError::Native(format!("cannot parse `{s}` as i64")))
-            }
+            BUILTIN_STRING_TO_INT => checked_signed_decimal(crate::ir::SignedDecimal::I32, &str_arg(handles, 0)?),
+            BUILTIN_STRING_TO_I64 => checked_signed_decimal(crate::ir::SignedDecimal::I64, &str_arg(handles, 0)?),
             BUILTIN_STRING_TO_F64 => {
                 let s = str_arg(handles, 0)?;
                 s.trim()
@@ -8513,6 +8625,18 @@ impl VmHost for HybridHost<'_> {
             VmError::Native("hybrid host: global storage lock poisoned".into())
         })?;
         let value = storage.get(slot, expected)?;
+        if let Some(worker)=self.worker_globals.as_mut() {
+            if let BcValue::Ref(raw)=value {
+                if let Some(snapshot)=storage.static_byte_globals.clone(){
+                    drop(storage);return worker.get(slot,Some(&snapshot),self.handles);
+                }
+                // Process resources have a root-owned storage pin. Do not try
+                // resolving a parent-local numeric slot in the fresh table.
+                if raw!=0 && !storage.process_pins.contains_key(&(slot as usize)){
+                    return Err(VmError::Native("E_WBC_WORKER_GLOBAL_OWNER: foreign local reference global".into()));
+                }
+            }
+        }
         if matches!(value,BcValue::Ref(h) if self.handles.shared_classes.is_collection(h)){return Err(VmError::Native("E_WBC_CLASS_COLLECTION_OWNER: ordinary global read refused".into()));}
         if let Some(pin)=resource::borrow(value){
             if self.handles.owner_depth==0 {
@@ -8523,6 +8647,9 @@ impl VmHost for HybridHost<'_> {
     }
 
     fn set_global(&mut self, slot:u32,value:BcValue)->Result<(),VmError>{
+        if self.worker_globals.is_some() && matches!(value,BcValue::Ref(_)) {
+            return Err(VmError::Native("E_WBC_WORKER_GLOBAL_OWNER: reference global write is not admitted from a worker".into()));
+        }
         if matches!(value,BcValue::Ref(h) if self.handles.shared_classes.local(h)||self.handles.shared_classes.is_collection(h)){return Err(VmError::Native("E_WBC_SHARED_CLASS: explicit global class owner not admitted".into()));}
         self.reject_class_escape(value)?;
         self.reject_using_escape(value)?;
@@ -9268,6 +9395,12 @@ impl HybridRegistry {
             lib.call_method(init, &[], &mut host)?;
             random = host.random;
         }
+        // Capture only the verified pure initializer's initial reference
+        // contents, before any ordinary caller or hot-state migration.
+        {
+            let mut guard=storage.lock().map_err(|_|VmModuleError::Run(VmError::Native("hybrid registry: global storage lock poisoned".into())))?;
+            guard.static_byte_globals=worker_byte_globals::Snapshot::capture(&lib,&guard,&self.handles);
+        }
         if preserve_hot {
             if let Some(old) = self.libs.get(&image_id).cloned() {
                 let old_gen = old.generation();
@@ -9814,6 +9947,7 @@ pub fn add(a: int, b: int) -> int { return a + b; }\nfn main() { const _x = add(
             BcValue::I32(11)
         );
         let frame = serialize_wbc_regs(&mut worker, crate::hybrid::bytecode::WbcSuspend {
+            channel_wait:None,
             pins: vec![],
             pc: 1,
             target: 2,
@@ -9929,7 +10063,7 @@ pub fn launch() -> int {
         let mut host=HybridHost::new(&mut handles,None,None);
         let refs=vec![BcValue::Ref(original),BcValue::Ref(original)];
         assert!(host.can_suspend_regs(&refs));
-        let frame=serialize_wbc_regs(&mut host,WbcSuspend{pc:1,target:7,regs:refs.clone(),pins:vec![]}).unwrap();
+        let frame=serialize_wbc_regs(&mut host,WbcSuspend{channel_wait:None,pc:1,target:7,regs:refs.clone(),pins:vec![]}).unwrap();
         assert_eq!(frame.shared.len(),1);
         assert!(matches!(&frame.regs[..],[WbcFrameValue::Shared(0),WbcFrameValue::Shared(0)]));
         assert!(!host.can_suspend_regs(&refs),"old handle is stale");
@@ -9990,11 +10124,11 @@ fn main() {}
         let mut host = HybridHost::new(&mut handles, None, Some(loaded.symbols()));
         assert!(host.can_suspend_regs(&[BcValue::Ref(u64::from(known.0))]));
         assert!(!host.can_suspend_regs(&[BcValue::Ref(u64::from(unknown.0))]));
-        let frame = serialize_wbc_regs(&mut host, crate::hybrid::bytecode::WbcSuspend { pc: 0, target: 1, pins: vec![], regs: vec![BcValue::Ref(u64::from(known.0))] }).unwrap();
+        let frame = serialize_wbc_regs(&mut host, crate::hybrid::bytecode::WbcSuspend { channel_wait:None,pc: 0, target: 1, pins: vec![], regs: vec![BcValue::Ref(u64::from(known.0))] }).unwrap();
         assert!(matches!(frame.regs.as_slice(), [crate::hybrid::bytecode::WbcFrameValue::MethodRef(method)] if *method == known));
         let other_symbols = LoadedSymbols::from_image(&loaded.image);
         assert!(!Arc::ptr_eq(frame.nominal_namespace.as_ref().unwrap(), &other_symbols.nominal_namespace));
-        assert!(serialize_wbc_regs(&mut host, crate::hybrid::bytecode::WbcSuspend { pc: 0, target: 1, pins: vec![], regs: vec![BcValue::Ref(u64::from(unknown.0))] }).is_none());
+        assert!(serialize_wbc_regs(&mut host, crate::hybrid::bytecode::WbcSuspend { channel_wait:None,pc: 0, target: 1, pins: vec![], regs: vec![BcValue::Ref(u64::from(unknown.0))] }).is_none());
         let before = crate::hybrid::bytecode::wbc_suspension_count();
         let mut registry = HybridRegistry::new();
         registry.load(&bytes).unwrap();
@@ -10711,6 +10845,62 @@ pub fn read() -> int { return active.Get(); }
     }
 
     #[test]
+    fn rc_option_parameter_and_match_temporaries_require_exact_owner() {
+        use crate::hybrid::bytecode::{BUILTIN_RC_OPTION_PARAM_BIND,BUILTIN_OWNER_DEMOTE_TEMP};
+        let mut table=HostHandleTable::new();let mut host=HybridHost::new(&mut table,None,None);
+        let cell=Rc::new(RefCell::new(HostValue::Int(7)));
+        host.enter_owner_frame(false);
+        let value=BcValue::Ref(host.handles.insert(HostValue::LocalRcOption(LocalRcOption::Local(cell.clone())),TypeHandle(0)));
+        let local=host.call_builtin(BUILTIN_OWNER_BIND,&[value]).unwrap();
+        assert_eq!(Rc::strong_count(&cell),2);
+        host.enter_owner_frame(false);
+        let param=host.call_builtin(BUILTIN_RC_OPTION_PARAM_BIND,&[local]).unwrap();
+        assert_ne!(param,local);assert_eq!(Rc::strong_count(&cell),3);
+        assert!(host.call_builtin(BUILTIN_OWNER_DEMOTE_TEMP,&[local]).is_err());
+        assert_eq!(host.call_builtin(BUILTIN_OWNER_DEMOTE_TEMP,&[param]).unwrap(),param);
+        assert!(host.call_builtin(BUILTIN_OWNER_DEMOTE_TEMP,&[param]).is_err());
+        let mut registers=[param];host.end_owner_temporaries(&mut registers).unwrap();
+        assert_eq!(registers,[BcValue::Ref(0)]);assert_eq!(Rc::strong_count(&cell),2);
+        host.leave_owner_frame(&Ok(BcValue::I64(0)));
+        let temp=BcValue::Ref(host.handles.insert(HostValue::LocalRcOption(LocalRcOption::Local(cell.clone())),TypeHandle(0)));
+        host.begin_counted_parameter_transfer(&[temp,temp]);
+        host.enter_owner_frame(false);
+        assert_eq!(host.call_builtin(BUILTIN_RC_OPTION_PARAM_BIND,&[temp]).unwrap(),temp);
+        let duplicate=host.call_builtin(BUILTIN_RC_OPTION_PARAM_BIND,&[temp]).unwrap();
+        assert_ne!(duplicate,temp);
+        assert_eq!(Rc::strong_count(&cell),4);
+        let invalid=BcValue::Ref(host.handles.insert(HostValue::str("not an option"),TypeHandle(0)));
+        assert!(host.call_builtin(BUILTIN_RC_OPTION_PARAM_BIND,&[invalid]).is_err());
+        assert!(host.call_builtin(BUILTIN_OWNER_DEMOTE_TEMP,&[local]).is_err());
+        host.leave_owner_frame(&Err(VmError::Thrown(BcValue::I64(99))));
+        assert_eq!(Rc::strong_count(&cell),2);
+        let mut registers=[temp,local,temp];host.clear_retired_parameter_claims(&[temp],&mut registers);
+        assert_eq!(registers,[BcValue::Ref(0),local,BcValue::Ref(0)]);
+        // A repeated receipt cannot clear even a same-number register.
+        let mut repeated=[temp];host.clear_retired_parameter_claims(&[temp],&mut repeated);
+        assert_eq!(repeated,[temp]);
+        // No direct receipt: e.g. callback or worker boundary, clone rather
+        // than stealing a parent's temporary even if the bits match.
+        let fresh=BcValue::Ref(host.handles.insert(HostValue::LocalRcOption(LocalRcOption::Local(cell.clone())),TypeHandle(0)));
+        host.enter_owner_frame(false);
+        let borrowed=host.call_builtin(BUILTIN_RC_OPTION_PARAM_BIND,&[fresh]).unwrap();
+        assert_ne!(borrowed,fresh);assert_eq!(Rc::strong_count(&cell),4);
+        host.leave_owner_frame(&Err(VmError::Native("operation cancelled".into())));
+        assert_eq!(Rc::strong_count(&cell),3);
+        // Returned transferred owner escapes to exact parent temp, not a
+        // retirement receipt or additional strong count.
+        host.begin_counted_parameter_transfer(&[fresh]);
+        host.enter_owner_frame(false);
+        assert_eq!(host.call_builtin(BUILTIN_RC_OPTION_PARAM_BIND,&[fresh]).unwrap(),fresh);
+        host.leave_owner_frame(&Ok(fresh));
+        let mut returned=[fresh];host.clear_retired_parameter_claims(&[fresh],&mut returned);
+        assert_eq!(returned,[fresh]);assert_eq!(Rc::strong_count(&cell),3);
+        host.end_owner_temporaries(&mut returned).unwrap();
+        assert_eq!(returned,[BcValue::Ref(0)]);assert_eq!(Rc::strong_count(&cell),2);
+        host.leave_owner_frame(&Ok(BcValue::I64(0)));assert_eq!(Rc::strong_count(&cell),1);
+    }
+
+    #[test]
     fn scoped_owners_keep_aliases_once_across_suspension_and_drop_on_cancel() {
         let mut table = HostHandleTable::new();
         let mut host = HybridHost::new(&mut table, None, None);
@@ -10719,6 +10909,7 @@ pub fn read() -> int { return active.Get(); }
         let handle = host.handles.insert(HostValue::Arc(value.clone()), TypeHandle(0));
         let bound = host.call_builtin(BUILTIN_OWNER_BIND, &[BcValue::Ref(handle)]).unwrap();
         let frame = serialize_wbc_regs(&mut host, crate::hybrid::bytecode::WbcSuspend {
+            channel_wait:None,
             pins: vec![],
             pc: 2,
             target: 3,
@@ -10730,6 +10921,47 @@ pub fn read() -> int { return active.Get(); }
         drop(frame);
         assert_eq!(Arc::strong_count(&value), 1);
         assert_eq!(table.live(), 0);
+    }
+
+    #[test]
+    fn nested_cooperative_view_retirement_keeps_return_and_hidden_aliases(){
+        let mut table=HostHandleTable::new();
+        let mut host=HybridHost::new(&mut table,None,None);
+        host.enter_owner_frame(false);
+        let owner=host.handles.insert(HostValue::bytes(vec![65,66]),TypeHandle(0));
+        let make=|host:&mut HybridHost<'_>|{
+            let Some(HostValue::Bytes(data))=host.handles.resolve(owner)else{panic!("bytes")};
+            let view=HostValue::memview(data.clone(),0,1);
+            host.handles.insert(view,TypeHandle(0))
+        };
+        host.enter_owner_frame(false);
+        let dead=make(&mut host);
+        // Synthetic exact creation receipt; ordinary non-cooperative insertion
+        // itself does not install one.
+        assert!(host.handles.owner_frames.last().is_none_or(|f|f.cooperative_views.is_empty()));
+        host.handles.active_owners().cooperative_views.push(dead);
+        host.leave_owner_frame(&Ok(BcValue::I64(1)));
+        assert!(host.handles.resolve(dead).is_none());
+        assert!(host.can_suspend_regs(&[BcValue::Ref(owner)]));
+        host.enter_owner_frame(false);
+        let returned=make(&mut host);
+        host.handles.active_owners().cooperative_views.push(returned);
+        host.leave_owner_frame(&Ok(BcValue::Ref(returned)));
+        assert!(host.handles.resolve(returned).is_some());
+        assert!(!host.can_suspend_regs(&[BcValue::Ref(returned)]));
+        host.enter_owner_frame(false);
+        let hidden=make(&mut host);
+        let alias=host.handles.resolve(hidden).unwrap().clone();
+        host.handles.active_owners().cooperative_views.push(hidden);
+        host.leave_owner_frame(&Ok(BcValue::I64(0)));
+        assert!(host.handles.resolve(hidden).is_some());
+        assert!(!host.can_suspend_regs(&[BcValue::Ref(owner)]));
+        drop(alias);
+        host.enter_owner_frame(false);
+        let ordinary=make(&mut host);
+        host.leave_owner_frame(&Ok(BcValue::I64(0)));
+        assert!(host.handles.resolve(ordinary).is_some());
+        host.leave_owner_frame(&Ok(BcValue::I64(0)));
     }
 
     #[test]
@@ -11257,6 +11489,32 @@ pub fn read() -> int { return active.Get(); }
             .call_builtin(BUILTIN_STRING_TO_F64, &[BcValue::Ref(flt)])
             .unwrap();
         assert_eq!(parsed, BcValue::F64(1.5));
+    }
+
+    #[test]
+    fn host_signed_decimal_builtin_and_method_ids_share_checked_source_contract() {
+        let routes = [
+            (BUILTIN_PARSE_I32, BUILTIN_STRING_TO_INT, "i32", BcValue::I32(i32::MIN), BcValue::I32(i32::MAX), "-2147483648", "2147483647", "2147483648", "-2147483649"),
+            (BUILTIN_PARSE_I64, BUILTIN_STRING_TO_I64, "i64", BcValue::I64(i64::MIN), BcValue::I64(i64::MAX), "-9223372036854775808", "9223372036854775807", "9223372036854775808", "-9223372036854775809"),
+        ];
+        let common_bad = ["", "\u{a0}\u{3000}", "+", "-", "12tail", "12\0", "12\u{feff}", "12\u{200b}", "１２", "1\u{202f}2", "1_000", "0x10"];
+        let mut handles = HostHandleTable::new();
+        for (builtin, method, width, min, max, min_text, max_text, over, under) in routes {
+            for id in [builtin, method] {
+                for (input, expected) in [
+                    (format!("\u{85}\u{1680}\u{202f}{min_text}\u{3000}"), min),
+                    (format!(" \t+{max_text}\r\n"), max),
+                ] {
+                    let arg = handles.intern_string(&input);
+                    assert_eq!(HybridHost::new(&mut handles, None, None).call_builtin(id, &[BcValue::Ref(arg)]).unwrap(), expected);
+                }
+                for input in common_bad.into_iter().chain([over, under]) {
+                    let arg = handles.intern_string(input);
+                    let error = HybridHost::new(&mut handles, None, None).call_builtin(id, &[BcValue::Ref(arg)]).unwrap_err();
+                    assert!(matches!(error, VmError::Native(ref message) if *message == format!("cannot parse `{input}` as {width}")), "{error:?}");
+                }
+            }
+        }
     }
 
     #[test]

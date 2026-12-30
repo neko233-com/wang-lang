@@ -202,6 +202,7 @@ pub(crate) enum SendValue {
     Str(String),
     Array(Vec<SendValue>),
     List(Vec<SendValue>),
+    ErasedSequence(ErasedSequenceSnapshot),
     /// Opaque registry-backed channel or task.
     Handle { name: String, id: i64, lease: Option<Arc<crate::builtins::HandleLease>> },
     /// A queue or worker capture owns the same cancellation flag as the sender.
@@ -211,6 +212,15 @@ pub(crate) enum SendValue {
     /// Cross-thread strong reference (`arc<T>`). The `Arc` itself is
     /// `Send + Sync`; the inner payload is the Send-safe [`Shared`] subset.
     Arc(std::sync::Arc<std::sync::Mutex<crate::value::Shared>>),
+}
+
+/// Cross-thread copy of an exact checked erased sequence. Only PayloadCopy
+/// can construct this receipt; no sender-local Rc or inferred type crosses.
+#[derive(Clone, Debug)]
+pub(crate) struct ErasedSequenceSnapshot {
+    descriptor: crate::ir::erased_collection::Descriptor,
+    array: bool,
+    items: Vec<SendValue>,
 }
 
 impl SendValue {
@@ -319,6 +329,21 @@ impl PayloadCopy {
                     SendValue::Array(copied)
                 }
             }
+            Value::ErasedCollection(erased) => {
+                let descriptor = erased.descriptor();
+                let inner = erased.inner();
+                if !descriptor.matches_cell(inner) || !matches!(inner, Value::Array(_) | Value::List(_)) {
+                    return Err("worker or channel payload requires a copyable erased sequence".into());
+                }
+                // Same charge as the plain sequence. The existing copier
+                // checks its backing identity, depth, borrow and all elements.
+                let (array, items) = match self.copy_charged(inner)? {
+                    SendValue::Array(items) => (true, items),
+                    SendValue::List(items) => (false, items),
+                    _ => unreachable!("checked sequence backing"),
+                };
+                SendValue::ErasedSequence(ErasedSequenceSnapshot { descriptor, array, items })
+            }
             Value::Obj(cell) => {
                 let object = cell.try_borrow()
                     .map_err(|_| "worker or channel payload object is already mutably borrowed")?;
@@ -367,6 +392,15 @@ impl SendValue {
             }
             SendValue::List(items) => {
                 Value::list(items.into_iter().map(SendValue::into_value).collect())
+            }
+            SendValue::ErasedSequence(snapshot) => {
+                let items = snapshot.items.into_iter().map(SendValue::into_value).collect();
+                let inner = if snapshot.array { Value::array(items) } else { Value::list(items) };
+                // The receipt's private constructor checked this exact pairing
+                // before publication; the only new backing is the deep copy.
+                Value::ErasedCollection(Rc::new(crate::ir::erased_collection::ErasedCollection::new(
+                    snapshot.descriptor, inner,
+                ).expect("checked sequence snapshot preserves backing identity")))
             }
             SendValue::Handle { name, id, lease } => Value::leased_obj(crate::value::Obj {
                 key: name.clone(),
@@ -671,7 +705,7 @@ pub struct Vm<H:Host>{
     #[cfg(not(target_arch = "wasm32"))]
     scheduler: Option<crate::scheduler::SchedulerBinding>,
     #[cfg(not(target_arch = "wasm32"))]
-    test_task_tracking: bool,
+    test_task_output: Option<Arc<crate::host::TestOutput>>,
     #[cfg(not(target_arch = "wasm32"))]
     ordinary_owner: Option<crate::scheduler::ordinary_ownership::Authority>,
     #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -752,7 +786,7 @@ impl<H: Host> Vm<H> {
             #[cfg(not(target_arch = "wasm32"))]
             scheduler: None,
             #[cfg(not(target_arch = "wasm32"))]
-            test_task_tracking: false,
+            test_task_output: None,
             #[cfg(not(target_arch = "wasm32"))]
             ordinary_owner: None,
             #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -3165,21 +3199,25 @@ impl<H: Host> Vm<H> {
             let parallelism = std::thread::available_parallelism().map_or(1, |n| n.get());
             SchedulerBinding::Owned(OwnedScheduler::new(parallelism, self.fs_grants.clone()))
         }).queue().clone();
-        if fresh && self.test_task_tracking {
-            crate::builtins::begin_test_tasks(scheduler.identity());
+        if fresh {
+            if let Some(output) = &self.test_task_output {
+                scheduler.attach_test_output(output.clone());
+                crate::builtins::begin_test_tasks(scheduler.identity());
+            }
         }
         scheduler
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn begin_test_task_scope(&mut self) {
-        self.test_task_tracking = true;
+    pub(crate) fn begin_test_task_scope(&mut self, output: Arc<crate::host::TestOutput>) {
+        assert!(self.scheduler.is_none(), "test scope must start before scheduler admission");
+        self.test_task_output = Some(output);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn finish_test_task_scope(&mut self) -> usize {
         self.join_coroutines();
-        self.test_task_tracking = false;
+        self.test_task_output = None;
         self.scheduler.as_ref().map_or(0, |binding|
             crate::builtins::finish_test_tasks(binding.queue().identity()))
     }

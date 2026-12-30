@@ -75,7 +75,7 @@ fn carriers_do_not_cross_same_named_imports() {
     sources(main).unwrap();
     // Named type spans start at the qualifier, even on an imported type.
     let changed = main.replace("Copied.Packet", "Borrowed.Packet");
-    expect_spans(&sources(&changed).unwrap_err(), &["borrowed"]);
+    expect_spans(&sources(&changed).unwrap_err(), &["Borrowed"]);
 }
 
 #[test]

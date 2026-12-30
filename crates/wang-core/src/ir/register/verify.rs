@@ -448,7 +448,7 @@ fn builtin_signature(id: u32) -> Option<(Vec<Kind>, Kind)> {
         BUILTIN_SYS_SYNC_CALL | BUILTIN_SYS_OS_CALL | BUILTIN_SYS_NATIVE_CALL => {
             (vec![], r)
         }
-        BUILTIN_OWNER_BIND | BUILTIN_OWNER_RELEASE => (vec![r], r),
+        BUILTIN_OWNER_BIND | BUILTIN_OWNER_RELEASE | crate::hybrid::bytecode::BUILTIN_RC_OPTION_PARAM_BIND | crate::hybrid::bytecode::BUILTIN_OWNER_DEMOTE_TEMP => (vec![r], r),
         crate::hybrid::bytecode::BUILTIN_SCALAR_SUM_BIND|crate::hybrid::bytecode::BUILTIN_SCALAR_SUM_RELEASE=>(vec![Kind::InlineSum],Kind::InlineSum),
         crate::hybrid::bytecode::BUILTIN_SCALAR_SUM_END_TEMPS=>(vec![],i64k),
         BUILTIN_OWNER_END_TEMPS => (vec![], i64k),

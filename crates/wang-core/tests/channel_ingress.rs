@@ -108,10 +108,20 @@ fn main() {
     const fixed: [int32] = [9];
     Assert(erased.TrySend(numbers));
     Assert(erased.TrySend(fixed));
+    numbers.Set(0, 99);
+    fixed[0] = 21;
     const opaque_list = erased.Receive();
     const opaque_array = erased.Receive();
     AssertEq(Reflect.TypeOf(opaque_list), "list");
     AssertEq(Reflect.TypeOf(opaque_array), "array");
+    const restored_list = opaque_list as List<int32>;
+    const restored_array = opaque_array as [int32];
+    AssertEq(restored_list.Get(0), 42);
+    AssertEq(restored_array[0], 9);
+    restored_list.Set(0, 17);
+    restored_array[0] = 18;
+    AssertEq(numbers.Get(0), 99);
+    AssertEq(fixed[0], 21);
     Io.Println("channel sequence tags and ownership passed");
 }
 "#;

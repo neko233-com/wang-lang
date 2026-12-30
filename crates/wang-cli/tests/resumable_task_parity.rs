@@ -1183,7 +1183,7 @@ fn unsupported_runtime_targets_are_explicit_errors() {
                 "-o",
                 "linux",
             ],
-            "Task.LaunchResumable native execution requires Windows x64 MSVC, static Linux x64 musl, or the local hosted target",
+            "CWANG=0 stock native target",
         ),
         (
             vec!["run", "entry.wang", "--watch"],
@@ -1528,4 +1528,59 @@ fn wide_multi_scalar_continuation_three_backend_parity() {
         b"wide multi scalar spills passed\n",
         b"wang: task panic: expected later typed continuation failure\n",
     );
+}
+
+#[test]
+fn cooperative_receive_readiness_close_cancel_no_item_loss() {
+    let dir = Scratch::new();
+    fs::write(dir.0.join("Receive.test.wang"), r#"
+async fn ReceiveRoot(ready: Channel<int64>, input: Channel<int64>, out: Channel<int64>) {
+    Assert(ready.TrySend(1));
+    const value = input.Receive();
+    const delay = Task.AfterMs(1);
+    const outcome = await delay;
+    Assert(match(outcome) { TaskOutcome.Ready()=>true, TaskOutcome.Cancelled()=>false, TaskOutcome.Failed()=>false });
+    Assert(out.TrySend(value));
+}
+@Test fn ReceiveReadinessCloseCancellation() {
+    const ready: Channel<int64> = Channel.Create(1);
+    const input: Channel<int64> = Channel.Create(1);
+    const out: Channel<int64> = Channel.Create(1);
+    const worker = ReceiveRoot(ready,input,out);
+    AssertEq(ready.Receive(),1);
+    Assert(!worker.IsDone());
+    Assert(input.TrySend(42));
+    Assert(worker.Join());
+    AssertEq(out.Receive(),42);
+
+    const closed: Channel<int64> = Channel.Create(1);
+    const closeWorker = ReceiveRoot(ready,closed,out);
+    AssertEq(ready.Receive(),1);
+    Assert(!closeWorker.IsDone());
+    closed.Close();
+    Assert(!closeWorker.Join());
+    Assert(closeWorker.IsFailed());
+    AssertEq(out.Len(),0);
+
+    const retained: Channel<int64> = Channel.Create(1);
+    const cancelWorker = ReceiveRoot(ready,retained,out);
+    AssertEq(ready.Receive(),1);
+    Assert(!cancelWorker.IsDone());
+    Assert(cancelWorker.Cancel());
+    Assert(!cancelWorker.Join());
+    Assert(cancelWorker.IsCancelled());
+    Assert(retained.TrySend(7));
+    AssertEq(retained.Receive(),7);
+    AssertEq(out.Len(),0);
+}
+"#).unwrap();
+    let result = wang(&dir.0, &["test", "Receive.test.wang", "--wbc", "--strict",
+        "--result-json", "--wbc-timeout-ms", "3000", "-j", "1"]);
+    assert!(result.status.success(), "{result:?}");
+    let document: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(document["ok"], true);
+    assert_eq!(document["counts"]["passed"], 1);
+    assert_eq!(document["counts"]["unsupported"], 0);
+    assert_eq!(document["files"][0]["cases"][0]["status"], "pass");
+    assert!(document["files"][0]["cases"][0]["output"].as_str().unwrap().contains("channel is empty or closed"));
 }

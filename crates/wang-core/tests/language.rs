@@ -668,7 +668,7 @@ class Rect implements Shape {
 }
 
 fn measure(shape: Shape) -> float64 {
-    return Shape.area();
+    return shape.area();
 }
 
 fn main() {
@@ -833,24 +833,23 @@ fn main() {
 }
 
 #[test]
-fn mutable_or_shadowed_alias_does_not_gain_function_call_provenance() {
+fn mutable_delegate_calls_resolve_runtime_assignment_and_lexical_shadow() {
     let source = r#"
 fn is_even(n: int) -> bool {
     return n % 2 == 0;
 }
 
+fn is_odd(n: int) -> bool { return n % 2 != 0; }
 fn main() {
     var f = is_even;
     Io.Println(f(4));
+    f = is_odd;
+    Io.Println(f(4));
+    { const f = is_even; Io.Println(f(4)); }
+    Io.Println(f(4));
 }
 "#;
-    let files = vec![("main.wang".to_string(), source.to_string())];
-    let error = build_sources("main.wang", &files).expect_err("mutable alias must not be callable");
-    assert!(
-        error.iter().any(|diagnostic| diagnostic.message.contains("unknown function `f`")
-            || diagnostic.message.contains("not callable")),
-        "{error:?}"
-    );
+    assert_eq!(run_source(source), (0, "true\nfalse\ntrue\nfalse\n".into()));
 }
 
 #[test]

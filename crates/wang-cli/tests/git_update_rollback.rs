@@ -129,13 +129,13 @@ fn failed_explicit_update_restores_earlier_cache_checkouts_and_lock() {
     fs::write(
         app.join("wang.toml"),
         format!(
-            "[package]\nname='app'\nentry='main.wang'\n[dependencies]\na_lib = {{ git = '{a_url}', branch = 'main' }}\nz_bad = {{ git = '{z_url}', branch = 'main' }}\n"
+            "[package]\nname='app'\nentry='main.wang'\n[dependencies]\nALib = {{ git = '{a_url}', branch = 'main' }}\nZBad = {{ git = '{z_url}', branch = 'main' }}\n"
         ),
     )
     .unwrap();
     fs::write(
         app.join("main.wang"),
-        "import a_lib;\nimport z_bad;\nfn main() { Io.Println(\"{a_lib.answer()} {z_bad.answer()}\"); }\n",
+        "import ALib;\nimport ZBad;\nfn main() { Io.Println(\"{ALib.answer()} {ZBad.answer()}\"); }\n",
     )
     .unwrap();
 
@@ -204,13 +204,13 @@ fn failed_first_update_removes_newly_cloned_cache_slots() {
     fs::write(
         app.join("wang.toml"),
         format!(
-            "[package]\nname='app'\nentry='main.wang'\n[dependencies]\na_lib = {{ git = '{a_url}', branch = 'main' }}\nz_bad = {{ git = '{z_url}', branch = 'main' }}\n"
+            "[package]\nname='app'\nentry='main.wang'\n[dependencies]\nALib = {{ git = '{a_url}', branch = 'main' }}\nZBad = {{ git = '{z_url}', branch = 'main' }}\n"
         ),
     )
     .unwrap();
     fs::write(
         app.join("main.wang"),
-        "import a_lib;\nimport z_bad;\nfn main() { Io.Println(\"{a_lib.answer()} {z_bad.answer()}\"); }\n",
+        "import ALib;\nimport ZBad;\nfn main() { Io.Println(\"{ALib.answer()} {ZBad.answer()}\"); }\n",
     )
     .unwrap();
 

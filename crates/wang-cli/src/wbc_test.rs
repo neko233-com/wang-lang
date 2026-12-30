@@ -2,6 +2,8 @@
 //! process isolation keeps WBC globals, tasks and direct stdio out of the
 //! JSON-producing parent, and a timeout bounds each invocation.
 use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::io::Write;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -67,6 +69,9 @@ impl Drop for Scratch {
 pub struct Prepared {
     scratch: Scratch,
     handles: BTreeMap<(usize, String), u32>,
+    batch_ids: BTreeMap<u32,usize>,
+    batches: Vec<Vec<u32>>,
+    completed: RefCell<BTreeMap<u32,CaseExecution>>,
 }
 impl Prepared {
     pub fn build(build: &mut Build, cases: &[TestCase]) -> Result<Self, PrepareError> {
@@ -111,31 +116,125 @@ impl Prepared {
             if exports.next().is_some() { return Err(PrepareError::failed(format!("ambiguous WBC test export: {export_name}"))); }
             handles.insert((case.module, case.name.clone()), export.handle);
         }
+        let ordered:Vec<u32>=cases.iter().filter(|case|case.skip_reason.is_none())
+            .filter_map(|case|handles.get(&(case.module,case.name.clone())).copied()).collect();
+        let eligible=wang_core::hybrid::vm::pure_test_handles(&lib,&ordered);
+        let batch_handles:Vec<u32>=ordered.into_iter().filter(|h|eligible.contains(h)).collect();
+        let batches:Vec<Vec<u32>>=batch_handles.chunks(wang_core::hybrid::vm::PURE_TEST_BATCH_LIMIT)
+            .filter(|batch|batch.len()>1).map(|batch|batch.to_vec()).collect();
+        let batch_ids=batches.iter().enumerate().flat_map(|(i,batch)|batch.iter().map(move |h|(*h,i))).collect::<BTreeMap<_,_>>();
+        if std::env::var_os("WANG_TEST_BATCH_TRACE").is_some(){eprintln!("[wang] pure-batch eligible={} planned={} chunks={}",eligible.len(),batch_ids.len(),batches.len());}
         let scratch = Scratch::new()?;
         std::fs::write(scratch.archive(), bytes).map_err(|error| PrepareError::failed(format!("write WBC test image: {error}")))?;
-        Ok(Self { scratch, handles })
+        Ok(Self { scratch, handles, batch_ids, batches, completed:RefCell::new(BTreeMap::new()) })
     }
 
-    pub fn run(&self, case: &TestCase, timeout: Duration) -> (&'static str, String, Option<Diagnostic>) {
+    pub fn run(&self, case: &TestCase, timeout: Duration) -> CaseExecution {
         let Some(&handle) = self.handles.get(&(case.module, case.name.clone())) else {
-            return ("fail", String::new(), Some(execution_error("E_WBC_TEST_EXPORT", "WBC test has no exact export", &[])));
+            return ("fail", String::new(), Some(execution_error("E_WBC_TEST_EXPORT", "WBC test has no exact export", &[])),None);
         };
+        // One ordinary timeout budget per batch is conservative: no partial
+        // results are accepted. For short custom budgets retain the old lane.
+        if timeout>=Duration::from_secs(1){
+            if let Some(index)=self.batch_ids.get(&handle){
+                if !self.completed.borrow().contains_key(&handle){
+                    let batch=&self.batches[*index];
+                    self.completed.borrow_mut().extend(run_batch(&self.scratch.archive(),batch,timeout));
+                }
+                return self.completed.borrow_mut().remove(&handle).expect("exact batch receipt");
+            }
+        }
         match capture(&self.scratch.archive(), handle, timeout) {
             Ok((passed, out, err, issue)) => {
                 let output = format!("{}{}", String::from_utf8_lossy(&out), String::from_utf8_lossy(&err));
-                if passed && issue.is_none() { ("pass", output, None) }
+                if passed && issue.is_none() { ("pass", output, None, None) }
                 else {
                     let diagnostic = match issue {
                         Some(message) => execution_error("E_WBC_TEST_CAPTURE", message, &err),
                         None => execution_error("E_WBC_TEST_CHILD", "WBC test child failed", &err),
                     };
-                    ("fail", output, Some(diagnostic))
+                    ("fail", output, Some(diagnostic), None)
                 }
             }
             Err(error) => ("fail", String::new(), Some(execution_error("E_WBC_TEST_CAPTURE",
-                format!("WBC child capture: {error}"), &[]))),
+                format!("WBC child capture: {error}"), &[])),None),
         }
     }
+}
+
+type BatchCapture=(Option<i32>,Vec<u8>,Vec<u8>,Option<String>);
+type CaseExecution=(&'static str,String,Option<Diagnostic>,Option<u128>);
+const BATCH_FRAME:&str="\x1ewang-wbc-test-batch/1\t";
+#[derive(serde::Serialize,serde::Deserialize)]
+struct BatchRow{handle:u32,elapsed_ms:u128,error:Option<String>}
+#[derive(serde::Serialize,serde::Deserialize)]
+struct BatchReceipt{complete:bool,rows:Vec<BatchRow>}
+fn check_batch_receipt(bytes:&[u8],handles:&[u32],passed:bool,timeout:Duration)->Result<BatchReceipt,String>{
+    let text=std::str::from_utf8(bytes).map_err(|_|"batch receipt is not UTF-8")?;
+    let body=text.strip_prefix(BATCH_FRAME).and_then(|s|s.strip_suffix('\n')).ok_or("missing exact batch frame")?;
+    if body.contains('\n') || body.contains('\r'){return Err("multiple batch result lines".into());}
+    let receipt:BatchReceipt=serde_json::from_str(body).map_err(|e|e.to_string())?;
+    if !receipt.complete || receipt.rows.len()!=handles.len() ||
+        receipt.rows.iter().zip(handles).any(|(r,h)|r.handle!=*h || r.elapsed_ms>timeout.as_millis() || r.error.as_ref().is_some_and(|e|e.len()>1024)) ||
+        passed!=receipt.rows.iter().all(|r|r.error.is_none()) {
+        return Err("incomplete, unordered or inconsistent pure batch receipt".into());
+    }
+    Ok(receipt)
+}
+fn run_batch(archive:&Path,handles:&[u32],timeout:Duration)->BTreeMap<u32,CaseExecution>{
+    if std::env::var_os("WANG_TEST_BATCH_TRACE").is_some(){eprintln!("[wang] pure-batch executing={}",handles.len());}
+    let result=capture_batch(archive,handles,timeout).map_err(|e|e.to_string())
+        .and_then(|(exit,out,err,issue)|{
+            if let Some(issue)=issue{return Err(issue);}
+            let passed=match exit{Some(0)=>true,Some(1)=>false,_=>return Err("abnormal pure batch process exit".into())};
+            check_batch_receipt(&out,handles,passed,timeout).map_err(|e|format!("{e}; {}",String::from_utf8_lossy(&err[..err.len().min(1024)])))
+        });
+    match result{
+        Ok(receipt)=>receipt.rows.into_iter().map(|r|{
+            let elapsed=Some(r.elapsed_ms);
+            let outcome=match r.error{
+                None=>("pass",String::new(),None,elapsed),
+                Some(error)=>("fail",error.clone(),Some(execution_error("E_WBC_TEST_CHILD","WBC pure test case failed",error.as_bytes())),elapsed),
+            };
+            (r.handle,outcome)
+        }).collect(),
+        Err(error)=>handles.iter().map(|h|(*h,("fail",String::new(),Some(execution_error("E_WBC_TEST_CAPTURE",format!("WBC pure batch capture: {error}"),&[])),None))).collect(),
+    }
+}
+pub fn run_batch_child(archive:&Path,handles:&[u32])->Result<(),String>{
+    let bytes=std::fs::read(archive).map_err(|e|e.to_string())?;
+    let batch=wang_core::hybrid::vm::PureTestBatch::decode(&bytes,handles)?;
+    let mut rows=Vec::with_capacity(handles.len());
+    for &handle in handles{
+        let start=std::time::Instant::now();
+        let error=batch.run(handle).err().map(|mut e|{
+            if e.len()>1024{let mut end=1024;while !e.is_char_boundary(end){end-=1;}e.truncate(end);}
+            e
+        });
+        rows.push(BatchRow{handle,elapsed_ms:start.elapsed().as_millis(),error});
+    }
+    let failed=rows.iter().any(|r|r.error.is_some());
+    let mut stdout=io::stdout().lock();
+    stdout.write_all(BATCH_FRAME.as_bytes()).map_err(|e|e.to_string())?;
+    serde_json::to_writer(&mut stdout,&BatchReceipt{complete:true,rows}).map_err(|e|e.to_string())?;
+    stdout.write_all(b"\n").and_then(|_|stdout.flush()).map_err(|e|e.to_string())?;
+    if failed{Err("WBC pure batch contains failed case(s)".into())}else{Ok(())}
+}
+#[cfg(any(target_os="macos",target_os="linux"))]
+fn capture_batch(archive:&Path,handles:&[u32],timeout:Duration)->io::Result<BatchCapture>{
+    let mut command=std::process::Command::new(std::env::current_exe()?);
+    command.arg("wbc-test-batch-child").arg(archive).args(handles.iter().map(u32::to_string));
+    let outcome=crate::unix_test_capture::capture(command,timeout,STREAM_BYTES)?;
+    let issue=(!outcome.issues.is_empty()).then(||outcome.issues.join("; "));
+    Ok((outcome.status.and_then(|s|s.code()),outcome.stdout,outcome.stderr,issue))
+}
+#[cfg(all(windows,target_arch="x86_64"))]
+fn capture_batch(archive:&Path,handles:&[u32],timeout:Duration)->io::Result<BatchCapture>{
+    crate::native_test::capture_wbc_batch_child(archive,handles,timeout,STREAM_BYTES)
+}
+#[cfg(not(any(target_os="macos",target_os="linux",all(windows,target_arch="x86_64"))))]
+fn capture_batch(_archive:&Path,_handles:&[u32],_timeout:Duration)->io::Result<BatchCapture>{
+    Err(io::Error::other("WBC batch child capture unsupported on this host"))
 }
 
 pub fn run_child(archive: &Path, handle: u32) -> Result<(), String> {

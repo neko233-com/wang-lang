@@ -355,16 +355,16 @@ fn wbc_static_paths_collect_literals_and_skip_dynamic_paths() {
         "main.wang",
         &[(
             "main.wang".into(),
-            "import FileSystem;\n\
+            "import FileSystem as Disk; import \"lookalike.wang\" as LocalFs;\n\
 fn main() {\n\
     const a = Fs.Exists(\"config/app.toml\");\n\
-    const b = FileSystem.read_text(\"data/\" + \"save.json\");\n\
+    const b = Disk.read_text(\"data/\" + \"save.json\");\n\
     const c = Sys.FsWriteText(\"out/log.txt\", \"x\");\n\
     const dynamic = \"runtime.txt\";\n\
-    const d = FileSystem.exists(dynamic);\n\
+    const d = Disk.exists(dynamic); const e = LocalFs.read_text(\"not-a-stock-path\");\n\
 }\n"
                 .into(),
-        )],
+        ),("lookalike.wang".into(),"pub fn read_text(path:string)->string{return path;}".into())],
     )
     .unwrap();
     let build = Build::from_checked(project, ".".into(), "static-paths", "0.0.0");

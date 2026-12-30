@@ -108,11 +108,17 @@ fn match_none_context_does_not_coerce_other_values_or_change_fallback() {
     let standalone = "fn flag() -> Option<bool> { const p = Option.None(); return p; }";
     assert!(build_sources("main.wang", &[("main.wang".into(), standalone.into())]).is_ok());
     let alias = "import \"ordinary.wang\" as Option; fn value() -> int32 { const x = match (true) { true => Option.None(), false => 3 }; return x; }";
-    assert!(build_sources("main.wang", &[
+    let provider = "pub fn None() -> int32 { return 81; }";
+    let errors = build_sources("main.wang", &[
         ("main.wang".into(), alias.into()),
-        ("ordinary.wang".into(), "pub fn None() -> int32 { return 81; }".into()),
+        ("ordinary.wang".into(), provider.into()),
+    ]).unwrap_err();
+    assert!(errors.iter().any(|e| e.code.as_deref() == Some("E_MODULE_ALIAS_CASE")), "{errors:?}");
+    assert!(build_sources("main.wang", &[
+        ("main.wang".into(), alias.replace("Option", "UserOption")),
+        ("ordinary.wang".into(), provider.into()),
     ]).is_ok());
-    let alias = "import \"ordinary.wang\" as Option; import \"present.wang\" as Ordinary; fn main() { const x = match (true) { true => Option.None(), false => Ordinary.value() }; }";
+    let alias = "import \"ordinary.wang\" as UserOption; import \"present.wang\" as Ordinary; fn main() { const x = match (true) { true => UserOption.None(), false => Ordinary.value() }; }";
     let errors = build_sources("main.wang", &[
         ("main.wang".into(), alias.into()),
         ("ordinary.wang".into(), "pub fn None() -> Option<bool> { return Option.None(); }".into()),
@@ -227,11 +233,11 @@ fn nested_option_holes_do_not_retype_concrete_or_unbounded_results() {
     fails(&nested(16));
 
     let aliased = r#"
-        import "empty.wang" as Option;
+        import "empty.wang" as UserOption;
         import "present.wang" as Producer;
         fn f(flag:bool, n:uint64) {
             const value = match (flag) {
-                true => match (flag) { true => Option.None(), false => Option.None() },
+                true => match (flag) { true => UserOption.None(), false => UserOption.None() },
                 false => Producer.Present(n),
             };
         }

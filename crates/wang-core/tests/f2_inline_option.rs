@@ -64,10 +64,27 @@ fn match_requires_both_variants_unguarded_and_binding_is_arm_local() {
 }
 
 #[test]
+fn depth_two_option_preserves_outer_and_inner_variants() {
+    let project = checked(r#"
+fn tri(kind: int32) -> Option<Option<bool>> {
+    if (kind == 0) { return Option.None(); }
+    if (kind == 1) { return Option.Some(Option.None()); }
+    return Option.Some(Option.Some(true));
+}
+fn main() {
+    Assert(tri(0) != tri(1)); Assert(tri(1) != tri(2)); Assert(tri(2) == tri(2));
+}
+"#).unwrap();
+    let mut vm = Vm::new(BufferHost::new());
+    vm.load(project, false).unwrap();
+    assert_eq!(vm.run().unwrap(), 0);
+}
+
+#[test]
 fn unsupported_option_shapes_are_rejected_before_either_backend() {
     for source in [
         "fn f() -> Option<memview> { return Option.None(); }",
-        "fn f() -> Option<Option<bool>> { return Option.None(); }",
+        "fn f() -> Option<Option<Option<bool>>> { return Option.None(); }",
     ] {
         rejects(source, "E_OPTION_PAYLOAD");
     }
@@ -100,7 +117,7 @@ fn unsupported_option_shapes_are_rejected_before_either_backend() {
 }
 
 #[test]
-fn preexisting_named_enum_and_import_alias_are_not_reserved() {
+fn preexisting_named_enum_and_distinct_import_alias_keep_user_resolution() {
     let source = r#"
 import "component.wang" as Option;
 enum Choice { None = 1, Some = 2 }
@@ -109,17 +126,17 @@ fn choose(v: Choice) -> int32 {
 }
 fn main() { Io.Println(Option.Some(choose(Choice.None))); }
 "#;
-    let program = build_sources(
-        "main.wang",
-        &[
-            ("main.wang".into(), source.into()),
-            (
-                "component.wang".into(),
-                "pub fn Some(value: int32) -> int32 { return value + 7; }".into(),
-            ),
-        ],
-    )
-    .unwrap();
+    let provider = "pub fn Some(value: int32) -> int32 { return value + 7; }";
+    let errors = build_sources("main.wang", &[
+        ("main.wang".into(), source.into()),
+        ("component.wang".into(), provider.into()),
+    ]).unwrap_err();
+    assert!(errors.iter().any(|e| e.code.as_deref() == Some("E_MODULE_ALIAS_CASE")), "{errors:?}");
+    let legal = source.replace("Option", "UserOption");
+    let program = build_sources("main.wang", &[
+        ("main.wang".into(), legal),
+        ("component.wang".into(), provider.into()),
+    ]).unwrap();
     let mut vm = Vm::new(BufferHost::new());
     vm.load(program, false).unwrap();
     assert_eq!(vm.run().unwrap(), 0);

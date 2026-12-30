@@ -149,6 +149,7 @@ fn public_runtime_imports(profile:Profile)->Result<BTreeSet<String>,String>{
  let catalog=super::Runtime::catalog(cranelift_codegen::ir::types::I64,cranelift_codegen::isa::CallConv::AppleAarch64,false,false)?;
  let mut names:BTreeSet<String>=catalog.imports.into_iter().map(|i|i.name).collect();
  names.extend(["wang_capture_args","wang_posix_fs","wang_posix_os","wang_posix_net","wang_posix_recv_into","wang_posix_tcp_ready","wang_posix_udp_window","wang_posix_private_reader","wang_posix_atomic","wang_posix_server","wang_posix_sync","wang_frame_codec","wang_darwin_exec"].into_iter().map(str::to_owned));
+ names.extend(super::logging::LOG_RUNTIME_ABI.iter().map(|(name,_,_)|(*name).to_owned()));
  if profile.secure(){names.extend(super::secure_stock_abi::declarations().map(|(name,_)|name.to_owned()));}
  if profile.gui(){names.extend(super::gui_stock_abi::declarations().map(|(name,_)|name.to_owned()));}
  if profile.font(){names.extend(super::font_stock_abi::declarations().map(|(name,_)|name.to_owned()));}
@@ -302,7 +303,11 @@ mod tests {
   let oldstroff=u32at(&obj,symcmd.off+16).unwrap() as usize;let oldstrsize=u32at(&obj,symcmd.off+20).unwrap() as usize;
   for name in ["_wang_stock_rx_slot","_wang_stock_ro_slot","_wang_stock_rw_slot"]{let mut forged=obj.clone();let newstroff=forged.len();forged.extend_from_slice(slice(&obj,oldstroff,oldstrsize).unwrap());forged.extend_from_slice(name.as_bytes());forged.push(0);set32(&mut forged,symcmd.off+16,newstroff).unwrap();set32(&mut forged,symcmd.off+20,oldstrsize+name.len()+1).unwrap();set32(&mut forged,symoff+import*16,oldstrsize).unwrap();assert!(prepare(&forged).unwrap_err().contains("private stock anchor"),"{name}");}
   let public=public_runtime_imports(Profile::Ordinary).unwrap();let runtime=Mach::parse(TEMPLATE,2).unwrap();
-  for name in ["_wang_arena_alloc","_wang_json_set","_wang_rc_new"]{
+  for (name,_,_) in super::super::logging::LOG_RUNTIME_ABI{
+   let qualified=format!("_{name}");
+   assert!(public.contains(&qualified)&&runtime.symbols.iter().any(|s|s.name==qualified&&s.typ&0xf==0xf),"exact public logging declaration {name}");
+  }
+  for name in ["_wang_arena_alloc","_wang_json_set","_wang_rc_new","_wang_log_render_fields"]{
    assert!(runtime.symbols.iter().any(|s|s.name==name&&s.typ&0xf==0xf),"actual global {name}");assert!(!public.contains(name));
    let mut forged=obj.clone();let newstroff=forged.len();forged.extend_from_slice(slice(&obj,oldstroff,oldstrsize).unwrap());forged.extend_from_slice(name.as_bytes());forged.push(0);set32(&mut forged,symcmd.off+16,newstroff).unwrap();set32(&mut forged,symcmd.off+20,oldstrsize+name.len()+1).unwrap();set32(&mut forged,symoff+import*16,oldstrsize).unwrap();assert!(prepare(&forged).unwrap_err().contains("unsupported runtime symbol"),"{name}");
   }
