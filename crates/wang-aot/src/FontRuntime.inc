@@ -23,6 +23,10 @@ int64_t wang_font_face_shape(int64_t face,int64_t ppem,int64_t direction,int64_t
     TWangStr*l=font_string(language,32),*f=font_bytes(features,256),*t=font_string(text,4096);if(!l||!f||!t||!font_i32(ppem)||!font_i32(direction)||!font_i32(script)||script<0||!font_i32(hint))return font_error(WF_INVALID);
     TWangStr*b=font_output(WF_SHAPE_CAP);if(!b)return font_error(WF_LIMIT);size_t got=0;int32_t code=wg_font_shape(face,(int32_t)ppem,(int32_t)direction,(uint32_t)script,l->data,l->len,(const uint8_t*)f->data,f->len,t->data,t->len,(int32_t)hint,(uint8_t*)b->data,b->cap,&got);return font_output_done(b,code,got);
 }
+int64_t wang_font_face_shape_at_size(int64_t face,int64_t ppem,int64_t direction,int64_t script,int64_t language,int64_t features,int64_t text,int64_t hint){
+    TWangStr*l=font_string(language,32),*f=font_bytes(features,256),*t=font_string(text,4096);if(!l||!f||!t||!font_i32(ppem)||!font_i32(direction)||!font_i32(script)||script<0||!font_i32(hint))return font_error(WF_INVALID);
+    TWangStr*b=font_output(WF_SHAPE_CAP);if(!b)return font_error(WF_LIMIT);size_t got=0;int32_t code=wg_font_shape_at_size(face,(int32_t)ppem,(int32_t)direction,(uint32_t)script,l->data,l->len,(const uint8_t*)f->data,f->len,t->data,t->len,(int32_t)hint,(uint8_t*)b->data,b->cap,&got);return font_output_done(b,code,got);
+}
 int64_t wang_font_face_raster(int64_t face,int64_t glyph,int64_t ppem,int64_t px,int64_t py,int64_t hint){
     if(!font_i32(glyph)||!font_i32(ppem)||!font_i32(px)||!font_i32(py)||!font_i32(hint))return font_error(WF_INVALID);
     TWangStr*b=font_output(WF_MASK_CAP);if(!b)return font_error(WF_LIMIT);size_t got=0;int32_t code=wg_font_raster(face,(int32_t)glyph,(int32_t)ppem,(int32_t)px,(int32_t)py,(int32_t)hint,(uint8_t*)b->data,b->cap,&got);return font_output_done(b,code,got);

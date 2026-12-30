@@ -20,6 +20,7 @@ int32_t wg_font_abort(int64_t upload);
 int32_t wg_font_close(int64_t face);
 int32_t wg_font_info(int64_t face,uint8_t *out,size_t cap,size_t *got);
 int32_t wg_font_shape(int64_t face,int32_t ppem,int32_t direction,uint32_t script,const char *language,size_t language_len,const uint8_t *features,size_t feature_len,const char *text,size_t text_len,int32_t hint,uint8_t *out,size_t cap,size_t *got);
+int32_t wg_font_shape_at_size(int64_t face,int32_t ppem,int32_t direction,uint32_t script,const char *language,size_t language_len,const uint8_t *features,size_t feature_len,const char *text,size_t text_len,int32_t hint,uint8_t *out,size_t cap,size_t *got);
 int32_t wg_font_raster(int64_t face,int32_t glyph,int32_t ppem,int32_t phase_x,int32_t phase_y,int32_t hint,uint8_t *out,size_t cap,size_t *got);
 int32_t wg_font_outline(int64_t face,int32_t glyph,uint8_t *out,size_t cap,size_t *got);
 /* WFR1: clipped raster on destination pixel grid, no whole-glyph buffer. */

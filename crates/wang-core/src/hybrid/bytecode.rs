@@ -953,6 +953,7 @@ pub const BUILTIN_LOCAL_RC_LIST_SET:u32=925;
 // 926..929 held for separate typed class owner work.
 pub const BUILTIN_FONT_FACE_OUTLINE:u32=930;
 pub const BUILTIN_FONT_FACE_RASTER_REGION:u32=931;
+pub const BUILTIN_FONT_FACE_SHAPE_AT_SIZE:u32=932;
 const _:()=assert!(BUILTIN_NET_TLS_RAW_CLIENT_CONFIG==BUILTIN_SCALAR_SUM_END_TEMPS+1);
 pub(crate) fn raw_tls_builtin(name:&str)->Option<(u32,bool)>{
     Some(match name{
@@ -1394,7 +1395,7 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_FONT_FACE_ABORT => BuiltinSig {params:&[I64],ret:R},
         BUILTIN_FONT_FACE_CLOSE => BuiltinSig {params:&[I64],ret:R},
         BUILTIN_FONT_FACE_INFO => BuiltinSig {params:&[I64],ret:R},
-        BUILTIN_FONT_FACE_SHAPE => BuiltinSig {params:&[I64,I32,I32,I32,R,R,R,I32],ret:R},
+        BUILTIN_FONT_FACE_SHAPE | BUILTIN_FONT_FACE_SHAPE_AT_SIZE => BuiltinSig {params:&[I64,I32,I32,I32,R,R,R,I32],ret:R},
         BUILTIN_FONT_FACE_RASTER => BuiltinSig {params:&[I64,I32,I32,I32,I32,I32],ret:R},
         BUILTIN_FONT_FACE_OUTLINE => BuiltinSig {params:&[I64,I32],ret:R},
         BUILTIN_FONT_FACE_RASTER_REGION => BuiltinSig {params:&[I64,I32,I32,I32,I32,I32,I32,I32,I32,I32],ret:R},

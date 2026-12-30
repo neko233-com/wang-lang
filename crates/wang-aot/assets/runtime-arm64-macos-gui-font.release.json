@@ -1,11 +1,11 @@
 {
-  "asset_bytes": 1915200,
-  "asset_sha256": "9f6bf691655b54633dab56df4696879dbcbeca1d115bfd45539aa0727283ac99",
+  "asset_bytes": 1915264,
+  "asset_sha256": "7e9335b3696df2e766b3ca708b6727c660d3c8362a0260698d35315a8b5fe118",
   "base_asset_sha256": "a64a41a283a791126a3d07486ee038a49002b69eb30c118e279a66e2a2638084",
   "base_renderer_sha256": "2be35f6a5cc6ac3b87a16a7199d4362c7b56f47065f6bdb0ab4aff28456b03cb",
-  "exact_export_count": 289,
-  "exact_export_names_sha256": "a8d6b69b28e1600040501959173623a1adbf01db8489c987e58de084ada8c064",
-  "font_asset_sha256": "02710e5874cc63dfe4d4478941e27e5623b85daed83474b71f3c9d3e831e9240",
+  "exact_export_count": 290,
+  "exact_export_names_sha256": "e381008253227c4678984f4ea95e7a415864c5cf124df242d3476a0412c5ad2a",
+  "font_asset_sha256": "ddfff817b696e1d99467c1471fda01d7a29085d906aa1df7f9526c01528d53ba",
   "format": "wang-stock-apple-gui-font-release/1",
   "freetype_archive_sha256": "7e60da25e8a3662dfc535628a9f48833c286c1ac772613ac7ecfe132bf2dc609",
   "gui_asset_sha256": "8eeda10fd1389efa29cfe7466dcfc3739d76f61e3d6bd9fd4900769ac7bbcc58",
@@ -22,8 +22,8 @@
   "maintainer_exact_cache_reused": true,
   "minimum_macos": "12.0 declaration only",
   "notices_sha256": "fdd7f18348f0210b41f1ed7fc8d82197457bf2bb70b7e12a6ebb910f4028698f",
-  "provider_abi": "wang-gui-font-stock-v3",
-  "provider_signature_sha256": "106c875dbd6c363d97240ac2decb27057a0ea19f119af234c833e1d81f25e240",
+  "provider_abi": "wang-gui-font-stock-v4",
+  "provider_signature_sha256": "b7e25e5486cf4f16027f583f0539ffd83ce5785aaea3b161e5466952b61cee22",
   "provider_symbols": [
     "wang_font_face_abort",
     "wang_font_face_append",
@@ -35,6 +35,7 @@
     "wang_font_face_raster",
     "wang_font_face_raster_region",
     "wang_font_face_shape",
+    "wang_font_face_shape_at_size",
     "wang_gui_readback",
     "wang_gui_submit_frame",
     "wang_gui_surface_close",
@@ -43,7 +44,7 @@
     "wang_gui_texture_upload"
   ],
   "remapped_build_paths": true,
-  "renderer_sha256": "2da35a1825d19a0f537d18f2a0a36d47ec32080aaa4d51bf6a535df1c15ee1b0",
+  "renderer_sha256": "2453294cbed1dee18b163f31f7d9cffd2a80e9257814521e99c8def6ad647e7f",
   "repeat_link_equal": true,
   "restricted_ft_options": {
     "ftmodule.h": [
@@ -62,7 +63,7 @@
     "freetype-2.15.0.tar.xz": "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5",
     "harfbuzz-15.2.0.tar.xz": "e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb"
   },
-  "source_manifest_sha256": "9be83557083c932682738fef6d89b8caad3ec908f8bab34cdc1a21404b996cdd",
+  "source_manifest_sha256": "818427e666b867cf433853d62af365e8dba9cea476480a0bca171b1515bf686e",
   "system_imports": [
     "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
     "/System/Library/Frameworks/Metal.framework/Versions/A/Metal",

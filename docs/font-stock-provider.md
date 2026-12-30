@@ -22,6 +22,7 @@ SDK/CC/library/archives/system font lookup.
 | `FontFaceRaster` | `int64, int32, int32, int32, int32, int32` | `bytes` |
 | `FontFaceOutline` (next maintenance source) | `int64, int32` | `bytes` |
 | `FontFaceRasterRegion` (next maintenance source) | `int64`, nine `int32` | `bytes` |
+| `FontFaceShapeAtSize` (next maintenance source) | `int64, int32, int32, int32, string, bytes, string, int32` | `bytes` |
 
 All errors are typed strings. Begin(byteCount, expected lowercase raw-byte
 SHA256, faceIndex) admits 12 bytes..32MiB, face0..63. Exact sequential
@@ -338,3 +339,43 @@ Actual AOT Mach-O selectors8/8 and append-only numeric ID1/1
 No physical GUI, Windows/Linux native font support, or published 1.0.11
 mutation. These are source development gates before independent next
 release/large-size shaping/renderer integration.
+
+
+### Next maintenance: separate high physical-size shaping
+
+Builtin 932 `Sys.FontFaceShapeAtSize` retains exactly the WFS1 owned result
+wire and argument types of `FontFaceShape`, but accepts quarter-ppem32..2048
+(8..512 physical px) as a distinct endpoint. The original shape and WFM1
+retain their 32..256 range; no silent sizing change for existing callers.
+All exact held face/owner, text≤4096 UTF8 bytes/1024 scalars, explicit
+script/language/direction, feature≤16 and byte-boundary checks, at most1024
+glyph records, signed Q6 fields and allocator limits remain. Unsupported
+VM/WBC/non-Mac native/foreign-C paths still refuse. Explicit run script
+is caller authority: no automatic mixed Unicode segmentation, bidi order
+or fallback claim. Pair high-size shape with exact destination WFR1 tiles;
+small hinted WFM1 remains available.
+
+Actual direct maintainer independent same-pinned FT/HB face oracle: 42
+cases and 136 glyph records, authorized OFL Noto Sans and Serif SC Han
+`骨骼中文`, Latin combining/kerning, explicit mixed script and RTL controls,
+physical8/64/96/128/256/512, every glyph ID, byte cluster, flags, four
+signed Q6 position fields exact. Old-size WFS bytes identical, old cap
+refused, WFR1 interleave/repeat and invalid/owner controls. Raw stdout
+`0cdbb01d4e4e0dc31bf36eb09d2b9e97af0d724148bb37479d0325862d1787b8`,
+probe `f02716cb2f1768e75287c3db36af970bbd9fb9c5e3ea90ecacbfe55fd95da4a2`.
+Independent synthetic TTF and CFF high512 A shape complete WFS1 SHA
+`78c327f4db9cabb43ced43941ec2a7f247c3af35d3cb28c563e8da284c34898c`
+and advance22912 Q6; golden extraction raw `bea420386f8d5e90b1c1156cf0db4b7d2bb30745fcdca2481ace6069acb0d933`.
+
+Four private v4 asset renders independently repeat-linked, signed, exact
+base273 + font11 and optional GUI6 / secure9; source manifests/receipts
+complete, notices unchanged. Exact integration manifest
+`b5d1dbbf607e145f84e65b7490057656d806acf1404f6da2083e856df9c0f1f4`.
+Actual scoped typed CLI3/3 (all four native profiles high512 synthetic
+WFS complete golden, old WFS/WFM/WFO/WFR behavior and refusal controls),
+raw `bbbaa5d840af224cfe06921a556377c25cdefbd2fdbc0a9050df0edd28c9ac01`.
+Actual AOT stock selectors8/8 and append-only numeric ID1/1, raw
+`83b9d5dffbcc0602aa7b6274712933fb76bcd72844405aac3ef7e1d157b28ae2` and
+`0bc25037553fc4d58606f3d1f901e45806cecb83a8e664827ebf9c7f4245e586`.
+No released 1.0.11 binary changed; full physical GUI, Windows/Linux native
+font providers, and independently qualified next release are separate.

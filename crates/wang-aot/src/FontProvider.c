@@ -137,8 +137,8 @@ static bool utf8(const uint8_t*p,size_t n,uint8_t boundaries[4097]){
     }boundaries[n]=1;return true;
 }
 static bool q6(int32_t n){return n>=-16777216&&n<=16777216;}
-int32_t wg_font_shape(int64_t handle,int32_t ppem,int32_t direction,uint32_t script,const char*language,size_t language_len,const uint8_t*features,size_t feature_len,const char*text,size_t text_len,int32_t hint,uint8_t*out,size_t cap,size_t*got){
-    if(!out||!got||cap<16||!raster_args(ppem,hint)||(direction!=1&&direction!=2)||!language||language_len<1||language_len>32||feature_len>16*16||feature_len%16||(!features&&feature_len))return WF_INVALID;*got=0;
+static int32_t font_shape_at_limit(int32_t max_ppem,int64_t handle,int32_t ppem,int32_t direction,uint32_t script,const char*language,size_t language_len,const uint8_t*features,size_t feature_len,const char*text,size_t text_len,int32_t hint,uint8_t*out,size_t cap,size_t*got){
+    if(!out||!got||cap<16||ppem<32||ppem>max_ppem||hint<0||hint>3||(direction!=1&&direction!=2)||!language||language_len<1||language_len>32||feature_len>16*16||feature_len%16||(!features&&feature_len))return WF_INVALID;*got=0;
     char lang[33];for(size_t i=0;i<language_len;i++){uint8_t c=(uint8_t)language[i];if(!ascii_alnum(c)&&(c!='-'||i==0||i+1==language_len||language[i-1]=='-'))return WF_INVALID;lang[i]=(char)c;}lang[language_len]=0;
     // HB interns language tags globally. Admit a bounded exact supported set
     // rather than allow arbitrary user strings to grow process-lifetime state.
@@ -160,6 +160,13 @@ int32_t wg_font_shape(int64_t handle,int32_t ppem,int32_t direction,uint32_t scr
     memcpy(out,"WFS1",4);u32(out+4,total);u16(out+8,28);u16(out+10,direction==2?1:0);u32(out+12,(uint32_t)text_len);
     for(unsigned i=0;i<total;i++){uint8_t*p=out+16+i*28;uint32_t flags=(uint32_t)hb_glyph_info_get_glyph_flags(&info[i]);if(!info[i].codepoint)flags|=1u<<16;u32(p,info[i].codepoint);u32(p+4,info[i].cluster);u32(p+8,flags);u32(p+12,(uint32_t)pos[i].x_advance);u32(p+16,(uint32_t)pos[i].y_advance);u32(p+20,(uint32_t)pos[i].x_offset);u32(p+24,(uint32_t)pos[i].y_offset);}
     *got=16+total*28;hb_buffer_destroy(b);return WF_OK;
+}
+int32_t wg_font_shape(int64_t handle,int32_t ppem,int32_t direction,uint32_t script,const char*language,size_t language_len,const uint8_t*features,size_t feature_len,const char*text,size_t text_len,int32_t hint,uint8_t*out,size_t cap,size_t*got){
+    return font_shape_at_limit(256,handle,ppem,direction,script,language,language_len,features,feature_len,text,text_len,hint,out,cap,got);
+}
+int32_t wg_font_shape_at_size(int64_t handle,int32_t ppem,int32_t direction,uint32_t script,const char*language,size_t language_len,const uint8_t*features,size_t feature_len,const char*text,size_t text_len,int32_t hint,uint8_t*out,size_t cap,size_t*got){
+    if(!got)return WF_INVALID;*got=0;
+    return font_shape_at_limit(2048,handle,ppem,direction,script,language,language_len,features,feature_len,text,text_len,hint,out,cap,got);
 }
 static long floor64(long n){long q=n/64;if(n<0&&n%64)q--;return q;}
 static long ceil64(long n){long q=n/64;if(n>0&&n%64)q++;return q;}
