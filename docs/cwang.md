@@ -741,3 +741,32 @@ ARM64 secure image additionally validates both RELRO constructor pointers,
 order and relocations before and after layout. The secure-dispatch probe
 ran on Windows x64 and linked for Linux x64/ARM64 and Apple ARM64. These
 checks alone do not validate a network handshake.
+
+### Win64 secure profile interoperability
+
+The unchanged WinSecure v1 image admits only its verified exports. Native
+codegen handles unsigned string ordering and indexed list removal within
+the checked WangStr and WangSeq layouts. Reading an owned byte buffer on
+this profile goes through the existing Win32 file dispatcher and its
+capability-checked op 7, then decodes the ephemeral hexadecimal payload.
+It incurs transient hex storage. Ordinary Win64 still uses its direct
+buffer shortcut. Raw TLS endpoint validation now consumes bounded decimal
+IPv4 fields in one pass. Atomic byte replacement reuses the existing
+length-aware op 11 on desktop stock POSIX targets. New-only writes keep
+the distinct op 83.
+
+With explicit CWANG=0, local CLI 4676c082 passed the following checks.
+
+- Windows x64 `SecureRuntimeMix.wang` with bytes 00 ff 80 2a, repeated
+  reads, ordered UTF-8 comparison and list removals. Missing input failed.
+- `TlsRaw.test.wang` passed 3/3 in each of VM, WBC and native. The native
+  facade passed six local TLS 1.3 peer modes, including truncated transport
+  and untrusted CA. The detached peer socket is closed via socket.close.
+- Native TLS ALPN H2 ran both directions with an independent Go peer,
+  256 KiB streams, trailers, reset and wrong-ALPN rejection. The native
+  QUIC/H3 pair used two local Wang processes with 256 KiB, concurrent held
+  and fast streams, trailers and cancellation. This is same-stack H3.
+- `TlsStaticProbe.wang` ran on Windows x64 and Linux x64 (Kiri WSL).
+  `AtomicByteAtlasPublication.wang` ran on Linux x64, replacing a seeded
+  file with the exact 86-byte PNG, checking zero bytes and write revocation.
+  Linux ARM64 and Apple ARM64 byte-publication evidence is link-only.

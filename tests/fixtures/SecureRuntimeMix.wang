@@ -1,0 +1,25 @@
+// Isolated private working directory. Exercise comparison, filesystem and
+// official secure dispatch in the same stock executable.
+import OperatingSystem;
+fn main(){
+    Assert(Net.TlsStatus(0 as int64)== -2);
+    Assert(Net.H2Status(0 as int64)== -2);
+    Assert(Net.H3Status(0 as int64)== -2);
+    const args=OperatingSystem.args();
+    AssertEq(args.Len(),2);
+    const prefix=args[0];const file=args[1];
+    Assert(prefix<file && file>prefix && prefix<=prefix && file>=file);
+    Assert(prefix+"z"<prefix+"龙" && prefix+"a">prefix);
+    const items:List<int32> = [5,7,11,13];
+    AssertEq(items.RemoveAt(1),7);
+    AssertEq(items.Len(),3);AssertEq(items.Get(1),11);AssertEq(items.Get(2),13);
+    AssertEq(items.RemoveAt(2),13);
+    AssertEq(items.RemoveAt(0),5);
+    AssertEq(items.Get(0),11);
+    for i in 0..16 {
+        const b=Sys.FsReadByteBuf(file);
+        Assert(b.Len()==4 && b[0]==0 && b[1]==255 && b[2]==128 && b[3]==42);
+        b[1]=1;
+    }
+    Io.Println("stock secure + binary read + unsigned UTF-8 comparison passed");
+}

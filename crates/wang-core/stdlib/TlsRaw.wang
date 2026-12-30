@@ -162,17 +162,22 @@ pub class Pipe {
     }
 }
 pub fn ValidEndpoint(address:string) -> bool {
-    if (address.AsBytes().Len()>21) { return false; }
-    const split=address.Split(":"); if (split.Len()!=2) { return false; }
-    const ip=split[0].Split("."); if (ip.Len()!=4) { return false; }
-    for i in 0..4 {
-        const item=ip[i]; if (item.Len()<1 || item.Len()>3) { return false; }
-        for j in 0..item.Len() { if (item.Substr(j,1)<"0" || item.Substr(j,1)>"9") { return false; } }
-        const value=ParseI32(item); if (value<0 || value>255 || ToString(value)!=item) { return false; }
+    // Canonical IPv4 and port, checked before any connection attempt.
+    if (address.Len()<9 || address.Len()>21) { return false; }
+    const raw=address.AsBytes();
+    var field:int32=0;var value:int32=0;var digits:int32=0;
+    for i in 0..raw.Len() {
+        const c=raw[i] as int32;
+        if (c>=48 && c<=57) {
+            if (digits>0 && value==0) { return false; }
+            value=value*10+c-48;digits+=1;
+            if ((field<4 && value>255) || value>65535) { return false; }
+        } else {
+            if (digits==0 || field>=4 || (field<3 && c!=46) || (field==3 && c!=58)) { return false; }
+            field+=1;digits=0;value=0;
+        }
     }
-    const port=split[1]; if (port.Len()<1 || port.Len()>5) { return false; }
-    for i in 0..port.Len() { if (port.Substr(i,1)<"0" || port.Substr(i,1)>"9") { return false; } }
-    const value=ParseI32(port); return value>=1 && value<=65535 && ToString(value)==port;
+    return field==4 && value>0;
 }
 pub fn ValidName(name:string) -> bool {
     if (name.Len()<1 || name.Len()>253) { return false; }

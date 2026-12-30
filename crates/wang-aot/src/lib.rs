@@ -6822,6 +6822,8 @@ impl<'a> AotCompiler<'a> {
                 };
                 let slot = match name {
                     "Pop" => self.call_runtime(builder, self.runtime.list_pop, &[receiver]),
+                    "Remove" | "RemoveAt" if self.stock_no_external_ffi && self.self_link_win64 && self.reachable_prelinked_secure =>
+                        Some(self.secure_win_list_remove(builder, state, receiver, vals[0])?),
                     "Remove" | "RemoveAt" => self.call_runtime(builder, self.runtime.list_remove, &[receiver, vals[0]]),
                     _ => self.call_runtime(builder, self.runtime.list_get, &[receiver, vals[0]]),
                 }.ok_or_else(|| format!("AOT List.{name} returned no value"))?;
@@ -6895,6 +6897,50 @@ impl<'a> AotCompiler<'a> {
             }
             other => Err(format!("AOT does not support `List.{}` yet", other)),
         }
+    }
+
+    // WinSecure v1 exports checked list reads but no RemoveAt. Move the
+    // actual contiguous WangSeq slots. The removed element belongs to the
+    // caller, so neither a drop nor an element clone is required.
+    fn secure_win_list_remove(
+        &mut self, builder: &mut FunctionBuilder, state: &FnState, list: Value, index: Value,
+    ) -> Result<Value,String> {
+        let index = self.coerce_sig_arg(builder, index, types::I64);
+        let len = self.call_runtime(builder, self.runtime.list_len, &[list]).ok_or("missing list length")?;
+        let outside = builder.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, index, len);
+        let fail = builder.create_block();
+        let ready = builder.create_block();
+        let head = builder.create_block();
+        let step = builder.create_block();
+        let done = builder.create_block();
+        builder.append_block_param(head, types::I64);
+        builder.ins().brif(outside, fail, &[], ready, &[]);
+        builder.switch_to_block(fail);
+        self.emit_checked_task_failure(builder, state, "remove index out of bounds")?;
+        self.emit_fail(builder, "[E_TRAP_BOUNDS] remove index out of bounds")?;
+        self.emit_test_failure_check(builder, state)?;
+        builder.ins().trap(cranelift_codegen::ir::TrapCode::unwrap_user(1));
+        builder.switch_to_block(ready);
+        let items = builder.ins().load(types::I64, MemFlagsData::trusted(), list, 32);
+        let off = builder.ins().ishl_imm(index, 3);
+        let start = builder.ins().iadd(items, off);
+        let last_index = builder.ins().iadd_imm(len, -1);
+        let last_off = builder.ins().ishl_imm(last_index, 3);
+        let last = builder.ins().iadd(items, last_off);
+        let removed = builder.ins().load(types::I64, MemFlagsData::trusted(), start, 0);
+        builder.ins().jump(head, &[BlockArg::Value(start)]);
+        builder.switch_to_block(head);
+        let at = builder.block_params(head)[0];
+        let end = builder.ins().icmp(IntCC::Equal, at, last);
+        builder.ins().brif(end, done, &[], step, &[]);
+        builder.switch_to_block(step);
+        let next = builder.ins().load(types::I64, MemFlagsData::trusted(), at, 8);
+        builder.ins().store(MemFlagsData::trusted(), next, at, 0);
+        let following = builder.ins().iadd_imm(at, 8);
+        builder.ins().jump(head, &[BlockArg::Value(following)]);
+        builder.switch_to_block(done);
+        builder.ins().store(MemFlagsData::trusted(), last_index, list, 8);
+        Ok(removed)
     }
 
     fn list_range_guard(
@@ -8837,8 +8883,13 @@ fn map_method(
                 && targets::is_stock_linux_arm64(self.module.isa().triple())
                 && linker::ARM64_LINUX_STOCK_VALIDATION_ERROR.is_none();
             if name == "Sys.FsWriteByteBufAtomic" {
-                if !targets::is_win64_msvc(self.module.isa().triple()) && !arm64_win_fs {
-                    return Err("AOT atomic byte writes require a verified Windows MSVC stock provider".into());
+                let target = self.module.isa().triple();
+                // Both stock dispatchers pass the exact payload length to
+                // commit op 11. POSIX px_store uses fsync + renameat and
+                // never interprets the payload as a NUL-terminated path.
+                if !(targets::is_win64_msvc(target) || arm64_win_fs || arm64_linux_fs ||
+                    (self.stock_no_external_ffi && (targets::is_stock_linux(target) || targets::is_stock_apple(target)))) {
+                    return Err("AOT atomic byte writes require a verified desktop stock provider".into());
                 }
                 if self.expr_type(args[0].id)? != Type::Str || self.expr_type(args[1].id)? != Type::Bytes {
                     return Err("AOT atomic byte writes require a string path and owned bytes".into());
@@ -8986,6 +9037,9 @@ fn map_method(
             // compiled it. Do not query a separately frozen provider build.
             if op == 210 {
                 return self.make_string(builder, env!("CARGO_PKG_VERSION").as_bytes());
+            }
+            if op == 63 && self.stock_no_external_ffi && self.self_link_win64 && self.reachable_prelinked_secure {
+                return self.secure_win_read_buffer(builder, state, slots[0]);
             }
             let symbol = match op {
                 206..=209 => "wang_frame_codec",
@@ -10076,6 +10130,85 @@ fn map_method(
         Ok(builder.block_params(end)[0])
     }
 
+    // The Win64 secure template exports wang_win_fs but not the standalone
+    // read-buffer shortcut. Its op 7 uses exactly the same t_sys_read_raw
+    // (capability and held-path enforcement included). Retire the temporary
+    // internal t_env_map after decoding its binary-safe hexadecimal value.
+    fn secure_win_read_buffer(
+        &mut self, builder: &mut FunctionBuilder, state: &FnState, path: Value,
+    ) -> Result<Value, String> {
+        let dispatch = self.hosted_import("wang_win_fs", &[types::I64; 4], &[types::I64])?;
+        let op = builder.ins().iconst(types::I64, 7);
+        let zero = builder.ins().iconst(types::I64, 0);
+        let envelope = self.call_runtime(builder, dispatch, &[op, path, zero, zero])
+            .ok_or("missing secure file read result")?;
+        // Only this compiler-owned envelope has these five ordered fields.
+        // WangMap.entries @24, WangMapEntry {key, val, owned_key} (24 bytes).
+        // t_env_map uses unowned string keys. Its boolean is an immediate.
+        let entries = builder.ins().load(types::I64, MemFlagsData::trusted(), envelope, 24);
+        let ok = builder.ins().load(types::I64, MemFlagsData::trusted(), entries, 8);
+        let hex = builder.ins().load(types::I64, MemFlagsData::trusted(), entries, 104);
+        let success = self.call_runtime(builder, self.runtime.json_checked_bool, &[ok])
+            .ok_or("missing secure file read status")?;
+        for i in 0..5 {
+            let key = builder.ins().load(types::I64, MemFlagsData::trusted(), entries, i * 24);
+            self.free_rt(builder, key);
+            if (1..=3).contains(&i) {
+                let text = builder.ins().load(types::I64, MemFlagsData::trusted(), entries, i * 24 + 8);
+                self.free_rt(builder, text);
+            }
+        }
+        self.call_runtime(builder, self.runtime.map_free, &[envelope]);
+        let fail = builder.create_block();
+        let decode = builder.create_block();
+        let done = builder.create_block();
+        builder.append_block_param(done, types::I64);
+        builder.ins().brif(success, decode, &[], fail, &[]);
+        builder.switch_to_block(fail);
+        self.emit_fail(builder, "fs: read_byte_buf failed")?;
+        builder.ins().jump(done, &[BlockArg::Value(zero)]);
+        builder.switch_to_block(decode);
+        let data = self.bytes_call(builder, state, 8, &[hex])?;
+        self.free_rt(builder, hex);
+        builder.ins().jump(done, &[BlockArg::Value(data)]);
+        builder.switch_to_block(done);
+        Ok(builder.block_params(done)[0])
+    }
+
+    // Compare UTF-8 as unsigned bytes including embedded NUL. Test lengths
+    // before loading data so an empty (including null) string is safe.
+    fn secure_win_compare(
+        &mut self, builder: &mut FunctionBuilder, lhs: Value, rhs: Value,
+    ) -> Result<Value, String> {
+        let a = self.call_runtime(builder, self.runtime.str_len, &[lhs]).ok_or("left string length")?;
+        let b = self.call_runtime(builder, self.runtime.str_len, &[rhs]).ok_or("right string length")?;
+        let common = builder.ins().umin(a, b);
+        let lengths = builder.ins().isub(a, b);
+        let zero = builder.ins().iconst(types::I64, 0);
+        let head = builder.create_block();
+        let compare = builder.create_block();
+        let done = builder.create_block();
+        builder.append_block_param(head, types::I64);
+        builder.append_block_param(done, types::I64);
+        builder.ins().jump(head, &[BlockArg::Value(zero)]);
+        builder.switch_to_block(head);
+        let index = builder.block_params(head)[0];
+        let end = builder.ins().icmp(IntCC::Equal, index, common);
+        builder.ins().brif(end, done, &[BlockArg::Value(lengths)], compare, &[]);
+        builder.switch_to_block(compare);
+        let [left, right] = [lhs, rhs].map(|s| {
+            let data = builder.ins().load(types::I64, MemFlagsData::trusted(), s, 0);
+            let addr = builder.ins().iadd(data, index);
+            let byte = builder.ins().load(types::I8, MemFlagsData::trusted(), addr, 0);
+            builder.ins().uextend(types::I64, byte)
+        });
+        let diff = builder.ins().isub(left, right);
+        let next = builder.ins().iadd_imm(index, 1);
+        builder.ins().brif(diff, done, &[BlockArg::Value(diff)], head, &[BlockArg::Value(next)]);
+        builder.switch_to_block(done);
+        Ok(builder.block_params(done)[0])
+    }
+
     fn string_binary(
         &mut self,
         builder: &mut FunctionBuilder,
@@ -10104,9 +10237,12 @@ fn map_method(
                 }
             }
             BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
-                let callee = self.runtime_ref(self.runtime.str_cmp, builder.func);
-                let call = builder.ins().call(callee, &[lhs, rhs]);
-                let cmp = builder.inst_results(call)[0];
+                let cmp = if self.stock_no_external_ffi && self.self_link_win64 && self.reachable_prelinked_secure {
+                    self.secure_win_compare(builder, lhs, rhs)?
+                } else {
+                    self.call_runtime(builder, self.runtime.str_cmp, &[lhs, rhs])
+                        .ok_or("missing string comparison")?
+                };
                 Ok(match op {
                     BinOp::Lt => builder.ins().icmp_imm_s(IntCC::SignedLessThan, cmp, 0),
                     BinOp::Le => builder

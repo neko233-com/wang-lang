@@ -37,7 +37,9 @@ def gate(root,binary,mode,runner=None):
             assert mode not in ('name','ca');assert secure.version()=='TLSv1.3';assert secure.selected_alpn_protocol() is None
             data=receive_exact(secure,65537);assert data==bytes((i*31+7)%251 for i in range(65537));app.append(len(data))
             if mode=='truncated':
-                secure.sendall(data[:32768]);fd=secure.detach();os.close(fd);secure=None;return
+                # A detached Windows SOCKET is not a CRT file descriptor.
+                # Drop the transport without TLS close_notify on both hosts.
+                secure.sendall(data[:32768]);fd=secure.detach();socket.close(fd);secure=None;return
             assert mode=='good'
             for i in range(0,len(data),4097):secure.sendall(data[i:i+4097]);time.sleep(.002)
             # Exact close_notify (ragged EOF is an exception) and no unexpected

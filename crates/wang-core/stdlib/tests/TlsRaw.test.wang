@@ -3,6 +3,9 @@
 import TlsRaw;
 @Test
 fn RawTlsCanonicalEndpointPolicy() {
+    for invalid in ["1.2.3.4:","1.2.3.4:00001","1.2..4:80","1.2.3.4:１","1.2.3.4:9x","1.2.3.4:655350"] {
+        Assert(!TlsRaw.ValidEndpoint(invalid));
+    }
     for address in ["127.0.0.1:3306","192.0.2.1:5432","255.255.255.255:65535","0.0.0.0:1"] { Assert(TlsRaw.ValidEndpoint(address)); }
     for address in ["localhost:3306","127.0.0.1:0","127.0.0.1:65536","127.00.0.1:1","127.0.0.1:01","127.0.0:1","127.0.0.256:1","127.0.0.1:1:2","[::1]:1"," 127.0.0.1:1","127.0.0.1:+1",""] { Assert(!TlsRaw.ValidEndpoint(address)); }
 }
