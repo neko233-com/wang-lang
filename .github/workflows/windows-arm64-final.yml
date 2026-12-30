@@ -3,7 +3,7 @@ name: Windows ARM64 final candidate (manual, public standard runner)
   workflow_dispatch:
     inputs:
       candidate_commit:
-        description: Exact frozen product commit (direct parent of reviewed gate-only main revision)
+        description: Exact frozen product commit (immutable product preceding two reviewed gate-only revisions)
         required: true
         type: string
       candidate_tree:
@@ -98,19 +98,23 @@ jobs:
           $head=(& git ls-remote --heads $remote refs/heads/main) -split '\s+'
           if($env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or $head[0] -cne $env:GITHUB_SHA){throw 'Require exact current gate workflow main revision'}
           $checkout=Join-Path $env:RUNNER_TEMP 'wang-arm64-final-source'
-          & git -c core.autocrlf=false clone --depth=2 --single-branch --no-tags --branch main $remote $checkout
+          & git -c core.autocrlf=false clone --depth=3 --single-branch --no-tags --branch main $remote $checkout
           Push-Location $checkout
           try {
               if((& git rev-parse HEAD) -cne $env:GITHUB_SHA -or (& git status --porcelain)){throw 'Exact gate checkout mismatch'}
+              $priorGate='0c0feeda0ea086ae4da90d9909e5e4b0c8824176';$priorGateTree='d851984f774794cb39066f02c59be486cc0cebd0'
               $parents=@((& git rev-list --parents -n 1 HEAD) -split '\s+')
-              if($parents.Count -ne 2 -or $parents[0] -cne $env:GITHUB_SHA -or $parents[1] -cne $env:CANDIDATE_COMMIT -or (& git rev-parse 'HEAD^^{tree}') -cne $env:CANDIDATE_TREE){throw 'Gate revision must be direct child of exact frozen product/tree'}
-              $allowed=@('.github/workflows/linux-final.yml','.github/workflows/windows-arm64-final.yml','.github/workflows/windows-x64-final.yml','scripts/acquire-final-wasm-input.ps1','scripts/verify-linux-final.py','scripts/verify-windows-final.ps1')|ForEach-Object { 'M'+[char]9+$_ }|Sort-Object
-              $actual=@(& git diff --name-status --no-renames HEAD^ HEAD | Sort-Object)
-              if($actual.Count -ne $allowed.Count -or ($actual -join [Environment]::NewLine) -cne ($allowed -join [Environment]::NewLine)){throw 'Gate revision changes files outside exact reviewed allowlist'}
+              $oldParents=@((& git rev-list --parents -n 1 $priorGate) -split '\s+')
+              if($parents.Count -ne 2 -or $parents[0] -cne $env:GITHUB_SHA -or $parents[1] -cne $priorGate -or $oldParents.Count -ne 2 -or $oldParents[0] -cne $priorGate -or $oldParents[1] -cne $env:CANDIDATE_COMMIT -or (& git rev-parse "$priorGate^{tree}") -cne $priorGateTree -or (& git rev-parse "$($env:CANDIDATE_COMMIT)^{tree}") -cne $env:CANDIDATE_TREE){throw 'Gate chain must preserve exact frozen product and prior reviewed gate'}
+              $firstAllowed=@('.github/workflows/linux-final.yml','.github/workflows/windows-arm64-final.yml','.github/workflows/windows-x64-final.yml','scripts/acquire-final-wasm-input.ps1','scripts/verify-linux-final.py','scripts/verify-windows-final.ps1')|ForEach-Object {'M'+[char]9+$_}|Sort-Object
+              $firstActual=@(& git diff --name-status --no-renames $env:CANDIDATE_COMMIT $priorGate|Sort-Object)
+              $secondAllowed=@('.github/workflows/windows-arm64-final.yml','.github/workflows/windows-x64-final.yml','scripts/verify-windows-final.ps1')|ForEach-Object {'M'+[char]9+$_}|Sort-Object
+              $secondActual=@(& git diff --name-status --no-renames $priorGate HEAD|Sort-Object)
+              if($firstActual.Count -ne $firstAllowed.Count -or ($firstActual -join [Environment]::NewLine) -cne ($firstAllowed -join [Environment]::NewLine) -or $secondActual.Count -ne $secondAllowed.Count -or ($secondActual -join [Environment]::NewLine) -cne ($secondAllowed -join [Environment]::NewLine)){throw 'Gate chain changes files outside exact reviewed allowlists'}
               $gate=Join-Path $env:RUNNER_TEMP 'wang-arm64-gate-scripts'
               if(Test-Path -LiteralPath $gate){throw 'Unexpected prior gate scripts'}
               $null=New-Item -ItemType Directory -Path $gate
-              $env:WANG_GATE_COMMIT=$env:GITHUB_SHA;$env:WANG_GATE_TREE=(& git rev-parse 'HEAD^{tree}')
+              $env:WANG_GATE_PRIOR_COMMIT=$priorGate;$env:WANG_GATE_PRIOR_TREE=$priorGateTree;$env:WANG_GATE_COMMIT=$env:GITHUB_SHA;$env:WANG_GATE_TREE=(& git rev-parse 'HEAD^{tree}')
               if($PSVersionTable.PSVersion -lt [version]'7.4'){throw 'Require binary-safe native output redirection'}
               $workflow='.github/workflows/windows-arm64-final.yml'
               if((& git hash-object --no-filters $workflow) -cne (& git rev-parse "$($env:GITHUB_SHA):$workflow")){throw 'Gate workflow blob identity mismatch'}
@@ -137,6 +141,49 @@ jobs:
         with:
           name: wang-1.0.11-arm64-final
           path: ${{ runner.temp }}/wang-arm64-final-upload/*
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Prepare bounded raw failure receipts only
+        if: failure()
+        id: failed-receipts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $upload=Join-Path $env:RUNNER_TEMP 'wang-arm64-final-upload'
+          $logs=Join-Path $upload 'receipts'
+          if(!(Test-Path -LiteralPath $logs)){return}
+          foreach($dir in @($upload,$logs)){
+              $item=Get-Item -LiteralPath $dir -Force
+              if(!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unexpected failure evidence directory'}
+          }
+          $rows=@(Get-ChildItem -LiteralPath $logs -Force)
+          $qualification=Join-Path $upload 'qualification.json'
+          if(Test-Path -LiteralPath $qualification){$rows+=Get-Item -LiteralPath $qualification -Force}
+          if($rows.Count -gt 512){throw 'Failure evidence file count exceeds bound'}
+          $total=[long]0
+          foreach($row in $rows){
+              if($row.PSIsContainer -or $row.LinkType -or ($row.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $row.Name -cnotmatch '^[A-Za-z0-9._-]+\.(out|err|log|json|sha256)$'){throw 'Unexpected raw receipt entry'}
+              $total+=$row.Length
+          }
+          if($total -gt 128MB){Write-Host 'Raw failure evidence exceeds upload limit; retain workflow log only';return}
+          $dest=Join-Path $env:RUNNER_TEMP 'wang-arm64-failure-receipts'
+          if(Test-Path -LiteralPath $dest){throw 'Unexpected prior failure receipt stage'}
+          $null=New-Item -ItemType Directory -Path $dest
+          foreach($row in $rows){
+              $copy=Join-Path $dest $row.Name
+              $before=(Get-FileHash -LiteralPath $row.FullName -Algorithm SHA256).Hash
+              [IO.File]::Copy($row.FullName,$copy,$false)
+              if((Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash -cne $before -or (Get-FileHash -LiteralPath $row.FullName -Algorithm SHA256).Hash -cne $before){throw 'Failure receipt copy changed'}
+          }
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value 'ready=true' -Encoding utf8NoBOM
+      - name: Retain bounded raw Windows failure receipts (not package)
+        if: failure() && steps.failed-receipts.outputs.ready == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wang-1.0.11-windows-arm64-failure-receipts
+          path: ${{ runner.temp }}/wang-arm64-failure-receipts
           retention-days: 1
           compression-level: 0
           if-no-files-found: error

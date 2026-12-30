@@ -14,15 +14,21 @@ if($Architecture -ceq 'arm64'){
 $machineHex='0x{0:x4}' -f $machine
 if($env:RUNNER_ARCH -cne $runnerArch -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -cne $dotnetArch -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString() -cne $dotnetArch){throw 'Require exact real native runner architecture'}
 if ($env:EXPECTED_STOCK_PROVIDER -cnotin @('in-tree-pe-experimental','in-tree-pe')) { throw 'Invalid exact provider expectation' }
-foreach($v in @($env:WANG_GATE_COMMIT,$env:WANG_GATE_TREE)){if($v -cnotmatch '^[0-9a-f]{40}$'){throw 'Missing exact gate revision'}}
+foreach($v in @($env:WANG_GATE_COMMIT,$env:WANG_GATE_TREE,$env:WANG_GATE_PRIOR_COMMIT,$env:WANG_GATE_PRIOR_TREE)){if($v -cnotmatch '^[0-9a-f]{40}$'){throw 'Missing exact gate revision'}}
 foreach($v in @($env:WANG_GATE_WORKFLOW_SHA256,$env:WANG_GATE_ACQUIRE_SHA256,$env:WANG_GATE_VERIFIER_SHA256)){if($v -cnotmatch '^[0-9a-f]{64}$'){throw 'Missing exact gate script digest'}}
 if($env:WANG_GATE_COMMIT -cne $env:GITHUB_SHA -or $env:WANG_GATE_COMMIT -cne $env:GITHUB_WORKFLOW_SHA -or (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:WANG_GATE_VERIFIER_SHA256 -or (& git hash-object --no-filters $PSCommandPath) -cne (& git rev-parse "$($env:WANG_GATE_COMMIT):scripts/verify-windows-final.ps1")){throw 'Gate verifier identity changed'}
+$priorGate='0c0feeda0ea086ae4da90d9909e5e4b0c8824176';$priorGateTree='d851984f774794cb39066f02c59be486cc0cebd0'
+if($env:WANG_GATE_PRIOR_COMMIT -cne $priorGate -or $env:WANG_GATE_PRIOR_TREE -cne $priorGateTree){throw 'Unexpected prior gate pin'}
 $gateParents=@((& git --no-replace-objects rev-list --parents -n 1 $env:WANG_GATE_COMMIT) -split '\s+')
-if($gateParents.Count -ne 2 -or $gateParents[0] -cne $env:WANG_GATE_COMMIT -or $gateParents[1] -cne $env:CANDIDATE_COMMIT -or (& git rev-parse "$($env:WANG_GATE_COMMIT)^{tree}") -cne $env:WANG_GATE_TREE){throw 'Gate direct frozen product parent/tree changed'}
-$gatePaths=@('.github/workflows/linux-final.yml','.github/workflows/windows-arm64-final.yml','.github/workflows/windows-x64-final.yml','scripts/acquire-final-wasm-input.ps1','scripts/verify-linux-final.py','scripts/verify-windows-final.ps1')
+$priorParents=@((& git --no-replace-objects rev-list --parents -n 1 $priorGate) -split '\s+')
+if($gateParents.Count -ne 2 -or $gateParents[0] -cne $env:WANG_GATE_COMMIT -or $gateParents[1] -cne $priorGate -or $priorParents.Count -ne 2 -or $priorParents[0] -cne $priorGate -or $priorParents[1] -cne $env:CANDIDATE_COMMIT -or (& git rev-parse "$($env:WANG_GATE_COMMIT)^{tree}") -cne $env:WANG_GATE_TREE -or (& git rev-parse "$priorGate^{tree}") -cne $priorGateTree){throw 'Gate chain frozen product parent/tree changed'}
+$gateFirstPaths=@('.github/workflows/linux-final.yml','.github/workflows/windows-arm64-final.yml','.github/workflows/windows-x64-final.yml','scripts/acquire-final-wasm-input.ps1','scripts/verify-linux-final.py','scripts/verify-windows-final.ps1')
+$gatePaths=@('.github/workflows/windows-arm64-final.yml','.github/workflows/windows-x64-final.yml','scripts/verify-windows-final.ps1')
+$firstExpected=@($gateFirstPaths|ForEach-Object {'M'+[char]9+$_}|Sort-Object)
+$firstActual=@(& git diff --no-renames --name-status $env:CANDIDATE_COMMIT $priorGate|Sort-Object)
 $gateExpected=@($gatePaths|ForEach-Object {'M'+[char]9+$_}|Sort-Object)
-$gateActual=@(& git diff --no-renames --name-status $env:CANDIDATE_COMMIT $env:WANG_GATE_COMMIT|Sort-Object)
-if($gateActual.Count -ne $gateExpected.Count -or ($gateActual -join [Environment]::NewLine) -cne ($gateExpected -join [Environment]::NewLine)){throw 'Gate diff outside exact six files'}
+$gateActual=@(& git diff --no-renames --name-status $priorGate $env:WANG_GATE_COMMIT|Sort-Object)
+if($firstActual.Count -ne $firstExpected.Count -or ($firstActual -join [Environment]::NewLine) -cne ($firstExpected -join [Environment]::NewLine) -or $gateActual.Count -ne $gateExpected.Count -or ($gateActual -join [Environment]::NewLine) -cne ($gateExpected -join [Environment]::NewLine)){throw 'Gate chain diff outside exact reviewed files'}
 $repo=(Get-Location).Path
 $wasmInput=Join-Path $env:RUNNER_TEMP 'wang-shared-final-wasm'
 $wasmManifest=Get-Content -LiteralPath (Join-Path $wasmInput 'wang-wasm-input.json') -Raw|ConvertFrom-Json
@@ -39,7 +45,7 @@ $logdir=Join-Path $upload 'receipts';$null=New-Item -ItemType Directory -Path $l
 if($primaryQualified){Copy-Item -LiteralPath $primaryReceipt -Destination (Join-Path $logdir 'primary-complete.json')}
 Copy-Item -LiteralPath $producerReceipt -Destination $logdir
 $receipt=[ordered]@{format="wang-windows-$Architecture-candidate/1"; source_commit=$env:CANDIDATE_COMMIT;
-    source_tree=$env:CANDIDATE_TREE; workflow_gate=[ordered]@{commit=$env:WANG_GATE_COMMIT;tree=$env:WANG_GATE_TREE;workflow_sha256=$env:WANG_GATE_WORKFLOW_SHA256;acquire_sha256=$env:WANG_GATE_ACQUIRE_SHA256;verifier_sha256=$env:WANG_GATE_VERIFIER_SHA256;changed_paths=$gatePaths}; mac_primary_receipt_sha256=$(if($primaryQualified){$env:MAC_PRIMARY_RECEIPT_SHA256}else{$null}); mac_primary_qualified=$primaryQualified; global_release_qualified=$false;
+    source_tree=$env:CANDIDATE_TREE; workflow_gate=[ordered]@{commit=$env:WANG_GATE_COMMIT;tree=$env:WANG_GATE_TREE;workflow_sha256=$env:WANG_GATE_WORKFLOW_SHA256;acquire_sha256=$env:WANG_GATE_ACQUIRE_SHA256;verifier_sha256=$env:WANG_GATE_VERIFIER_SHA256;changed_paths=$gatePaths;prior_commit=$priorGate;prior_tree=$priorGateTree;prior_changed_paths=$gateFirstPaths}; mac_primary_receipt_sha256=$(if($primaryQualified){$env:MAC_PRIMARY_RECEIPT_SHA256}else{$null}); mac_primary_qualified=$primaryQualified; global_release_qualified=$false;
     candidate_version=$version; target=$target; cwang='0'; expected_stock_provider=$env:EXPECTED_STOCK_PROVIDER;
     candidate_only=($env:EXPECTED_STOCK_PROVIDER -ceq 'in-tree-pe-experimental'); runtime_tested=$false; package_tested=$false;
     release_published=$false; wasm_input=[ordered]@{mac_run_id=$env:MAC_WASM_RUN_ID;producer_job=$producerMeta;manifest_sha256=$env:MAC_WASM_MANIFEST_SHA256;
@@ -185,10 +191,30 @@ $receipt.build_exit=$exit;$receipt.build_log_sha256=Digest $buildLog;Save-Receip
 if($exit -ne 0){throw 'Native release build failed'}
 Assert-DerivedBuild
 $payload=Join-Path $work 'payload';$null=New-Item -ItemType Directory $payload
+# Cargo's release-root output may be a normal hardlink to its own deps
+# artifact. Admit it only here as owned input, never as an installed payload;
+# copy to a distinct fresh regular file then use the unchanged strict PE gate.
+$receipt.cargo_payload_inputs=[ordered]@{}
+$targetRoot=Join-Path $env:CARGO_TARGET_DIR "$target/release"
+$ownedRoot=Get-Item -LiteralPath $env:CARGO_TARGET_DIR -Force
+if($ownedRoot.FullName -cne [IO.Path]::GetFullPath((Join-Path $work 'cargo')) -or !$ownedRoot.PSIsContainer -or ($ownedRoot.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Exact owned Cargo target root required'}
 foreach($leaf in @('wang.exe','wang_host.dll')){
-    $from=Join-Path $env:CARGO_TARGET_DIR "$target/release/$leaf";Assert-NativePe $from
-    Copy-Item -LiteralPath $from -Destination $payload
-    if((Digest $from) -cne (Digest (Join-Path $payload $leaf))){throw 'Payload copy mismatch'}
+    $from=Join-Path $targetRoot $leaf
+    $item=Get-Item -LiteralPath $from -Force
+    $receipt.cargo_payload_inputs[$leaf]=[ordered]@{link_type=$item.LinkType;attributes=$item.Attributes.ToString();bytes=$item.Length}
+    Save-Receipt
+    Write-Host "Cargo payload $leaf LinkType=$($item.LinkType) Attributes=$($item.Attributes) bytes=$($item.Length)"
+    if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or ($item.LinkType -and $item.LinkType -cne 'HardLink') -or $item.FullName -cne [IO.Path]::GetFullPath($from) -or $item.Length -le 0){throw 'Invalid owned Cargo payload input'}
+    $dir=$item.Directory
+    while($dir.FullName -cne $ownedRoot.FullName){
+        if($dir -isnot [IO.DirectoryInfo] -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) -or !$dir.Parent){throw 'Nonordinary Cargo payload ancestor'}
+        $dir=$dir.Parent
+    }
+    $before=Digest $from;$dest=Join-Path $payload $leaf
+    [IO.File]::Copy($from,$dest,$false)
+    Assert-NativePe $dest
+    if((Digest $from) -cne $before -or (Digest $dest) -cne $before){throw 'Exact fresh payload copy mismatch'}
+    $receipt.cargo_payload_inputs[$leaf].sha256=$before;Save-Receipt
 }
 $cli=Join-Path $payload 'wang.exe';$receipt.compiler_sha256=Digest $cli;$receipt.host_sha256=Digest (Join-Path $payload 'wang_host.dll')
 # The released protected native Embed SDK is AMD64 only (ABI2 / 31
@@ -285,7 +311,7 @@ foreach($row in $selected){
     if(!$base.PSIsContainer -or ($base.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw "Invalid owned Cargo target root"}
     $dir=$owned.Directory
     while($dir.FullName -cne $base.FullName){
-        if(!$dir.PSIsContainer -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) -or !$dir.Parent){throw "Non-ordinary test artifact ancestor"}
+        if($dir -isnot [IO.DirectoryInfo] -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) -or !$dir.Parent){throw "Non-ordinary test artifact ancestor"}
         $dir=$dir.Parent
     }
     Assert-NativePe $owned.FullName
