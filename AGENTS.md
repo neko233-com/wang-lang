@@ -78,7 +78,7 @@
 - `struct` 按值，`class` 按引用，不能恢复别名。公开数据布局由 `layout.rs` 维护，不等于寄存器、VM 或 C ABI。修改布局必须写偏移、尺寸、对齐、复制及越界测试，并评估热更、持久化和嵌入影响。
 - 源码短名只用于展示；项目内限定键不能持久化。ABI、布局哈希、Schema、包身份分别评估。不得取消版本和兼容检查换取通过。
 - 效应声明必须经 [静态证明](docs/effects.md)。未证明、未支持的路径显式拒绝。普通注解不能承诺性能、安全或确定性。ECS 和 SoA 属于 Wang 库，宿主只提供无法用 Wang 表达的原语。
-- 当前只交付 Windows MSVC、Linux 静态 musl、macOS Darwin、iOS、Android；先完成 Windows 的 Wang 语言与运行时闭环，再验其他目标。游戏主机只预留目标/ABI/SDK 接口。未承诺的历史实现可完全替换；旧 BlackEngine 调用方不兼容，按 [调用清单](docs/aot.md#consumers) 迁往正式宿主，不保留旧工具作为前置。
+- 当前只交付 Windows MSVC、Linux 静态 musl、macOS Darwin、iOS、Android；本轮先完成 Mac arm64 主验证平台的 Wang 语言与运行时功能闭环，再统一验其他目标。游戏主机只预留目标/ABI/SDK 接口。未承诺的历史实现可完全替换；旧 BlackEngine 调用方不兼容，按 [调用清单](docs/aot.md#consumers) 迁往正式宿主，不保留旧工具作为前置。
 
 ## 3. 一项改动如何交付
 
@@ -86,8 +86,9 @@
 - OpenSpec 可用于跨模块设计评审，按需查看或修订相关条目。开发、合入和发布都不要求安装、提案、归档或全库校验。保留编译、行为、兼容性和发布验收。公共接口由一名负责人协调，语言改动检查编辑器影响，内置库提供 Wang 源、清单、测试与示例。
 - Agent 查询优先使用 `wang capabilities --json`，以及 `wang check|layout|symbols|ir <file> --json` 中对应子命令；核对 format、ok、退出码和诊断。不要从 IR 视图推断执行路径，不把能力声明当作实机证据。不具备的命令标为 [planned]。
 - **语言基座重构期以本地 `main` 为最终集成主线。** 先确认工作树与分支，不切换或清理他人的工作区。并行按文件划分，公共接口统一协调。整批功能、使用文档、回归用例齐备后集中验收，失败统一修复并复验。零语言错误才分阶段提交本批文件。不要逐项开分支或跑测试。
-- 开发中用受影响的 Rust 测试过滤或 Wang 测试文件／局部组，按需核对真实 PE、归档、ABI 和对应规格。不运行整仓 `verify-main.ps1`。Windows 功能与计划内重构全部落地后，才在 Foshan 运行 `pwsh -NoProfile -File ./scripts/verify-main.ps1 -Stable`、最终所需的 Deep 与发布护栏。
-- **主线先做 Wang 语言，开发机为 Foshan。** 按 [交付流程](docs/parallel-delivery.md) 局部验证、审查后正常快进；阶段提交不是生产稳定版。Windows 完整签收后再用 Kiri/Docker 验 Linux、用本机 macOS 验 Darwin，移动端验证按 §0 执行。Wang 达生产稳定后才做 BlackEngine 与 Windows Editor；不维护 BlackEngine-Hub。不强推、不绕保护、不启动日常 GitHub Actions；门禁通过后自动 commit/push、打标签与发布，无需逐次授权，凭据不入库。
+- 开发中用受影响的 Rust 测试过滤或 Wang 测试文件／局部组，按需核对真实 PE、归档、ABI 和对应规格。不运行整仓 `verify-main.ps1`。本轮先在 Mac arm64 完成全部功能范围与最终完整门禁；Windows 的正式回归仍在 Foshan 运行 `pwsh -NoProfile -File ./scripts/verify-main.ps1 -Stable`、最终所需的 Deep 与相应发布护栏。
+- **主线先做 Wang 语言，开发机为 Foshan。** 按 [交付流程](docs/parallel-delivery.md) 局部验证、审查后正常快进；阶段提交不是生产稳定版。本轮 Mac arm64 为主验证平台，后续 Linux 用 Kiri/Docker、Windows 与移动端按各自实际宿主/目标门禁验证。Wang 达生产稳定后才做 BlackEngine 与 Windows Editor；不维护 BlackEngine-Hub。不强推、不绕保护、不启动日常 GitHub Actions；门禁通过后自动 commit/push、打标签与发布，无需逐次授权，凭据不入库。
+- **单主平台先验后发（2026-12-30 用户硬规范）**：开发中仅测试改动实际影响的后端与有意义的成功、边界、拒绝、恢复场景；先使本轮一个主平台（当前 Mac arm64）的全部功能与边界覆盖齐备，再对该平台的同一冻结候选执行一次完整门禁并发布已实际验证的主平台范围；发布后统一组织其余平台的跨平台回归，不在每批改动重复所有后端/平台完整测试。Rust 或 musl 工具链通过不等于 Wang 自定义代码生成与实际执行通过。未验证平台不得标成已验证或随发布冒充稳定二进制；若当前发布流程要求五目标完整签收，明确报告范围冲突并协调发布决定，不得静默跳过、改写或强行绕过发布门禁。
 - 交付报告区分已写待验、本机通过、CI 通过、合入、发布。每次稳定推送按 PLAN §0 报总进度估算、Windows 语言核心和其他平台本轮正式验收；不以用例通过数冒充进度。写明破坏性变化、迁移命令、未覆盖的消费者和回滚点。用户凭据、认证材料、构建临时文件不得写入仓库。
 
 - Windows 启动的构建、watch 和测试进程都要有期限，从取得的进程句柄／验证过的 PID 与启动时间追踪归属；异常也清理并等待本批进程树。验完复核残留，不按进程名批量终止，不碰他人的工作。重型 Cargo 本地组默认 -j 2，再按资源调度。
