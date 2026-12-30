@@ -48,6 +48,8 @@ mod any_integer;
 pub mod wbc_backend;
 mod linker;
 mod elf_stock;
+mod elf_stock_aarch64;
+mod elf_stock_aarch64_profile;
 mod win_ed_stock;
 mod win_secure_stock;
 mod win_d3d12_stock;
@@ -8225,8 +8227,8 @@ fn map_method(
             return Ok(out);
         }
         if name == "Net.TlsRawClientConfig" {
-            if !(tls_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) {
-                return Err("native raw TLS requires stock0 Linux x64 musl, Apple arm64 or Windows x64 MSVC (historical hosted Linux musl only)".into());
+            if !(tls_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_stock_linux_arm64(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) {
+                return Err("native raw TLS requires stock0 Linux x64/arm64 musl, Apple arm64 or Windows x64 MSVC (historical hosted Linux musl only)".into());
             }
             if args.len() != 1 || self.expr_type(args[0].id)? != Type::Bytes {
                 return Err("raw TLS configuration requires a concrete byte owner".into());
@@ -8237,8 +8239,8 @@ fn map_method(
             return self.call_runtime(builder, entry, &[ca]).ok_or_else(|| "invalid raw TLS operation".into());
         }
         if name == "Net.TlsH2ClientConfig" || name == "Net.TlsH2ServerConfig" {
-            if !(tls_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) {
-                return Err("native H2 ALPN requires stock0 Linux x64 musl, Apple arm64 or Windows x64 MSVC (historical hosted Linux musl only)".into());
+            if !(tls_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_stock_linux_arm64(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) {
+                return Err("native H2 ALPN requires stock0 Linux x64/arm64 musl, Apple arm64 or Windows x64 MSVC (historical hosted Linux musl only)".into());
             }
             let server = name == "Net.TlsH2ServerConfig";
             if args.len() != if server { 2 } else { 1 } {
@@ -8306,8 +8308,8 @@ fn map_method(
             "Net.TlsCloseSession" => Some(11), _ => None,
         };
         if let Some(op) = tls_op {
-            if !(tls_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) {
-                return Err("native TLS requires stock0 Linux x64 musl, Apple arm64 or Windows x64 MSVC (historical hosted Linux musl only)".into());
+            if !(tls_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_stock_linux_arm64(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) {
+                return Err("native TLS requires stock0 Linux x64/arm64 musl, Apple arm64 or Windows x64 MSVC (historical hosted Linux musl only)".into());
             }
             let values = self.eval_args(builder, state, args)?;
             let zero = builder.ins().iconst(types::I64, 0);
@@ -8320,7 +8322,7 @@ fn map_method(
             return self.call_runtime(builder, entry, &call_args).ok_or_else(|| "invalid TLS operation".into());
         }
         if name == "Net.H2OpenForHttps" {
-            if !(h2_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) || args.len() != 1 || self.expr_type(args[0].id)? != Type::Bool {
+            if !(h2_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_stock_linux_arm64(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) || args.len() != 1 || self.expr_type(args[0].id)? != Type::Bool {
                 return Err("native H2 HTTPS mode requires a supported secure target and a concrete bool".into());
             }
             let values = self.eval_args(builder, state, args)?;
@@ -8329,8 +8331,8 @@ fn map_method(
             return self.call_runtime(builder, entry, &[server]).ok_or_else(|| "invalid H2 HTTPS mode".into());
         }
         if let Some(op) = h2_link::operation(name) {
-            if !(h2_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) {
-                return Err("native H2C requires stock0 Linux x64 musl, Apple arm64 or Windows x64 MSVC (historical hosted Linux musl only)".into());
+            if !(h2_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_stock_linux_arm64(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) {
+                return Err("native H2C requires stock0 Linux x64/arm64 musl, Apple arm64 or Windows x64 MSVC (historical hosted Linux musl only)".into());
             }
             if args.len() != op.operands.len() {
                 return Err(format!("AOT {name} needs {} checked operands", op.operands.len()));
@@ -8355,8 +8357,8 @@ fn map_method(
             return self.call_runtime(builder, entry, &call_args).ok_or_else(|| "invalid H2C operation".into());
         }
         if let Some(op) = h3_link::operation(name) {
-            if !(h3_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) {
-                return Err("native H3 requires stock0 Linux x64 musl, Apple arm64 or Windows x64 MSVC (historical hosted Linux musl only)".into());
+            if !(h3_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_stock_linux_arm64(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) {
+                return Err("native H3 requires stock0 Linux x64/arm64 musl, Apple arm64 or Windows x64 MSVC (historical hosted Linux musl only)".into());
             }
             if args.len()!=op.operands.len(){return Err(format!("AOT {name} needs {} checked operands", op.operands.len()));}
             for (arg,expected) in args.iter().zip(op.operands){
@@ -9325,7 +9327,7 @@ fn map_method(
                 .ok_or_else(|| format!("AOT {name} returned no value"));
         }
         if name=="Crypto.VerifyEd25519" {
-            if !self.stock_no_external_ffi || !(targets::is_stock_linux(self.module.isa().triple()) || targets::is_stock_apple(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())) {
+            if !self.stock_no_external_ffi || !(targets::is_stock_linux(self.module.isa().triple()) || targets::is_stock_linux_arm64(self.module.isa().triple()) || targets::is_stock_apple(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())) {
                 return Err(ED25519_NATIVE_UNSUPPORTED.into());
             }
             if args.len()!=3 {return Err("Crypto.VerifyEd25519 requires three exact owned bytes".into());}
@@ -10826,7 +10828,7 @@ const FONT_NATIVE_UNSUPPORTED:&str="Sys.FontFace* is only available for CWANG=0 
 fn require_font_native_target(program:&CheckedProject,stock_apple:bool)->Result<(),AotError>{
     if !stock_apple&&program.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if name.starts_with("Sys.FontFace"))){return Err(AotError::unsupported(FONT_NATIVE_UNSUPPORTED));}Ok(())
 }
-fn require_stock_official_provider(object:&[u8],stock_linux:bool,stock_apple:bool,stock_win:bool)->Result<(),AotError>{
+fn require_stock_official_provider(object:&[u8],stock_linux:bool,stock_linux_arm64:bool,stock_apple:bool,stock_win:bool)->Result<(),AotError>{
     let font=font_stock_abi::provider_imports(object).map_err(AotError::unsupported)?;
     if font {
         if !stock_apple{return Err(AotError::unsupported(FONT_NATIVE_UNSUPPORTED));}
@@ -10859,7 +10861,7 @@ fn require_stock_official_provider(object:&[u8],stock_linux:bool,stock_apple:boo
     }
     if elf_stock::official_provider_imports(object).map_err(AotError::unsupported)? {
         if !stock_linux&&!stock_apple {return Err(AotError::unsupported("CWANG=0 official TLS/HTTP2/HTTP3/QUIC provider is not bundled for this target yet; no fallback"));}
-        let asset_error=if stock_apple{linker::APPLE_SECURE_STOCK_VALIDATION_ERROR}else{linker::SECURE_STOCK_VALIDATION_ERROR};
+        let asset_error=if stock_apple{linker::APPLE_SECURE_STOCK_VALIDATION_ERROR}else if stock_linux_arm64{linker::ARM64_LINUX_SECURE_VALIDATION_ERROR}else{linker::SECURE_STOCK_VALIDATION_ERROR};
         if let Some(e)=asset_error {return Err(AotError::unsupported(format!("CWANG=0 official secure provider asset invalid: {e}")));}
     }
     Ok(())
@@ -10898,7 +10900,8 @@ fn build_bin_impl_symbols(
     let host = Triple::host();
     let mode=targets::admit_native(target,plugins).map_err(AotError::unsupported)?;
     let triple=targets::selected_target(target,mode).map_err(AotError::config)?;
-    let stock_linux=mode==targets::CwangMode::Stock && targets::is_stock_linux(&triple);
+    let stock_linux_arm64=mode==targets::CwangMode::Stock && targets::is_stock_linux_arm64(&triple);
+    let stock_linux=stock_linux_arm64||(mode==targets::CwangMode::Stock && targets::is_stock_linux(&triple));
     let stock_apple=mode==targets::CwangMode::Stock && targets::is_stock_apple(&triple);
     let stock_win=mode==targets::CwangMode::Stock&&targets::is_win64_msvc(&triple);
     require_ed25519_native_target(&build.program,stock_linux||stock_apple||stock_win)?;
@@ -10972,7 +10975,7 @@ fn build_bin_impl_symbols(
             (product, false)
         }
     };
-    if stock_ffi {require_stock_official_provider(&object,stock_linux,stock_apple,stock_win)?;}
+    if stock_ffi {require_stock_official_provider(&object,stock_linux,stock_linux_arm64,stock_apple,stock_win)?;}
     if let Some(labels) = private_labels {
         if hit {
             return Err(AotError::unsupported(private_symbols::UNSUPPORTED));
@@ -11014,7 +11017,7 @@ fn build_bin_impl_symbols(
         None
     };
     let stock_image=if stock_linux||stock_apple||win_ed||win_gui||win_secure {
-        let image=if stock_linux {elf_stock::prepare(&object)} else if stock_apple {macho_stock::prepare(&object)} else if win_gui{win_d3d12_stock::prepare(&object)} else if win_secure{win_secure_stock::prepare(&object)} else {win_ed_stock::prepare(&object)}.map_err(AotError::unsupported)?;
+        let image=if stock_linux {elf_stock::prepare_for_target(&object,&triple)} else if stock_apple {macho_stock::prepare(&object)} else if win_gui{win_d3d12_stock::prepare(&object)} else if win_secure{win_secure_stock::prepare(&object)} else {win_ed_stock::prepare(&object)}.map_err(AotError::unsupported)?;
         create_output()?;
         Some(image)
     } else {None};
@@ -11185,7 +11188,8 @@ fn build_selected_tests_impl(
     let test_codegen_started = std::time::Instant::now();
     let mode=targets::admit_native(None,false).map_err(AotError::unsupported)?;
     let triple=targets::selected_target(None,mode).map_err(AotError::config)?;
-    let stock_linux=mode==targets::CwangMode::Stock && targets::is_stock_linux(&triple);
+    let stock_linux_arm64=mode==targets::CwangMode::Stock && targets::is_stock_linux_arm64(&triple);
+    let stock_linux=stock_linux_arm64||(mode==targets::CwangMode::Stock && targets::is_stock_linux(&triple));
     let stock_apple=mode==targets::CwangMode::Stock && targets::is_stock_apple(&triple);
     let stock_win=mode==targets::CwangMode::Stock&&targets::is_win64_msvc(&triple);
     require_ed25519_native_target(&build.program,stock_linux||stock_apple||stock_win)?;
@@ -11198,7 +11202,7 @@ fn build_selected_tests_impl(
     compiler.stock_no_external_ffi=mode==targets::CwangMode::Stock;
     let self_link_win64 = compiler.self_link_win64;
     let (object, _, whm) = compiler.compile().map_err(AotError::unsupported)?;
-    if mode==targets::CwangMode::Stock {require_stock_official_provider(&object,stock_linux,stock_apple,stock_win)?;}
+    if mode==targets::CwangMode::Stock {require_stock_official_provider(&object,stock_linux,stock_linux_arm64,stock_apple,stock_win)?;}
     if std::env::var_os("WANG_AOT_TIMING").is_some() {
         eprintln!("[timing] native-test-codegen-us={}", test_codegen_started.elapsed().as_micros());
     }
@@ -11215,7 +11219,7 @@ fn build_selected_tests_impl(
     let prepared = (self_link_win64&&!win_ed&&!win_gui&&!win_secure).then(|| {
         linker::prepare_ordinary_pe(&object, &obj_path, WindowsSubsystem::Console)
     }).transpose()?;
-    let stock_image=if stock_linux||stock_apple||win_ed||win_gui||win_secure {Some(if stock_linux {elf_stock::prepare(&object)} else if stock_apple {macho_stock::prepare(&object)} else if win_gui{win_d3d12_stock::prepare(&object)} else if win_secure{win_secure_stock::prepare(&object)} else {win_ed_stock::prepare(&object)}.map_err(AotError::unsupported)?)} else {None};
+    let stock_image=if stock_linux||stock_apple||win_ed||win_gui||win_secure {Some(if stock_linux {elf_stock::prepare_for_target(&object,&triple)} else if stock_apple {macho_stock::prepare(&object)} else if win_gui{win_d3d12_stock::prepare(&object)} else if win_secure{win_secure_stock::prepare(&object)} else {win_ed_stock::prepare(&object)}.map_err(AotError::unsupported)?)} else {None};
     fs::create_dir_all(out_dir)
         .map_err(|e| AotError::config(format!("cannot create {}: {}", out_dir.display(), e)))?;
     if !whm.is_empty() {

@@ -16,15 +16,20 @@ pub fn validate(root:&Path)->Result<(),String>{
     let release=fs::read_to_string(receipt).map_err(|e|e.to_string())?;
     let notice_hash=format!("{:x}",Sha256::digest(fs::read(notice).map_err(|e|e.to_string())?));
     let manifest_hash=format!("{:x}",Sha256::digest(wanted.as_bytes()));
+    let renderer=root.parent().and_then(Path::parent).ok_or("stock Linux repository root missing")?.join("scripts/build-aot-linux-stock.py");
+    println!("cargo:rerun-if-changed={}",renderer.display());
+    let renderer_hash=format!("{:x}",Sha256::digest(fs::read(renderer).map_err(|e|e.to_string())?));
     // The maintainer renderer emits one exact canonical field per line.
     // Reject ambiguous/mismatched receipt fields; no release-time tool is
     // sought on the user's machine.
-    for (key,value) in [("asset_sha256",&actual),("notices_sha256",&notice_hash),("source_manifest_sha256",&manifest_hash)] {
+    for (key,value) in [("asset_sha256",&actual),("notices_sha256",&notice_hash),("source_manifest_sha256",&manifest_hash),("renderer_sha256",&renderer_hash)] {
         let field=format!("  \"{key}\": ");
         let mut lines=release.lines().filter_map(|l|l.strip_prefix(&field));
         let want=format!("\"{value}\",");
         if lines.next()!=Some(want.as_str()) || lines.next().is_some(){return Err(format!("stock Linux release receipt mismatch: {key}"));}
     }
+    let mut kind=release.lines().filter_map(|line|line.strip_prefix("  \"kind\": "));
+    if kind.next()!=Some("\"static-pie-relro-qualification\",")||kind.next().is_some(){return Err("invalid Linux PIE release kind".into());}
     let mut entries=BTreeMap::new();
     for line in wanted.lines(){
         let (h,n)=line.split_once("  ").ok_or("invalid stock runtime source manifest")?;
@@ -32,7 +37,7 @@ pub fn validate(root:&Path)->Result<(),String>{
             n.is_empty() || n=="." || n==".." || !n.bytes().all(|b|b.is_ascii_alphanumeric()||b"_.-".contains(&b)) ||
             entries.insert(n,h).is_some(){return Err("invalid or duplicate stock runtime source manifest member".into());}
     }
-    let mut todo:Vec<String>=["runtime.c","runtime_types.c","log_runtime.c","linux_stock_start.c","linux_stock_slots.S"].into_iter().map(str::to_owned).collect();
+    let mut todo:Vec<String>=["runtime.c","runtime_types.c","log_runtime.c","linux_stock_start.c","linux_stock_slots.S","linux_stock_seal.c"].into_iter().map(str::to_owned).collect();
     let mut seen=BTreeSet::new();
     while let Some(n)=todo.pop(){
         if !seen.insert(n.clone()){continue;}

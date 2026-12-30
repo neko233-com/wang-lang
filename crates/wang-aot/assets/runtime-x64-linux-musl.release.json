@@ -1,26 +1,27 @@
 {
   "archive_members_extracted": {
-    "libc.a": 286,
+    "libc.a": 287,
     "libcompiler_rt.a": 1
   },
-  "asset_bytes": 578392,
-  "asset_sha256": "467d1e856beae4c866b062ef721eeb4ae04dfcc8026d96a9be4f527e513c4e94",
+  "asset_bytes": 596448,
+  "asset_sha256": "e0ed84ffb420768c6edc15d88bce19a7602e18758d9694ff772873f34de67155",
   "format": "wang-stock-linux-release/1",
   "inputs_sha256": {
-    "crt1.o": "d9fb8b39e74390d9527fca525760c8abd0744d41e877e6df028695a04e2dd0fc",
-    "libc.a": "092511fcd134e3bdd8780feadb768a7efb0d93edc416e47242b9309cd903c1fc",
-    "libcompiler_rt.a": "0d13ac9783f3caaa7598a621d96d160cece304d849e20955706cc74a06b2ac3f",
+    "libc.a": "4cf9a2fbc7e3704fd50f58662725fa864d1e2e4a129f8c3ee2055dd1b71288b4",
+    "libcompiler_rt.a": "1d7d57ed4dedae4a0c67754842aaa8ed7683f7763acb40314ba687a81e4dced2",
     "lld": "46bde9e42657f742f3d7fae9f261057ad0bfd2b3055ba37ae02089a80c2200fc",
     "lld-support-0:libLLVM.dylib": "c3f41a97c17c618aa66177a9b475b87d9ffa2963b306b7476c5c0714de5ec3e5",
     "musl-license": "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af",
+    "rcrt1.o": "02bd0043d4cac18822311030d3f1b2f0dcf29acada198c29a7e97a2431c9268a",
     "zig": "b3de43be2f2a65738c11d6bba5520e3e2f75a3aadbedd4ac3640a6a107fcd593",
     "zig-license": "5c537d6853e005298a285d508cff9ac7192cea23576c840d485b2b586a7ff177"
   },
-  "kind": "fixed-et-exec-feasibility",
+  "kind": "static-pie-relro-qualification",
   "lld_version": "LLD 23.1.5 (https://github.com/rust-lang/llvm-project.git 0a5579eb649d3634a9c30ac873300cc2944fa070) (compatible with GNU linkers)",
   "notices_sha256": "d701fcb6cfe4a68b9ce891931001a7c7ac2e43226f53f6cfa169ad4a8cd35348",
+  "renderer_sha256": "19c7caa01e5475037972febffeabfc45f84663ae06688b894e2d3733c7ba2245",
   "repeat_link_equal": true,
-  "source_manifest_sha256": "d27317babf66add814d9af9ed3ba553cc6bb341752aac1b15791f2de6f36c148",
+  "source_manifest_sha256": "bd838a304ab20d5a4bdea33f39fcacaee4bce56fdec2696c2a55e6e79cabf9e7",
   "target": "x86_64-unknown-linux-musl",
   "zig_version": "0.14.1"
 }

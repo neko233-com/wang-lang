@@ -172,6 +172,11 @@ pub fn is_stock_linux(target:&Triple)->bool {
     target.architecture==Architecture::X86_64 && target.operating_system==OperatingSystem::Linux
         && target.environment==Environment::Musl && target.binary_format==target_lexicon::BinaryFormat::Elf
 }
+pub fn is_stock_linux_arm64(target:&Triple)->bool{
+    target.architecture==Architecture::Aarch64(target_lexicon::Aarch64Architecture::Aarch64)
+        && target.operating_system==OperatingSystem::Linux && target.environment==Environment::Musl
+        && target.binary_format==target_lexicon::BinaryFormat::Elf
+}
 /// Exact LC_BUILD_VERSION minimum of every current Apple stock profile.
 /// This is the asset's declaration, not a physical macOS 12 execution claim.
 pub const APPLE_STOCK_MINIMUM_MACOS: &str = "12.0.0";
@@ -201,6 +206,7 @@ pub(crate) fn selected_target(raw:Option<&str>, mode:CwangMode)->Result<Triple,S
     match raw {
         Some(raw)=>parse_target(raw),
         None if mode==CwangMode::Stock && cfg!(all(target_os="linux",target_arch="x86_64"))=>parse_target("linux"),
+        None if mode==CwangMode::Stock && cfg!(all(target_os="linux",target_arch="aarch64"))=>parse_target("linux-arm64"),
         None=>Ok(Triple::host()),
     }
 }
@@ -215,11 +221,12 @@ pub fn admit_native(raw:Option<&str>, plugins:bool)->Result<CwangMode,String>{
         let target=selected_target(raw,mode)?;
         if plugins {return Err("CWANG=0 stock native plugin host is not admitted; use CWANG=1 for external native adapters".into());}
         stock_apple_deployment(&target)?;
-        if !is_win64_msvc(&target) && !is_stock_linux(&target) && !is_stock_apple(&target) {
+        if !is_win64_msvc(&target) && !is_stock_linux(&target) && !is_stock_linux_arm64(&target) && !is_stock_apple(&target) {
             return Err(format!("CWANG=0 stock native target {target} is not implemented; CWANG=1 explicitly selects hosted tooling"));
         }
         if is_win64_msvc(&target){stock_win_runtime_ready(crate::linker::WINDOWS_RUNTIME_VALIDATION_ERROR)?;}
         if is_stock_linux(&target) {if let Some(e)=crate::linker::LINUX_STOCK_VALIDATION_ERROR {return Err(format!("CWANG=0 stock Linux runtime release asset invalid: {e}"));}}
+        if is_stock_linux_arm64(&target){if let Some(e)=crate::linker::ARM64_LINUX_STOCK_VALIDATION_ERROR{return Err(format!("CWANG=0 Linux ARM64 runtime release asset invalid: {e}"));}}
         if is_stock_apple(&target) {if let Some(e)=crate::linker::APPLE_STOCK_VALIDATION_ERROR {return Err(format!("CWANG=0 stock Apple runtime release asset invalid: {e}"));}}
     }
     Ok(mode)
@@ -248,6 +255,7 @@ pub fn target_tooling(raw: &str) -> Result<TargetTooling, String> {
         stock_apple_deployment(&target)?;
         return Ok(if is_win64_msvc(&target)&&stock_win_runtime_ready(crate::linker::WINDOWS_RUNTIME_VALIDATION_ERROR).is_ok(){TargetTooling::InTreePe}
             else if is_stock_linux(&target) && crate::linker::LINUX_STOCK_VALIDATION_ERROR.is_none(){TargetTooling::InTreeElfExperimental}
+            else if is_stock_linux_arm64(&target)&&crate::linker::ARM64_LINUX_STOCK_VALIDATION_ERROR.is_none(){TargetTooling::InTreeElfExperimental}
             else if is_stock_apple(&target) && crate::linker::APPLE_STOCK_VALIDATION_ERROR.is_none(){TargetTooling::InTreeMachoExperimental}
             else {TargetTooling::StockUnsupported});
     }

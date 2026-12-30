@@ -1,0 +1,11 @@
+.section .wang_user_got,"aw",@nobits
+.balign 65536
+.space 65536
+.section .wang_user_rx,"ax",@progbits
+.balign 4
+.inst 0xd4200000
+.section .wang_user_r,"a",@progbits
+.byte 0
+.section .wang_user_rw,"aw",@nobits
+.space 0x1000000
+.section .note.GNU-stack,"",@progbits

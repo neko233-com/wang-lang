@@ -1,3 +1,6 @@
+.section .wang_user_got,"aw",@nobits
+.balign 4096
+.space 4096
 .section .wang_user_rx,"ax",@progbits
 .byte 0xcc
 .section .wang_user_r,"a",@progbits

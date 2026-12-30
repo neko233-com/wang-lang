@@ -12,6 +12,8 @@ mod asset_manifest;
 mod windows_pair;
 #[path = "build_support/linux_stock_asset.rs"]
 mod linux_stock_asset;
+#[path = "build_support/linux_arm64_stock_asset.rs"]
+mod linux_arm64_stock_asset;
 #[path = "build_support/apple_stock_asset.rs"]
 mod apple_stock_asset;
 #[path = "build_support/apple_gui_stock_asset.rs"]
@@ -86,6 +88,23 @@ fn main() {
         "pub const LINUX_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",
         linux_stock_error.as_deref()
     ));
+    let arm64_linux_error=linux_arm64_stock_asset::validate(&package).err();
+    let arm64_secure_error=secure_stock_asset::validate_linux_arm64(&package).err();
+    generated.push_str(&format!("pub const ARM64_LINUX_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",arm64_linux_error.as_deref()));
+    generated.push_str(&format!("pub const ARM64_LINUX_SECURE_VALIDATION_ERROR: Option<&str> = {:?};\n",arm64_secure_error.as_deref()));
+    for (prefix,stem,notice,valid) in [
+        ("ARM64_LINUX_STOCK","runtime-arm64-linux-musl","stock-linux-arm64-NOTICES.txt",arm64_linux_error.is_none()),
+        ("ARM64_LINUX_SECURE","runtime-arm64-linux-secure-musl","stock-linux-arm64-secure-NOTICES.txt",arm64_secure_error.is_none()),
+    ]{
+        for (suffix,path,ty,mac) in [
+            ("TEMPLATE",format!("{stem}.elf"),"&[u8]","include_bytes"),
+            ("SHA",format!("{stem}.sha256"),"&str","include_str"),
+            ("NOTICES",notice.to_owned(),"&[u8]","include_bytes"),
+        ]{
+            let value=if valid{format!("Some({mac}!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/assets/{path}\")))")}else{"None".to_owned()};
+            generated.push_str(&format!("pub const {prefix}_{suffix}: Option<{ty}> = {value};\n"));
+        }
+    }
     let apple_stock_error = apple_stock_asset::validate(&package).err();
     generated.push_str(&format!("pub const APPLE_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",apple_stock_error.as_deref()));
     let apple_gui_error=apple_gui_stock_asset::validate(&package).err();

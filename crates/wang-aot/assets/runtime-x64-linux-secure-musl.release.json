@@ -1,12 +1,12 @@
 {
-  "asset_bytes": 7804632,
-  "asset_sha256": "30fd3327afec414ee140a7ffcac48bc84f19997b0cd9f22668373dad671f3b18",
+  "asset_bytes": 8186824,
+  "asset_sha256": "1e1d1999859f317ca8fe097f163b424fd1a7f4e86122496508ea56b4e39ca3f6",
   "format": "wang-stock-linux-secure-release/1",
   "inputs_sha256": {
     "cargo": "432da83b271c72c79fcb29a09d71a29f1fc6e7ccb09253545b7b0e1175908808",
-    "compiler_rt": "0d13ac9783f3caaa7598a621d96d160cece304d849e20955706cc74a06b2ac3f",
-    "crt": "d9fb8b39e74390d9527fca525760c8abd0744d41e877e6df028695a04e2dd0fc",
-    "libc": "092511fcd134e3bdd8780feadb768a7efb0d93edc416e47242b9309cd903c1fc",
+    "compiler_rt": "1d7d57ed4dedae4a0c67754842aaa8ed7683f7763acb40314ba687a81e4dced2",
+    "crt": "02bd0043d4cac18822311030d3f1b2f0dcf29acada198c29a7e97a2431c9268a",
+    "libc": "4cf9a2fbc7e3704fd50f58662725fa864d1e2e4a129f8c3ee2055dd1b71288b4",
     "lld": "46bde9e42657f742f3d7fae9f261057ad0bfd2b3055ba37ae02089a80c2200fc",
     "rust-lld-support:libLLVM.dylib": "c3f41a97c17c618aa66177a9b475b87d9ffa2963b306b7476c5c0714de5ec3e5",
     "rust-target:libaddr2line-43a1c4ef8a3d1206.rlib": "ff70ae269e4bc8802a6cb4f97b9e4467762a742c8aedf8cfdaf995182d4a750d",
@@ -37,12 +37,13 @@
     "rust-target:libtest-a08e08c03f0bcb5d.rlib": "a05e62e17104c2f6b1d65093347ef1309786e8f5052c5618611366c4e33f27c4",
     "rust-target:libunwind-9b1a2fda4f97bda0.rlib": "8b3d058d9ed67db629a2dc5a9aeb6d1ce5ed2747b20cf7bcf57b6f5aa33fdfcd",
     "rustc": "e0dcbc50f9763a8e66cc16316bf6d70193897fa7059573f6fbedc5d4fad47359",
-    "secure_archive": "c31d489605bf4f636e5ccd22b2d6b942d14b71015008e84c95134d8e670eba73",
+    "secure_archive": "f2c085f15114bd806513a4e4102bfa3e16aa73ae970a18e3a122372d5cdd3e0c",
     "unified_cargo_lock": "c800053b8d19792e9845116cf5d80ca94c8f040924ec750b3a6d868a7d980b67",
     "unwind": "18ad5e6b1b383da0f07b64e94f68f20021412490d38835e99268569a03c7f449",
     "zig": "b3de43be2f2a65738c11d6bba5520e3e2f75a3aadbedd4ac3640a6a107fcd593"
   },
   "kind": "official-secure-template",
+  "linux_layout": "static-pie-relro/1",
   "lld_version": "LLD 23.1.5 (https://github.com/rust-lang/llvm-project.git 0a5579eb649d3634a9c30ac873300cc2944fa070) (compatible with GNU linkers)",
   "notices_sha256": "6225e843e3731b6d3de45527d7396a19fa77ba4a96ce0bffe0c3e9dea4b41baf",
   "provider_abi": "wang-secure-stock-v1",
@@ -62,7 +63,7 @@
   "remapped_build_paths": true,
   "repeat_link_equal": true,
   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: aarch64-apple-darwin\nrelease: 1.100.1\nLLVM version: 23.1.5",
-  "source_manifest_sha256": "1f97ace48621803d639829141b8df9f486cad7e92149e1271628b2ca4d98de9f",
+  "source_manifest_sha256": "16ed0fb139caf668216f3d9a1c3dfa9b116c7277336b6b03f2464b38bf83f461",
   "target": "x86_64-unknown-linux-musl",
   "zig_version": "0.14.1"
 }
