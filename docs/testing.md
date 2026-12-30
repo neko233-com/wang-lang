@@ -83,7 +83,7 @@ Rust 三组共 363 条测试：244 条格式化（28 组语法 × 8 种布局、
 
 14 个父组、83 个叶组。原有 43 × 256 条，新增 40 × 1,024 条。每个向量有独立的 `@Test fn`、失败位置和预期结果。不是 51,968 种语言特性，也不是覆盖率百分比。生成器用 .NET 和独立公式求值，拒绝同组相同测试体；验证器拒绝重名、缺例、多例、错组或过期文件。生成代码标记为 linguist-generated，不用作独立采用证据。
 
-自举编译器复用同一目录，不另维护一份语料。Windows VS 开发者 pwsh 运行 `pwsh -NoProfile -File selfhost/gates/compile.ps1 -WangBin ./target/debug/wang.exe -Conformance`；Kiri 使用 `pwsh -NoProfile -File scripts/verify-hosted-linux.ps1 -Full -Conformance`。对每个文件检查生成入口对应的测试标识和目标唯一性、种子与第三代的 C 字节，再链接运行第三代结果与宿主核对。与下文宿主 VM、native 验证共享向量，不能重复累计为更多用例。见[自举说明](selfhost-compiler.md)。
+当前正式 VM、WBC 和支持的 stock native 后端共享此语料；不得重复累计。历史 C11 子集编译器门禁已移除，不再执行或计当前验收。CLI 入口的六组黄金用例使用 `scripts/verify-cli-goldens.ps1`，要求显式 `CWANG=0` 和现有正式编译器。
 
 | 新增组 | 场景 | 例数 |
 |---|---|---:|

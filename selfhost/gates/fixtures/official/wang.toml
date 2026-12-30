@@ -1,7 +1,0 @@
-[package]
-name = "cache-guava"
-entry = "Main.wang"
-
-[dependencies]
-Cache = { path = "../../../../libraries/wang-cache" }
-Guava = { path = "../../../../libraries/wang-guava" }

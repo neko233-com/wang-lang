@@ -1,0 +1,7 @@
+error: type mismatch: expected `int64`, found `string`
+  --> <case>/Input.wang:2:20
+  |
+2 |     const x: int = "not an int";
+  |                    ^^^^^^^^^^^^
+
+check failed

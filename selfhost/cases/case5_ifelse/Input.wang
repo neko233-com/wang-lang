@@ -1,5 +1,0 @@
-// subset: if / else with comparisons
-const a = 2;
-const b = 7;
-if (a > 5) { a } else { a + 1 }
-if (b > 5) { b * 2 } else { b }

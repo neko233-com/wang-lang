@@ -1,7 +1,7 @@
 #requires -Version 7.5
 # Run from the configured musl cross-build environment. No repository mounts.
 [CmdletBinding()]
-param([switch]$Full, [string]$Libraries = '', [switch]$Conformance, [switch]$HostedControl)
+param([switch]$Full, [string]$Libraries = '', [switch]$HostedControl)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 if (!$HostedControl -or $env:CWANG -cne '1') {
@@ -9,7 +9,6 @@ if (!$HostedControl -or $env:CWANG -cne '1') {
 }
 Write-Host 'Optional CWANG=1 hosted control; do not count as stock acceptance.'
 $root = Split-Path -Parent $PSScriptRoot
-if ($Conformance -and !$Full) { throw '-Conformance requires -Full' }
 if ($Libraries -and !$Full) { throw '-Libraries requires -Full' }
 $name = 'wang-hosted-' + [guid]::NewGuid().ToString('N')
 $id = $null
@@ -89,12 +88,11 @@ try {
     Expect (Kiri run --rm --pull never --platform linux/amd64 alpine:3.20 uname -sm) 'Linux x86_64'
     cargo build --locked -p wang-cli --target x86_64-unknown-linux-musl --target-dir target/kiri-check
     $bin = (Resolve-Path './target/kiri-check/x86_64-unknown-linux-musl/debug/wang').Path
-    $id = Kiri run -d --rm --pull never --platform linux/amd64 --env CWANG=1 --name $name -w /tmp/suite alpine:3.20 sleep ($Conformance ? 1800 : 900)
+    $id = Kiri run -d --rm --pull never --platform linux/amd64 --env CWANG=1 --name $name -w /tmp/suite alpine:3.20 sleep 900
     if ($id -notmatch '^[a-f0-9]{64}$') { throw 'Missing container ID' }
     Kiri cp $bin "${id}:/tmp/wang"
     RunLinux chmod 755 /tmp/wang
     $packages = @('gcc','musl-dev','binutils','file')
-    if ($Full) { $packages += 'g++' }
     RunLinux apk --timeout 60 add --no-cache @packages
     Assert-StaticElf /tmp/wang
     $dir = Join-Path ([IO.Path]::GetTempPath()) $name
@@ -274,20 +272,12 @@ try {
     }
     if ($Full) {
         $suite = Join-Path $dir 'suite'
-        foreach ($tree in 'examples','tests','crates/wang-core/stdlib','selfhost') {
+        foreach ($tree in 'examples','tests','crates/wang-core/stdlib') {
             foreach ($item in Get-ChildItem $tree -File -Recurse -Filter '*.wang') {
                 $path = Join-Path $suite ([IO.Path]::GetRelativePath($root, $item.FullName))
                 [void][IO.Directory]::CreateDirectory((Split-Path $path))
                 Copy-Item -LiteralPath $item.FullName -Destination $path
             }
-        }
-        foreach ($project in 'project','gates/fixtures/project','gates/fixtures/project/inner',
-                              'gates/fixtures/project/left','gates/fixtures/project/top','gates/fixtures/official') {
-            $manifest = Get-Item -LiteralPath "$root/selfhost/$project/wang.toml"
-            if ($manifest.LinkType) { throw "Linked manifest: $manifest" }
-            $dest = Join-Path $suite "selfhost/$project/wang.toml"
-            [void][IO.Directory]::CreateDirectory((Split-Path $dest))
-            Copy-Item -LiteralPath $manifest.FullName -Destination $dest
         }
         # External worktrees are independent. Only stage explicitly selected
         # source and test files from catalogued paths, never credentials or .git.
@@ -317,14 +307,9 @@ try {
             }
         }
         Kiri cp "$suite/." "${id}:/tmp/suite"
-        # Run discovery before the compiler gate creates isolated copies of
-        # *.test.wang. Otherwise those tests would be counted a second time.
+        # Full explicitly tests the current Rust compiler and selected library sources.
         RunLinux timeout 180 /tmp/wang test . --strict -q -j 8
         RunLinux timeout 360 /tmp/wang test . --strict --native -q -j 8
-        $selected = $Libraries.Split(',')
-        $withLibraries = 'wang-cache' -in $selected -and 'wang-guava' -in $selected
-        $protocols = 'wang-mysql' -in $selected -and 'wang-redis' -in $selected
-        & "$root/selfhost/gates/compile.ps1" -KiriId $id -WithLibraries:$withLibraries -WithProtocolLibraries:$protocols -Conformance:$Conformance
     }
 } finally {
     Pop-Location

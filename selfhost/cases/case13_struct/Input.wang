@@ -1,7 +1,0 @@
-// struct definition + literal + int/string field access.
-struct Point {
-    x: int64;
-    label: string;
-}
-const p = new Point { x: 7, label: "hi" };
-if (p.label == "hi") { p.x } else { 0 }

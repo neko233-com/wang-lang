@@ -194,11 +194,11 @@ Apps/B、Bridge、Apps/A，Independent 不受影响。独立本地 Git 合成库
 输出 42；另一个 tag range 输出 14；冲突 pin 被拒绝且锁不变。
 这些是当前源码/依赖图结果，不是新 strict-retirement 编译器或 native 性能验收。
 
-另一个纯内部 selfhost 示例只为测试 fixture 显式补足自身 Binary 导入的
+历史纯内部 C11 selfhost 示例（已退役，仅为历史证据）只为测试 fixture 显式补足自身 Binary 导入的
 `package:Binary`、List、Simd 执行所需权限：default/small 严格检查
 6 模块/54 函数/4 结构，源运行输出 42，quiet 仍拒绝 Io，isolated 仍拒绝 Local。
 未改变生产策略。旧 optional external cache/guava 示例的历史源仍有旧绑定语法，
-未冒充当前通过；外部库迁移与 Windows 自举脚本需另行验证。
+未冒充当前通过；外部库迁移需另行验证；旧 Windows 自举脚本不再是当前门禁。
 
 ### 2.2 校验本地工作区成员的版本
 

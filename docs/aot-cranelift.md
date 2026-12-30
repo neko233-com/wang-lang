@@ -95,7 +95,7 @@ Cranelift 后端把 `CheckedProject` 直接降到 Cranelift IR，发射 COFF / E
 
 ### 3.2 支持边界
 
-早期的“不支持类和容器”结论已过期。具名类的构造、字段、方法，以及数组、列表和映射的实际覆盖见 `selfhost/gates/fixtures/arrays/Main.wang`；只读别名、队列等见 §3.5 的集合回归。不据此推导任意接口、泛型、反射、异步或容器组合均可编译。使用 `--backend native` 防止工具链缺失时切换到 VM；以具体用例的构建与执行结果为准。
+早期的“不支持类和容器”结论已过期。具名类的构造、字段、方法，以及数组、列表和映射的实际覆盖见现行 `tests/ArrayParity.test.wang`；只读别名、队列等见 §3.5 的集合回归。不据此推导任意接口、泛型、反射、异步或容器组合均可编译。使用 `--backend native` 防止工具链缺失时切换到 VM；以具体用例的构建与执行结果为准。
 
 #### 3.2.1 GC 模型差异（by-design，不是 unsupported）
 
@@ -157,7 +157,7 @@ pwsh -NoProfile -File scripts/verify-hosted-linux.ps1 -HostedControl -Full
 
 字符串 `Replace` 使用非重叠匹配。空查找串在首尾及每个 Unicode 标量之间插入，空输入只插入一次。Cranelift 在查找空串时不再直接返回原文，现与 VM 和自举 C 一致；回归入口为 `tests/ReplaceUnicode.test.wang`。普通 JSON 的路径、代理对和基本格式化通过，不代表原生后端已覆盖所有浮点边界。
 
-独立的 `selfhost/gates/compile.ps1` 对照 VM、Cranelift 和子集编译器产物。求值顺序、缓冲区、数组以及错误场景的诊断和退出码按实际运行后端分别记账。
+上述历史子集 C11 对照只保留 Git 历史证据，其执行门禁已退役。当前求值顺序、缓冲区、数组及错误场景由正式 VM、WBC 和支持的 native 用例分别验证与记账。
 
 Linux 使用 `pwsh -NoProfile -File scripts/verify-hosted-linux.ps1 -HostedControl -Full -Libraries 'wang-redis,wang-mysql,wang-cache,wang-guava'`。先跑仓库套件，再为编译器重建创建独立副本，避免二次发现内置包测试。省略 `-Libraries` 不复制独立库，不能与含库结果直接比较。
 

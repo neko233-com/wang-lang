@@ -1,4 +1,0 @@
-fn main() {
-    const n = 20 / 3;
-    Io.Println(n);
-}

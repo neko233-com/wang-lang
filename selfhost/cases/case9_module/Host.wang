@@ -1,6 +1,0 @@
-fn triple(n: int64) -> int64 {
-    return n * 3;
-}
-fn main() {
-    Io.Println(ToString(triple(7)));
-}

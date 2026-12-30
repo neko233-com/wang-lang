@@ -1,8 +1,0 @@
-class Point {
-    x: int64;
-    label: string;
-}
-fn main() {
-    const p = new Point { x: 7, label: "hi" };
-    if (p.label == "hi") { Io.Println(ToString(p.x)); } else { Io.Println("0"); }
-}

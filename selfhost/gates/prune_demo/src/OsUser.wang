@@ -1,7 +1,0 @@
-// References os: AOT-supported, so the module is kept in artifact.
-import OperatingSystem;
-
-fn main() {
-    const a = OperatingSystem.args();
-    Io.Println(a.Len());
-}

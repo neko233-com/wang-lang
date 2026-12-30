@@ -111,7 +111,7 @@
 - 依据：`builtins.rs` 的 `mock.*`、`Vm` 的 `mocks` 表、`examples/Mock.test.wang`
 - 约束：注册表只替换显式读取的 mock 值，不自动改写函数调用。
 - 约束：自动 mock 生成需要闭包/函数值，仍为 `[planned]`。
-- 约束：各编译后端 MUST 实现相同的注册表与错误行为，未支持的后端必须显式拒绝，不得静默生成不可用二进制。自举目标见 selfhost-subset S37。
+- 约束：各编译后端 MUST 实现相同的注册表与错误行为，未支持的后端必须显式拒绝，不得静默生成不可用二进制。正式 Rust 工具链是当前执行目标；历史 C11 自举规格已退役。
 
 #### Scenario: R6-mock 场景
 - **Given** 同文件前一测试写入 `Mock.Set("shared", false)` 且未清理，**When** 下一个测试开始，**Then** VM 和 native 均在全局初始化前提供空注册表，`Mock.Has("shared")` 为 `false`。

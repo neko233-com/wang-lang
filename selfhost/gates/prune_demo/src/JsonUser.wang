@@ -1,5 +1,0 @@
-// References json: kept in default build; refused when pruned/denied.
-fn main() {
-    const doc = Json.Parse(r#"{"n":7}"#);
-    Io.Println(Json.AsI64(Json.Get(doc, "n")));
-}

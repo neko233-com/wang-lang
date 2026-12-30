@@ -1,5 +1,0 @@
-fn main() {
-    const a = 2;
-    const b = 3;
-    Io.Println(a + b);
-}

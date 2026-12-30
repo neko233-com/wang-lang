@@ -1,6 +1,0 @@
-fn main() {
-    const args = Os.Args();
-    const doc = Json.Parse(args[0]);
-    if (args.Len() > 1) { Json.Remove(doc, args[1]); }
-    Io.Println(Json.Stringify(doc));
-}

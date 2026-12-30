@@ -223,7 +223,6 @@ fn shipped_sources_have_no_stranded_bare_conditions() {
             "ergonomics/newcomer/GizmoDrag.wang",
             "examples/Async.wang",
             "scripts/JsonField.script.wang",
-            "selfhost/back/C.wang",
             "tests/ParenthesizedConditions.test.wang",
             "tools/progress/src/Main.wang",
         ]

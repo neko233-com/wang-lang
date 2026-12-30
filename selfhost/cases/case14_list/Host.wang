@@ -1,6 +1,0 @@
-fn main() {
-    const xs: List<int64> = List.New();
-    xs.Push(4);
-    xs.Push(6);
-    Io.Println(ToString(xs.Get(0) + xs.Get(1) + xs.Len()));
-}

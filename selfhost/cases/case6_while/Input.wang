@@ -1,8 +1,0 @@
-// subset: bounded while loop, sum 0..4
-const i = 0;
-const sum = 0;
-while (i < 5) {
-    const sum = sum + i;
-    const i = i + 1;
-}
-sum

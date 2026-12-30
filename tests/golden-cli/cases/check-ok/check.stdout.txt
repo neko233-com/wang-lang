@@ -1,0 +1,2 @@
+ok: 1 module(s), 2 function(s), 1 struct(s)
+ownership: ok (single-owner model)

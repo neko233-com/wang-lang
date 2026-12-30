@@ -1,6 +1,0 @@
-// subset: function definition, call, early return
-fn add(a, b) {
-    return a + b;
-}
-const x = add(3, 4);
-x * 2
