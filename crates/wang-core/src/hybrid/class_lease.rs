@@ -128,8 +128,19 @@ impl Check<'_>{
   let key=(method,params.clone());if let Some(s)=self.summary.get(&key){return match s{Summary::Done=>Ok(()),Summary::Visiting=>Err("recursive class borrow summary")};}if self.summary.len()>=MAX_SUMMARY_ROWS{return Err("bounded class summaries exceeded");}
   let def=self.method_def(method)?;let unit=self.code;let code=unit.methods.get(method).ok_or("missing code")?;let regs=code.num_regs as usize;if !(1..=256).contains(&regs)||code.code.is_empty(){return Err("invalid class method register layout");}
   let index=u32::try_from(method).map_err(|_|"take method index")?;
-  let take_body=!self.auth.takes.is_empty()&&(self.auth.takes.range((index,0)..=(index,usize::MAX)).next().is_some()||code.code.iter().any(|i|i.op==Op::CallLocal&&self.auth.takes.range((i.imm,0)..=(i.imm,usize::MAX)).next().is_some()));
-  if take_body&&code.code.iter().any(|i|matches!(i.op,Op::Jmp|Op::Jz|Op::Jnz|Op::TaskLaunch|Op::TaskLaunchAsync|Op::TaskLaunchWith|Op::CallIndirect|Op::CallNative|Op::CallVirtual|Op::CallDelegate|Op::CallScopedCallable|Op::MakeFn|Op::MakeDelegate|Op::MakeScopedCallable)){return Err("take CFG is not straight-line direct");}
+  if !self.auth.takes.is_empty(){
+   let takes_formal=self.auth.takes.range((index,0)..=(index,usize::MAX)).next().is_some();
+   let take_calls=code.code.iter().filter(|i|i.op==Op::CallLocal&&self.auth.takes.range((i.imm,0)..=(i.imm,usize::MAX)).next().is_some()).count();
+   if takes_formal||take_calls!=0{
+    if code.code.iter().any(|i|matches!(i.op,Op::TaskLaunch|Op::TaskLaunchAsync|Op::TaskLaunchWith|Op::CallIndirect|Op::CallNative|Op::CallVirtual|Op::CallDelegate|Op::CallScopedCallable|Op::MakeFn|Op::MakeDelegate|Op::MakeScopedCallable)){return Err("take CFG is not direct");}
+    let mut branches=0usize;
+    for (pc,i) in code.code.iter().enumerate(){if matches!(i.op,Op::Jmp|Op::Jz|Op::Jnz){
+     branches+=1;if takes_formal||take_calls!=1||!params.is_empty()||branches>32||i.imm as usize<=pc{return Err("take CFG requires bounded forward local branches");}
+    }}
+    // The ordinary dataflow below still requires identical live root and
+    // attachment sets at each join. Missing arm retirement is a hard error.
+   }
+  }
   let mut start=State::default();for (slot,ty) in params{if def.params.get(slot as usize)!=Some(&TypeRef::Ref(TypeHandle(ty)))||code.sig.params.get(slot as usize)!=Some(&RegType::Ref){return Err("borrow parameter nominal mismatch");}
    let root=if self.auth.takes.contains_key(&(u32::try_from(method).map_err(|_|"take method index")?,slot as usize)){
      let site=u32::MAX-u32::from(slot);if code.code.len()>=site as usize{return Err("take root site space");}start.roots.insert(site,ty);let root=Root::Local(site);

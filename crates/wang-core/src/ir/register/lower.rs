@@ -2694,14 +2694,30 @@ impl Lower<'_> {
         Some(dst)
     }
 
-    fn match_inline_sum(&mut self, plan: MatchPlan<'_>, dst: Reg) -> Option<Reg> {
+    fn match_inline_sum(&mut self, plan: MatchPlan<'_>, dst: Reg, match_id:crate::ast::ExprId) -> Option<Reg> {
         let subject_ty = self.project.types.get(plan.subject.id as usize)?.clone();
         let layout = match &subject_ty {
             Type::InlineSum(layout) => *layout,
             Type::RcOption(_) => InlineSum::RcOptionI64,
             _ => return None,
         };
+        let take=self.scoped_classes.take_matches.get(&match_id).cloned();
+        // Snapshot only the compiler's exact lexical-owner rows. No runtime
+        // copy or ownership transfer occurs until a successful arm executes.
+        let branch_owner=if let Some(take)=take.as_ref(){
+            if !self.wbc_annotations||layout!=InlineSum::Option(crate::types::SumPayload::Bool)
+                ||!self.scoped_classes.roots.contains(&take.root){return None;}
+            let root=self.local(&take.binding)?;
+            let mut after=self.owners.clone();let mut found=false;
+            for rows in &mut after{if let Some(index)=rows.iter().position(|(r,kind)|*r==root&&*kind==LexicalOwner::Class){
+                if found||rows.iter().filter(|(r,kind)|*r==root&&*kind==LexicalOwner::Class).count()!=1{return None;}
+                found=true;rows.remove(index);
+            }}
+            if !found{return None;}
+            Some((root,self.owners.clone(),after,take.take_arm))
+        }else{None};
         let subject = self.expr(plan.subject)?;
+        if branch_owner.as_ref().is_some_and(|(_,before,_,_)|&self.owners!=before){return None;}
         if self.kinds[subject.index()] != Kind::InlineSum {
             return None;
         }
@@ -2723,6 +2739,9 @@ impl Lower<'_> {
         let mut successes = Vec::new();
         for (index, arm) in arms.iter().enumerate() {
             let is_last = index == last_index;
+            if let Some((_,before,_,_))=branch_owner.as_ref(){
+                if index!=0{self.owners=before.clone();}
+            }
             let mut misses_pattern = None;
             let mut binding_reg = None;
             match arm.pattern {
@@ -2794,6 +2813,17 @@ impl Lower<'_> {
             let result = self.coerce_literal(arm.result, result, self.kinds[dst.index()])?;
             if has_binding {
                 self.pop_scope()?;
+            }
+            if let Some((root,before,after,take_arm))=branch_owner.as_ref(){
+                if arm.result.id==*take_arm{
+                    // The ordinary checked take lowering already removed
+                    // exactly this lexical owner and the callee retires it.
+                    if &self.owners!=after{return None;}
+                }else{
+                    if &self.owners!=before{return None;}
+                    self.emit(Op::ReleaseOwnedObj{owner:*root,span:arm.result.span})?;
+                    self.owners=after.clone();
+                }
             }
             let owned_result=owned_match&&self.project.types.get(arm.result.id as usize).is_some_and(is_scoped_owner);
             if owned_result{self.owner_op(BUILTIN_OWNER_BIND,result,arm.result.span)?;}
@@ -3538,7 +3568,7 @@ impl Lower<'_> {
                     return self.match_payload(plan, dst);
                 }
                 if matches!(subject_ty, Some(Type::InlineSum(_) | Type::RcOption(_))) {
-                    return self.match_inline_sum(plan, dst);
+                    return self.match_inline_sum(plan, dst, expr.id);
                 }
                 if matches!(
                     subject_ty,
