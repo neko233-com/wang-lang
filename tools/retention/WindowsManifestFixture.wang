@@ -1,6 +1,6 @@
 // Explicit fixture only: no file reads or cross-platform test discovery.
-import "src/WindowsManifest.wang" as files;
-import "src/Explain.wang" as explain;
+import "src/WindowsManifest.wang" as Files;
+import "src/Explain.wang" as Explain;
 
 fn main() {
     const source = r#"{
@@ -13,18 +13,18 @@ fn main() {
             "object":{"bytes":42}
         }
     }"#;
-    const text = files.decode_utf8(Bytes.FromString(source));
+    const text = Files.decode_utf8(Bytes.FromString(source));
     Assert(text.ok);
     AssertEq(text.text, source);
-    const report = explain.describe(Json.Parse(text.text), "m0", false, true);
+    const report = Explain.describe(Json.Parse(text.text), "m0", false, true);
     Assert(report.ok);
     Assert(report.text.Contains("m0 测试�.wang included"));
     Assert(report.text.Contains("image imports unavailable"));
 
     // Bad continuation and truncated final scalar cannot become a
     // replacement-character label or reach the JSON/explanation step.
-    const invalid = files.decode_utf8(Crypto.HexDecodeBytes("7b2266696c65223a22c328227d"));
-    const truncated = files.decode_utf8(Crypto.HexDecodeBytes("7b2266696c65223a22e6b5"));
+    const invalid = Files.decode_utf8(Crypto.HexDecodeBytes("7b2266696c65223a22c328227d"));
+    const truncated = Files.decode_utf8(Crypto.HexDecodeBytes("7b2266696c65223a22e6b5"));
     Assert(!invalid.ok && !truncated.ok);
     AssertEq(invalid.kind, "InvalidUtf8");
     AssertEq(truncated.kind, "InvalidUtf8");

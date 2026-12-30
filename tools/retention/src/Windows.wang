@@ -1,11 +1,11 @@
-import os;
-import "Cli.wang" as cli;
-import "WindowsManifest.wang" as files;
+import OperatingSystem;
+import "Cli.wang" as Cli;
+import "WindowsManifest.wang" as Files;
 
 fn main() {
-    const selection = cli.options(os.args());
+    const selection = Cli.options(OperatingSystem.args());
     if (!selection.ready) { return; }
-    const input = files.read(selection.manifest);
-    if (!input.ok) { cli.unreadable(input.kind); return; }
-    cli.render(selection, input.text);
+    const input = Files.read(selection.manifest);
+    if (!input.ok) { Cli.unreadable(input.kind); return; }
+    Cli.render(selection, input.text);
 }

@@ -94,7 +94,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Binary') {
     $link=(Get-Item -LiteralPath $WangExe).ResolveLinkTarget($true)
     if ($link) { $WangExe=$link.FullName }
     $compiler=Resolve-FetchPath $WangExe
-    $options=@('build-bin','src/main.wang','--backend','native','--no-plugins')
+    $options=@('build-bin','src/Main.wang','--backend','native','--no-plugins')
     if ($target -ceq 'windows-x64') { $options+='--incremental' }
     if (!$CacheDir) { $CacheDir=Join-Path $root "target/wang-fetch/$target" }
     $cache=Resolve-FetchPath $CacheDir
@@ -125,7 +125,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Binary') {
         if (!$hit) {
             $stage=New-Item -ItemType Directory -Path "$cache/build-$([guid]::NewGuid().ToString('N'))"
             try {
-                Invoke-FetchCompiler @('check','src/main.wang','--ownership')
+                Invoke-FetchCompiler @('check','src/Main.wang','--ownership')
                 Invoke-FetchCompiler ($options+@('-o',"$($stage.FullName)/native"))
                 $built="$($stage.FullName)/native/$name"
                 $digest=Get-FetchDigest $built

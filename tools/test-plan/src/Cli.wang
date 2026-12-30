@@ -1,6 +1,6 @@
-import flags;
-import os;
-import "Inventory.wang" as inventory;
+import Flags;
+import OperatingSystem;
+import "Inventory.wang" as TestPlanCliInventory;
 
 pub class Selection {
     ready: bool;
@@ -12,8 +12,8 @@ pub class Selection {
 }
 
 pub fn reject(message: string) {
-    os.stdio_write("stderr", "wang-test-plan: " + message + "\n");
-    os.exit(2);
+    OperatingSystem.stdio_write("stderr", "wang-test-plan: " + message + "\n");
+    OperatingSystem.exit(2);
 }
 
 fn skipped() -> Selection {
@@ -21,7 +21,7 @@ fn skipped() -> Selection {
 }
 
 pub fn options(argv: List<string>) -> Selection {
-    const p = flags.parser("wang-test-plan [options] CURRENT.json");
+    const p = Flags.parser("wang-test-plan [options] CURRENT.json");
     p.flag("help", "h", "Show this help");
     p.flag("allow-empty", "", "Allow no discovered rows, never lost, skipped-only or excluded-only selections");
     p.option("baseline", "b", "PRIOR.json", "Check for lost runnable tests in the same selection and host");
@@ -46,14 +46,14 @@ pub fn options(argv: List<string>) -> Selection {
 
 pub fn render(selection: Selection, current: json, prior: json) {
     if (selection.case_results) {
-        print_plan(inventory.case_parity(current, prior));
+        print_plan(TestPlanCliInventory.case_parity(current, prior));
         return;
     }
-    print_plan(inventory.plan(current, prior, selection.compare, selection.allow_empty));
+    print_plan(TestPlanCliInventory.plan(current, prior, selection.compare, selection.allow_empty));
 }
 
-fn print_plan(result: inventory.Plan) {
+fn print_plan(result: TestPlanCliInventory.Plan) {
     if (!result.ok) { reject(result.error); return; }
-    os.stdio_write("stdout", Json.Stringify(result.value) + "\n");
-    if (!result.allowed) { os.exit(3); }
+    OperatingSystem.stdio_write("stdout", Json.Stringify(result.value) + "\n");
+    if (!result.allowed) { OperatingSystem.exit(3); }
 }

@@ -1,11 +1,11 @@
-import "../src/Wire.wang" as wire;
+import "../src/Wire.wang" as Wire;
 @Version("1")
 
 const Commit="f6d393f517ff02fc194b44df03c8671d9e3fbaef";
 const Tag="ab66a05df31415c98ff751fb45430577417cccca";
 
 fn Service(capabilities:string,rows:string)->bytes{
-    const first=wire.Packet(Commit+" HEAD~"+capabilities+"\n");
+    const first=Wire.Packet(Commit+" HEAD~"+capabilities+"\n");
     const data=("001e# service=git-upload-pack\n0000"+first+rows+"0000").AsBytes();
     data[30+4+4+40+5]=0;
     return data;
@@ -14,14 +14,14 @@ fn Service(capabilities:string,rows:string)->bytes{
 @Test
 fn SelectAnnotatedTagAndRequireExactPin(){
     const ref="refs/tags/v1.0.0";
-    const rows=wire.Packet(Tag+" "+ref+"\n")+wire.Packet(Commit+" "+ref+r#"^{}"#+"\n");
+    const rows=Wire.Packet(Tag+" "+ref+"\n")+Wire.Packet(Commit+" "+ref+r#"^{}"#+"\n");
     const data=Service("shallow ofs-delta no-progress side-band-64k object-format=sha1",rows);
-    const head=wire.Select(data,ref,Commit);
+    const head=Wire.Select(data,ref,Commit);
     if(!head.ok){Panic(head.error+" "+Crypto.HexEncode(data));}
     Assert(head.ok && head.commit==Commit && head.want==Tag && head.multiplex);
-    Assert(!wire.Select(data,ref,Tag).ok);
-    Assert(!wire.Select(data,"refs/heads/v1.0.0",Commit).ok);
-    const request=wire.Request(head);
+    Assert(!Wire.Select(data,ref,Tag).ok);
+    Assert(!Wire.Select(data,"refs/heads/v1.0.0",Commit).ok);
+    const request=Wire.Request(head);
     Assert(request.Contains("want "+Tag+" ") && request.Contains("side-band-64k"));
     Assert(request.EndsWith("000ddeepen 1\n00000009done\n"));
     Assert(!request.Contains("thin-pack") && !request.Contains("agent="));
@@ -30,25 +30,25 @@ fn SelectAnnotatedTagAndRequireExactPin(){
 @Test
 fn ExactBranchAndMalformedAdvertisements(){
     const ref="refs/heads/main";
-    const row=wire.Packet(Commit+" "+ref+"\n");
+    const row=Wire.Packet(Commit+" "+ref+"\n");
     const valid=Service("shallow ofs-delta",row);
-    const head=wire.Select(valid,ref,Commit);
+    const head=Wire.Select(valid,ref,Commit);
     if(!head.ok){Panic(head.error+" "+Crypto.HexEncode(valid));}
     Assert(head.ok && head.commit==Commit && !head.multiplex);
-    Assert(wire.Select(valid,"HEAD",Commit).ok);
-    Assert(!wire.Select(Service("shallow",row+row),ref,Commit).ok);
-    Assert(!wire.Select(Service("shallow object-format=sha256",row),ref,Commit).ok);
-    Assert(!wire.Select(Service("multi_ack",row),ref,Commit).ok);
-    Assert(!wire.Select(Service("shallow",row+"ffffbad"),ref,Commit).ok);
-    Assert(!wire.Select("0000".AsBytes(),ref,Commit).ok);
-    Assert(!wire.Select(valid,"refs/heads/../main",Commit).ok);
+    Assert(Wire.Select(valid,"HEAD",Commit).ok);
+    Assert(!Wire.Select(Service("shallow",row+row),ref,Commit).ok);
+    Assert(!Wire.Select(Service("shallow object-format=sha256",row),ref,Commit).ok);
+    Assert(!Wire.Select(Service("multi_ack",row),ref,Commit).ok);
+    Assert(!Wire.Select(Service("shallow",row+"ffffbad"),ref,Commit).ok);
+    Assert(!Wire.Select("0000".AsBytes(),ref,Commit).ok);
+    Assert(!Wire.Select(valid,"refs/heads/../main",Commit).ok);
     valid[0]=255;
-    Assert(!wire.Select(valid,"HEAD",Commit).ok);
+    Assert(!Wire.Select(valid,"HEAD",Commit).ok);
 }
 
 fn Upload()->bytes{
-    const prefix=wire.Packet("shallow "+Commit+"\n")+"0000"+"0008NAK\n";
-    const a=wire.Packet("aPACK");const b=wire.Packet("b50%\n");const c=wire.Packet("c====");
+    const prefix=Wire.Packet("shallow "+Commit+"\n")+"0000"+"0008NAK\n";
+    const a=Wire.Packet("aPACK");const b=Wire.Packet("b50%\n");const c=Wire.Packet("c====");
     const data=(prefix+a+b+c+"0000").AsBytes();
     data[prefix.Len()+4]=1;
     data[prefix.Len()+a.Len()+4]=2;
@@ -60,32 +60,32 @@ fn Upload()->bytes{
 
 @Test
 fn PreservePackBytesAndRejectRemoteErrors(){
-    const d=Upload();const part=wire.Unpack(d,true,8);
+    const d=Upload();const part=Wire.Unpack(d,true,8);
     if(!part.ok){Panic(part.error+" "+Crypto.HexEncode(d));}
     Assert(part.ok && Crypto.HexEncode(part.data)=="5041434b3dff003d");
-    Assert(!wire.Unpack(d,true,7).ok && !wire.Unpack(d,false,99).ok);
+    Assert(!Wire.Unpack(d,true,7).ok && !Wire.Unpack(d,false,99).ok);
     d[d.Len()-9]=3;
-    Assert(!wire.Unpack(d,true,99).ok);
-    Assert(!wire.Unpack("0008NAK\n000a~PACK".AsBytes(),true,99).ok);
-    Assert(!wire.Unpack("0008NAK\n0000".AsBytes(),true,99).ok);
-    Assert(!wire.Unpack("0009done\nPACK".AsBytes(),false,99).ok);
-    const raw=wire.Unpack("0008NAK\nPACK....".AsBytes(),false,8);
+    Assert(!Wire.Unpack(d,true,99).ok);
+    Assert(!Wire.Unpack("0008NAK\n000a~PACK".AsBytes(),true,99).ok);
+    Assert(!Wire.Unpack("0008NAK\n0000".AsBytes(),true,99).ok);
+    Assert(!Wire.Unpack("0009done\nPACK".AsBytes(),false,99).ok);
+    const raw=Wire.Unpack("0008NAK\nPACK....".AsBytes(),false,8);
     Assert(raw.ok && raw.data.Len()==8);
 }
 
 @Test
 fn PublicRepositoryUrlsAndRefNames(){
-    Assert(wire.ValidRepo("http://127.0.0.1:9000/team/play.git"));
-    Assert(wire.ValidRepo("http://git.example.org/group/p"));
-    Assert(wire.ValidRepo("https://git.example.org:8443/repos/one.git"));
-    Assert(!wire.ValidRepo("http://x:0/r") && !wire.ValidRepo("http://x:65536/r"));
-    Assert(!wire.ValidRepo("file:///tmp/repo") && !wire.ValidRepo("http://x/y/../z"));
-    Assert(!wire.ValidRepo("https://user:pass@example/repo") && !wire.ValidRepo("https://x/repo#anchor"));
-    Assert(!wire.ValidRepo("https://x/r?x") && !wire.ValidRepo("https://x/r\nHeader"));
-    Assert(!wire.ValidRepo("https://x/r%00.git") && !wire.ValidRepo("https://x//r"));
-    Assert(wire.ValidRef("refs/heads/fix/issue-1"));
-    Assert(!wire.ValidRef("refs/tags/.hidden") && !wire.ValidRef("refs/heads/main.lock"));
-    Assert(!wire.ValidRef(r#"refs/tags/a@{1}"#) && !wire.ValidRef("FETCH_HEAD"));
-    Assert(!wire.ValidCommit("0000000000000000000000000000000000000000"));
-    Assert(!wire.ValidCommit("abc") && wire.ValidCommit(Commit));
+    Assert(Wire.ValidRepo("http://127.0.0.1:9000/team/play.git"));
+    Assert(Wire.ValidRepo("http://git.example.org/group/p"));
+    Assert(Wire.ValidRepo("https://git.example.org:8443/repos/one.git"));
+    Assert(!Wire.ValidRepo("http://x:0/r") && !Wire.ValidRepo("http://x:65536/r"));
+    Assert(!Wire.ValidRepo("file:///tmp/repo") && !Wire.ValidRepo("http://x/y/../z"));
+    Assert(!Wire.ValidRepo("https://user:pass@example/repo") && !Wire.ValidRepo("https://x/repo#anchor"));
+    Assert(!Wire.ValidRepo("https://x/r?x") && !Wire.ValidRepo("https://x/r\nHeader"));
+    Assert(!Wire.ValidRepo("https://x/r%00.git") && !Wire.ValidRepo("https://x//r"));
+    Assert(Wire.ValidRef("refs/heads/fix/issue-1"));
+    Assert(!Wire.ValidRef("refs/tags/.hidden") && !Wire.ValidRef("refs/heads/main.lock"));
+    Assert(!Wire.ValidRef(r#"refs/tags/a@{1}"#) && !Wire.ValidRef("FETCH_HEAD"));
+    Assert(!Wire.ValidCommit("0000000000000000000000000000000000000000"));
+    Assert(!Wire.ValidCommit("abc") && Wire.ValidCommit(Commit));
 }

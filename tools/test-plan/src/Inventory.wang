@@ -17,6 +17,15 @@ class Inventory {
     live: List<Identity>;
 }
 
+class Collected {
+    index: Inventory;
+    error: string;
+}
+
+fn collection_error(message: string) -> Collected {
+    return new Collected { index: fresh(), error: message };
+}
+
 fn invalid(message: string) -> Plan {
     return new Plan { ok: false, allowed: false, error: message, value: Json.Null() };
 }
@@ -75,63 +84,64 @@ fn selection(row: json, host: string, file: string) -> string {
     return "";
 }
 
-fn collect_rows(rows: json, host: string, excluded: bool, index: Inventory, files: Set<string>) -> string {
-    var i: int64 = 0;
-    while (i < Json.Len(rows)) {
-        const row = Json.Get(rows, "[" + ToString(i) + "]");
-        const file = text(row, "file");
-        const name = text(row, "function");
-        if (!relative_file(file) || name == "" || number(row, "module") < 0) {
-            return "invalid file, function or module at row " + ToString(i);
-        }
-        const id = key(file, name);
-        if (index.states.Has(id)) { return "duplicate or ambiguous test: " + file + "::" + name; }
-        var state = "";
-        if (excluded) {
-            const reason = text(row, "reason");
-            if (reason == "") { return "missing exclusion reason"; }
-            state = "excluded:" + reason;
-        } else {
-            state = selection(row, host, file);
-            if (state == "") { return "invalid group, platform or skip reason for " + file + "::" + name; }
-        }
-        files.Add(file);
-        index.states.Set(id, state);
-        if (state == "runnable") {
-            index.live.Push(new Identity { file: file, name: name });
-        }
-        i += 1;
-    }
-    return "";
-}
-
-fn collect(doc: json, index: Inventory) -> string {
+fn collect(doc: json) -> Collected {
+    const index = fresh();
     if (Json.Type(doc) != "object" || text(doc, "format") != "wang-tests/1") {
-        return "expected wang-tests/1";
+        return collection_error("expected wang-tests/1");
     }
     const ok = Json.Get(doc, "ok");
     const diagnostics = Json.Get(doc, "diagnostics");
     if (Json.Type(ok) != "bool" || !Json.AsBool(ok) || Json.Type(diagnostics) != "array"
-    || Json.Len(diagnostics) != 0) { return "failed or incomplete discovery"; }
+    || Json.Len(diagnostics) != 0) { return collection_error("failed or incomplete discovery"); }
     const host = text(doc, "host");
-    if (!known_host(host)) { return "missing or unsupported discovery host"; }
+    if (!known_host(host)) { return collection_error("missing or unsupported discovery host"); }
     const rows = Json.Get(doc, "tests");
     const excluded = Json.Get(doc, "excluded");
     if (Json.Type(rows) != "array" || Json.Type(excluded) != "array") {
-        return "expected tests and excluded arrays";
+        return collection_error("expected tests and excluded arrays");
     }
     const files: Set<string> = Set.New();
-    const issue = collect_rows(rows, host, false, index, files);
-    if (issue != "") { return issue; }
-    const rejection = collect_rows(excluded, host, true, index, files);
-    if (rejection != "") { return rejection; }
+    var group: int32 = 0;
+    while (group < 2) {
+        var field = "tests";
+        if (group == 1) { field = "excluded"; }
+        const current_rows = Json.Get(doc, field);
+        const is_excluded = group == 1;
+        var i: int64 = 0;
+        while (i < Json.Len(current_rows)) {
+            const row = Json.Get(current_rows, "[" + ToString(i) + "]");
+            const file = text(row, "file");
+            const name = text(row, "function");
+            if (!relative_file(file) || name == "" || number(row, "module") < 0) {
+                return collection_error("invalid file, function or module at row " + ToString(i));
+            }
+            const id = key(file, name);
+            if (index.states.Has(id)) { return collection_error("duplicate or ambiguous test: " + file + "::" + name); }
+            var state = "";
+            if (is_excluded) {
+                const reason = text(row, "reason");
+                if (reason == "") { return collection_error("missing exclusion reason"); }
+                state = "excluded:" + reason;
+            } else {
+                state = selection(row, host, file);
+                if (state == "") { return collection_error("invalid group, platform or skip reason for " + file + "::" + name); }
+            }
+            files.Add(file);
+            index.states.Set(id, state);
+            if (state == "runnable") {
+                index.live.Push(new Identity { file: file, name: name });
+            }
+            i += 1;
+        }
+        group += 1;
+    }
     // A selected file may have no matching rows. Never synthesize its name.
     if (number(doc, "files") < files.Len() || number(doc, "total") != Json.Len(rows)
     || number(doc, "runnable") != index.live.Len()
     || number(doc, "skipped") != Json.Len(rows) - index.live.Len()) {
-        return "contradictory discovery counts";
+        return collection_error("contradictory discovery counts");
     }
-    return "";
+    return new Collected { index: index, error: "" };
 }
 
 fn summary(doc: json) -> json {
@@ -181,18 +191,18 @@ fn difference(source: Inventory, other: Inventory) -> json {
 }
 
 pub fn plan(current: json, baseline: json, compare: bool, allow_empty: bool) -> Plan {
-    const now = fresh();
-    const issue = collect(current, now);
-    if (issue != "") { return invalid("current: " + issue); }
+    const collected = collect(current);
+    if (collected.error != "") { return invalid("current: " + collected.error); }
+    const now = collected.index;
     const result = Json.Object();
     Json.Put(result, "format", Json.FromString("wang-test-plan/1"));
     Json.Put(result, "host", Json.Get(current, "host"));
     Json.Put(result, "current", summary(current));
     var lost: int64 = 0;
     if (compare) {
-        const prior = fresh();
-        const problem = collect(baseline, prior);
-        if (problem != "") { return invalid("baseline: " + problem); }
+        const collected_prior = collect(baseline);
+        if (collected_prior.error != "") { return invalid("baseline: " + collected_prior.error); }
+        const prior = collected_prior.index;
         if (text(current, "host") != text(baseline, "host")) {
             return invalid("different discovery hosts");
         }
@@ -218,18 +228,28 @@ pub fn plan(current: json, baseline: json, compare: bool, allow_empty: bool) -> 
 
 // Release receipts contain exact output identities, not commands or evidence
 // of execution by themselves. Validate identities against checked discovery.
-fn receipt_ids(doc: json, field: string, seen: Set<string>) -> string {
-    const items = Json.Get(doc, field);
-    if (Json.Type(items) != "array") { return "missing receipt array: " + field; }
-    var i: int64 = 0;
-    while (i < Json.Len(items)) {
-        const item = Json.Get(items, "[" + ToString(i) + "]");
-        if (Json.Type(item) != "string") { return "invalid receipt identity in " + field; }
-        const id = Json.AsString(item);
-        if (id == "" || id.Contains("\n") || id.Contains("\r")) { return "invalid receipt identity in " + field; }
-        if (seen.Has(id)) { return "duplicate receipt identity in " + field; }
-        seen.Add(id);
-        i += 1;
+fn receipt_ids(doc: json, first: string, second: string) -> string {
+    const seen: Set<string> = Set.New();
+    var group: int32 = 0;
+    while (group < 2) {
+        var field = first;
+        if (group == 1) {
+            if (second == "") { break; }
+            field = second;
+        }
+        const items = Json.Get(doc, field);
+        if (Json.Type(items) != "array") { return "missing receipt array: " + field; }
+        var i: int64 = 0;
+        while (i < Json.Len(items)) {
+            const item = Json.Get(items, "[" + ToString(i) + "]");
+            if (Json.Type(item) != "string") { return "invalid receipt identity in " + field; }
+            const id = Json.AsString(item);
+            if (id == "" || id.Contains("\n") || id.Contains("\r")) { return "invalid receipt identity in " + field; }
+            if (seen.Has(id)) { return "duplicate receipt identity in " + field; }
+            seen.Add(id);
+            i += 1;
+        }
+        group += 1;
     }
     return "";
 }
@@ -249,9 +269,8 @@ fn receipt_mismatch(doc: json, field: string, want: Set<string>) -> bool {
 // Refuse excluded signatures and empty runs independently of identity
 // equality. A successful empty snapshot is useful for discovery, not parity.
 pub fn case_parity(discovery: json, receipt: json) -> Plan {
-    const found = fresh();
-    const issue = collect(discovery, found);
-    if (issue != "") { return invalid("current: " + issue); }
+    const collected = collect(discovery);
+    if (collected.error != "") { return invalid("current: " + collected.error); }
     if (Json.Type(receipt) != "object" || text(receipt, "format") != "wang-test-case-results/1") {
         return invalid("expected wang-test-case-results/1");
     }
@@ -275,13 +294,9 @@ pub fn case_parity(discovery: json, receipt: json) -> Plan {
         i += 1;
     }
 
-    const vm: Set<string> = Set.New();
-    const native_seen: Set<string> = Set.New();
-    const passed_issue = receipt_ids(receipt, "vm_passed", vm);
-    if (passed_issue != "") { return invalid(passed_issue); }
-    const skipped_issue = receipt_ids(receipt, "vm_skipped", vm);
-    if (skipped_issue != "") { return invalid(skipped_issue); }
-    const native_issue = receipt_ids(receipt, "native_passed", native_seen);
+    const vm_issue = receipt_ids(receipt, "vm_passed", "vm_skipped");
+    if (vm_issue != "") { return invalid(vm_issue); }
+    const native_issue = receipt_ids(receipt, "native_passed", "");
     if (native_issue != "") { return invalid(native_issue); }
 
     const vm_ok = !receipt_mismatch(receipt, "vm_passed", want_passed)

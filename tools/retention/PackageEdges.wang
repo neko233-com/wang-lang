@@ -1,4 +1,4 @@
-import "./src/Explain.wang" as explain;
+import "./src/Explain.wang" as Explain;
 
 fn graph() -> json {
     return Json.Parse(r#"{
@@ -20,13 +20,13 @@ fn graph() -> json {
 fn bad(label: string, packages: string) {
     const doc = graph();
     Json.Set(doc, "retention.modules[0].packages", Json.Parse(packages));
-    const result = explain.describe(doc, "", false, true);
+    const result = Explain.describe(doc, "", false, true);
     Assert(!result.ok);
     Io.Println(label + ": " + result.text);
 }
 
 fn main() {
-    const good = explain.describe(graph(), "m1", true, true);
+    const good = Explain.describe(graph(), "m1", true, true);
     Assert(good.ok);
     Io.Println(good.text);
 
@@ -39,7 +39,7 @@ fn main() {
     const order = graph();
     Json.Set(order, "retention.modules[0].packages", Json.Parse(r#"[["",1]]"#));
     Json.Set(order, "retention.modules[2].imports[0]", Json.FromI64(9));
-    const prior = explain.describe(order, "", false, true);
+    const prior = Explain.describe(order, "", false, true);
     Assert(!prior.ok);
     Io.Println("first: " + prior.text);
 
@@ -49,7 +49,7 @@ fn main() {
             "image":{"bytes":100,"linked_bytes":100,"appended_bytes":0},"object":{"bytes":42},
             "globals":[],"functions":[{"key":"m0::main","reason":"entry","object_defined":true,"image_visible":false}]}
     }"#);
-    const detail = explain.describe(legacy, "m0::main", false, false);
+    const detail = Explain.describe(legacy, "m0::main", false, false);
     Assert(detail.ok);
     Io.Println(detail.text);
 }

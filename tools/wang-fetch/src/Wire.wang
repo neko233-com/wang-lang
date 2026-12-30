@@ -1,7 +1,7 @@
 // Git Smart HTTP v0, single shallow ref, no negotiation of external bases.
 // Wire offsets are bytes throughout. Pack and multiplex payloads are never text.
-import binary;
-import utf8;
+import Binary;
+import Utf8;
 @Version("1")
 
 const Hex="0123456789abcdef";
@@ -115,7 +115,7 @@ class Reader {
     }
     fn Text(lo:int32,hi:int32)->string{
         if(lo<0 || hi<=lo || hi>self.source.Len()){return "";}
-        const valid=utf8.validator();
+        const valid=Utf8.validator();
         if(!valid.feed_window(self.source,lo,hi-lo) || !valid.finish()){return "";}
         return Bytes.SnapshotUtf8Window(self.source,lo,hi);
     }
@@ -140,7 +140,7 @@ fn Rejected(reason:string)->Ref{
     return new Ref{ok:false,error:reason,commit:"",want:"",multiplex:false,offsets:false,quiet:false};
 }
 pub fn Select(raw:bytes,ref:string,expected:string)->Ref{
-    if(raw.Len()>1048576 || !ValidRef(ref) || (expected!="" && !ValidCommit(expected)) || !utf8.valid(raw)){
+    if(raw.Len()>1048576 || !ValidRef(ref) || (expected!="" && !ValidCommit(expected)) || !Utf8.valid(raw)){
         return Rejected("invalid advertisement, ref or pin");
     }
     const reader=new Reader{source:raw,next:0,start:0,end:0,count:0};
@@ -216,7 +216,7 @@ pub fn Unpack(raw:bytes,multiplex:bool,limit:int32)->Response{
     if(!multiplex){
         if(!r.IsPack() || raw.Len()-r.next>limit){return Bad("missing or oversized pack");}
         const payload=Bytes.New(raw.Len()-r.next);
-        if(!binary.copy(payload,0,raw,r.next,payload.Len())){return Bad("pack copy");}
+        if(!Binary.copy(payload,0,raw,r.next,payload.Len())){return Bad("pack copy");}
         return new Response{ok:true,error:"",data:payload};
     }
     // Count before allocating. Ignore the progress channel, never display
@@ -240,10 +240,10 @@ pub fn Unpack(raw:bytes,multiplex:bool,limit:int32)->Response{
         const size=next.Next();
         if(size<1){return Bad("short packet");}
         if(raw[next.start]==1){
-            if(!binary.copy(result,pos,raw,next.start+1,size-1)){return Bad("band copy");}
+            if(!Binary.copy(result,pos,raw,next.start+1,size-1)){return Bad("band copy");}
             pos+=size-1;
         }
     }
-    if(binary.read_be(result,0,4)!=0x5041434b){return Bad("missing PACK");}
+    if(Binary.read_be(result,0,4)!=0x5041434b){return Bad("missing PACK");}
     return new Response{ok:true,error:"",data:result};
 }

@@ -1,32 +1,32 @@
-import fs;
-import os;
-import "Cli.wang" as cli;
-import "Inventory.wang" as inventory;
+import FileSystem;
+import OperatingSystem;
+import "Cli.wang" as Cli;
+import "Inventory.wang" as TestPlanMainInventory;
 
 fn document(path: string) -> json {
-    const input = fs.read_text_result(path);
+    const input = FileSystem.read_text_result(path);
     if (!Json.AsBool(Json.Get(input, "ok"))) {
-        cli.reject("cannot read " + path + ": " + Json.AsString(Json.Get(input, "kind")));
+        Cli.reject("cannot read " + path + ": " + Json.AsString(Json.Get(input, "kind")));
         return Json.Null();
     }
     return Json.Parse(Json.AsString(Json.Get(input, "value")));
 }
 
 fn main() {
-    const selection = cli.options(os.args());
+    const selection = Cli.options(OperatingSystem.args());
     if (!selection.ready) { return; }
     const current = document(selection.current);
     var prior = Json.Null();
     if (selection.compare || selection.case_results) {
         prior = document(selection.baseline);
     }
-    cli.render(selection, current, prior);
+    Cli.render(selection, current, prior);
 }
 
 // The formal path-package entry exposes the planner without invoking main,
 // reading input files, printing a report, or exiting the consumer process.
 pub fn case_parity_report(discovery: json, receipt: json) -> json {
-    const result = inventory.case_parity(discovery, receipt);
+    const result = TestPlanMainInventory.case_parity(discovery, receipt);
     const response = Json.Object();
     Json.Put(response, "ok", Json.FromBool(result.ok));
     Json.Put(response, "allowed", Json.FromBool(result.allowed));

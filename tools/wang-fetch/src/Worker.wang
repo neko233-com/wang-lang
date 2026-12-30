@@ -1,4 +1,4 @@
-import "Fetch.wang" as fetch;
+import "Fetch.wang" as FetchModule;
 @Version("1")
 
 // The dispatcher validates all five strings before joining them. Only
@@ -6,7 +6,7 @@ import "Fetch.wang" as fetch;
 fn Download(key: string, dir: string, reply: Channel<string>) {
     const fields = key.Split("\n");
     if (fields.Len() != 5) { reply.Send("invalid worker request"); return; }
-    const error = fetch.Download(fields.Get(0), fields.Get(1), fields.Get(2), fields.Get(3), fields.Get(4), dir);
+    const error = FetchModule.Download(fields.Get(0), fields.Get(1), fields.Get(2), fields.Get(3), fields.Get(4), dir);
     reply.Send(error);
 }
 

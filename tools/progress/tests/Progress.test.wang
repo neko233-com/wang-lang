@@ -1,4 +1,4 @@
-import "../src/Report.wang" as report;
+import "../src/Report.wang" as ProgressTestReport;
 
 fn estimate() -> json {
     return Json.Parse(r#"{
@@ -26,8 +26,8 @@ fn receipt() -> json {
 
 @Test
 fn weights_keep_progress_and_case_counts_separate() {
-    const with_receipt = report.summarize(estimate(), receipt(), true);
-    const only_estimate = report.summarize(estimate(), Json.Object(), false);
+    const with_receipt = ProgressTestReport.summarize(estimate(), receipt(), true);
+    const only_estimate = ProgressTestReport.summarize(estimate(), Json.Object(), false);
     Assert(with_receipt.ok);
     Assert(only_estimate.ok);
     AssertEq(Json.AsI64(Json.Get(with_receipt.value, "total_basis_points")), 4690);
@@ -42,39 +42,39 @@ fn weights_keep_progress_and_case_counts_separate() {
 fn reject_unproved_other_platforms_and_invalid_scores() {
     const malformed = estimate();
     Json.Set(malformed, "commit", Json.FromString("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"));
-    Assert(!report.summarize(malformed, Json.Object(), false).ok);
+    Assert(!ProgressTestReport.summarize(malformed, Json.Object(), false).ok);
     const data = estimate();
     Json.Set(data, "other_platform_formal", Json.FromI64(1));
-    Assert(!report.summarize(data, Json.Object(), false).ok);
+    Assert(!ProgressTestReport.summarize(data, Json.Object(), false).ok);
     Json.Set(data, "other_platform_formal", Json.FromI64(0));
     Json.Set(data, "wang_upper_layers", Json.FromI64(101));
-    Assert(!report.summarize(data, Json.Object(), false).ok);
+    Assert(!ProgressTestReport.summarize(data, Json.Object(), false).ok);
     Json.Set(data, "wang_upper_layers", Json.FromString("45"));
-    Assert(!report.summarize(data, Json.Object(), false).ok);
+    Assert(!ProgressTestReport.summarize(data, Json.Object(), false).ok);
 }
 
 @Test
 fn only_matching_receipts_are_listed() {
     const sample = receipt();
     Json.Set(sample, "cases.matched", Json.FromBool(false));
-    Assert(!report.summarize(estimate(), sample, true).ok);
+    Assert(!ProgressTestReport.summarize(estimate(), sample, true).ok);
     Json.Set(sample, "cases.matched", Json.FromBool(true));
     Json.Set(sample, "commit", Json.FromString("another-sha"));
-    Assert(!report.summarize(estimate(), sample, true).ok);
+    Assert(!ProgressTestReport.summarize(estimate(), sample, true).ok);
 }
 
 @Test
 fn full_scores_can_reach_one_hundred() {
     const malformed = estimate();
     Json.Set(malformed, "commit", Json.FromString("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"));
-    Assert(!report.summarize(malformed, Json.Object(), false).ok);
+    Assert(!ProgressTestReport.summarize(malformed, Json.Object(), false).ok);
     const data = estimate();
     Json.Set(data, "windows_language", Json.FromI64(100));
     Json.Set(data, "windows_runtime", Json.FromI64(100));
     Json.Set(data, "wang_upper_layers", Json.FromI64(100));
     Json.Set(data, "windows_quality", Json.FromI64(100));
     Json.Set(data, "other_platform_formal", Json.FromI64(100));
-    const result = report.summarize(data, Json.Object(), false);
+    const result = ProgressTestReport.summarize(data, Json.Object(), false);
     Assert(result.ok);
     AssertEq(Json.AsI64(Json.Get(result.value, "total_estimate_pct")), 100);
     AssertEq(Json.AsI64(Json.Get(result.value, "windows_core_estimate_pct")), 100);
@@ -97,7 +97,7 @@ fn phase116_basis_estimate() -> json {
 @Test
 fn basis_points_exact_ratios_and_two_and_four_decimal_displays() {
     const data = phase116_basis_estimate();
-    const rendered = report.summarize(data, Json.Object(), false);
+    const rendered = ProgressTestReport.summarize(data, Json.Object(), false);
     Assert(rendered.ok);
     const value = rendered.value;
     AssertEq(Json.AsString(Json.Get(value, "format")), "wang-plan-progress/2");
@@ -113,7 +113,7 @@ fn basis_points_exact_ratios_and_two_and_four_decimal_displays() {
     AssertEq(Json.AsI64(Json.Get(value, "contracts_total")), 25);
     const stable = receipt();
     Json.Set(stable, "commit", Json.Get(data, "commit"));
-    const with_receipt = report.summarize(data, stable, true);
+    const with_receipt = ProgressTestReport.summarize(data, stable, true);
     Assert(with_receipt.ok);
     AssertEq(Json.AsI64(Json.Get(with_receipt.value, "total_raw_basis_points.numerator")), 791126);
     AssertEq(Json.AsI64(Json.Get(with_receipt.value, "supplied_windows_receipt.passed_per_backend")), 56402);
@@ -123,21 +123,21 @@ fn basis_points_exact_ratios_and_two_and_four_decimal_displays() {
 fn basis_points_mixed_range_fraction_and_exact_legacy_bytes() {
     const data = phase116_basis_estimate();
     Json.Set(data, "windows_language", Json.FromI64(99));
-    AssertEq(report.summarize(data, Json.Object(), false).error, "basis-point estimates must not include whole-percent score fields");
+    AssertEq(ProgressTestReport.summarize(data, Json.Object(), false).error, "basis-point estimates must not include whole-percent score fields");
     const invalid = phase116_basis_estimate();
     Json.Set(invalid, "windows_language_basis_points", Json.FromI64(10001));
-    AssertEq(report.summarize(invalid, Json.Object(), false).error, "each of the five basis-point scores must be an integer in 0..10000");
+    AssertEq(ProgressTestReport.summarize(invalid, Json.Object(), false).error, "each of the five basis-point scores must be an integer in 0..10000");
     Json.Set(invalid, "windows_language_basis_points", Json.Parse("9997.0"));
-    AssertEq(report.summarize(invalid, Json.Object(), false).error, "each of the five basis-point scores must be an integer in 0..10000");
+    AssertEq(ProgressTestReport.summarize(invalid, Json.Object(), false).error, "each of the five basis-point scores must be an integer in 0..10000");
     Json.Set(invalid, "windows_language_basis_points", Json.FromString("9997"));
-    AssertEq(report.summarize(invalid, Json.Object(), false).error, "each of the five basis-point scores must be an integer in 0..10000");
+    AssertEq(ProgressTestReport.summarize(invalid, Json.Object(), false).error, "each of the five basis-point scores must be an integer in 0..10000");
     const huge = phase116_basis_estimate();
     Json.Set(huge, "contracts_total", Json.Parse("18446744073709551615"));
-    AssertEq(report.summarize(huge, Json.Object(), false).error, "invalid formal contract counts");
-    const before = report.summarize(estimate(), Json.Object(), false);
+    AssertEq(ProgressTestReport.summarize(huge, Json.Object(), false).error, "invalid formal contract counts");
+    const before = ProgressTestReport.summarize(estimate(), Json.Object(), false);
     Assert(before.ok);
     AssertEq(Json.Stringify(before.value), r#"{"commit":"bc1e09e010e16a49c6a33e07b4baf511a419a6dd","contracts_signed_off":1,"contracts_total":25,"format":"wang-plan-progress/1","other_platform_formal_pct":0,"total_basis_points":4690,"total_estimate_pct":47,"windows_core_estimate_pct":66}"#);
-    const old_receipt = report.summarize(estimate(), receipt(), true);
+    const old_receipt = ProgressTestReport.summarize(estimate(), receipt(), true);
     Assert(old_receipt.ok);
     AssertEq(Json.Stringify(old_receipt.value), r#"{"commit":"bc1e09e010e16a49c6a33e07b4baf511a419a6dd","contracts_signed_off":1,"contracts_total":25,"format":"wang-plan-progress/1","other_platform_formal_pct":0,"supplied_windows_receipt":{"passed_per_backend":56402,"vm_expected_skipped":4},"total_basis_points":4690,"total_estimate_pct":47,"windows_core_estimate_pct":66}"#);
 }
@@ -149,17 +149,17 @@ fn basis_points_round_half_up_without_platform_certification() {
     Json.Set(data, "windows_runtime_basis_points", Json.FromI64(0));
     Json.Set(data, "wang_upper_layers_basis_points", Json.FromI64(398));
     Json.Set(data, "windows_quality_basis_points", Json.FromI64(0));
-    const tie = report.summarize(data, Json.Object(), false);
+    const tie = ProgressTestReport.summarize(data, Json.Object(), false);
     Assert(tie.ok);
     AssertEq(Json.AsString(Json.Get(tie.value, "total_estimate_pct_4dp")), "0.9950");
     AssertEq(Json.AsString(Json.Get(tie.value, "total_estimate_pct")), "1.00");
     AssertEq(Json.AsString(Json.Get(tie.value, "windows_core_estimate_pct")), "0.00");
     const almost_done = phase116_basis_estimate();
     Json.Set(almost_done, "other_platform_formal_basis_points", Json.FromI64(1));
-    AssertEq(report.summarize(almost_done, Json.Object(), false).error, "other formal platforms start after Windows language and runtime");
+    AssertEq(ProgressTestReport.summarize(almost_done, Json.Object(), false).error, "other formal platforms start after Windows language and runtime");
     Json.Set(almost_done, "windows_language_basis_points", Json.FromI64(10000));
     Json.Set(almost_done, "windows_runtime_basis_points", Json.FromI64(10000));
-    const manual = report.summarize(almost_done, Json.Object(), false);
+    const manual = ProgressTestReport.summarize(almost_done, Json.Object(), false);
     Assert(manual.ok);
     AssertEq(Json.AsI64(Json.Get(manual.value, "other_platform_formal_basis_points")), 1);
     Assert(!Json.Has(manual.value, "supplied_windows_receipt"));

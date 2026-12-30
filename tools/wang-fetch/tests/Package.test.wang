@@ -1,17 +1,17 @@
-import "../src/Package.wang" as project;
-import "../src/Pack.wang" as pack;
-import "../src/Tree.wang" as tree;
+import "../src/Package.wang" as Project;
+import "../src/Pack.wang" as Pack;
+import "../src/Tree.wang" as Tree;
 @Version("1")
 
 class Files {
-    a:pack.Archive;v:tree.View;
+    a:Pack.Archive;v:Tree.View;
     fn Put(path:string,text:string){
         const i=self.a.items.Len();
-        self.a.items.Push(new pack.Object{oid:"",kind:"blob",data:text.AsBytes()});
-        self.v.items.Push(new tree.Entry{path:path,index:i});
+        self.a.items.Push(new Pack.Object{oid:"",kind:"blob",data:text.AsBytes()});
+        self.v.items.Push(new Tree.Entry{path:path,index:i});
     }
 }
-fn Fill(a:pack.Archive,v:tree.View,manifest:string,source:string){
+fn Fill(a:Pack.Archive,v:Tree.View,manifest:string,source:string){
     const files=new Files{a:a,v:v};
     files.Put("wang.toml","[package]\nname = 'alpha'\nversion = '1.0.0'\nentry = 'src/Main.wang'\n"+manifest);
     files.Put("src/Main.wang",source);
@@ -26,20 +26,20 @@ fn Fill(a:pack.Archive,v:tree.View,manifest:string,source:string){
 }
 @Test
 fn OnlyReachableWangAndNotices(){
-    const a=new pack.Archive{ok:true,error:"",items:List.New()};
-    const v=new tree.View{ok:true,error:"",items:List.New()};
+    const a=new Pack.Archive{ok:true,error:"",items:List.New()};
+    const v=new Tree.View{ok:true,error:"",items:List.New()};
     Fill(a,v,"[dependencies]\n","// comment\nimport math;\n"+r#"import "lib/Helper.wang" as helper;"#+"\n@Version("+r#""1""#+r#")\npub fn Value()->int32{return helper.Number();}"#);
-    const p=project.Plan(a,v);
+    const p=Project.Plan(a,v);
     if(!p.ok){Panic(p.error);}
     Assert(p.name=="alpha" && p.version=="1.0.0" && p.files.Len()==5);
     Assert(p.files.Contains("LICENSE") && p.files.Contains("src/lib/Helper.wang") && p.files.Contains("src/Number.wang"));
     Assert(!p.files.Contains("src/Debug.wang") && !p.files.Contains("src/Main.test.wang"));
 }
 fn Invalid(extra:string,source:string)->bool{
-    const a=new pack.Archive{ok:true,error:"",items:List.New()};
-    const v=new tree.View{ok:true,error:"",items:List.New()};
+    const a=new Pack.Archive{ok:true,error:"",items:List.New()};
+    const v=new Tree.View{ok:true,error:"",items:List.New()};
     Fill(a,v,extra,source);
-    return !project.Plan(a,v).ok;
+    return !Project.Plan(a,v).ok;
 }
 @Test
 fn RejectInlineTestsAndDevelopmentImports(){

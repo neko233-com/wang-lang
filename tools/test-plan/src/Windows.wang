@@ -1,23 +1,23 @@
-import os;
-import "Cli.wang" as cli;
-import "WindowsManifest.wang" as files;
+import OperatingSystem;
+import "Cli.wang" as Cli;
+import "WindowsManifest.wang" as Files;
 
 fn main() {
-    const selection = cli.options(os.args());
+    const selection = Cli.options(OperatingSystem.args());
     if (!selection.ready) { return; }
-    const current = files.read(selection.current);
+    const current = Files.read(selection.current);
     if (!current.ok) {
-        cli.reject("cannot read " + selection.current + ": " + current.kind);
+        Cli.reject("cannot read " + selection.current + ": " + current.kind);
         return;
     }
     var prior = Json.Null();
     if (selection.compare || selection.case_results) {
-        const baseline = files.read(selection.baseline);
+        const baseline = Files.read(selection.baseline);
         if (!baseline.ok) {
-            cli.reject("cannot read " + selection.baseline + ": " + baseline.kind);
+            Cli.reject("cannot read " + selection.baseline + ": " + baseline.kind);
             return;
         }
         prior = baseline.value;
     }
-    cli.render(selection, current.value, prior);
+    Cli.render(selection, current.value, prior);
 }

@@ -1,32 +1,32 @@
-import os;
-import "../src/Transport.wang" as web;
+import OperatingSystem;
+import "../src/Transport.wang" as Web;
 
 @Test
 fn RejectInvalidRequestBeforeTransport() {
     const target = "https://example.invalid/repo.git/info/refs?service=git-upload-pack";
     const empty = Bytes.New(0);
-    Assert(!web.Send("PUT", target, "", "", empty, 8).ok);
-    Assert(!web.Send("GET", target, "", "", empty, 0).ok);
-    Assert(!web.Send("GET", target, "", "", empty, 33554433).ok);
-    Assert(!web.Send("GET", target, "", "binary\r\nOther: x", empty, 8).ok);
-    Assert(!web.Send("GET", "https://a:b@example.invalid/path", "", "", empty, 8).ok);
-    Assert(!web.Send("GET", "file:///path", "", "", empty, 8).ok);
-    Assert(!web.Send("GET", "http://127.0.0.1:65536/path", "", "", empty, 8).ok);
-    Assert(!web.Send("GET", target, "", "", b"x", 8).ok);
-    AssertEq(web.Send("GET", "http://[:::]:42/path", "", "", empty, 8).error,"invalid_host");
-    AssertEq(web.Send("GET", "http://[::1]bad:42/path", "", "", empty, 8).error,"invalid_host");
-    AssertEq(web.Send("GET", "http://[::ffff:127.0.0.1]:99999/path", "", "", empty, 8).error,"invalid_port");
+    Assert(!Web.Send("PUT", target, "", "", empty, 8).ok);
+    Assert(!Web.Send("GET", target, "", "", empty, 0).ok);
+    Assert(!Web.Send("GET", target, "", "", empty, 33554433).ok);
+    Assert(!Web.Send("GET", target, "", "binary\r\nOther: x", empty, 8).ok);
+    Assert(!Web.Send("GET", "https://a:b@example.invalid/path", "", "", empty, 8).ok);
+    Assert(!Web.Send("GET", "file:///path", "", "", empty, 8).ok);
+    Assert(!Web.Send("GET", "http://127.0.0.1:65536/path", "", "", empty, 8).ok);
+    Assert(!Web.Send("GET", target, "", "", b"x", 8).ok);
+    AssertEq(Web.Send("GET", "http://[:::]:42/path", "", "", empty, 8).error,"invalid_host");
+    AssertEq(Web.Send("GET", "http://[::1]bad:42/path", "", "", empty, 8).error,"invalid_host");
+    AssertEq(Web.Send("GET", "http://[::ffff:127.0.0.1]:99999/path", "", "", empty, 8).error,"invalid_port");
 }
 
 @Test
 fn BinaryFileIsBounded() {
-    if (os.platform() == "windows") { return; }
-    if (os.platform() == "linux") {
+    if (OperatingSystem.platform() == "windows") { return; }
+    if (OperatingSystem.platform() == "linux") {
         const target = Json.AsString(Json.Get(Runtime.Platform(), "target"));
         if (target.Contains("musl")) { return; }
     }
     var lib = "libc.so.6";
-    if (os.platform() == "macos") { lib = "libSystem.B.dylib"; }
+    if (OperatingSystem.platform() == "macos") { lib = "libSystem.B.dylib"; }
     const buffer = Ptr.Alloc(6);
     const mode = Ptr.ToCstr("wb");
     const fp = Ptr.CallPtr(Ptr.Resolve(lib, "fmemopen"), buffer, 6, mode);
@@ -55,24 +55,24 @@ fn LocalBinaryExchange(port:string,v6:bool) {
     if (v6) { root = "http://[::1]:"+port+"/sample.git"; }
     const mime = "application/x-git-upload-pack-advertisement";
     const raw = Crypto.HexDecodeBytes("5000ff804b");
-    const adv = web.Send("GET",root+"/info/refs?service=git-upload-pack","",mime,b"",5);
+    const adv = Web.Send("GET",root+"/info/refs?service=git-upload-pack","",mime,b"",5);
     if(!adv.ok){Panic("advert "+adv.error);}
     AssertEq(adv.status,200);
     AssertEq(adv.media,mime);
     AssertEq(Crypto.HexEncode(adv.body),"5000ff804b");
-    const data = web.Send("POST",root+"/git-upload-pack","application/x-git-upload-pack-request","application/x-git-upload-pack-result",raw,5);
+    const data = Web.Send("POST",root+"/git-upload-pack","application/x-git-upload-pack-request","application/x-git-upload-pack-result",raw,5);
     if(!data.ok){Panic("upload "+data.error);}
     AssertEq(data.status,200);
     AssertEq(data.media,"Application/X-Git-Upload-Pack-Result; charset=binary");
     AssertEq(Crypto.HexEncode(data.body),"5000ff804b");
-    const redirect = web.Send("GET",root+"/redirect","","",b"",16);
+    const redirect = Web.Send("GET",root+"/redirect","","",b"",16);
     Assert(redirect.ok);
     AssertEq(redirect.status,302);
     AssertEq(redirect.media,"");
-    const over = web.Send("GET",root+"/long","","",b"",4);
+    const over = Web.Send("GET",root+"/long","","",b"",4);
     Assert(!over.ok);
     AssertEq(over.body.Len(),0);
-    const chunked = web.Send("GET",root+"/chunked","","",b"",4);
+    const chunked = Web.Send("GET",root+"/chunked","","",b"",4);
     Assert(!chunked.ok);
     AssertEq(chunked.body.Len(),0);
 }
@@ -113,7 +113,7 @@ fn Serve(v6:bool){
 
 fn Advert(root:string,path:string,reply:Channel<string>) {
     const mime="application/x-git-upload-pack-advertisement";
-    const result=web.Send("GET",root+path+"/info/refs?service=git-upload-pack","",mime,b"",1048576);
+    const result=Web.Send("GET",root+path+"/info/refs?service=git-upload-pack","",mime,b"",1048576);
     if(!result.ok){reply.Send(result.error);return;}
     if(result.status==200 && (result.media!=mime || result.body.Len()<32)){reply.Send("bad advert");return;}
     reply.Send(ToString(result.status));
@@ -144,11 +144,11 @@ fn Parallel(port:string) {
 // Run separately with guard timeouts in two processes. The server prints
 // its loopback address. Pass only that port to the client in the second.
 fn main(){
-    const args=os.args();
+    const args=OperatingSystem.args();
     Assert(args.Len()==1 || (args.Len()==2 && (args.Get(1)=="v6" || args.Get(1)=="parallel")));
     const mode=args.Get(0);
     if(mode=="serve"){Serve(args.Len()==2);return;}
-    const runtime=web.Startup();
+    const runtime=Web.Startup();
     if(!runtime.ok){Panic(runtime.error);}
     if(args.Len()==2 && args.Get(1)=="parallel"){
         Parallel(mode);

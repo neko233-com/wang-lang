@@ -1,4 +1,4 @@
-import "../src/Parallel.wang" as parallel;
+import "../src/Parallel.wang" as Parallel;
 @Version("1")
 
 fn Reply(text: string, delay: int32, response: Channel<string>) {
@@ -6,7 +6,7 @@ fn Reply(text: string, delay: int32, response: Channel<string>) {
     if (text != "missing") { response.Send(text); }
 }
 
-fn Dispatch(queue: parallel.Pool, text: string, delay: int32) {
+fn Dispatch(queue: Parallel.Pool, text: string, delay: int32) {
     const result: Channel<string> = Channel.Create(1);
     const task = Task.Launch(Reply, text, delay, result);
     queue.Attach(task, result);
@@ -14,12 +14,12 @@ fn Dispatch(queue: parallel.Pool, text: string, delay: int32) {
 
 @Test
 fn QueueBoundsAndCompletion() {
-    Assert(!parallel.Valid(0, 1));
-    Assert(!parallel.Valid(65, 4));
-    Assert(!parallel.Valid(4, 0));
-    Assert(!parallel.Valid(2, 5));
-    Assert(parallel.Valid(64, 4));
-    const queue = parallel.New(6, 2);
+    Assert(!Parallel.Valid(0, 1));
+    Assert(!Parallel.Valid(65, 4));
+    Assert(!Parallel.Valid(4, 0));
+    Assert(!Parallel.Valid(2, 5));
+    Assert(Parallel.Valid(64, 4));
+    const queue = Parallel.New(6, 2);
     var index = queue.Next();
     while (index >= 0) {
         Dispatch(queue, "", 3);
@@ -38,7 +38,7 @@ fn QueueBoundsAndCompletion() {
 
 @Test
 fn StopDispatchAndDrain() {
-    const queue = parallel.New(3, 2);
+    const queue = Parallel.New(3, 2);
     AssertEq(queue.Next(), 0);
     Dispatch(queue, "", 50);
     AssertEq(queue.Next(), 1);
@@ -54,7 +54,7 @@ fn StopDispatchAndDrain() {
 
 @Test
 fn ClosedOrEmptyWorkerReply() {
-    const queue = parallel.New(2, 1);
+    const queue = Parallel.New(2, 1);
     AssertEq(queue.Next(), 0);
     Dispatch(queue, "missing", 1);
     AssertEq(queue.Next(), -1);

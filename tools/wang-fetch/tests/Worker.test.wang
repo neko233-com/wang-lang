@@ -1,19 +1,19 @@
-import "../src/Worker.wang" as worker;
-import "../src/Parallel.wang" as parallel;
+import "../src/Worker.wang" as Worker;
+import "../src/Parallel.wang" as Parallel;
 @Version("1")
 
 // Exercise the real Fetch.Download preflight from concurrent tasks. Each
 // payload must be rejected before either transport or filesystem writes.
 @Test
 fn JoinWorkersOnValidationErrors() {
-    const pool = parallel.New(3, 2);
+    const pool = Parallel.New(3, 2);
     const a: Channel<string> = Channel.Create(1);
     const b: Channel<string> = Channel.Create(1);
     const key = "https://example.invalid/a\nrefs/tags/v1\n";
     const badPin = key + "not-a-pin\n\n";
     const badPath = key + "11223344556677889900aabbccddeeff00112233\n库/sub\n";
-    const first = worker.Start(badPin, "", a);
-    const second = worker.Start(badPath, "", b);
+    const first = Worker.Start(badPin, "", a);
+    const second = Worker.Start(badPath, "", b);
     pool.Attach(first, a);
     pool.Attach(second, b);
     AssertEq(pool.Next(), -1);
@@ -26,9 +26,9 @@ fn JoinWorkersOnValidationErrors() {
 
 @Test
 fn MissingPayloadDoesNotBlockReceive() {
-    const pool = parallel.New(1, 1);
+    const pool = Parallel.New(1, 1);
     const reply: Channel<string> = Channel.Create(1);
-    const task = worker.Start("only one field", "", reply);
+    const task = Worker.Start("only one field", "", reply);
     pool.Attach(task, reply);
     AssertEq(pool.Next(), -1);
     AssertEq(pool.error, "invalid worker request");

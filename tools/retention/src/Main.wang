@@ -1,14 +1,14 @@
-import fs;
-import os;
-import "Cli.wang" as cli;
+import FileSystem;
+import OperatingSystem;
+import "Cli.wang" as Cli;
 
 fn main() {
-    const selection = cli.options(os.args());
+    const selection = Cli.options(OperatingSystem.args());
     if (!selection.ready) { return; }
-    const input = fs.read_text_result(selection.manifest);
+    const input = FileSystem.read_text_result(selection.manifest);
     if (!Json.AsBool(Json.Get(input, "ok"))) {
-        cli.unreadable(Json.AsString(Json.Get(input, "kind")));
+        Cli.unreadable(Json.AsString(Json.Get(input, "kind")));
         return;
     }
-    cli.render(selection, Json.AsString(Json.Get(input, "value")));
+    Cli.render(selection, Json.AsString(Json.Get(input, "value")));
 }

@@ -1,16 +1,16 @@
-import "../src/Batch.wang" as batch;
+import "../src/Batch.wang" as Batch;
 @Version("1")
 
-fn Input(subdir: string, mirror: string) -> batch.Repo {
-    return new batch.Repo { url: "https://example.invalid/org/repo.git", refName: "refs/tags/v1",
+fn Input(subdir: string, mirror: string) -> Batch.Repo {
+    return new Batch.Repo { url: "https://example.invalid/org/repo.git", refName: "refs/tags/v1",
         commit: "11223344556677889900aabbccddeeff00112233", subdir: subdir, mirror: mirror };
 }
 
 @Test
 fn DuplicateInputPreservesOrderAndMirrorPolicy() {
-    const list: List<batch.Repo> = [Input("", ""), Input("库/src", ""), Input("", ""),
+    const list: List<Batch.Repo> = [Input("", ""), Input("库/src", ""), Input("", ""),
     Input("库/src", "https://mirror.invalid/lib"), Input("库/src", "")];
-    const plan = batch.Plan(list, 3);
+    const plan = Batch.Plan(list, 3);
     Assert(plan.ok);
     AssertEq(plan.keys.Len(), 3);
     AssertEq(plan.slots.Len(), 5);
@@ -23,33 +23,33 @@ fn DuplicateInputPreservesOrderAndMirrorPolicy() {
 
 @Test
 fn FailWholePlanBeforeAnyNetwork() {
-    const list: List<batch.Repo> = List.New();
-    Assert(!batch.Plan(list, 1).ok);
+    const list: List<Batch.Repo> = List.New();
+    Assert(!Batch.Plan(list, 1).ok);
     list.Push(Input("", ""));
-    Assert(!batch.Plan(list, 0).ok);
-    Assert(!batch.Plan(list, 5).ok);
+    Assert(!Batch.Plan(list, 0).ok);
+    Assert(!Batch.Plan(list, 5).ok);
     list.Push(Input("a/../b", ""));
-    const plan = batch.Plan(list, 2);
+    const plan = Batch.Plan(list, 2);
     Assert(!plan.ok);
     AssertEq(plan.keys.Len(), 0);
     AssertEq(plan.slots.Len(), 0);
     list.Set(1, Input("lib\nnew", ""));
-    Assert(!batch.Plan(list, 1).ok);
+    Assert(!Batch.Plan(list, 1).ok);
     list.Set(1, Input("", "file:///test"));
-    Assert(!batch.Plan(list, 1).ok);
+    Assert(!Batch.Plan(list, 1).ok);
     list.Set(1, Input("", "http://mirror.invalid/repo.git"));
-    Assert(!batch.Plan(list, 2).ok);
+    Assert(!Batch.Plan(list, 2).ok);
     list.Set(1, Input("", ""));
     while (list.Len() < 65) { list.Push(Input("", "")); }
-    Assert(!batch.Plan(list, 3).ok);
+    Assert(!Batch.Plan(list, 3).ok);
 }
 
 @Test
 fn UnsafeStageRejectedWithoutDownload() {
-    const list: List<batch.Repo> = [Input("", "")];
-    const report = batch.Run(list, "../outside", 1);
+    const list: List<Batch.Repo> = [Input("", "")];
+    const report = Batch.Run(list, "../outside", 1);
     Assert(!report.ok);
     AssertEq(report.error, "invalid stage");
-    Assert(!batch.Run(list, "", 1).ok);
-    Assert(!batch.Run(list, "/absolute", 1).ok);
+    Assert(!Batch.Run(list, "", 1).ok);
+    Assert(!Batch.Run(list, "/absolute", 1).ok);
 }

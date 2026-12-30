@@ -1,6 +1,6 @@
 // A Git delta describes a source length, a target length, then copy/insert
 // instructions. A copy always reads the immutable base, never the result.
-import binary;
+import Binary;
 
 pub class Result {
     ok: bool;
@@ -62,7 +62,7 @@ pub fn Apply(source: bytes, patch: bytes, limit: int32) -> Result {
         input.pos += 1;
         if (op == 0) { return Failure("delta opcode"); }
         if (op < 128) {
-            if (!binary.copy(result, used, patch, input.pos, op)) { return Failure("delta insert"); }
+            if (!Binary.copy(result, used, patch, input.pos, op)) { return Failure("delta insert"); }
             used += op;
             input.pos += op;
         } else {
@@ -70,7 +70,7 @@ pub fn Apply(source: bytes, patch: bytes, limit: int32) -> Result {
             var size = input.Operand((op % 128) / 16);
             if (size == 0) { size = 65536; }
             if (offset < 0 || offset > source.Len() as int64 || size < 0 ||
-            !binary.copy(result, used, source, offset as int32, size as int32)) {
+            !Binary.copy(result, used, source, offset as int32, size as int32)) {
                 return Failure("delta copy");
             }
             used += size as int32;

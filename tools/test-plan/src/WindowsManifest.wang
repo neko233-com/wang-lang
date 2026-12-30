@@ -1,4 +1,4 @@
-import fs;
+import FileSystem;
 
 pub class Manifest {
     ok: bool;
@@ -18,7 +18,7 @@ pub fn decode_utf8(data: bytes) -> Manifest {
 }
 
 pub fn read(path: string) -> Manifest {
-    const input = fs.read_byte_buf_limited(path, 1048576);
+    const input = FileSystem.read_byte_buf_limited(path, 1048576);
     if (!input.ok) { return refusal(input.kind); }
     return decode_utf8(input.data);
 }

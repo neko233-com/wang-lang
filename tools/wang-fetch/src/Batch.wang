@@ -1,7 +1,7 @@
-import "Parallel.wang" as parallel;
-import "Worker.wang" as worker;
-import "Fetch.wang" as fetch;
-import "Tree.wang" as tree;
+import "Parallel.wang" as Parallel;
+import "Worker.wang" as Worker;
+import "Fetch.wang" as Fetch;
+import "Tree.wang" as Tree;
 @Version("1")
 
 pub class Repo {
@@ -40,16 +40,16 @@ fn Invalid(reason: string) -> Schedule {
 // The mirror is part of a job's policy. A caller that did not authorize
 // a mirror must never have the result of a different policy substituted.
 pub fn Plan(repos: List<Repo>, jobs: int32) -> Schedule {
-    if (!parallel.Valid(repos.Len(), jobs)) { return Invalid("invalid queue bounds"); }
+    if (!Parallel.Valid(repos.Len(), jobs)) { return Invalid("invalid queue bounds"); }
     const keys: List<string> = List.New();
     const slots: List<int32> = List.New();
     const ids: Map<string, int32> = Map.New();
     var i: int32 = 0;
     while (i < repos.Len()) {
         const repo = repos.Get(i);
-        const issue = fetch.Check(repo.url, repo.refName, repo.commit, repo.subdir, repo.mirror);
+        const issue = Fetch.Check(repo.url, repo.refName, repo.commit, repo.subdir, repo.mirror);
         if (issue != "") { return Invalid("repository " + ToString(i) + ": " + issue); }
-        if (!tree.ValidRoot(repo.subdir)) {
+        if (!Tree.ValidRoot(repo.subdir)) {
             return Invalid("invalid subdirectory at " + ToString(i));
         }
         const key = repo.url + "\n" + repo.refName + "\n" + repo.commit + "\n" + repo.subdir + "\n" + repo.mirror;
@@ -70,7 +70,7 @@ fn Failure(message: string) -> Report {
 // The caller owns a fresh private stage under cwd. Validate every ancestor
 // and every planned destination before starting the first download.
 fn Fresh(stage: string, count: int32) -> bool {
-    if (!fetch.SafeFolder(stage) || !tree.ValidRoot(stage)) { return false; }
+    if (!Fetch.SafeFolder(stage) || !Tree.ValidRoot(stage)) { return false; }
     const parts = stage.Split("/");
     var path = "";
     var i: int32 = 0;
@@ -86,7 +86,7 @@ fn Fresh(stage: string, count: int32) -> bool {
     var slot: int32 = 0;
     while (slot < count) {
         const path = stage + "/" + ToString(slot);
-        if (!fetch.SafeFolder(path)) { return false; }
+        if (!Fetch.SafeFolder(path)) { return false; }
         const meta = Sys.FsStat(path, false);
         if (Json.AsBool(Json.Get(meta, "ok")) || Json.AsString(Json.Get(meta, "kind")) != "NotFound") { return false; }
         slot += 1;
@@ -101,12 +101,12 @@ pub fn Run(repos: List<Repo>, stage: string, jobs: int32) -> Report {
     const plan = Plan(repos, jobs);
     if (!plan.ok) { return Failure(plan.error); }
     if (!Fresh(stage, plan.keys.Len())) { return Failure("invalid stage"); }
-    const pool = parallel.New(plan.keys.Len(), jobs);
+    const pool = Parallel.New(plan.keys.Len(), jobs);
     var next = pool.Next();
     while (next >= 0) {
         const reply: Channel<string> = Channel.Create(1);
         const dir = stage + "/" + ToString(next);
-        const task = worker.Start(plan.keys.Get(next), dir, reply);
+        const task = Worker.Start(plan.keys.Get(next), dir, reply);
         pool.Attach(task, reply);
         next = pool.Next();
     }

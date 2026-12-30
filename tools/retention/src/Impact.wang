@@ -1,6 +1,6 @@
 // The report describes the checked source graph, not the emitted image.
 // Only reverse source-import edges determine the affected set.
-import heap;
+import Heap;
 
 class ModuleNode {
     id: int64;
@@ -144,7 +144,7 @@ pub fn analyze(doc: json, changed: string) -> Report {
     // Within each BFS depth, sort sparse numeric IDs with the Wang heap.
     // Do not combine distance and ID into one priority: i64 IDs can be large.
     const ordered = Json.Array();
-    const group = heap.min_queue();
+    const group = Heap.min_queue();
     index = 0;
     while (index < queue.Len()) {
         const depth = nodes.Get(queue.Get(index)).distance;

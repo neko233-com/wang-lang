@@ -1,5 +1,5 @@
-import binary;
-import checksum;
+import Binary;
+import Checksum;
 
 // git pack-objects --threads=1 [--delta-base-offset] over three local
 // blobs. The common prefix is 90 copies of "0123456789ab", then a space,
@@ -14,7 +14,7 @@ pub fn Ref() -> bytes {
 
 pub fn Start(count: int32) -> string {
     const size = Bytes.New(4);
-    binary.write_be(size, 0, 4, count as int64);
+    Binary.write_be(size, 0, 4, count as int64);
     return "5041434b00000002" + Crypto.HexEncode(size);
 }
 
@@ -30,10 +30,10 @@ pub fn Stream(data: bytes) -> string {
     frame[0] = 120;
     frame[1] = 1;
     frame[2] = 1;
-    binary.write_le(frame, 3, 2, size as int64);
-    binary.write_le(frame, 5, 2, 65535 - size as int64);
-    binary.copy(frame, 7, data, 0, size);
-    binary.write_be(frame, 7 + size, 4, checksum.adler32(data));
+    Binary.write_le(frame, 3, 2, size as int64);
+    Binary.write_le(frame, 5, 2, 65535 - size as int64);
+    Binary.copy(frame, 7, data, 0, size);
+    Binary.write_be(frame, 7 + size, 4, Checksum.adler32(data));
     return Crypto.HexEncode(frame);
 }
 

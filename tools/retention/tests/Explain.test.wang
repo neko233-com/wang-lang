@@ -1,4 +1,4 @@
-import "../src/Explain.wang" as explain;
+import "../src/Explain.wang" as Explain;
 
 fn module_sample() -> json {
     return Json.Parse(r#"{
@@ -20,7 +20,7 @@ fn module_sample() -> json {
 @Test
 fn modules_need_no_function_or_symbol_tables() {
     const doc = module_sample();
-    const view = explain.describe(doc, "", false, false);
+    const view = Explain.describe(doc, "", false, false);
     Assert(view.ok);
     Assert(view.text.Contains("sample modules 2/3"));
     Assert(view.text.Contains("m0 main.wang included"));
@@ -28,19 +28,19 @@ fn modules_need_no_function_or_symbol_tables() {
     Assert(view.text.Contains("m2 lib.wang excluded"));
     Assert(!view.text.Contains("functions "));
     Assert(view.text.Contains("PE runtime domains:"));
-    const all = explain.describe(doc, "m0", true, true);
+    const all = Explain.describe(doc, "m0", true, true);
     Assert(all.ok);
     Assert(all.text.Contains("module path: m0"));
     Assert(all.text.Contains("m2 lib.wang excluded"));
     Assert(all.text.Contains("observed import libraries:"));
     Assert(all.text.Contains("core.dll"));
     Assert(!all.text.Contains("object references:"));
-    const path = explain.describe(doc, "m2", false, false);
+    const path = Explain.describe(doc, "m2", false, false);
     Assert(path.ok);
     Assert(path.text.Contains("module path: m0 -> m1 -> m2"));
     Assert(!path.text.Contains("m0 main.wang included"));
-    AssertEq(explain.describe(doc, "m9", false, false).text, "unknown module key");
-    const detail = explain.describe(doc, "m0::main", false, false);
+    AssertEq(Explain.describe(doc, "m9", false, false).text, "unknown module key");
+    const detail = Explain.describe(doc, "m0::main", false, false);
     Assert(!detail.ok);
     Assert(detail.text.Contains("WANG_RETENTION_DETAILS=1"));
 }
@@ -49,16 +49,16 @@ fn modules_need_no_function_or_symbol_tables() {
 fn reject_invalid_module_rows() {
     const bad = module_sample();
     Json.Set(bad, "retention.modules[2].state", Json.FromString("included"));
-    Assert(!explain.describe(bad, "", false, false).ok);
+    Assert(!Explain.describe(bad, "", false, false).ok);
     const duplicate = module_sample();
     Json.Set(duplicate, "retention.modules[2].id", Json.FromI64(1));
-    Assert(!explain.describe(duplicate, "", false, false).ok);
+    Assert(!Explain.describe(duplicate, "", false, false).ok);
     const unknown = module_sample();
     Json.Set(unknown, "retention.modules[0].imports[0]", Json.FromI64(9));
-    Assert(!explain.describe(unknown, "", false, false).ok);
+    Assert(!Explain.describe(unknown, "", false, false).ok);
     const wrong = module_sample();
     Json.Set(wrong, "entry_module", Json.FromI64(2));
-    Assert(!explain.describe(wrong, "", false, false).ok);
+    Assert(!Explain.describe(wrong, "", false, false).ok);
 }
 
 fn sample() -> json {
@@ -86,70 +86,70 @@ fn optional_detail_and_legacy_module_compatibility() {
     const doc = sample();
     Json.Set(doc, "entry_module", Json.FromI64(0));
     Json.Set(doc, "retention.modules", Json.Parse(r#"[{"id":0,"file":"main.wang","excluded":false,"imports":[],"packages":[]}]"#));
-    Assert(explain.describe(doc, "", true, false).text.Contains("m0 main.wang included"));
+    Assert(Explain.describe(doc, "", true, false).text.Contains("m0 main.wang included"));
     Json.Set(doc, "retention.granularity", Json.FromString("module"));
-    Assert(!explain.describe(doc, "", false, false).ok);
+    Assert(!Explain.describe(doc, "", false, false).ok);
     Json.Set(doc, "retention.modules[0].state", Json.FromString("included"));
-    const detail = explain.describe(doc, "m1::leaf", false, false);
+    const detail = Explain.describe(doc, "m1::leaf", false, false);
     Assert(detail.ok);
     Assert(detail.text.Contains("init(m1::cache) -> m1::load -> m1::leaf"));
     Json.Set(doc, "retention.functions[4].object_defined", Json.FromBool(true));
-    Assert(explain.describe(doc, "m0", false, false).ok);
-    Assert(!explain.describe(doc, "m1::leaf", false, false).ok);
+    Assert(Explain.describe(doc, "m0", false, false).ok);
+    Assert(!Explain.describe(doc, "m1::leaf", false, false).ok);
 }
 
 @Test
 fn retention_explains_roots_and_decisions() {
     const doc = sample();
-    const init = explain.describe(doc, "m1::leaf", true, true);
+    const init = Explain.describe(doc, "m1::leaf", true, true);
     Assert(init.ok);
     Assert(init.text.Contains("functions 4/6"));
     Assert(init.text.Contains("bytes: object 42, linked 100, appended 16, total 116"));
     Assert(init.text.Contains("init(m1::cache) -> m1::load -> m1::leaf"));
     Assert(init.text.Contains("core.dll"));
     Assert(init.text.Contains("wang_println_int"));
-    const call = explain.describe(doc, "m1::print", false, false);
+    const call = Explain.describe(doc, "m1::print", false, false);
     Assert(call.text.Contains("m0::main -> m1::print (object: defined; image symbol: not visible)"));
-    Assert(explain.describe(doc, "m1::dead", false, false).text.Contains("unreachable (not emitted)"));
-    Assert(explain.describe(doc, "m2::off", false, false).text.Contains("excluded (not emitted)"));
-    Assert(!explain.describe(doc, "leaf", false, false).ok);
+    Assert(Explain.describe(doc, "m1::dead", false, false).text.Contains("unreachable (not emitted)"));
+    Assert(Explain.describe(doc, "m2::off", false, false).text.Contains("excluded (not emitted)"));
+    Assert(!Explain.describe(doc, "leaf", false, false).ok);
 }
 
 @Test
 fn pe_accounting_is_optional_not_implied_by_the_target_name() {
     const doc = sample();
-    const ordinary = explain.describe(doc, "", false, true);
+    const ordinary = Explain.describe(doc, "", false, true);
     Assert(ordinary.ok);
     Assert(!ordinary.text.Contains("PE runtime"));
     const parts = Json.Parse(r#"{"kept_chunks":3,"omitted_chunks":8,"kept_raw_bytes":60,"omitted_raw_bytes":240,"kept_entries":["wang_println_int"]}"#);
     Json.Set(doc, "retention.pe_runtime", parts);
-    const detail = explain.describe(doc, "", false, true);
+    const detail = Explain.describe(doc, "", false, true);
     Assert(detail.ok);
     Assert(detail.text.Contains("PE runtime chunks: kept 3, omitted 8"));
     Assert(detail.text.Contains("PE runtime input bytes: kept 60, omitted 240"));
     Assert(detail.text.Contains("PE runtime entries:"));
     Json.Set(doc, "retention.pe_runtime.kept_chunks", Json.FromI64(0));
-    Assert(!explain.describe(doc, "", false, true).ok);
+    Assert(!Explain.describe(doc, "", false, true).ok);
 }
 
 @Test
 fn retention_rejects_inconsistent_evidence() {
     const vm = sample();
     Json.Set(vm, "target", Json.FromString("bin"));
-    Assert(!explain.describe(vm, "", false, false).ok);
+    Assert(!Explain.describe(vm, "", false, false).ok);
     const wrong = sample();
     Json.Set(wrong, "retention.image.appended_bytes", Json.FromI64(15));
-    Assert(!explain.describe(wrong, "", false, false).ok);
+    Assert(!Explain.describe(wrong, "", false, false).ok);
     const broken = sample();
     Json.Set(broken, "retention.functions[4].object_defined", Json.FromBool(true));
-    Assert(!explain.describe(broken, "", false, false).ok);
+    Assert(!Explain.describe(broken, "", false, false).ok);
     const cycle = sample();
     Json.Set(cycle, "retention.functions[2].parent", Json.FromString("m1::leaf"));
-    AssertEq(explain.describe(cycle, "m1::leaf", false, false).text, "cycle in retention path");
+    AssertEq(Explain.describe(cycle, "m1::leaf", false, false).text, "cycle in retention path");
     const missing = sample();
     Json.Set(missing, "retention.globals[0].emitted", Json.FromBool(false));
-    AssertEq(explain.describe(missing, "m1::leaf", false, false).text, "missing initializer");
+    AssertEq(Explain.describe(missing, "m1::leaf", false, false).text, "missing initializer");
     const unavailable = sample();
     Json.Set(unavailable, "retention.image.imports", Json.Null());
-    Assert(explain.describe(unavailable, "", false, true).text.Contains("image imports unavailable"));
+    Assert(Explain.describe(unavailable, "", false, true).text.Contains("image imports unavailable"));
 }

@@ -1,9 +1,9 @@
 // Only the standalone Wang package profile is materialised. No hooks,
 // submodules, external manifest references, test discovery or evaluation.
-import fs;
-import utf8;
-import "Tree.wang" as tree;
-import "Pack.wang" as pack;
+import FileSystem;
+import Utf8;
+import "Tree.wang" as TreeImport;
+import "Pack.wang" as PackImport;
 @Version("1")
 
 const ManifestBytes: int32 = 65536;
@@ -79,7 +79,7 @@ fn Identifier(s:string)->bool{
 
 fn Production(file:string)->bool{
     if(!file.StartsWith("src/") || !file.EndsWith(".wang") || file.Len()>1024){return false;}
-    const normalized=fs.virtual_path(file);
+    const normalized=FileSystem.virtual_path(file);
     if(!normalized.ok || normalized.value!=file){return false;}
     const parts=file.ToLower().Split("/");
     for i in 0..parts.Len(){
@@ -95,7 +95,7 @@ fn Production(file:string)->bool{
 
 fn Text(data:bytes,limit:int32)->string{
     if(data.Len()<1 || data.Len()>limit){return "";}
-    const check=utf8.validator();
+    const check=Utf8.validator();
     if(!check.feed_window(data,0,data.Len()) || !check.finish()){return "";}
     return Bytes.SnapshotUtf8Window(data,0,data.Len());
 }
@@ -180,7 +180,7 @@ class Header {
                 if(self.at>=b.Len() || self.at-start>1024 || self.at==start || b[start]==47){return false;}
                 const name=Bytes.SnapshotUtf8Window(b,start,self.at);
                 self.at+=1;
-                const target=fs.virtual_path(parent+name);
+                const target=FileSystem.virtual_path(parent+name);
                 if(!target.ok || !Production(target.value) || self.refs.Len()>=2048){return false;}
                 self.refs.Push(target.value);
             }else if(self.Word()==""){return false;}
@@ -204,7 +204,7 @@ pub fn Parent(path:string)->string{
     return "";
 }
 
-pub fn Plan(a:pack.Archive,v:tree.View)->Projection{
+pub fn Plan(a:PackImport.Archive,v:TreeImport.View)->Projection{
     const p=new Projection{ok:false,error:"invalid tree",entry:"",name:"",version:"",files:List.New(),indices:List.New()};
     if(!a.ok || !v.ok){return p;}
     const ids:Map<string,int32> = Map.New();

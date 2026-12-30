@@ -1,8 +1,8 @@
 // Bare SHA-1 PACK v2/v3. Framing and ref negotiation belong to the caller.
 // No external bases, index files, executable hooks or temporary object store.
-import binary;
-import zlib;
-import "Delta.wang" as delta;
+import Binary;
+import Zlib;
+import "Delta.wang" as Delta;
 
 const MaxInput: int32 = 33554432;
 const MaxObject: int32 = 16777216;
@@ -21,7 +21,7 @@ pub class Object {
     }
 
     fn Resolve(base: Object, limit: int32) -> string {
-        const result = delta.Apply(base.data, self.data, limit);
+        const result = Delta.Apply(base.data, self.data, limit);
         if (!result.ok) { return result.error; }
         self.kind = base.kind;
         self.data = result.data;
@@ -120,7 +120,7 @@ class Reader {
             parent = Crypto.HexEncode(self.data.Slice(self.pos, self.pos + 20));
             self.pos += 20;
         }
-        const out = zlib.DecodePrefix(self.data, self.pos, self.end - self.pos, MaxInput, size, self.work);
+        const out = Zlib.DecodePrefix(self.data, self.pos, self.end - self.pos, MaxInput, size, self.work);
         if (!out.ok) { return "zlib " + out.code; }
         if (out.data.Len() != size) { return "object length"; }
         self.pos += out.consumed;
@@ -185,12 +185,12 @@ class Reader {
 }
 
 pub fn Decode(data: bytes) -> Archive {
-    if (data.Len() < 32 || data.Len() > MaxInput || binary.read_be(data, 0, 4) != 1346454347) {
+    if (data.Len() < 32 || data.Len() > MaxInput || Binary.read_be(data, 0, 4) != 1346454347) {
         return Failure("pack header");
     }
-    const version = binary.read_be(data, 4, 4);
+    const version = Binary.read_be(data, 4, 4);
     if (version != 2 && version != 3) { return Failure("pack version"); }
-    const count = binary.read_be(data, 8, 4);
+    const count = Binary.read_be(data, 8, 4);
     if (count > MaxCount as int64) { return Failure("object count"); }
     const end = data.Len() - 20;
     const checksum = Crypto.Sha1Hex(Crypto.HexEncode(data.Slice(0, end)));

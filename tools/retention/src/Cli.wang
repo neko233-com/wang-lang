@@ -1,7 +1,7 @@
-import flags;
-import os;
-import "Explain.wang" as explain;
-import "Impact.wang" as impact;
+import Flags;
+import OperatingSystem;
+import "Explain.wang" as Explain;
+import "Impact.wang" as Impact;
 
 pub class Selection {
     ready: bool;
@@ -17,8 +17,8 @@ fn skipped() -> Selection {
 }
 
 fn abort(code: int64, message: string) {
-    os.stdio_write("stderr", "wang-retention: " + message + "\n");
-    os.exit(code);
+    OperatingSystem.stdio_write("stderr", "wang-retention: " + message + "\n");
+    OperatingSystem.exit(code);
 }
 
 pub fn unreadable(kind: string) {
@@ -26,7 +26,7 @@ pub fn unreadable(kind: string) {
 }
 
 pub fn options(argv: List<string>) -> Selection {
-    const p = flags.parser("wang-retention [options] MANIFEST");
+    const p = Flags.parser("wang-retention [options] MANIFEST");
     p.flag("help", "h", "Show this help");
     p.flag("list", "l", "List all checked modules, even with --why");
     p.flag("imports", "i", "Show module imports and observed image libraries");
@@ -55,12 +55,12 @@ pub fn render(selection: Selection, text: string) {
     // The two file readers share this sole JSON parsing entry.
     const manifest = Json.Parse(text);
     if (selection.affected != "") {
-        const affected = impact.analyze(manifest, selection.affected);
+        const affected = Impact.analyze(manifest, selection.affected);
         if (!affected.ok) { abort(1, affected.error); return; }
         Io.Println(Json.Stringify(affected.value));
         return;
     }
-    const result = explain.describe(manifest, selection.key, selection.list_all, selection.imports);
+    const result = Explain.describe(manifest, selection.key, selection.list_all, selection.imports);
     if (!result.ok) { abort(1, result.text); return; }
     Io.Println(result.text);
 }

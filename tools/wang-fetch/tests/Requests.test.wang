@@ -1,4 +1,4 @@
-import "../src/Requests.wang" as request;
+import "../src/Requests.wang" as RequestModule;
 @Version("1")
 
 const Url="https://example.org/portable/wang-3D.git";
@@ -10,28 +10,28 @@ fn Manifest(rows:string)->string{
 }
 @Test
 fn StrictQueue(){
-    const ok=request.Read(Manifest(Row+","+Row));
+    const ok=RequestModule.Read(Manifest(Row+","+Row));
     if(!ok.ok){Panic(ok.error);}
     Assert(ok.repos.Len()==2 && ok.repos.Get(1).subdir=="libs/模型");
-    Assert(!request.Read(Manifest("")).ok);
-    Assert(!request.Read(Manifest(Row.Replace("https","ssh"))).ok);
-    Assert(!request.Read(Manifest(Row.Replace(r#""url""#,r#""url":"http://bad/1","url""#))).ok);
-    Assert(!request.Read(Manifest(Row.Replace(r#""subdir""#,r#""random""#))).ok);
-    Assert(!request.Read(Manifest(Row.Replace(Pin,""))).ok);
-    Assert(!request.Read(Manifest(Row.Replace(r#""libs/模型""#,"false"))).ok);
-    Assert(!request.Read(Manifest(Row).Replace("wang-fetch/1","version/1")).ok);
-    Assert(!request.Read(r#"{"x":"#).ok);
+    Assert(!RequestModule.Read(Manifest("")).ok);
+    Assert(!RequestModule.Read(Manifest(Row.Replace("https","ssh"))).ok);
+    Assert(!RequestModule.Read(Manifest(Row.Replace(r#""url""#,r#""url":"http://bad/1","url""#))).ok);
+    Assert(!RequestModule.Read(Manifest(Row.Replace(r#""subdir""#,r#""random""#))).ok);
+    Assert(!RequestModule.Read(Manifest(Row.Replace(Pin,""))).ok);
+    Assert(!RequestModule.Read(Manifest(Row.Replace(r#""libs/模型""#,"false"))).ok);
+    Assert(!RequestModule.Read(Manifest(Row).Replace("wang-fetch/1","version/1")).ok);
+    Assert(!RequestModule.Read(r#"{"x":"#).ok);
 }
 @Test
 fn RejectBeforeNetwork(){
-    const cmd=request.Args(["fetch",Url,"--tag","v1","--into","modules/test","--commit",Pin]);
+    const cmd=RequestModule.Args(["fetch",Url,"--tag","v1","--into","modules/test","--commit",Pin]);
     Assert(cmd.ok && cmd.refName=="refs/tags/v1" && cmd.commit==Pin && cmd.into=="modules/test");
-    Assert(request.Args(["inspect",Url,"--branch","main"]).ok);
-    Assert(request.Args(["batch","modules.json","--into","imports","--jobs","4"]).jobs==4);
-    Assert(!request.Args(["fetch",Url,"--into","modules"]).ok);
-    Assert(!request.Args(["fetch",Url,"--commit",Pin,"--into","../escape"]).ok);
-    Assert(!request.Args(["inspect",Url,"--branch","main","--tag","v1"]).ok);
-    Assert(!request.Args(["batch","modules.json","--into","imports","--jobs","8"]).ok);
-    Assert(!request.Args(["batch","modules.json","--jobs","2","--jobs","3"]).ok);
-    Assert(!request.Args(["batch","modules.json","--into","imports","--mirror",Url]).ok);
+    Assert(RequestModule.Args(["inspect",Url,"--branch","main"]).ok);
+    Assert(RequestModule.Args(["batch","modules.json","--into","imports","--jobs","4"]).jobs==4);
+    Assert(!RequestModule.Args(["fetch",Url,"--into","modules"]).ok);
+    Assert(!RequestModule.Args(["fetch",Url,"--commit",Pin,"--into","../escape"]).ok);
+    Assert(!RequestModule.Args(["inspect",Url,"--branch","main","--tag","v1"]).ok);
+    Assert(!RequestModule.Args(["batch","modules.json","--into","imports","--jobs","8"]).ok);
+    Assert(!RequestModule.Args(["batch","modules.json","--jobs","2","--jobs","3"]).ok);
+    Assert(!RequestModule.Args(["batch","modules.json","--into","imports","--mirror",Url]).ok);
 }

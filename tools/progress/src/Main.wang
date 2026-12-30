@@ -1,14 +1,14 @@
-import fs;
-import os;
-import "Report.wang" as report;
+import FileSystem;
+import OperatingSystem;
+import "Report.wang" as ProgressMainReport;
 
 fn fail(message: string) {
-    os.stdio_write("stderr", "wang-progress: " + message + "\n");
-    os.exit(2);
+    OperatingSystem.stdio_write("stderr", "wang-progress: " + message + "\n");
+    OperatingSystem.exit(2);
 }
 
 fn read_document(path: string) -> json {
-    const result = fs.read_text_result(path);
+    const result = FileSystem.read_text_result(path);
     if (!Json.AsBool(Json.Get(result, "ok"))) {
         fail("cannot read: " + path);
         return Json.Object();
@@ -17,7 +17,7 @@ fn read_document(path: string) -> json {
 }
 
 fn main() {
-    const inputs = os.args();
+    const inputs = OperatingSystem.args();
     if (inputs.Len() < 1 || inputs.Len() > 2) {
         fail("usage: wang-progress ESTIMATE.json [WINDOWS-STABLE-RECEIPT.json]");
         return;
@@ -28,7 +28,7 @@ fn main() {
     if (has_receipt) {
         receipt = read_document(inputs.Get(1));
     }
-    const result = report.summarize(estimate, receipt, has_receipt);
+    const result = ProgressMainReport.summarize(estimate, receipt, has_receipt);
     if (!result.ok) {
         fail(result.error);
         return;

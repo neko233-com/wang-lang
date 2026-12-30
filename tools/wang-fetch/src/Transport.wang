@@ -1,5 +1,5 @@
 // A single bounded binary request. No redirects, cookies, proxies or identity.
-import os;
+import OperatingSystem;
 @Version("1")
 
 pub class Response {
@@ -58,7 +58,7 @@ fn Upload(body:bytes)->ptr {
 // before OpenCurl can report libcurl_unavailable. Only glibc Linux and macOS
 // can load the dynamic libraries used by the POSIX transport.
 fn DynamicAvailable()->bool {
-    if(os.platform()!="linux"){return true;}
+    if(OperatingSystem.platform()!="linux"){return true;}
     const target=Json.AsString(Json.Get(Runtime.Platform(),"target"));
     return !target.Contains("musl");
 }
@@ -190,10 +190,10 @@ pub fn Send(method:string,url:string,media:string,accept:string,body:bytes,limit
         }
         j+=1;
     }
-    if(os.platform()=="macos" || os.platform()=="linux"){
+    if(OperatingSystem.platform()=="macos" || OperatingSystem.platform()=="linux"){
         return Posix(method,url,media,accept,body,limit);
     }
-    if(os.platform()=="windows"){
+    if(OperatingSystem.platform()=="windows"){
         return Windows(method,name,port,route.Substr(slash,route.Len()-slash),secure,media,accept,body,limit);
     }
     return Failed("unsupported_host");
@@ -304,7 +304,7 @@ class Curl {
 }
 
 fn Dynamic()->string {
-    if(os.platform()=="macos"){return "libSystem.B.dylib";}
+    if(OperatingSystem.platform()=="macos"){return "libSystem.B.dylib";}
     return "libdl.so.2";
 }
 fn OpenCurl()->ptr {
@@ -312,7 +312,7 @@ fn OpenCurl()->ptr {
     var library="libcurl.so.4";
     // RTLD_NOW | RTLD_NODELETE: resolver threads can outlive global cleanup.
     var flags:int64=4098;
-    if(os.platform()=="macos"){
+    if(OperatingSystem.platform()=="macos"){
         library="/usr/lib/libcurl.4.dylib";
         flags=130;
     }
@@ -342,9 +342,9 @@ pub class Runtime {
 }
 
 pub fn Startup()->Runtime {
-    if(os.platform()=="windows"){return new Runtime{ok:true,error:"",library:Ptr.Null(),cleanup:Ptr.Null()};}
+    if(OperatingSystem.platform()=="windows"){return new Runtime{ok:true,error:"",library:Ptr.Null(),cleanup:Ptr.Null()};}
     const failed=new Runtime{ok:false,error:"libcurl_unavailable",library:Ptr.Null(),cleanup:Ptr.Null()};
-    if(os.platform()!="linux" && os.platform()!="macos"){return failed;}
+    if(OperatingSystem.platform()!="linux" && OperatingSystem.platform()!="macos"){return failed;}
     const h=OpenCurl();
     if(Ptr.IsNull(h)){return failed;}
     const sym=Ptr.Resolve(Dynamic(),"dlsym");
@@ -359,7 +359,7 @@ pub fn Startup()->Runtime {
 
 fn Posix(method:string,url:string,media:string,accept:string,body:bytes,limit:int32)->Response {
     var lib="libc.so.6";
-    if(os.platform()=="macos"){lib="libSystem.B.dylib";}
+    if(OperatingSystem.platform()=="macos"){lib="libSystem.B.dylib";}
     const h=OpenCurl();
     if(Ptr.IsNull(h)){return Failed("libcurl_unavailable");}
     const sym=Ptr.Resolve(Dynamic(),"dlsym");

@@ -84,10 +84,14 @@ fn summarize_integer(estimate: json, receipt: json, use_receipt: bool) -> Report
     Json.Set(report, "other_platform_formal_pct", Json.FromI64(platforms));
     Json.Set(report, "contracts_signed_off", Json.FromI64(signed_off));
     Json.Set(report, "contracts_total", Json.FromI64(contract_total));
-    return finish_report(report, commit, receipt, use_receipt);
+    const detail = receipt_detail(commit, receipt, use_receipt);
+    if (!detail.ok) { return detail; }
+    if (use_receipt) { Json.Set(report, "supplied_windows_receipt", detail.value); }
+    return new Report { ok: true, value: report, error: "" };
 }
 
-fn finish_report(report: json, commit: string, receipt: json, use_receipt: bool) -> Report {
+fn receipt_detail(commit: string, receipt: json, use_receipt: bool) -> Report {
+    const listed = Json.Object();
     if (use_receipt) {
         if (text(receipt, "format") != "wang-local-ci/1" || text(receipt, "commit") != commit
         || text(receipt, "platform") != "windows-amd64-msvc" || text(receipt, "scope") != "Stable") {
@@ -99,12 +103,10 @@ fn finish_report(report: json, commit: string, receipt: json, use_receipt: bool)
         if (Json.Type(matched) != "bool" || !Json.AsBool(matched) || passed <= 0 || skips < 0) {
             return invalid("stable receipt is missing matched VM/native case counts");
         }
-        const listed = Json.Object();
         Json.Set(listed, "passed_per_backend", Json.FromI64(passed));
         Json.Set(listed, "vm_expected_skipped", Json.FromI64(skips));
-        Json.Set(report, "supplied_windows_receipt", listed);
     }
-    return new Report { ok: true, value: report, error: "" };
+    return new Report { ok: true, value: listed, error: "" };
 }
 
 // v2 operator counts and scores are exact signed JSON integers. The DOM
@@ -179,7 +181,10 @@ fn summarize_basis_points(estimate: json, receipt: json, use_receipt: bool) -> R
     Json.Set(report, "other_platform_formal_basis_points", Json.FromI64(platforms));
     Json.Set(report, "contracts_signed_off", Json.FromI64(signed_off));
     Json.Set(report, "contracts_total", Json.FromI64(contract_total));
-    return finish_report(report, commit, receipt, use_receipt);
+    const detail = receipt_detail(commit, receipt, use_receipt);
+    if (!detail.ok) { return detail; }
+    if (use_receipt) { Json.Set(report, "supplied_windows_receipt", detail.value); }
+    return new Report { ok: true, value: report, error: "" };
 }
 
 pub fn summarize(estimate: json, receipt: json, use_receipt: bool) -> Report {

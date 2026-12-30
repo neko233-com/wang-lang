@@ -1,8 +1,8 @@
 // Select an already decoded snapshot. No filesystem operations, revision
 // expressions, history traversal, submodule fetches or checkout filters.
-import "Pack.wang" as pack;
-import "Wire.wang" as wire;
-import utf8;
+import "Pack.wang" as PackModule;
+import "Wire.wang" as WireImport;
+import Utf8;
 @Version("1")
 
 pub class Entry {
@@ -38,7 +38,7 @@ fn SafeSegment(name: string) -> bool {
     if (raw.Len() == 0 || raw.Len() > 255 || name.EndsWith(".") || name.Trim() != name) { return false; }
     var i: int32 = 0;
     while (i < raw.Len()) {
-        const point = utf8.read(raw, i);
+        const point = Utf8.read(raw, i);
         if (!SafePoint(point.point) || point.size <= 0) { return false; }
         i += point.size;
     }
@@ -74,11 +74,11 @@ fn Target(data: bytes, label: string) -> string {
     const id = data.Slice(n, n + 40);
     if (!Bytes.IsValidUtf8(id)) { return ""; }
     const name = id.AsString();
-    if (!wire.ValidCommit(name)) { return ""; }
+    if (!WireImport.ValidCommit(name)) { return ""; }
     return name;
 }
 
-fn FindRoot(archive: pack.Archive, ids: Map<string, int32>, want: string, commit: string) -> string {
+fn FindRoot(archive: PackModule.Archive, ids: Map<string, int32>, want: string, commit: string) -> string {
     var current = want;
     var expected = "";
     var depth: int32 = 0;
@@ -136,7 +136,7 @@ class Walk {
 
     // Count every occurrence, not only unique object IDs. Reusing the same
     // tree or blob cannot bypass the expansion or output size budgets.
-    fn Add(archive: pack.Archive, parent: Directory, name: string, oid: string, dir: bool) -> string {
+    fn Add(archive: PackModule.Archive, parent: Directory, name: string, oid: string, dir: bool) -> string {
         if (!self.ids.Has(oid)) { return "missing tree entry"; }
         const index = self.ids.Get(oid);
         const item = archive.items.Get(index);
@@ -165,7 +165,7 @@ class Walk {
         return "";
     }
 
-    fn Read(archive: pack.Archive, parent: Directory) -> string {
+    fn Read(archive: PackModule.Archive, parent: Directory) -> string {
         const data = archive.items.Get(parent.index).data;
         const used: Map<string, bool> = Map.New();
         var previous = Bytes.New(0);
@@ -202,8 +202,8 @@ class Walk {
     }
 }
 
-pub fn Select(archive: pack.Archive, want: string, commit: string, subdir: string) -> View {
-    if (!archive.ok || !wire.ValidCommit(want) || !wire.ValidCommit(commit)) { return Reject("invalid archive or pin"); }
+pub fn Select(archive: PackModule.Archive, want: string, commit: string, subdir: string) -> View {
+    if (!archive.ok || !WireImport.ValidCommit(want) || !WireImport.ValidCommit(commit)) { return Reject("invalid archive or pin"); }
     if (!ValidRoot(subdir)) { return Reject("invalid subdirectory"); }
     const ids: Map<string, int32> = Map.New();
     var i: int32 = 0;

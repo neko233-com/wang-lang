@@ -1,6 +1,6 @@
-import "../src/Pack.wang" as pack;
-import "../src/Tree.wang" as tree;
-import "PackFixtures.wang" as fixture;
+import "../src/Pack.wang" as Pack;
+import "../src/Tree.wang" as Tree;
+import "PackFixtures.wang" as Fixture;
 @Version("1")
 
 const Missing = "11223344556677889900aabbccddeeff00112233";
@@ -14,7 +14,7 @@ class Objects {
         if (kind == "tree") { mode = 2; }
         if (kind == "commit") { mode = 1; }
         if (kind == "tag") { mode = 4; }
-        self.body += fixture.Entry(mode, data);
+        self.body += Fixture.Entry(mode, data);
         self.count += 1;
         return Crypto.Sha1Hex(Crypto.HexEncode((kind + " " + ToString(data.Len())).AsBytes()) + "00" + Crypto.HexEncode(data));
     }
@@ -25,8 +25,8 @@ class Objects {
         return self.Add("commit", ("tree " + id + "\nparent " + Missing + "\n\nmessage").AsBytes());
     }
 
-    fn Archive() -> pack.Archive {
-        const result = pack.Decode(fixture.Seal(fixture.Start(self.count) + self.body));
+    fn Archive() -> Pack.Archive {
+        const result = Pack.Decode(Fixture.Seal(Fixture.Start(self.count) + self.body));
         Assert(result.ok);
         return result;
     }
@@ -37,7 +37,7 @@ fn Record(mode: string, name: string, oid: string) -> string {
     return Crypto.HexEncode((mode + " " + name).AsBytes()) + "00" + oid;
 }
 
-fn Refused(view: tree.View) {
+fn Refused(view: Tree.View) {
     Assert(!view.ok);
     Assert(view.error != "");
     AssertEq(view.items.Len(), 0);
@@ -54,29 +54,29 @@ fn SelectSubdirectoryAndAnnotatedTag() {
     const v1 = repo.Add("tag", ("object " + pin + "\ntype commit\ntag v1\n\nnote").AsBytes());
     const v2 = repo.Add("tag", ("object " + v1 + "\ntype tag\ntag v2\n\ntag").AsBytes());
     const packfile = repo.Archive();
-    const view = tree.Select(packfile, v2, pin, "引擎 库");
+    const view = Tree.Select(packfile, v2, pin, "引擎 库");
     Assert(view.ok);
     AssertEq(view.items.Len(), 1);
     AssertEq(view.items.Get(0).path, "src/メニュー・画面 · v2.wang");
     AssertEq(packfile.items.Get(view.items.Get(0).index).data, b"code");
-    const all = tree.Select(packfile, pin, pin, "");
+    const all = Tree.Select(packfile, pin, pin, "");
     Assert(all.ok);
     AssertEq(all.items.Len(), 2);
-    Assert(tree.Select(packfile, v1, pin, "引擎 库/src").ok);
-    Refused(tree.Select(packfile, v1, Missing, ""));
-    Refused(tree.Select(packfile, v2, pin, "引擎 库/SRC"));
-    Refused(tree.Select(packfile, pin, pin, "/引擎 库"));
-    Refused(tree.Select(packfile, pin, pin, "引擎 库//src"));
-    Refused(tree.Select(packfile, pin, pin, "引擎 库/../src"));
-    Refused(tree.Select(packfile, pin, pin, "README.md"));
-    Refused(tree.Select(packfile, pin, pin, "引擎 库/src/"));
+    Assert(Tree.Select(packfile, v1, pin, "引擎 库/src").ok);
+    Refused(Tree.Select(packfile, v1, Missing, ""));
+    Refused(Tree.Select(packfile, v2, pin, "引擎 库/SRC"));
+    Refused(Tree.Select(packfile, pin, pin, "/引擎 库"));
+    Refused(Tree.Select(packfile, pin, pin, "引擎 库//src"));
+    Refused(Tree.Select(packfile, pin, pin, "引擎 库/../src"));
+    Refused(Tree.Select(packfile, pin, pin, "README.md"));
+    Refused(Tree.Select(packfile, pin, pin, "引擎 库/src/"));
 }
 
 fn InvalidTree(root: string) {
     const repo = New();
     const unused = repo.Add("blob", Bytes.New(0));
     const pin = repo.Root(root);
-    Refused(tree.Select(repo.Archive(), pin, pin, ""));
+    Refused(Tree.Select(repo.Archive(), pin, pin, ""));
 }
 
 @Test
@@ -112,13 +112,13 @@ fn RefuseAmbiguousOrMissingTagTargets() {
     const mismatch = repo.Add("commit", ("tree " + file + "\n\n").AsBytes());
     const hole = repo.Add("commit", ("tree " + Missing + "\n\n").AsBytes());
     const archive = repo.Archive();
-    Refused(tree.Select(archive, bad, pin, ""));
-    Refused(tree.Select(archive, other, pin, ""));
-    Refused(tree.Select(archive, absent, pin, ""));
-    Refused(tree.Select(archive, file, file, ""));
-    Refused(tree.Select(archive, mismatch, mismatch, ""));
-    Refused(tree.Select(archive, hole, hole, ""));
-    Refused(tree.Select(pack.Decode(Bytes.New(0)), pin, pin, ""));
+    Refused(Tree.Select(archive, bad, pin, ""));
+    Refused(Tree.Select(archive, other, pin, ""));
+    Refused(Tree.Select(archive, absent, pin, ""));
+    Refused(Tree.Select(archive, file, file, ""));
+    Refused(Tree.Select(archive, mismatch, mismatch, ""));
+    Refused(Tree.Select(archive, hole, hole, ""));
+    Refused(Tree.Select(Pack.Decode(Bytes.New(0)), pin, pin, ""));
 }
 
 @Test
@@ -130,12 +130,12 @@ fn ReusedSubtreesAndFileDirectoryCollisions() {
     const collision = repo.Root(Record("100644", "A", file) + Record("40000", "a", dir));
     const alias = repo.Root(Record("40000", "a", dir) + Record("120000", "x", file));
     const packfile = repo.Archive();
-    const result = tree.Select(packfile, ok, ok, "");
+    const result = Tree.Select(packfile, ok, ok, "");
     Assert(result.ok);
     AssertEq(result.items.Len(), 3);
     AssertEq(result.items.Get(1).index, result.items.Get(2).index);
-    Refused(tree.Select(packfile, collision, collision, ""));
-    Refused(tree.Select(packfile, alias, alias, "a"));
+    Refused(Tree.Select(packfile, collision, collision, ""));
+    Refused(Tree.Select(packfile, alias, alias, "a"));
 }
 
 @Test
@@ -149,7 +149,7 @@ fn NoDepthExplosion() {
         i += 1;
     }
     const pin = repo.Root(Record("40000", "deep", child));
-    Refused(tree.Select(repo.Archive(), pin, pin, ""));
+    Refused(Tree.Select(repo.Archive(), pin, pin, ""));
 }
 
 @Test
@@ -167,10 +167,10 @@ fn GitGeneratedSnapshot() {
     "83a5e383bce383bbe794bbe99da220c2b72076322e77616e6700fe28fe0eabdea9140916d6e6445bcd60c63551eda0b81e8b" +
     "38789c4bad48cc2dc849e502000eb702f7b502789c2b284d5248cb53084bcc294dd5d0d4b5cbcc2b313652a856284a2d292d" +
     "ca533034b756a8e50200e66b0b8ab15958a28837fb488c9743417e1c8f888ee6cd81");
-    const archive = pack.Decode(raw);
+    const archive = Pack.Decode(raw);
     Assert(archive.ok);
     AssertEq(archive.items.Len(), 7);
-    const view = tree.Select(archive, "0c344f7a372b43a51950297a5d9c63090f5b0556",
+    const view = Tree.Select(archive, "0c344f7a372b43a51950297a5d9c63090f5b0556",
     "eec4bcbc3a2b508b01064a94dbee27e38c1710f7", "引擎 库");
     Assert(view.ok);
     AssertEq(view.items.Len(), 1);
