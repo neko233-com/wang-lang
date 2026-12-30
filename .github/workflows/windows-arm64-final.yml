@@ -14,6 +14,26 @@ name: Windows ARM64 final candidate (manual, public standard runner)
         description: Independently verified complete Mac primary receipt SHA256
         required: true
         type: string
+      mac_wasm_run_id:
+        description: Successful exact Mac primary workflow run ID
+        required: true
+        type: string
+      mac_wasm_manifest_sha256:
+        description: Exact official Wasm input manifest SHA256
+        required: true
+        type: string
+      mac_wasm_runtime_sha256:
+        description: Exact generated Wasm runtime SHA256
+        required: true
+        type: string
+      mac_wasm_runtime_bytes:
+        description: Exact generated Wasm byte count
+        required: true
+        type: string
+      mac_wasm_artifact_sha256:
+        description: Exact Mac one-day Wasm ZIP artifact SHA256 from Actions metadata
+        required: true
+        type: string
       expected_stock_provider:
         description: Exact declared candidate provider; experimental is qualification-only, never publication
         required: true
@@ -31,7 +51,8 @@ name: Windows ARM64 final candidate (manual, public standard runner)
         description: Trusted previous SHA256SUMS published asset digest
         required: true
         type: string
-permissions: {}
+permissions:
+  actions: read
 concurrency:
   group: wang-windows-arm64-final
   cancel-in-progress: false
@@ -44,6 +65,11 @@ jobs:
       CANDIDATE_COMMIT: ${{ inputs.candidate_commit }}
       CANDIDATE_TREE: ${{ inputs.candidate_tree }}
       MAC_PRIMARY_RECEIPT_SHA256: ${{ inputs.mac_primary_receipt_sha256 }}
+      MAC_WASM_RUN_ID: ${{ inputs.mac_wasm_run_id }}
+      MAC_WASM_MANIFEST_SHA256: ${{ inputs.mac_wasm_manifest_sha256 }}
+      MAC_WASM_RUNTIME_SHA256: ${{ inputs.mac_wasm_runtime_sha256 }}
+      MAC_WASM_RUNTIME_BYTES: ${{ inputs.mac_wasm_runtime_bytes }}
+      MAC_WASM_ARTIFACT_SHA256: ${{ inputs.mac_wasm_artifact_sha256 }}
       EXPECTED_STOCK_PROVIDER: ${{ inputs.expected_stock_provider }}
       PREVIOUS_TAG: ${{ inputs.previous_tag }}
       PREVIOUS_MSI_SHA256: ${{ inputs.previous_msi_sha256 }}
@@ -51,6 +77,8 @@ jobs:
     steps:
       - name: Acquire exact public main candidate and execute only its ARM64 release gate
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
@@ -75,7 +103,9 @@ jobs:
               if ((& git rev-parse HEAD) -cne $env:CANDIDATE_COMMIT -or (& git rev-parse 'HEAD^{tree}') -cne $env:CANDIDATE_TREE -or (& git status --porcelain)) {
                   throw 'Candidate commit/tree/worktree mismatch'
               }
-              & ./scripts/verify-windows-arm64-final.ps1
+              & ./scripts/acquire-final-wasm-input.ps1
+              Remove-Item Env:GH_TOKEN
+              & ./scripts/verify-windows-final.ps1 -Architecture arm64
           } finally { Pop-Location }
       # This is a one-day bounded workflow artifact, NOT a release upload.
       # Dispatch requires explicit approval of this package transfer.

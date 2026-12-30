@@ -1,18 +1,38 @@
 #requires -Version 7.4
+[CmdletBinding()]
+param([Parameter(Mandatory)][ValidateSet("arm64","x64")][string]$Architecture)
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$true
-$version='1.0.11';$tag="v$version";$target='aarch64-pc-windows-msvc'
+$version='1.0.11';$tag="v$version"
+if($Architecture -ceq 'arm64'){
+    $target='aarch64-pc-windows-msvc';$runtimeArch='aarch64';$goArch='arm64';$nativeName='windows-arm64'
+    $machine=[UInt16]0xaa64;$runnerArch='ARM64';$dotnetArch='Arm64';$vsComponent='Microsoft.VisualStudio.Component.VC.Tools.ARM64'
+}else{
+    $target='x86_64-pc-windows-msvc';$runtimeArch='x86_64';$goArch='amd64';$nativeName='windows'
+    $machine=[UInt16]0x8664;$runnerArch='X64';$dotnetArch='X64';$vsComponent='Microsoft.VisualStudio.Component.VC.Tools.x86.x64'
+}
+$machineHex='0x{0:x4}' -f $machine
+if($env:RUNNER_ARCH -cne $runnerArch -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -cne $dotnetArch -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString() -cne $dotnetArch){throw 'Require exact real native runner architecture'}
 if ($env:EXPECTED_STOCK_PROVIDER -cnotin @('in-tree-pe-experimental','in-tree-pe')) { throw 'Invalid exact provider expectation' }
 $repo=(Get-Location).Path
-$work=Join-Path $env:RUNNER_TEMP 'wang-arm64-final-work'
-$upload=Join-Path $env:RUNNER_TEMP 'wang-arm64-final-upload'
+$wasmInput=Join-Path $env:RUNNER_TEMP 'wang-shared-final-wasm'
+$wasmManifest=Get-Content -LiteralPath (Join-Path $wasmInput 'wang-wasm-input.json') -Raw|ConvertFrom-Json
+$wasmCustody=Get-Content -LiteralPath (Join-Path $wasmInput 'wang-wasm-custody.json') -Raw|ConvertFrom-Json
+$primaryReceipt=Join-Path $env:RUNNER_TEMP 'wang-mac-primary-complete.json'
+if((Get-FileHash -LiteralPath $primaryReceipt -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:MAC_PRIMARY_RECEIPT_SHA256){throw 'Mac primary completion receipt hash mismatch'}
+$work=Join-Path $env:RUNNER_TEMP "wang-$Architecture-final-work"
+$upload=Join-Path $env:RUNNER_TEMP "wang-$Architecture-final-upload"
 $null=New-Item -ItemType Directory -Path $work,$upload
 $logdir=Join-Path $upload 'receipts';$null=New-Item -ItemType Directory -Path $logdir
-$receipt=[ordered]@{format='wang-windows-arm64-candidate/1'; source_commit=$env:CANDIDATE_COMMIT;
+Copy-Item -LiteralPath $primaryReceipt -Destination (Join-Path $logdir 'primary-complete.json')
+$receipt=[ordered]@{format="wang-windows-$Architecture-candidate/1"; source_commit=$env:CANDIDATE_COMMIT;
     source_tree=$env:CANDIDATE_TREE; mac_primary_receipt_sha256=$env:MAC_PRIMARY_RECEIPT_SHA256;
     candidate_version=$version; target=$target; cwang='0'; expected_stock_provider=$env:EXPECTED_STOCK_PROVIDER;
     candidate_only=($env:EXPECTED_STOCK_PROVIDER -ceq 'in-tree-pe-experimental'); runtime_tested=$false; package_tested=$false;
-    release_published=$false; image_os=$env:ImageOS; image_version=$env:ImageVersion;
+    release_published=$false; wasm_input=[ordered]@{mac_run_id=$env:MAC_WASM_RUN_ID;manifest_sha256=$env:MAC_WASM_MANIFEST_SHA256;
+        runtime_sha256=$env:MAC_WASM_RUNTIME_SHA256;runtime_bytes=[long]$env:MAC_WASM_RUNTIME_BYTES;artifact_sha256=$env:MAC_WASM_ARTIFACT_SHA256;
+        custody_sha256=(Get-FileHash -LiteralPath (Join-Path $wasmInput 'wang-wasm-custody.json') -Algorithm SHA256).Hash.ToLowerInvariant()};
+    image_os=$env:ImageOS; image_version=$env:ImageVersion;
     os=[Runtime.InteropServices.RuntimeInformation]::OSDescription; runner=$env:RUNNER_ARCH; steps=[ordered]@{}}
 function Save-Receipt { $receipt | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $upload 'qualification.json') -Encoding utf8NoBOM }
 function Digest([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
@@ -35,7 +55,7 @@ function Run-Checked([string]$Label,[string]$Exe,[string[]]$Arguments,[int]$Expe
     if($exit -ne $Expected){throw "$Label failed: exit $exit (expected $Expected)"}
     return (Get-Content -LiteralPath $so -Raw)
 }
-function Assert-Arm64Pe([string]$Path) {
+function Assert-NativePe([string]$Path) {
     $item=Get-Item -LiteralPath $Path
     if($item.PSIsContainer -or $item.LinkType){throw 'Invalid PE input'}
     $f=[IO.File]::OpenRead($item.FullName)
@@ -43,13 +63,13 @@ function Assert-Arm64Pe([string]$Path) {
         if($f.Length -lt 64 -or $r.ReadUInt16() -ne 0x5a4d){throw 'Invalid DOS header'}
         $f.Position=0x3c;$pe=$r.ReadUInt32();if($pe -gt $f.Length-6){throw 'Invalid PE offset'}
         $f.Position=$pe
-        if($r.ReadUInt32() -ne 0x00004550 -or $r.ReadUInt16() -ne 0xaa64){throw 'Not an ARM64 PE image'}
+        if($r.ReadUInt32() -ne 0x00004550 -or $r.ReadUInt16() -ne $machine){throw 'Not the exact native PE image'}
     }finally{$r.Dispose()}}finally{$f.Dispose()}
 }
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
-public static class WangFinalArm64 {
+public static class WangFinalNative {
  [DllImport("kernel32.dll", SetLastError=true, ExactSpelling=true)]
  [return: MarshalAs(UnmanagedType.Bool)]
  public static extern bool IsWow64Process2(IntPtr process, out UInt16 processMachine, out UInt16 nativeMachine);
@@ -57,7 +77,7 @@ public static class WangFinalArm64 {
 '@
 # Only the exact owned short-lived child, never enumerate arbitrary processes.
 function Probe-ActualIsa([string]$Label,[string]$Exe,[string[]]$Arguments) {
-    Assert-Arm64Pe $Exe
+    Assert-NativePe $Exe
     $info=[Diagnostics.ProcessStartInfo]::new($Exe);$info.UseShellExecute=$false
     $info.RedirectStandardOutput=$true;$info.RedirectStandardError=$true
     foreach($a in $Arguments){$info.ArgumentList.Add($a)}
@@ -65,12 +85,12 @@ function Probe-ActualIsa([string]$Label,[string]$Exe,[string[]]$Arguments) {
     try {
         $output=$p.StandardOutput.ReadToEndAsync();$errors=$p.StandardError.ReadToEndAsync()
         [UInt16]$pm=0xffff;[UInt16]$nm=0xffff
-        if(![WangFinalArm64]::IsWow64Process2($p.Handle,[ref]$pm,[ref]$nm)-or $pm -ne 0 -or $nm -ne 0xaa64){throw 'Actual generated process is not native ARM64'}
+        if(![WangFinalNative]::IsWow64Process2($p.Handle,[ref]$pm,[ref]$nm)-or $pm -ne 0 -or $nm -ne $machine){throw 'Actual generated process is not exact native architecture'}
         if(!$p.WaitForExit(15000)){throw 'Owned native ISA probe timed out'}
         $text=$output.GetAwaiter().GetResult() -replace "`r`n","`n"
-        if($p.ExitCode -ne 0 -or $text -cne "arm64-start`narm64-ok`n"){throw 'ISA probe output mismatch'}
+        if($p.ExitCode -ne 0 -or $text -cne "native-start`nnative-ok`n"){throw 'ISA probe output mismatch'}
         if($errors.GetAwaiter().GetResult()){throw 'ISA probe stderr nonempty'}
-        $receipt.steps[$Label]=[ordered]@{exit=$p.ExitCode;process_machine='0x0000';native_machine='0xaa64';image_sha256=Digest $Exe;stdout='arm64-start / arm64-ok'}
+        $receipt.steps[$Label]=[ordered]@{exit=$p.ExitCode;process_machine='0x0000';native_machine=$machineHex;image_sha256=Digest $Exe;stdout='native-start / native-ok'}
     } finally {
         if(!$p.HasExited){$p.Kill();if(!$p.WaitForExit(5000)){throw 'Owned ISA probe did not retire'}}
         $p.Dispose()
@@ -81,41 +101,135 @@ function Probe-ActualIsa([string]$Label,[string]$Exe,[string[]]$Arguments) {
 Assert-Candidate
 $receipt.initial_free_bytes=Check-Disk 8GB
 $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-$vs=@(& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -format json | ConvertFrom-Json)
-if($vs.Count -ne 1){throw 'Native ARM64 MSVC installation missing'}
+$vs=@(& $vswhere -latest -products '*' -requires $vsComponent -format json | ConvertFrom-Json)
+if($vs.Count -ne 1){throw 'Native MSVC installation missing'}
 $dev=Join-Path $vs[0].installationPath 'Common7/Tools/VsDevCmd.bat'
 $cmd=Join-Path $env:SystemRoot 'System32/cmd.exe'
-$vars=& $cmd /d /s /c "`"$dev`" -no_logo -arch=arm64 -host_arch=arm64 && set"
+$vars=& $cmd /d /s /c "`"$dev`" -no_logo -arch=$Architecture -host_arch=$Architecture && set"
 if($LASTEXITCODE -ne 0){throw 'MSVC environment failed'}
 foreach($line in $vars){if($line -match '^([A-Za-z_][A-Za-z0-9_() .-]*)=(.*)$'){Set-Item -Path "Env:$($Matches[1])" -Value $Matches[2]}}
-foreach($tool in @('cl.exe','link.exe','lib.exe')){Assert-Arm64Pe (Get-Command $tool -CommandType Application | Select-Object -First 1).Source}
+foreach($tool in @('cl.exe','link.exe','lib.exe')){Assert-NativePe (Get-Command $tool -CommandType Application | Select-Object -First 1).Source}
 $rustup=(Get-Command rustup -CommandType Application).Source
-$toolchain='stable-aarch64-pc-windows-msvc'
-if(!(@(& $rustup toolchain list | Where-Object {$_ -like "$toolchain*" }).Count)){throw 'Preinstalled native ARM64 Rust toolchain missing'}
+# Prefer the installed exact release; otherwise only the operator-approved
+# official pinned native toolchain on this ephemeral hosted runner.
+$toolchain="1.100.1-$target";$stable="stable-$target"
+$installed=@(& $rustup toolchain list|ForEach-Object {($_ -split '\s+')[0]})
+if($installed -ccontains $stable){
+    $stableVersion=@(& $rustup run $stable rustc -vV)
+    if($stableVersion -ccontains 'release: 1.100.1' -and
+        $stableVersion -ccontains 'commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf' -and
+        $stableVersion -ccontains "host: $target"){$toolchain=$stable}
+}
+if($installed -cnotcontains $toolchain){
+    & $rustup toolchain install $toolchain --profile minimal --no-self-update
+}
 # Override repo rust-toolchain additional non-Windows targets: only native host.
 $env:RUSTUP_TOOLCHAIN=$toolchain
-$rust=& $rustup run $toolchain rustc -vV
-if($LASTEXITCODE -ne 0 -or $rust -cnotcontains 'host: aarch64-pc-windows-msvc'){throw 'Rust host must be native ARM64'}
+$rust=@(& $rustup run $toolchain rustc -vV)
+if($LASTEXITCODE -ne 0 -or $rust -cnotcontains "host: $target" -or $rust -cnotcontains 'release: 1.100.1' -or
+    $rust -cnotcontains 'commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf' -or
+    $wasmCustody.rustc_version -cne '1.100.1' -or @(& $rustup target list --installed --toolchain $toolchain) -cnotcontains $target){
+    throw 'Native exact Rust release/commit/host/std differs from Mac Wasm custody'
+}
 $receipt.rustc=$rust;$receipt.visual_studio=$vs[0].installationVersion
+
 $env:CWANG='0';$env:CARGO_INCREMENTAL='0';$env:CARGO_BUILD_JOBS='2';$env:CARGO_TARGET_DIR=Join-Path $work 'cargo'
-$meta=& $rustup run $toolchain cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+$buildRepo=Join-Path $work 'build-source'
+& git -c core.autocrlf=false clone --no-local --depth=1 --single-branch --no-tags --branch main $repo $buildRepo
+Push-Location $buildRepo
+try {
+Assert-Candidate
+$wasmAsset='crates/wang-core/assets/wang_wasm.wasm'
+$baseline=Digest $wasmAsset
+& pwsh -NoProfile -File scripts/stage-release-wasm-input.ps1 -InputDirectory $wasmInput -ExpectedCommit $env:CANDIDATE_COMMIT
+$expectedDiff=if($baseline -ceq $env:MAC_WASM_RUNTIME_SHA256){@()}else{@(" M $wasmAsset")}
+function Assert-DerivedBuild {
+    if((& git rev-parse HEAD) -cne $env:CANDIDATE_COMMIT -or (& git rev-parse 'HEAD^{tree}') -cne $env:CANDIDATE_TREE -or
+        (@(& git status --porcelain=v1 --untracked-files=normal)-join "`n") -cne ($expectedDiff-join "`n") -or
+        (Digest $wasmAsset) -cne $env:MAC_WASM_RUNTIME_SHA256){throw 'Derived build checkout identity changed outside exact Wasm asset'}
+}
+Assert-DerivedBuild
+$receipt.wasm_input.baseline_sha256=$baseline;$receipt.wasm_input.staged_status_before=(@(& git status --porcelain=v1 --untracked-files=normal)-join "`n")
+Run-Checked 'cargo-fetch-exact' $rustup @('run',$toolchain,'cargo','fetch','--locked','--target',$target)>$null
+$env:CARGO_NET_OFFLINE='true'
+$meta=& $rustup run $toolchain cargo metadata --locked --offline --no-deps --format-version 1 | ConvertFrom-Json
 if(($meta.packages | Where-Object name -ceq 'wang-cli').version -cne $version){throw 'Workspace version mismatch'}
 $buildLog=Join-Path $logdir 'cargo-release.log'
-$receipt.build_args=@('cargo','build','--locked','--release','-p','wang-cli','-p','wang-host','--target',$target,'-j2')
+$receipt.build_args=@('cargo','build','--locked','--offline','--release','-p','wang-cli','-p','wang-host','--target',$target,'-j2')
 $PSNativeCommandUseErrorActionPreference=$false
 $cargoArgs=@($receipt.build_args)
 & $rustup run $toolchain @cargoArgs 2>&1 | Tee-Object -FilePath $buildLog
 $exit=$LASTEXITCODE;$PSNativeCommandUseErrorActionPreference=$true
 $receipt.build_exit=$exit;$receipt.build_log_sha256=Digest $buildLog;Save-Receipt
-if($exit -ne 0){throw 'ARM64 release build failed'}
-Assert-Candidate
+if($exit -ne 0){throw 'Native release build failed'}
+Assert-DerivedBuild
 $payload=Join-Path $work 'payload';$null=New-Item -ItemType Directory $payload
 foreach($leaf in @('wang.exe','wang_host.dll')){
-    $from=Join-Path $env:CARGO_TARGET_DIR "$target/release/$leaf";Assert-Arm64Pe $from
+    $from=Join-Path $env:CARGO_TARGET_DIR "$target/release/$leaf";Assert-NativePe $from
     Copy-Item -LiteralPath $from -Destination $payload
     if((Digest $from) -cne (Digest (Join-Path $payload $leaf))){throw 'Payload copy mismatch'}
 }
 $cli=Join-Path $payload 'wang.exe';$receipt.compiler_sha256=Digest $cli;$receipt.host_sha256=Digest (Join-Path $payload 'wang_host.dll')
+# The released protected native Embed SDK is AMD64 only (ABI2 / 31
+# exact symbols). Reuse this run's locked release target before cleanup.
+$receipt.embed_sdk_tested=$false
+if($Architecture -ceq 'x64'){
+    $receipt.sdk_prebuild_free_bytes=Check-Disk 4GB;Save-Receipt
+    $fixture=Join-Path $work 'signed-sdk-fixture';$inputs=Join-Path $work 'signed-sdk-inputs'
+    $null=New-Item -ItemType Directory -Path $fixture,$inputs
+    $env:WANG_EMBED_SIGNED_FIXTURE_DIR=$fixture
+    try {
+        $sdkTest=Run-Checked 'embed-signed-rust' $rustup @('run',$toolchain,'cargo','test','--locked','--offline','--release','-p','wang-embed','--features','publisher-archives','--test','signed_update','--target',$target,'-j2','--','--test-threads=1')
+        if(@($sdkTest -split "`r?`n"|Where-Object {$_ -cmatch '^test result: ok\. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;'}).Count -ne 1){throw 'Protected Embed signed Rust cases incomplete'}
+    } finally {Remove-Item Env:WANG_EMBED_SIGNED_FIXTURE_DIR}
+    Run-Checked 'embed-sdk-static' $rustup @('run',$toolchain,'cargo','rustc','--color','never','--locked','--offline','--release','--lib','-p','wang-embed','--features','publisher-archives','--target',$target,'-j2','--','--print=native-static-libs')>$null
+    $logs=@(Get-Content -LiteralPath (Join-Path $logdir 'embed-sdk-static.out');Get-Content -LiteralPath (Join-Path $logdir 'embed-sdk-static.err'))
+    $notes=@($logs | Select-String '^note: native-static-libs:\s+(.+)$')
+    if($notes.Count -lt 1){throw 'Missing Rust static SDK dependencies'}
+    $libs=foreach($token in ($notes[-1].Matches[0].Groups[1].Value.Trim() -split '\s+')){
+        if($token -match '^[-/]defaultlib:(msvcrt|libcmt)(?:\.lib)?$'){$Matches[1]+'.lib'}
+        elseif($token -match '^[a-z0-9_]+\.lib$'){$token}
+        else{throw 'Unknown static SDK library requirement'}
+    }
+    $build=Join-Path $env:CARGO_TARGET_DIR "$target/release"
+    Copy-Item -LiteralPath 'examples/embed/wang_embed.h','LICENSE' -Destination $inputs
+    $header=Get-Content -LiteralPath (Join-Path $inputs 'wang_embed.h') -Raw
+    $source=[regex]::Replace($header,'/\*[\s\S]*?\*/|//[^\r\n]*',' ')
+    $exports=@([regex]::Matches($source,'\b(wang_embed_[a-z0-9_]+)\s*\(')|ForEach-Object {$_.Groups[1].Value})
+    if($exports.Count -ne 31 -or @($exports|Sort-Object -Unique).Count -ne 31){throw 'Unexpected exact signed Embed ABI declarations'}
+    $def=Join-Path $fixture 'wang_embed.def'
+    @('LIBRARY wang_embed.dll','EXPORTS')+$exports|Set-Content -LiteralPath $def -Encoding ascii
+    $vc=Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
+    foreach($name in @('link.exe','cl.exe','dumpbin.exe')){Assert-NativePe (Join-Path $vc $name)}
+    $linkArgs=@('/nologo','/dll','/machine:x64','/opt:ref','/opt:icf','/dynamicbase','/nxcompat',"/def:$def","/out:$fixture/wang_embed.dll","/implib:$fixture/wang_embed.dll.lib","$build/wang_embed.lib")+$libs
+    Run-Checked 'embed-sdk-link' (Join-Path $vc 'link.exe') $linkArgs>$null
+    Copy-Item -LiteralPath "$fixture/wang_embed.dll","$fixture/wang_embed.dll.lib" -Destination $inputs
+    Assert-NativePe (Join-Path $inputs 'wang_embed.dll')
+    Run-Checked 'embed-sdk-exports' (Join-Path $vc 'dumpbin.exe') @('/nologo','/exports',"$inputs/wang_embed.dll")>$null
+    $client=Join-Path $inputs 'signed-abi.exe';$state=Join-Path $fixture 'state';$null=New-Item -ItemType Directory $state
+    Run-Checked 'embed-sdk-c-client-build' (Join-Path $vc 'cl.exe') @('/nologo','/std:c11','/UNDEBUG','/MD',"/I$inputs","/Fo$fixture/client.obj","/Fe$client",'crates/wang-embed/tests/signed_update_abi.c','/link',"$inputs/wang_embed.dll.lib")>$null
+    Assert-NativePe $client
+    $proof=Run-Checked 'embed-sdk-native-signed-abi' $client @("$fixture/player-base.wanglib","$fixture/player-candidate.signed-wbc","$fixture/player-incompatible.signed-wbc","$fixture/player-test.public",$state)
+    if($proof.TrimEnd("`r","`n") -cne 'wang-embed signed C ABI activated with a pinned Session'){throw 'Native signed ABI fixture failed'}
+    Remove-Item -LiteralPath $client
+    $hashes=[ordered]@{}
+    foreach($file in Get-ChildItem -LiteralPath $inputs -File|Sort-Object Name){$hashes[$file.Name]=(Get-FileHash -LiteralPath $file.FullName).Hash}
+    $pins=Join-Path $work 'embed-sdk-input-pins.json'
+    [ordered]@{format='wang-embed-sdk-inputs/1';source=$env:CANDIDATE_COMMIT;version=$version;target=$target;abi_version=2;sha256=$hashes}|ConvertTo-Json -Depth 4 -Compress|Set-Content -LiteralPath $pins -Encoding utf8NoBOM
+    Run-Checked 'embed-sdk-package' (Get-Command pwsh).Source @('-NoProfile','-File','scripts/package-windows-embed-sdk.ps1','-InputDir',$inputs,'-ApprovedInputs',$pins,'-ApprovedInputsSha256',(Get-FileHash -LiteralPath $pins).Hash,'-OutputDir',$upload)>$null
+    $sdk=Join-Path $upload "wang-embed-sdk-$version-$target.zip"
+    $receipt.embed_sdk_sha256=Digest $sdk;$receipt.embed_sdk_abi=2;$receipt.embed_sdk_exports=31;$receipt.embed_sdk_input_pins_sha256=Digest $pins;$receipt.embed_sdk_tested=$true
+    Copy-Item -LiteralPath $pins -Destination (Join-Path $logdir 'embed-sdk-input-pins.json')
+    Save-Receipt
+}
+Assert-DerivedBuild
+$receipt.wasm_input.staged_status_after=(@(& git status --porcelain=v1 --untracked-files=normal)-join "`n");Save-Receipt
+} finally {Pop-Location}
+Assert-Candidate
+# Both isolated build source and Cargo target are owned by this job. Keep
+# output and raw receipts, never remove the pristine test checkout.
+if($buildRepo -cne (Join-Path $work 'build-source') -or (Get-Item -LiteralPath $buildRepo).LinkType){throw 'Refuse cleanup of non-owned build source'}
+Remove-Item -LiteralPath $buildRepo -Recurse -Force
 # Only our disposable target, after exact payload custody, no global cache cleanup.
 if ($env:CARGO_TARGET_DIR -cne (Join-Path $work 'cargo') -or (Get-Item -LiteralPath $env:CARGO_TARGET_DIR).LinkType) {throw 'Refuse cleanup of non-owned Cargo target'}
 Remove-Item -LiteralPath $env:CARGO_TARGET_DIR -Recurse -Force
@@ -125,12 +239,12 @@ if(!$python){throw 'Independent TLS fixture Python unavailable'}
 # Independent standard-library Go peer; no outside dependencies or network.
 $go=(Get-Command go.exe -CommandType Application | Select-Object -First 1).Source
 if(!$go){throw 'Preinstalled independent H2 Go peer compiler unavailable'}
-$env:GOTOOLCHAIN='local';$env:GOOS='windows';$env:GOARCH='arm64';$env:CGO_ENABLED='0';$env:GOPROXY='off';$env:GOSUMDB='off'
+$env:GOTOOLCHAIN='local';$env:GOOS='windows';$env:GOARCH=$goArch;$env:CGO_ENABLED='0';$env:GOPROXY='off';$env:GOSUMDB='off'
 $env:GOCACHE=Join-Path $work 'go-cache';$env:GOPATH=Join-Path $work 'go-path'
 $goPeer=Join-Path $work 'h2-peer.exe'
 $receipt.go_version=Run-Checked 'h2-peer-go-version' $go @('version')
 Run-Checked 'h2-peer-build' $go @('build','-trimpath','-o',$goPeer,'crates/wang-h2-tls-runtime/tests/peer_gate.go') >$null
-Assert-Arm64Pe $goPeer
+Assert-NativePe $goPeer
 $receipt.h2_peer_sha256=Digest $goPeer;Save-Receipt
 # Only owned Go build cache, already pinned independent peer copied out.
 if(Test-Path -LiteralPath $env:GOCACHE){
@@ -144,28 +258,28 @@ try {
     foreach($n in @('CC','CXX','WANG_AOT_CC','WANG_WBC_FALLBACK','WANG_AOT_SDK','WANG_AOT_LINKER')){Remove-Item "Env:$n" -ErrorAction SilentlyContinue}
     if((Run-Checked 'compiler-version' $cli @('version')).Trim() -cne "wang $version"){throw 'Compiler version mismatch'}
     $targets=Run-Checked 'actual-targets' $cli @('targets','--json') | ConvertFrom-Json
-    $native=@($targets.native|Where-Object name -ceq 'windows-arm64')
-    if($native.Count -ne 1 -or $native[0].cwang -cne '0' -or $native[0].toolchain -cne $env:EXPECTED_STOCK_PROVIDER){throw 'ARM64 stock0 provider does not match exact candidate expectation'}
+    $native=@($targets.native|Where-Object name -ceq $nativeName)
+    if($native.Count -ne 1 -or $native[0].cwang -cne '0' -or $native[0].toolchain -cne $env:EXPECTED_STOCK_PROVIDER){throw 'Native stock0 provider does not match exact candidate expectation'}
     $receipt.actual_stock_provider=$native[0].toolchain;Save-Receipt
-    $probe=Join-Path $work 'Arm64Probe.wang'
-    @'
+    $probe=Join-Path $work 'NativeProbe.wang'
+    @"
 fn main(){
     const platform=Runtime.Platform();
     AssertEq(Json.AsString(Json.Get(platform,"os")),"windows");
-    AssertEq(Json.AsString(Json.Get(platform,"arch")),"aarch64");
-    AssertEq(Json.AsString(Json.Get(platform,"target")),"aarch64-pc-windows-msvc");
+    AssertEq(Json.AsString(Json.Get(platform,"arch")),"$runtimeArch");
+    AssertEq(Json.AsString(Json.Get(platform,"target")),"$target");
     AssertEq(Json.AsI64(Json.Get(platform,"pointer_bits")),64);
     const cpu=Runtime.Cpu();
-    AssertEq(Json.AsString(Json.Get(cpu,"arch")),"aarch64");
+    AssertEq(Json.AsString(Json.Get(cpu,"arch")),"$runtimeArch");
     AssertEq(Json.AsString(Json.Get(cpu,"simd_baseline")),"vector-baseline+runtime-dispatch");
-    Io.Println("arm64-start");Time.SleepMs(1200);Io.Println("arm64-ok");
+    Io.Println("native-start");Time.SleepMs(1200);Io.Println("native-ok");
 }
-'@ | Set-Content -LiteralPath $probe -Encoding utf8NoBOM
+"@ | Set-Content -LiteralPath $probe -Encoding utf8NoBOM
     Probe-ActualIsa 'cli-process-isa' $cli @('run',$probe)
     $probeOut=Join-Path $work 'probe-out'
-    Run-Checked 'probe-native-build' $cli @('build-bin',$probe,'--backend','native','--target','windows-arm64','--no-plugins','-o',$probeOut)>$null
+    Run-Checked 'probe-native-build' $cli @('build-bin',$probe,'--backend','native','--target',$nativeName,'--no-plugins','-o',$probeOut)>$null
     if((Get-Content -LiteralPath (Join-Path $probeOut 'wang.pack.json') -Raw|ConvertFrom-Json).target -cne 'bin-aot'){throw 'Native pack identity'}
-    Probe-ActualIsa 'generated-process-isa' (Join-Path $probeOut 'Arm64Probe.exe') @()
+    Probe-ActualIsa 'generated-process-isa' (Join-Path $probeOut 'NativeProbe.exe') @()
     # Bounded representative exact current checked cases, not another full
     # primary Mac suite. Source/WBC JSON and native aggregate authoritative.
     foreach($leaf in @('tests/F2ArrayElementInference.test.wang','tests/F2VoidValueSlots.test.wang','tests/NativeFs.test.wang','tests/NativeLog.test.wang','tests/Ed25519Verify.test.wang')){
@@ -183,8 +297,8 @@ fn main(){
     # no external service or trust-store mutation. Native cert generation
     # uses .NET only; existing Python peer gate verifies all six modes.
     $tlsOut=Join-Path $work 'tls-native'
-    Run-Checked 'tls-native-build' $cli @('build-bin','tests/fixtures/TlsRawFacadeGate.wang','--backend','native','--target','windows-arm64','--no-plugins','-o',$tlsOut)>$null
-    $tlsExe=Join-Path $tlsOut 'TlsRawFacadeGate.exe';Assert-Arm64Pe $tlsExe
+    Run-Checked 'tls-native-build' $cli @('build-bin','tests/fixtures/TlsRawFacadeGate.wang','--backend','native','--target',$nativeName,'--no-plugins','-o',$tlsOut)>$null
+    $tlsExe=Join-Path $tlsOut 'TlsRawFacadeGate.exe';Assert-NativePe $tlsExe
     $certDir=Join-Path $work 'tls-certs';$null=New-Item -ItemType Directory $certDir
     function New-ProbeCa([string]$Name,[string]$Leaf) {
         $k=[Security.Cryptography.ECDsa]::Create([Security.Cryptography.ECCurve+NamedCurves]::nistP256)
@@ -227,8 +341,8 @@ for mode in ("good","name","ca","truncated","deadline","preflight"):
         # Independent Go stdlib TLS ALPN H2 peer verifies both Wang roles,
         # multiplex/256KiB/trailer/reset and four zero-app negative controls.
         $h2Out=Join-Path $work 'h2-native'
-        Run-Checked 'h2-native-build' $cli @('build-bin','crates/wang-aot/tests/fixtures/H2TlsNativeProbe.wang','--backend','native','--target','windows-arm64','--no-plugins','-o',$h2Out)>$null
-        $h2Exe=Join-Path $h2Out 'H2TlsNativeProbe.exe';Assert-Arm64Pe $h2Exe
+        Run-Checked 'h2-native-build' $cli @('build-bin','crates/wang-aot/tests/fixtures/H2TlsNativeProbe.wang','--backend','native','--target',$nativeName,'--no-plugins','-o',$h2Out)>$null
+        $h2Exe=Join-Path $h2Out 'H2TlsNativeProbe.exe';Assert-NativePe $h2Exe
         $h2Text=Run-Checked 'h2-native-peer' $goPeer @($h2Exe,$certDir)
         $h2Expected=@(
             'Independent Go TLS ALPN H2 client: one TCP connection, concurrent held+fast streams, exact 256KiB each way, trailers, reset isolation, graceful GOAWAY',
@@ -240,8 +354,8 @@ for mode in ("good","name","ca","truncated","deadline","preflight"):
         # Separate native Wang processes, actual UDP QUIC/H3, same mature
         # implementation (not independent H3 implementation interoperability).
         $h3Out=Join-Path $work 'h3-native'
-        Run-Checked 'h3-native-build' $cli @('build-bin','crates/wang-aot/tests/fixtures/H3NativeProbe.wang','--backend','native','--target','windows-arm64','--no-plugins','-o',$h3Out)>$null
-        $h3Exe=Join-Path $h3Out 'H3NativeProbe.exe';Assert-Arm64Pe $h3Exe
+        Run-Checked 'h3-native-build' $cli @('build-bin','crates/wang-aot/tests/fixtures/H3NativeProbe.wang','--backend','native','--target',$nativeName,'--no-plugins','-o',$h3Out)>$null
+        $h3Exe=Join-Path $h3Out 'H3NativeProbe.exe';Assert-NativePe $h3Exe
         function Start-H3([string[]]$Arguments){
             $info=[Diagnostics.ProcessStartInfo]::new($h3Exe);$info.UseShellExecute=$false
             $info.RedirectStandardOutput=$true;$info.RedirectStandardError=$true
@@ -291,10 +405,10 @@ $wixDir=Join-Path $work 'wix';$null=New-Item -ItemType Directory $wixDir
 $env:NUGET_PACKAGES=Join-Path $work 'nuget';$env:DOTNET_CLI_HOME=Join-Path $work 'dotnet-home'
 & dotnet tool install --tool-path $wixDir wix --version 5.0.2
 $wix=Join-Path $wixDir 'wix.exe'
-$preflight=& pwsh -NoProfile -File scripts/build-msi.ps1 -Arch arm64 -Version $version -SourceDir $payload -PreflightOnly | ConvertFrom-Json
+$preflight=& pwsh -NoProfile -File scripts/build-msi.ps1 -Arch $Architecture -Version $version -SourceDir $payload -PreflightOnly | ConvertFrom-Json
 if($preflight.target -cne $target -or $preflight.version -cne $version){throw 'MSI preflight identity mismatch'}
 $receipt.msi_preflight=$preflight
-& pwsh -NoProfile -File scripts/build-msi.ps1 -Arch arm64 -Version $version -SourceDir $payload -WixPath $wix -OutDir $upload
+& pwsh -NoProfile -File scripts/build-msi.ps1 -Arch $Architecture -Version $version -SourceDir $payload -WixPath $wix -OutDir $upload
 $msiName="wang-$version-$target.msi";$msi=Join-Path $upload $msiName;$receipt.msi_sha256=Digest $msi
 Set-Content -LiteralPath (Join-Path $upload 'SHA256SUMS') -Value "$($receipt.msi_sha256)  $msiName" -Encoding ascii
 # Exact earlier published asset, independent trusted hash supplied by operator.
@@ -314,7 +428,7 @@ $prefix=Join-Path $work 'install-prefix'
 $installedHost=Join-Path $prefix 'current/wang_host.dll'
 foreach($v in @($env:PREVIOUS_TAG,$tag)){
     Run-Checked "install-$v" (Get-Command pwsh).Source @('-NoProfile','-File','scripts/install.ps1','-Prefix',$prefix,'-OfflineReleaseRoot',$releaseRoot,'-Version',$v)>$null
-    $installed=Join-Path $prefix 'current/wang.exe';Assert-Arm64Pe $installed;Assert-Arm64Pe $installedHost
+    $installed=Join-Path $prefix 'current/wang.exe';Assert-NativePe $installed;Assert-NativePe $installedHost
     if((& $installed version) -cne "wang $($v.Substring(1))"){throw "Installed version mismatch $v"}
     if($v -ceq $env:PREVIOUS_TAG){
         $receipt.previous_installed_cli_sha256=Digest $installed

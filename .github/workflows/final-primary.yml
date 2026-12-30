@@ -1,0 +1,452 @@
+name: Final Mac ARM64 primary candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Exact final public main commit (40 lowercase hex)
+        required: true
+        type: string
+      tree:
+        description: Exact final source tree (40 lowercase hex)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: final-primary-${{ inputs.commit }}
+  cancel-in-progress: false
+
+env:
+  CWANG: '0'
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '1'
+  RUST_TEST_THREADS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_PROFILE_TEST_STRIP: symbols
+  COMMIT: ${{ inputs.commit }}
+  TREE: ${{ inputs.tree }}
+
+jobs:
+  wasm:
+    if: github.event.repository.private == false && github.repository == 'neko233-com/wang-mig'
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Exact public standard ARM64 host and commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq -e '.repository.private == false and .repository.full_name == "neko233-com/wang-mig"' "$GITHUB_EVENT_PATH" >/dev/null
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$TREE" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$COMMIT" && "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 && "$(uname -sm)" == "Darwin arm64" && "$(arch)" == arm64 ]]
+          rustc -vV; cargo --version; df -h "$RUNNER_TEMP"
+          if ! rustc -vV | grep -Fx 'release: 1.100.1' >/dev/null; then
+            rustup toolchain install 1.100.1-aarch64-apple-darwin --profile minimal
+            export RUSTUP_TOOLCHAIN=1.100.1-aarch64-apple-darwin
+            echo 'RUSTUP_TOOLCHAIN=1.100.1-aarch64-apple-darwin' >> "$GITHUB_ENV"
+          fi
+          rustc -vV | grep -Fx 'release: 1.100.1'
+          rustc -vV | grep -Fx 'commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf'
+          rustc -vV | grep -Fx 'host: aarch64-apple-darwin'
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: One exact locked Wasm and Web SDK build
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$COMMIT" && "$(git rev-parse 'HEAD^{tree}')" == "$TREE" && -z "$(git status --porcelain)" ]]
+          [[ "$(cargo metadata --no-deps --locked --format-version 1 | jq -er '.packages[] | select(.name=="wang-cli") | .version')" == 1.0.11 ]]
+          # Official ephemeral maintainer target component only, no upgrading Rust.
+          rustup target list --installed | grep -Fx wasm32-unknown-unknown || rustup target add wasm32-unknown-unknown
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/wasm-target"
+          cargo fetch --locked --target wasm32-unknown-unknown
+          CARGO_NET_OFFLINE=true cargo build --locked --offline --release --lib -p wang-wasm -p wang-embed --target wasm32-unknown-unknown -j1
+          input="$RUNNER_TEMP/final-wasm-input"; sdk="$RUNNER_TEMP/final-web-sdk"
+          mkdir "$input" "$sdk"
+          cp "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/wang_wasm.wasm" "$input/"
+          cp "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/wang_embed.wasm" "$sdk/"
+          cp LICENSE examples/embed/wang_embed.h examples/embed/wang_embed_web.h "$sdk/"
+          bytes="$(stat -f%z "$input/wang_wasm.wasm")"
+          sha="$(shasum -a 256 "$input/wang_wasm.wasm" | cut -d' ' -f1)"
+          [[ "$bytes" -ge 8 && "$bytes" -le 16777216 ]]
+          embedbytes="$(stat -f%z "$sdk/wang_embed.wasm")"
+          [[ "$embedbytes" -ge 8 && "$embedbytes" -le 12582912 ]]
+          jq -nc --arg source "$COMMIT" --arg sha "$sha" --argjson bytes "$bytes" '{format:"wang.release-wasm-input/1",source:$source,bytes:$bytes,sha256:$sha}' > "$input/wang-wasm-input.json"
+          msh="$(shasum -a 256 "$input/wang-wasm-input.json" | cut -d' ' -f1)"
+          jq -nc --arg source "$COMMIT" --arg tree "$TREE" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg manifest "$msh" --arg sha "$sha" --argjson bytes "$bytes" --arg rustc "1.100.1" '{format:"wang-final-wasm-custody/1",source_commit:$source,source_tree:$tree,run_id:$run,run_attempt:$attempt,manifest_sha256:$manifest,runtime_sha256:$sha,runtime_bytes:$bytes,host_os:"Darwin",host_arch:"arm64",rustc_version:$rustc}' > "$input/wang-wasm-custody.json"
+          # Existing release-compatible four declared SDK files and manifest.
+          SDK="$sdk" python3 - <<'PY'
+          import os,pathlib,json,hashlib
+          p=pathlib.Path(os.environ["SDK"]); names=["LICENSE","wang_embed.h","wang_embed_web.h","wang_embed.wasm"]
+          assert set(n.name for n in p.iterdir())==set(names)
+          rows={n:{"bytes":(p/n).stat().st_size,"sha256":hashlib.sha256((p/n).read_bytes()).hexdigest()} for n in names}
+          (p/"manifest.json").write_text(json.dumps({"format":"wang-web-embed-sdk/1","source":os.environ["COMMIT"],"version":"1.0.11","target":"wasm32-unknown-unknown","abi_version":2,"scratch_version":1,"files":rows},separators=(",",":"))+"\n")
+          PY
+          pwsh -NoProfile -Command 'Compress-Archive -LiteralPath (Get-ChildItem -LiteralPath "$env:RUNNER_TEMP/final-web-sdk" -File).FullName -DestinationPath "$env:RUNNER_TEMP/wang-web-embed-sdk-1.0.11-wasm32-unknown-unknown.zip"'
+          [[ -z "$(git status --porcelain)" ]]
+          cat "$input/wang-wasm-custody.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wang-final-wasm-input-${{ inputs.commit }}
+          path: ${{ runner.temp }}/final-wasm-input/
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wang-final-web-sdk-${{ inputs.commit }}
+          path: ${{ runner.temp }}/wang-web-embed-sdk-1.0.11-wasm32-unknown-unknown.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  runtime:
+    outputs:
+      evidence_sha256: ${{ steps.evidence.outputs.sha256 }}
+    needs: wasm
+    if: github.event.repository.private == false && github.repository == 'neko233-com/wang-mig'
+    runs-on: macos-15
+    timeout-minutes: 300
+    steps:
+      - name: Exact public standard ARM64 host and commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq -e '.repository.private == false and .repository.full_name == "neko233-com/wang-mig"' "$GITHUB_EVENT_PATH" >/dev/null
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$TREE" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$COMMIT" && "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 && "$(uname -sm)" == "Darwin arm64" && "$(arch)" == arm64 ]]
+          rustc -vV; cargo --version; df -h "$RUNNER_TEMP"
+          if ! rustc -vV | grep -Fx 'release: 1.100.1' >/dev/null; then
+            rustup toolchain install 1.100.1-aarch64-apple-darwin --profile minimal
+            export RUSTUP_TOOLCHAIN=1.100.1-aarch64-apple-darwin
+            echo 'RUSTUP_TOOLCHAIN=1.100.1-aarch64-apple-darwin' >> "$GITHUB_ENV"
+          fi
+          rustc -vV | grep -Fx 'release: 1.100.1'
+          rustc -vV | grep -Fx 'commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf'
+          rustc -vV | grep -Fx 'host: aarch64-apple-darwin'
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: wang-final-wasm-input-${{ inputs.commit }}
+          path: ${{ runner.temp }}/final-wasm-input
+      - uses: actions/download-artifact@v4
+        with:
+          name: wang-final-web-sdk-${{ inputs.commit }}
+          path: ${{ runner.temp }}/web-sdk-archive
+      - name: Build one exact release CLI and host with staged same-source Wasm
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$COMMIT" && "$(git rev-parse 'HEAD^{tree}')" == "$TREE" && -z "$(git status --porcelain)" ]]
+          input="$RUNNER_TEMP/final-wasm-input"; receipt="$RUNNER_TEMP/final-compiler"
+          mkdir "$receipt"
+          [[ "$(find "$input" -mindepth 1 -maxdepth 1 -type f | wc -l | tr -d ' ')" == 3 ]]
+          manifest_sha="$(shasum -a 256 "$input/wang-wasm-input.json" | cut -d' ' -f1)"
+          wasm_sha="$(shasum -a 256 "$input/wang_wasm.wasm" | cut -d' ' -f1)"
+          wasm_bytes="$(stat -f%z "$input/wang_wasm.wasm")"
+          jq -e --arg commit "$COMMIT" --arg tree "$TREE" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg msh "$manifest_sha" --arg sha "$wasm_sha" --argjson bytes "$wasm_bytes" '.format=="wang-final-wasm-custody/1" and .source_commit==$commit and .source_tree==$tree and .run_id==$run and .run_attempt==$attempt and .manifest_sha256==$msh and .runtime_sha256==$sha and .runtime_bytes==$bytes and .host_os=="Darwin" and .host_arch=="arm64" and .rustc_version=="1.100.1"' "$input/wang-wasm-custody.json" >/dev/null
+          path=crates/wang-core/assets/wang_wasm.wasm
+          git show "$COMMIT:$path" > "$receipt/wasm-original"
+          baseline="$(shasum -a 256 "$receipt/wasm-original" | cut -d' ' -f1)"
+          [[ "$(shasum -a 256 "$path" | cut -d' ' -f1)" == "$baseline" ]]
+          cp "$input/wang_wasm.wasm" "$input/wang-wasm-input.json" "$input/wang-wasm-custody.json" "$receipt/"
+          pwsh -NoProfile -File scripts/stage-release-wasm-input.ps1 -InputDirectory "$input" -ExpectedCommit "$COMMIT"
+          status_before="$(git status --porcelain=v1 --untracked-files=normal)"
+          [[ -z "$status_before" || "$status_before" == " M $path" ]]
+          [[ "$(shasum -a 256 "$path" | cut -d' ' -f1)" == "$wasm_sha" ]]
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/release-target"
+          cargo fetch --locked --target aarch64-apple-darwin
+          CARGO_NET_OFFLINE=true cargo build --locked --offline --release -p wang-cli -p wang-host -p wang-embed --target aarch64-apple-darwin -j1 2>&1 | tee "$receipt/build.log"
+          status_after="$(git status --porcelain=v1 --untracked-files=normal)"
+          [[ "$status_after" == "$status_before" && "$(shasum -a 256 "$path" | cut -d' ' -f1)" == "$wasm_sha" ]]
+          for leaf in wang libwang_host.dylib libwang_embed.dylib; do
+            cp "$CARGO_TARGET_DIR/aarch64-apple-darwin/release/$leaf" "$receipt/$leaf"
+          done
+          cli="$receipt/wang"; chmod +x "$cli"
+          file "$cli"; [[ "$("$cli" version)" == 'wang 1.0.11' ]]
+          pin="$(shasum -a 256 "$cli" | cut -d' ' -f1)"
+          cp "$receipt/wasm-original" "$path"
+          [[ "$(shasum -a 256 "$path" | cut -d' ' -f1)" == "$baseline" && -z "$(git status --porcelain)" ]]
+          log_sha="$(shasum -a 256 "$receipt/build.log" | cut -d' ' -f1)"
+          jq -nc --arg source "$COMMIT" --arg tree "$TREE" --arg dir "$(pwd -P)" --arg pin "$pin" --arg log "$log_sha" --arg path "$path" --arg baseline "$baseline" --arg wsha "$wasm_sha" --argjson bytes "$wasm_bytes" --arg msh "$manifest_sha" --arg before "$status_before" --arg after "$status_after" '{format:"wang-final-compiler-build/2",source_commit:$source,source_tree:$tree,source_dir:$dir,source_clean:true,compiler_sha256:$pin,host_os:"Darwin",host_arch:"arm64",cwang:"0",raw_exit:0,args:["cargo","build","--locked","--offline","--release","-p","wang-cli","-p","wang-host","-p","wang-embed","--target","aarch64-apple-darwin","-j1"],build_log_file:"build.log",build_log_sha256:$log,derived_wasm:{path:$path,baseline_sha256:$baseline,source_commit:$source,bytes:$bytes,sha256:$wsha,manifest_file:"wang-wasm-input.json",manifest_sha256:$msh,artifact_file:"wang_wasm.wasm",before_clean:true,after_restore_clean:true,staged_status_before:$before,staged_status_after:$after,staged_asset_before_sha256:$wsha,staged_asset_after_sha256:$wsha}}' > "$receipt/build-receipt.json"
+          cat "$receipt/build-receipt.json"
+          # Only retire this hosted job's uniquely owned release build tree,
+          # after exact copy+receipt and pristine source restoration.
+          [[ "$CARGO_TARGET_DIR" == "$RUNNER_TEMP/release-target" && -d "$CARGO_TARGET_DIR" && ! -L "$CARGO_TARGET_DIR" ]]
+          [[ "$(cd -P "$CARGO_TARGET_DIR" && pwd -P)" == "$(cd -P "$RUNNER_TEMP" && pwd -P)/release-target" ]]
+          rm -rf -- "$CARGO_TARGET_DIR"
+          df -h "$RUNNER_TEMP"
+      - name: Final exact stock source, WBC and native identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          receipt="$RUNNER_TEMP/final-compiler"; cli="$receipt/wang"; pin="$(shasum -a 256 "$cli" | cut -d' ' -f1)"
+          python3 -I -B scripts/release-primary/FinalPrimaryPlan.py "$(pwd -P)" "$COMMIT" "$TREE" "$cli" "$pin" "$receipt/build-receipt.json" "$RUNNER_TEMP/final-plan"
+          python3 -I -B scripts/release-primary/FinalPrimaryRun.py "$(pwd -P)" "$RUNNER_TEMP/final-plan/plan.json" "$cli" "$pin" "$receipt/build-receipt.json" "$RUNNER_TEMP/final-run"
+          [[ "$(shasum -a 256 "$cli" | cut -d' ' -f1)" == "$pin" && -z "$(git status --porcelain)" ]]
+      - name: Independent stock policy, ABI, Wasm and API smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          receipt="$RUNNER_TEMP/final-compiler"; cli="$receipt/wang"; pin="$(shasum -a 256 "$cli" | cut -d' ' -f1)"
+          embed="$receipt/libwang_embed.dylib"; embed_sha="$(shasum -a 256 "$embed" | cut -d' ' -f1)"
+          python3 -B scripts/final-candidate-plan.py --check-markdown
+          python3 -B scripts/verify-cwang-policy.py --wang "$cli" --sha256 "$pin"
+          python3 -B scripts/verify-embed-abi-candidate.py --compiler "$cli" --compiler-sha256 "$pin" --library "$embed" --library-sha256 "$embed_sha" --cc /usr/bin/clang
+          bash scripts/verify-aot.sh "$cli"
+          pwsh -NoProfile -File scripts/script-smoke.ps1 -Wang "$cli"
+          pwsh -NoProfile -File scripts/build-api-reference.ps1 -Wang "$cli" -Preview -Check
+          pwsh -NoProfile -File scripts/check-capability-docs.ps1 -Wang "$cli"
+          pwsh -NoProfile -File scripts/build-builtin-agent-index.ps1 -Wang "$cli" -Check
+          for source in examples/Tour.wang examples/StdlibCli.wang crates/wang-embed/tests/fixtures/WebBundleSdk.wang; do
+            name="$(basename "$source" .wang)"
+            "$cli" build "$source" --target wasm -o "$RUNNER_TEMP/wasm-$name"
+            output="$(node tests/wasm_smoke.mjs "$RUNNER_TEMP/wasm-$name")"
+            printf "%s\n" "$output"
+            if [[ "$name" == WebBundleSdk ]]; then [[ "$output" == "Wang browser JsonWire ok" ]]; fi
+          done
+          sdk="$RUNNER_TEMP/verify-web-sdk"; mkdir "$sdk"
+          unzip -q "$RUNNER_TEMP/web-sdk-archive/wang-web-embed-sdk-1.0.11-wasm32-unknown-unknown.zip" -d "$sdk"
+          SDK="$sdk" python3 - <<'PY'
+          import hashlib,json,os,pathlib
+          p=pathlib.Path(os.environ["SDK"]); d=json.loads((p/"manifest.json").read_text()); names={"LICENSE","wang_embed.h","wang_embed_web.h","wang_embed.wasm"}
+          assert set(d)=={"format","source","version","target","abi_version","scratch_version","files"} and d["format"]=="wang-web-embed-sdk/1" and d["source"]==os.environ["COMMIT"] and d["version"]=="1.0.11" and d["target"]=="wasm32-unknown-unknown" and d["abi_version"]==2 and d["scratch_version"]==1
+          assert set(d["files"])==names and {x.name for x in p.iterdir()}==names|{"manifest.json"}
+          for n in names:
+              f=p/n; assert f.is_file() and not f.is_symlink()
+              assert f.stat().st_size==d["files"][n]["bytes"] and hashlib.sha256(f.read_bytes()).hexdigest()==d["files"][n]["sha256"]
+          PY
+          "$cli" build-lib crates/wang-embed/tests/fixtures/WebSdk.wang --target server -o "$sdk/sdk-fixture.wanglib"
+          jq -e '.archive=="wanglib/1" and .execution.wbc_complete==true and .execution.native_slab_present==false' "$sdk/sdk-fixture.pack.json" >/dev/null
+          node crates/wang-embed/tests/web_sdk.mjs "$sdk/wang_embed.wasm" "$sdk/sdk-fixture.wanglib"
+          node tests/site_smoke.mjs
+          [[ "$(shasum -a 256 "$cli" | cut -d' ' -f1)" == "$pin" ]]
+      - name: Exact native stock0 Mac TLS1.3, H2 and H3 process gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          receipt="$RUNNER_TEMP/final-compiler"; cli="$receipt/wang"; pin="$(shasum -a 256 "$cli" | cut -d' ' -f1)"
+          python3 -I -B scripts/release-primary/VerifyMacSecure.py "$cli" "$pin" "$RUNNER_TEMP/final-mac-secure"
+          [[ "$(shasum -a 256 "$cli" | cut -d' ' -f1)" == "$pin" && -z "$(git status --porcelain)" ]]
+      - name: Exact Mac package, offline previous/candidate activation and rollback
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          receipt="$RUNNER_TEMP/final-compiler"; dist="$RUNNER_TEMP/mac-release-root"
+          mkdir "$dist" "$dist/v1.0.10" "$dist/v1.0.11"
+          dist="$(cd -P "$dist" && pwd -P)"
+          target=aarch64-apple-darwin; previous=v1.0.10; candidate=v1.0.11
+          archive="wang-1.0.11-$target.tar.gz"
+          COPYFILE_DISABLE=1 tar --format ustar -czf "$dist/$candidate/$archive" -C "$receipt" wang libwang_host.dylib
+          (cd "$dist/$candidate"; shasum -a256 "$archive" > SHA256SUMS)
+          gh release download "$previous" --repo "$GITHUB_REPOSITORY" --dir "$dist/$previous" --pattern "wang-1.0.10-$target.tar.gz" --pattern SHA256SUMS
+          unset GH_TOKEN
+          old_sums="$(shasum -a256 "$dist/$previous/SHA256SUMS" | cut -d' ' -f1)"
+          # Exact independent metadata checked on the published, non-draft,
+          # non-prerelease official v1.0.10 asset. No network fallback.
+          [[ "$(stat -f%z "$dist/$previous/SHA256SUMS")" == 1460 && "$old_sums" == 6af6ac4b9e1cdb4f81d5ed0dfd30e95951aea1b3996a0c8c9bdf127148c52fb1 ]]
+          old_archive="$dist/$previous/wang-1.0.10-$target.tar.gz"
+          [[ "$(stat -f%z "$old_archive")" == 19548653 && "$(shasum -a256 "$old_archive" | cut -d' ' -f1)" == 81aab4ba2aa749546d2e449b3c6b1d1cd488ae93944fa30508cb76ee2de8ac9f ]]
+          new_sums="$(shasum -a256 "$dist/$candidate/SHA256SUMS" | cut -d' ' -f1)"
+          export HOME="$RUNNER_TEMP/mac-install-home"; mkdir "$HOME"; prefix="$RUNNER_TEMP/mac-install-prefix"
+          sh scripts/install.sh --prefix "$prefix" --version "$previous" --offline-release-root "$dist" --offline-sums-sha256 "$old_sums"
+          [[ "$("$prefix/current/wang" version)" == 'wang 1.0.10' ]]
+          old_cli_sha="$(shasum -a256 "$prefix/current/wang" | cut -d' ' -f1)"
+          old_host_sha="$(shasum -a256 "$prefix/current/libwang_host.dylib" | cut -d' ' -f1)"
+          sh scripts/install.sh --prefix "$prefix" --version "$candidate" --offline-release-root "$dist" --offline-sums-sha256 "$new_sums"
+          [[ "$("$prefix/current/wang" version)" == 'wang 1.0.11' && "$("$prefix/current/wang" run examples/Hello.wang)" == 'hello wang, total = 10' ]]
+          "$prefix/current/wang" run examples/MatchSnapshot.wang > "$receipt/match-snapshot.out"
+          [[ "$(wc -l < "$receipt/match-snapshot.out" | tr -d ' ')" == 7 && "$(head -1 "$receipt/match-snapshot.out")" == 'frame 42 leader 7' && "$(tail -1 "$receipt/match-snapshot.out")" == 'frame 47 rejected too many players' ]]
+          sh scripts/install.sh --prefix "$prefix" --list | tee "$receipt/versions.out"
+          grep -Fx '* v1.0.11' "$receipt/versions.out"; grep -Fx '  v1.0.10' "$receipt/versions.out"
+          sh scripts/install.sh --prefix "$prefix" --rollback "$previous"
+          [[ "$("$prefix/current/wang" version)" == 'wang 1.0.10' ]]
+          [[ "$(shasum -a256 "$prefix/current/wang" | cut -d' ' -f1)" == "$old_cli_sha" && "$(shasum -a256 "$prefix/current/libwang_host.dylib" | cut -d' ' -f1)" == "$old_host_sha" ]]
+          sh scripts/install.sh --prefix "$prefix" --use "$candidate"
+          [[ "$("$prefix/current/wang" version)" == 'wang 1.0.11' ]]
+          cmp "$prefix/current/wang" "$receipt/wang"; cmp "$prefix/current/libwang_host.dylib" "$receipt/libwang_host.dylib"
+          new_cli_sha="$(shasum -a256 "$prefix/current/wang" | cut -d' ' -f1)"
+          new_host_sha="$(shasum -a256 "$prefix/current/libwang_host.dylib" | cut -d' ' -f1)"
+          jq -nc --arg old_cli "$old_cli_sha" --arg old_host "$old_host_sha" --arg new_cli "$new_cli_sha" --arg new_host "$new_host_sha" --arg source "$COMMIT" '{format:"wang-final-mac-install/1",source:$source,previous:"v1.0.10",candidate:"v1.0.11",previous_cli_sha256:$old_cli,previous_host_sha256:$old_host,candidate_cli_sha256:$new_cli,candidate_host_sha256:$new_host,rollback_previous_exact:true,restored_candidate_exact:true}' > "$receipt/install-receipt.json"
+          cat "$receipt/install-receipt.json"
+          cp "$dist/$candidate/$archive" "$receipt/"
+          cp "$dist/$candidate/SHA256SUMS" "$receipt/MacPackage.SHA256SUMS"
+      - name: Bounded primary raw receipts and exact candidate package
+        id: evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/mac-primary-evidence.tar.gz"; cd "$RUNNER_TEMP"
+          # Keep exact compiler build log/receipts, source/WBC/native plan+raw,
+          # and candidate tar; do not upload target, redundant CLI/dylibs or caches.
+          tar -czf "$out" final-plan final-run final-mac-secure final-compiler/build.log final-compiler/build-receipt.json final-compiler/wang-wasm-input.json final-compiler/wang-wasm-custody.json final-compiler/match-snapshot.out final-compiler/versions.out final-compiler/install-receipt.json final-compiler/wang-1.0.11-aarch64-apple-darwin.tar.gz final-compiler/MacPackage.SHA256SUMS
+          bytes="$(stat -f%z "$out")"; [[ "$bytes" -le 134217728 ]]
+          sha="$(shasum -a256 "$out" | cut -d' ' -f1)"
+          echo "$sha"
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wang-final-mac-primary-${{ inputs.commit }}
+          path: ${{ runner.temp }}/mac-primary-evidence.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  # Each cohort shares exact source/tree/Wasm input but its own standard
+  # ephemeral Mac job and Cargo target; no per-agent global cache.
+  rust:
+    needs: wasm
+    if: github.event.repository.private == false && github.repository == 'neko233-com/wang-mig'
+    runs-on: macos-15
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - {package: wang-core, shard: 0, count: 4, unit: true}
+          - {package: wang-core, shard: 1, count: 4, unit: false}
+          - {package: wang-core, shard: 2, count: 4, unit: false}
+          - {package: wang-core, shard: 3, count: 4, unit: false}
+          - {package: wang-cli, shard: 0, count: 3, unit: true}
+          - {package: wang-cli, shard: 1, count: 3, unit: false}
+          - {package: wang-cli, shard: 2, count: 3, unit: false}
+          - {package: wang-aot, shard: 0, count: 1, unit: true}
+          - {package: wang-host, shard: 0, count: 1, unit: true}
+          - {package: wang-embed, shard: 0, count: 1, unit: true}
+          - {package: wang-wasm, shard: 0, count: 1, unit: true}
+    steps:
+      - name: Exact public standard ARM64 host and commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq -e '.repository.private == false and .repository.full_name == "neko233-com/wang-mig"' "$GITHUB_EVENT_PATH" >/dev/null
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$TREE" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$COMMIT" && "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 && "$(uname -sm)" == "Darwin arm64" && "$(arch)" == arm64 ]]
+          if ! rustc -vV | grep -Fx 'release: 1.100.1' >/dev/null; then
+            rustup toolchain install 1.100.1-aarch64-apple-darwin --profile minimal
+            export RUSTUP_TOOLCHAIN=1.100.1-aarch64-apple-darwin
+            echo 'RUSTUP_TOOLCHAIN=1.100.1-aarch64-apple-darwin' >> "$GITHUB_ENV"
+          fi
+          rustc -vV | grep -Fx 'release: 1.100.1'
+          rustc -vV | grep -Fx 'commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf'
+          rustc -vV | grep -Fx 'host: aarch64-apple-darwin'
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: wang-final-wasm-input-${{ inputs.commit }}
+          path: ${{ runner.temp }}/final-wasm-input
+      - name: Exact locked host Rust cohort
+        shell: bash
+        env:
+          PACKAGE: ${{ matrix.package }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ matrix.count }}
+          UNIT: ${{ matrix.unit }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$COMMIT" && "$(git rev-parse 'HEAD^{tree}')" == "$TREE" && -z "$(git status --porcelain)" ]]
+          input="$RUNNER_TEMP/final-wasm-input"; manifest_sha="$(shasum -a256 "$input/wang-wasm-input.json" | cut -d' ' -f1)"
+          wasm_sha="$(shasum -a256 "$input/wang_wasm.wasm" | cut -d' ' -f1)"
+          wasm_bytes="$(stat -f%z "$input/wang_wasm.wasm")"
+          jq -e --arg commit "$COMMIT" --arg tree "$TREE" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg msh "$manifest_sha" --arg sha "$wasm_sha" --argjson bytes "$wasm_bytes" '.format=="wang-final-wasm-custody/1" and .source_commit==$commit and .source_tree==$tree and .run_id==$run and .run_attempt==$attempt and .manifest_sha256==$msh and .runtime_sha256==$sha and .runtime_bytes==$bytes and .host_os=="Darwin" and .host_arch=="arm64" and .rustc_version=="1.100.1"' "$input/wang-wasm-custody.json" >/dev/null
+          pwsh -NoProfile -File scripts/stage-release-wasm-input.ps1 -InputDirectory "$input" -ExpectedCommit "$COMMIT"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/owned-rust-target"
+          cargo fetch --locked --target aarch64-apple-darwin
+          export CARGO_NET_OFFLINE=true
+          cargo metadata --locked --offline --no-deps --format-version 1 > "$RUNNER_TEMP/targets.json"
+          # Exact stable, sorted package test target inventory. All matrix residue
+          # classes together cover each target once, no broad skip.
+          jq -e --arg p "$PACKAGE" '.packages[]|select(.name==$p)' "$RUNNER_TEMP/targets.json" > "$RUNNER_TEMP/package.json"
+          jq -r --argjson shard "$SHARD" --argjson shards "$SHARDS" '[.targets[]|select(.kind==["test"])|.name]|sort|to_entries[]|select(.key % $shards == $shard)|.value' "$RUNNER_TEMP/package.json" > "$RUNNER_TEMP/selected.txt"
+          cat "$RUNNER_TEMP/selected.txt"
+          # Preserve raw test output and retire only the selected owned
+          # test executable after successful execution, not any dependency.
+          run_test() {
+            local label="$1" kind="$2" target="$3"
+            shift 3
+            local raw="$RUNNER_TEMP/test-$label.out" artifact
+            [[ ! -e "$raw" && "$(df -Pk "$RUNNER_TEMP" | tail -1 | awk '{print $4}')" -ge 1572864 ]]
+            cargo test --locked --offline -p "$PACKAGE" -j1 --message-format=json-render-diagnostics "$@" -- --test-threads=1 | tee "$raw"
+            artifact="$(jq -Rrs --arg kind "$kind" --arg name "$target" '
+              split("\n") | map(fromjson? | select(.reason=="compiler-artifact" and .profile.test==true and .target.kind==[$kind] and .target.name==$name and .executable!=null) | .executable) | unique |
+              if length==1 then .[0] else error("selected test artifact not unique") end
+            ' "$raw")"
+            python3 - "$CARGO_TARGET_DIR" "$artifact" <<'PYTEST'
+          import pathlib,stat,sys
+          root=pathlib.Path(sys.argv[1]).resolve(strict=True)
+          p=pathlib.Path(sys.argv[2])
+          assert p.is_absolute() and p.resolve(strict=True)==p
+          assert p.parent in {root/"debug"/"deps",root/"debug"/"examples"}
+          st=p.lstat()
+          assert stat.S_ISREG(st.st_mode) and st.st_nlink==1 and st.st_mode & 0o111
+          p.unlink()
+          PYTEST
+            grep -E '^test result: ok\.' "$raw"
+          }
+          if [[ "$UNIT" == true ]]; then
+            if [[ "$PACKAGE" == wang-cli ]]; then
+              cargo test --locked --offline -p "$PACKAGE" --bin wang -j1 -- --test-threads=1
+            else
+              # Only one unit executable per cohort; multi-kind libraries
+              # have a distinct Cargo artifact identity, keep that one.
+              cargo test --locked --offline -p "$PACKAGE" --lib -j1 -- --test-threads=1
+            fi
+            if [[ "$PACKAGE" == wang-core && "$SHARD" == 0 ]]; then
+              cargo check --workspace --all-targets --locked --offline -j1
+            fi
+            if [[ "$PACKAGE" == wang-embed ]]; then
+              cargo test --locked --offline -p wang-embed --example webgl_host -j1 -- --test-threads=1
+              cargo test --locked --offline -p wang-embed --features publisher-archives --example sign_wbc_update -j1 -- --test-threads=1
+              run_test signed_update-publisher test signed_update --features publisher-archives --test signed_update
+              run_test d07_client_archive-publisher test d07_client_archive --features publisher-archives --test d07_client_archive
+            fi
+          fi
+          while IFS= read -r name; do
+            [[ -n "$name" && "$name" =~ ^[A-Za-z0-9_][A-Za-z0-9_-]*$ ]]
+            if [[ "$PACKAGE" == wang-embed && "$name" == signed_update ]]; then
+              # Exact cfg(publisher-archives) at file root; actual feature
+              # execution above is its required gate.
+              continue
+            fi
+            run_test "$name" test "$name" --test "$name"
+          done < "$RUNNER_TEMP/selected.txt"
+          [[ "$(shasum -a256 crates/wang-core/assets/wang_wasm.wasm | cut -d' ' -f1)" == "$wasm_sha" ]]
+          status="$(git status --porcelain=v1 --untracked-files=normal)"
+          [[ -z "$status" || "$status" == ' M crates/wang-core/assets/wang_wasm.wasm' ]]
+
+  primary-complete:
+    needs: [wasm, runtime, rust]
+    if: github.event.repository.private == false && github.repository == 'neko233-com/wang-mig' && success()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Exact completion identity (all required jobs succeeded)
+        shell: bash
+        env:
+          EVIDENCE_SHA256: ${{ needs.runtime.outputs.evidence_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$TREE" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$COMMIT" && "$EVIDENCE_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          jq -nc --arg source "$COMMIT" --arg tree "$TREE" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg evidence "$EVIDENCE_SHA256" '{format:"wang-final-mac-primary/1",source_commit:$source,source_tree:$tree,run_id:$run,run_attempt:$attempt,evidence_sha256:$evidence,required_jobs:["wasm","runtime","rust"],qualification:"all hosted primary jobs exited zero; raw receipts independently reviewable"}' > "$RUNNER_TEMP/primary-complete.json"
+          cat "$RUNNER_TEMP/primary-complete.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wang-final-mac-primary-receipt-${{ inputs.commit }}
+          path: ${{ runner.temp }}/primary-complete.json
+          if-no-files-found: error
+          retention-days: 1
