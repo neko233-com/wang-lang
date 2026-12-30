@@ -1,0 +1,233 @@
+name: Windows ARM64 readiness (manual, public standard runner)
+
+"on":
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: wang-windows-arm64-readiness
+  cancel-in-progress: false
+
+jobs:
+  readiness:
+    if: ${{ github.repository == 'neko233-com/wang-mig' && github.event.repository.private == false && github.event.repository.visibility == 'public' }}
+    runs-on: windows-11-arm
+    timeout-minutes: 8
+    steps:
+      - name: Read native ARM64 host, preinstalled toolchain and exact system exports
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $osArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+          $processArch = [System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString()
+          $report = [ordered]@{
+              format = 'wang-arm64-readiness/1'
+              readiness_only = $true
+              wang_runtime_tested = $false
+              provider_qualified = $false
+              os_architecture = $osArch
+              process_architecture = $processArch
+              runner_architecture = $env:RUNNER_ARCH
+              os_description = [System.Runtime.InteropServices.RuntimeInformation]::OSDescription
+              os_version = [Environment]::OSVersion.Version.ToString()
+              runner_os = $env:RUNNER_OS
+              image_os = $env:ImageOS
+              image_version = $env:ImageVersion
+              volumes = @()
+              powershell_version = $PSVersionTable.PSVersion.ToString()
+              toolchain = $null
+              exports = @()
+          }
+          if ($osArch -cne 'Arm64' -or $processArch -cne 'Arm64' -or $env:RUNNER_ARCH -cne 'ARM64') {
+              $report | ConvertTo-Json -Depth 6
+              throw 'Readiness requires native ARM64 OS AND PowerShell process, no x64 emulation.'
+          }
+
+          # The probe resolves named Windows system exports, but never calls
+          # any of them. Only the native loader and exact read-only lookup run.
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.IO;
+          using System.Text;
+          using System.Runtime.InteropServices;
+          public static class WangArm64Readiness {
+              const UInt32 LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x00000800;
+              [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true, ExactSpelling=true)]
+              static extern IntPtr LoadLibraryExW(string name, IntPtr file, UInt32 flags);
+              [DllImport("kernel32.dll", CharSet=CharSet.Ansi, SetLastError=true, ExactSpelling=true)]
+              static extern IntPtr GetProcAddress(IntPtr module, string name);
+              [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true, ExactSpelling=true)]
+              static extern UInt32 GetModuleFileNameW(IntPtr module, StringBuilder path, UInt32 capacity);
+              [DllImport("kernel32.dll", SetLastError=true, ExactSpelling=true)]
+              [return: MarshalAs(UnmanagedType.Bool)]
+              static extern bool FreeLibrary(IntPtr module);
+              [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true, ExactSpelling=true)]
+              [return: MarshalAs(UnmanagedType.Bool)]
+              static extern bool GetVolumePathNameW(string path, StringBuilder root, UInt32 capacity);
+              [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true, ExactSpelling=true)]
+              [return: MarshalAs(UnmanagedType.Bool)]
+              static extern bool GetVolumeInformationW(string root, IntPtr volumeName, UInt32 nameCapacity,
+                  out UInt32 serial, out UInt32 maxComponent, out UInt32 flags,
+                  StringBuilder fileSystem, UInt32 fileSystemCapacity);
+              public sealed class VolumeResult {
+                  public string Root { get; set; }
+                  public string FileSystem { get; set; }
+                  public bool Queried { get; set; }
+                  public int Error { get; set; }
+              }
+              public static VolumeResult QueryVolume(string existingPath) {
+                  var r=new VolumeResult();
+                  var root=new StringBuilder(32768);
+                  if(!GetVolumePathNameW(existingPath,root,(UInt32)root.Capacity)) {
+                      r.Error=Marshal.GetLastWin32Error(); return r;
+                  }
+                  r.Root=root.ToString();
+                  var fs=new StringBuilder(128);
+                  UInt32 serial, maxComponent, flags;
+                  if(!GetVolumeInformationW(r.Root,IntPtr.Zero,0,out serial,out maxComponent,out flags,fs,(UInt32)fs.Capacity)) {
+                      r.Error=Marshal.GetLastWin32Error(); return r;
+                  }
+                  r.Queried=true; r.FileSystem=fs.ToString();
+                  return r;
+              }
+              public sealed class Result {
+                  public string Library { get; set; }
+                  public string Symbol { get; set; }
+                  public bool Loaded { get; set; }
+                  public bool ExportFound { get; set; }
+                  public int LoadError { get; set; }
+                  public int ExportError { get; set; }
+                  public string ResolvedModule { get; set; }
+                  public bool Released { get; set; }
+              }
+              public static Result Resolve(string library, string symbol) {
+                  var r = new Result { Library=library, Symbol=symbol };
+                  IntPtr module = LoadLibraryExW(library, IntPtr.Zero, LOAD_LIBRARY_SEARCH_SYSTEM32);
+                  r.Loaded = module != IntPtr.Zero;
+                  if (!r.Loaded) { r.LoadError=Marshal.GetLastWin32Error(); return r; }
+                  try {
+                      IntPtr address=GetProcAddress(module,symbol);
+                      r.ExportFound=address!=IntPtr.Zero;
+                      if(!r.ExportFound) r.ExportError=Marshal.GetLastWin32Error();
+                      var path=new StringBuilder(1024);
+                      UInt32 n=GetModuleFileNameW(module,path,(UInt32)path.Capacity);
+                      if(n>0 && n<(UInt32)path.Capacity) r.ResolvedModule=Path.GetFileName(path.ToString());
+                  } finally { r.Released=FreeLibrary(module); }
+                  return r;
+              }
+          }
+          '@
+
+          $required = @(
+              @('api-ms-win-crt-private-l1-1-0.dll','__C_specific_handler'),
+              @('kernel32.dll','GetCurrentProcessId'),
+              @('bcrypt.dll','BCryptGenRandom'),
+              @('bcryptprimitives.dll','ProcessPrng')
+          )
+          $report.exports = @(
+              foreach ($pair in $required) {
+                  [WangArm64Readiness]::Resolve($pair[0],$pair[1])
+              }
+          )
+          $exportsReady = @($report.exports | Where-Object { !$_.Loaded -or !$_.ExportFound -or !$_.Released }).Count -eq 0
+
+          # Existing paths and the nearest existing ancestor of each intended
+          # installer location; GetVolumePathNameW handles mounted volumes.
+          # No mkdir, install, write, or junction creation.
+          function Read-Volume([string]$Label,[string]$Path) {
+              if ([string]::IsNullOrWhiteSpace($Path)) { throw "Missing path: $Label" }
+              $path=[IO.Path]::GetFullPath($Path)
+              $anchor=$path
+              $requestedExists=Test-Path -LiteralPath $anchor -PathType Container
+              $steps=0
+              while (!(Test-Path -LiteralPath $anchor -PathType Container)) {
+                  if (++$steps -gt 64) { throw "No existing volume ancestor: $Label" }
+                  $parent=[IO.Directory]::GetParent($anchor)
+                  if (!$parent) { throw "No existing volume ancestor: $Label" }
+                  $anchor=$parent.FullName
+              }
+              $v=[WangArm64Readiness]::QueryVolume($anchor)
+              return [ordered]@{ label=$Label; requested_exists=$requestedExists;
+                  basis=$(if($requestedExists){'existing-path'}else{'nearest-existing-ancestor'});
+                  volume_root=$v.Root; filesystem=$v.FileSystem; queried=$v.Queried; error=$v.Error }
+          }
+          $volumeError=$null
+          try {
+              # Exact current install.ps1 default prefix and release workflow
+              # private-prefix intent. Do not report the runner's user paths.
+              $report.volumes=@(
+                  Read-Volume 'workspace' $env:GITHUB_WORKSPACE
+                  Read-Volume 'runner-temp' $env:RUNNER_TEMP
+                  Read-Volume 'system-root' $env:SystemRoot
+                  Read-Volume 'installer-default-prefix' (Join-Path $env:SystemDrive 'Languages/wang')
+                  Read-Volume 'installer-activation' (Join-Path $env:LOCALAPPDATA 'Microsoft/WindowsApps')
+                  Read-Volume 'release-test-prefix' (Join-Path $env:RUNNER_TEMP 'wang-prefix')
+              )
+          } catch { $volumeError=$_.Exception.Message }
+          $volumeReady=(!$volumeError -and $report.volumes.Count -eq 6 -and
+              @($report.volumes | Where-Object { !$_.queried -or [string]::IsNullOrWhiteSpace($_.filesystem) }).Count -eq 0)
+          $report['volume_probe_ok']=$volumeReady
+          $report['volume_error']=$volumeError
+          $report['installer_default_ntfs']=(@($report.volumes | Where-Object {$_.label -ceq 'installer-default-prefix' -and $_.filesystem -ceq 'NTFS'}).Count -eq 1)
+          $report['release_test_prefix_ntfs']=(@($report.volumes | Where-Object {$_.label -ceq 'release-test-prefix' -and $_.filesystem -ceq 'NTFS'}).Count -eq 1)
+
+          # Confirm the actual native ARM64 tools present on this image. No
+          # installer, package manager, checkout or compiler invocation.
+          function Get-Arm64PeTool([string]$Path) {
+              $item=Get-Item -LiteralPath $Path -ErrorAction Stop
+              if ($item.PSIsContainer -or $item.LinkType) { throw "Invalid tool: $($item.Name)" }
+              $stream=[IO.File]::OpenRead($item.FullName)
+              try {
+                  $r=[IO.BinaryReader]::new($stream)
+                  try {
+                      if ($stream.Length -lt 64 -or $r.ReadUInt16() -ne 0x5a4d) { throw "Invalid PE tool: $($item.Name)" }
+                      $stream.Position=0x3c
+                      $pe=$r.ReadUInt32()
+                      if ($pe -gt $stream.Length-6) { throw "Invalid PE offset: $($item.Name)" }
+                      $stream.Position=$pe
+                      if ($r.ReadUInt32() -ne 0x00004550) { throw "Invalid PE signature: $($item.Name)" }
+                      $machine=$r.ReadUInt16()
+                      if ($machine -ne 0xaa64) { throw "Not native ARM64: $($item.Name)" }
+                  } finally { $r.Dispose() }
+              } finally { $stream.Dispose() }
+              return [ordered]@{ name=$item.Name; machine='0xaa64'; version=$item.VersionInfo.FileVersion }
+          }
+
+          $toolchainError = $null
+          try {
+              $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+              $vs = @(& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -format json | ConvertFrom-Json)
+              if ($vs.Count -ne 1) { throw 'No unique installed Visual Studio with ARM64 tools.' }
+              $msvc=$null
+              foreach ($v in (Get-ChildItem -LiteralPath (Join-Path $vs[0].installationPath 'VC/Tools/MSVC') -Directory | Sort-Object { [version]$_.Name } -Descending)) {
+                  $bin=Join-Path $v.FullName 'bin/HostARM64/arm64'
+                  if (@('cl.exe','link.exe','lib.exe','dumpbin.exe' | Where-Object { !(Test-Path -LiteralPath (Join-Path $bin $_) -PathType Leaf) }).Count -eq 0) {
+                      $msvc=[ordered]@{ version=$v.Name; tools=@(foreach($n in @('cl.exe','link.exe','lib.exe','dumpbin.exe')) { Get-Arm64PeTool (Join-Path $bin $n) }) }
+                      break
+                  }
+              }
+              if (!$msvc) { throw 'No complete HostARM64/arm64 MSVC toolset.' }
+              $kits=(Get-ItemProperty -LiteralPath 'HKLM:/SOFTWARE/Microsoft/Windows Kits/Installed Roots' -Name KitsRoot10).KitsRoot10
+              $sdk=$null
+              foreach($v in (Get-ChildItem -LiteralPath (Join-Path $kits 'Lib') -Directory | Where-Object {$_.Name -match '^\d+\.\d+\.\d+\.\d+$'} | Sort-Object {[version]$_.Name} -Descending)) {
+                  $paths=@(
+                      (Join-Path $v.FullName 'um/arm64/kernel32.lib'),
+                      (Join-Path $v.FullName 'ucrt/arm64/ucrt.lib'),
+                      (Join-Path $kits "Include/$($v.Name)/um/Windows.h"),
+                      (Join-Path $kits "Include/$($v.Name)/ucrt/corecrt.h")
+                  )
+                  if (@($paths | Where-Object { !(Test-Path -LiteralPath $_ -PathType Leaf) }).Count -eq 0) {
+                      $sdk=[ordered]@{ version=$v.Name; required_arm64_libraries=@('kernel32.lib','ucrt.lib'); required_headers=@('Windows.h','corecrt.h') }
+                      break
+                  }
+              }
+              if (!$sdk) { throw 'No complete ARM64 Windows SDK.' }
+              $report.toolchain=[ordered]@{visual_studio_version=$vs[0].installationVersion; msvc=$msvc; windows_sdk=$sdk}
+          } catch { $toolchainError=$_.Exception.Message }
+
+          $report['readiness_ok']=($exportsReady -and $volumeReady -and !$toolchainError)
+          $report['toolchain_error']=$toolchainError
+          $report | ConvertTo-Json -Depth 8
+          if (!$report.readiness_ok) { throw 'ARM64 readiness failed; no provider or release qualification.' }
