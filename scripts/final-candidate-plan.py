@@ -68,6 +68,23 @@ def grouped_recheck(data, selection):
     entry_fixtures=[]
     scripts=[]
     deferred=[]
+    c_abi=[]
+    materialized=[]
+    # These exact source fixtures are consumed by explicit maintainer
+    # drivers, not standalone executable suites or implicit skipped tests.
+    manual_c_abi={
+        "tests/embed-private-callable-abi.c",
+        "tests/embed-checked-wbc-call.c",
+        "tests/embed-checked-list-abi.c",
+        "tests/embed-checked-collections-abi.c",
+        "tests/embed-checked-source-call.c",
+    }
+    materialized_wang={
+        "tests/fixtures/UsingHeldReaders.test.wang.txt":
+            "crates/wang-cli/tests/using_resources.rs",
+        "tests/fixtures/UsingCancellation.test.wang.txt":
+            "Explicit owned scratch, copy to .test.wang, one-byte asset.bin, WANG_SANDBOX; strict source/WBC/native named case",
+    }
     for path, domains in sorted(coverage.items()):
         entry={"path":path,"domains":domains}
         # Broad targets belong to the final whole-workspace gate.
@@ -85,6 +102,10 @@ def grouped_recheck(data, selection):
                 wang.append(entry)
             else:
                 entry_fixtures.append(entry)
+        elif path in manual_c_abi:
+            c_abi.append({**entry,"driver":"scripts/verify-embed-abi-candidate.py"})
+        elif path in materialized_wang:
+            materialized.append({**entry,"driver":materialized_wang[path]})
         elif path.endswith((".ps1",".py")):
             scripts.append(entry)
         else:
@@ -99,6 +120,7 @@ def grouped_recheck(data, selection):
     return {"selection":selection,"domains":[r["id"] for r in selected],
             "uniqueEntryPoints":len(coverage),"cargoGroups":commands,
             "wangSuites":wang,"entryFixtures":entry_fixtures,"manualPlatformScripts":scripts,"deferredBroadTargets":deferred,
+            "manualCAbiFixtures":c_abi,"materializedWangFixtures":materialized,
             "wangInvocation":"Use the exact verified compiler: test PATH --strict -j 1; add --wbc or --native for independent backends. No fallback or unsupported result counts as pass.",
             "entryInvocation":"Standalone main probes require their explicit entry/receipt driver and known arguments. Never run an empty wang test on a main-only fixture.",
             "executionPolicy":"Planning only. This deduplicated review is a targeted batch, not another full gate. Do not repeat it after the one-shot stable gate; cfg/host exclusions and zero-test outcomes are not passes. No script is auto-run.",
