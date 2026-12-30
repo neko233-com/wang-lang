@@ -1,7 +1,9 @@
 #Requires -Version 7.4
 param(
     [Parameter(Mandatory)] [string]$IdeHome,
-    [string]$ReleaseTag
+    [string]$ReleaseTag,
+    [string]$Wang,
+    [string]$WangSha256
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -13,13 +15,58 @@ $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).pack
 if ($version -notmatch '^\d+\.\d+\.\d+$' -or ($ReleaseTag -and $ReleaseTag -cne "v$version")) {
     throw "Expected Wang release tag v$version, got $ReleaseTag"
 }
-$stage = "$root/target/editor-stage-$([guid]::NewGuid().ToString('N'))"
 $out = "$root/build/editors/$version"
 $productInfo = "$IdeHome/product-info.json"
 if ($IsMacOS -and !(Test-Path -LiteralPath $productInfo)) { $productInfo = "$IdeHome/Resources/product-info.json" }
 $ide = Get-Content -LiteralPath $productInfo -Raw | ConvertFrom-Json
 Write-Host "Wang $version / $($ide.name) $($ide.version) ($($ide.buildNumber))"
-$null = New-Item -ItemType Directory -Force -Path $stage, $out
+# A supplied release compiler is one exact independently qualified binary.
+# Validate before creating any staging directories or starting the debug build.
+function Resolve-PinnedWang([string]$Path, [string]$ExpectedSha, [string]$Version) {
+    if (!$Path -or $ExpectedSha -cnotmatch '^[0-9a-fA-F]{64}$' -or ![IO.Path]::IsPathFullyQualified($Path)) {
+        throw 'Supply an absolute -Wang path and its exact -WangSha256 together'
+    }
+    $item = Get-Item -LiteralPath $Path -Force
+    if ($item.PSIsContainer -or $item.LinkType -or !$item.Length -or
+        (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash -ine $ExpectedSha) {
+        throw 'Pinned Wang binary does not match the expected SHA256'
+    }
+    $reported = @(& $item.FullName version)
+    if ($LASTEXITCODE -ne 0 -or $reported.Count -ne 1 -or $reported[0] -cne "wang $Version" -or
+        (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash -ine $ExpectedSha) {
+        throw 'Pinned Wang version or binary identity differs'
+    }
+    return $item.FullName
+}
+$pinned = $PSBoundParameters.ContainsKey('Wang') -or $PSBoundParameters.ContainsKey('WangSha256')
+if ($pinned) { $cli = Resolve-PinnedWang $Wang $WangSha256 $version }
+$targetRoot = "$root/target"
+$null = New-Item -ItemType Directory -Force -Path $targetRoot, $out
+$targetItem = Get-Item -LiteralPath $targetRoot -Force
+if (!$targetItem.PSIsContainer -or $targetItem.LinkType) { throw 'Editor staging target must be an ordinary directory' }
+$owned = [Collections.Generic.List[string]]::new()
+function New-EditorOwnedDir([string]$Name) {
+    $path = Join-Path $targetRoot "editor-$Name-$([guid]::NewGuid().ToString('N'))"
+    $dir = New-Item -ItemType Directory -Path $path
+    $owned.Add($dir.FullName)
+    return $dir.FullName
+}
+$stage = New-EditorOwnedDir 'stage'
+$published = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+function Publish-EditorFile([string]$Name) {
+    if ([IO.Path]::GetFileName($Name) -cne $Name -or $published.ContainsKey($Name)) { throw "Unexpected editor output $Name" }
+    $source = Get-Item -LiteralPath (Join-Path $stage $Name) -Force
+    if ($source.PSIsContainer -or $source.LinkType -or !$source.Length) { throw "Invalid editor output $Name" }
+    $hash = (Get-FileHash -LiteralPath $source.FullName -Algorithm SHA256).Hash
+    $destination = Join-Path $out $Name
+    if (Test-Path -LiteralPath $destination) {
+        $prior = Get-Item -LiteralPath $destination -Force
+        if ($prior.PSIsContainer -or $prior.LinkType) { throw "Invalid existing editor output $Name" }
+    }
+    Copy-Item -LiteralPath $source.FullName -Destination $destination -Force
+    if ((Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash -cne $hash) { throw "Packaged bytes differ: $Name" }
+    $published.Add($Name, $hash)
+}
 function Pack([string]$folder, [string]$name, [string[]]$required, [switch]$ExactInventory) {
     $file = "$stage/$name"
     if ($folder) { [IO.Compression.ZipFile]::CreateFromDirectory($folder, $file) }
@@ -43,15 +90,14 @@ function Pack([string]$folder, [string]$name, [string[]]$required, [switch]$Exac
             }
         }
     } finally { $archive.Dispose() }
-    Copy-Item -LiteralPath $file -Destination $out -Force
+    Publish-EditorFile $name
 }
 
 # Keep pinned submodule sources and locks untouched. Each copy is two
 # levels below the workspace root so its Cargo path dependencies stay valid.
 # Patches update test fixtures only and fail closed on an unexpected source.
 function New-EditorInput([string]$Name, [string[]]$Files) {
-    $dir = "$root/target/editor-$Name-$([guid]::NewGuid().ToString('N'))"
-    $null = New-Item -ItemType Directory -Path $dir
+    $dir = New-EditorOwnedDir $Name
     foreach ($file in $Files) {
         $source = Get-Item -LiteralPath "$root/editors/$Name/$file" -Force
         if ($source.LinkType -or $source.PSIsContainer) { throw "Invalid $Name build input: $file" }
@@ -64,9 +110,11 @@ function New-EditorInput([string]$Name, [string[]]$Files) {
 }
 
 # Use the actual Wang CLI, not a separately reimplemented style.
-cargo build --locked -p wang-cli
-$cliRoot = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$root/target" }
-$cli = (Resolve-Path "$cliRoot/debug/$(if ($IsWindows) {'wang.exe'} else {'wang'})").Path
+if (!$pinned) {
+    cargo build --locked -p wang-cli
+    $cliRoot = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$root/target" }
+    $cli = (Resolve-Path "$cliRoot/debug/$(if ($IsWindows) {'wang.exe'} else {'wang'})").Path
+}
 $env:CARGO_TARGET_DIR = "$root/target/editor-cargo"
 $ts = New-EditorInput 'typescript' @('Cargo.toml','Cargo.lock','src/lib.rs','index.mts','README.md','LICENSE','package.json','test.mjs')
 cargo build --manifest-path "$ts/Cargo.toml" --release --target wasm32-unknown-unknown
@@ -78,7 +126,9 @@ Copy-Item "$ts/dist", "$ts/README.md", "$ts/LICENSE" "$stage/typescript" -Recurs
 $npm = Get-Content "$ts/package.json" -Raw | ConvertFrom-Json
 $npm.version = $version
 $npm | ConvertTo-Json -Depth 10 | Set-Content "$stage/typescript/package.json"
-npm pack "$stage/typescript" --ignore-scripts --pack-destination $out
+npm pack "$stage/typescript" --ignore-scripts --pack-destination $stage
+$tgz = "neko233-com-wang-$version.tgz"
+Publish-EditorFile $tgz
 
 # VS Code and Rider share the grammar, but Rider never executes extension.js.
 $null = New-Item -ItemType Directory -Path "$stage/vscode"
@@ -153,7 +203,8 @@ $download = "https://github.com/neko233-com/wang-mig/releases/download/v$version
     $($descriptor.'idea-version'.OuterXml)
   </plugin>
 </plugins>
-"@ | Set-Content "$out/updatePlugins.xml"
+"@ | Set-Content "$stage/updatePlugins.xml"
+Publish-EditorFile 'updatePlugins.xml'
 
 # OpenIDEA has its own plugin API. Keep the pinned SDK out of Wang's workspace.
 $rev = '11134b72c0ec60a5fad7ae430f24840729e75158'
@@ -199,4 +250,24 @@ Copy-Item -LiteralPath $pluginLicense.FullName -Destination "$oi/LICENSE"
 Copy-Item -LiteralPath "$sdk/LICENSE" -Destination "$oi/OPENIDEA-SDK-LICENSE"
 Copy-Item -LiteralPath "$sdk/NOTICE" -Destination "$oi/OPENIDEA-SDK-NOTICE"
 Pack $oi "neko233-com.wang-$version.oiplugin" @('plugin.toml','plugin.wasm','languages/wang.toml','LICENSE','OPENIDEA-SDK-LICENSE','OPENIDEA-SDK-NOTICE') -ExactInventory
+# Preserve exact deliverables and warm Cargo/SDK caches; remove only the
+# uniquely created staging inputs after all five package hashes are verified.
+$expected = @($vsix, $zip, 'updatePlugins.xml', $tgz, "neko233-com.wang-$version.oiplugin")
+if ($published.Count -ne $expected.Count) { throw 'Editor output inventory mismatch' }
+foreach ($name in $expected) {
+    if (!$published.ContainsKey($name) -or (Get-FileHash -LiteralPath (Join-Path $out $name) -Algorithm SHA256).Hash -cne $published[$name]) {
+        throw "Final editor output verification failed: $name"
+    }
+}
+if ($pinned -and (Get-FileHash -LiteralPath $cli -Algorithm SHA256).Hash -ine $WangSha256) {
+    throw 'Pinned Wang changed during editor packaging'
+}
+foreach ($path in $owned) {
+    $item = Get-Item -LiteralPath $path -Force
+    if (!$item.PSIsContainer -or $item.LinkType -or $item.Parent.FullName -cne $targetItem.FullName -or
+        $item.Name -cnotmatch '^editor-(stage|typescript|jetbrains|openidea)-[0-9a-f]{32}$') {
+        throw "Refuse cleanup of unexpected editor input $path"
+    }
+    Remove-Item -LiteralPath $item.FullName -Recurse -Force
+}
 Write-Host "Editor packages: $out"
