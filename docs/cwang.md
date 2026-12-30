@@ -821,3 +821,15 @@ short token, hard link and extra ACE all failed. A conforming session and
 the same session after unlinking the extra name passed. ReFS rejected the
 session. The workspace check with locked offline dependencies and the
 focused 25-test AOT group passed. This is local candidate evidence only.
+
+### ARM64 PE relocation working set
+
+The 0.2.0 OpenSpine CLI object has 131,155 COFF relocation records,
+exceeding the former 131,072-record limit. The stock writer now checks
+a 16 MiB relocation-vector budget before allocation. Both halves of page
+pairs count. A monotonically increasing end offset in sorted section order
+replaces the byte-address set. Overlap, alignment, page-pair adjacency,
+target authority and PE size checks still apply. The focused 25 tests and
+`cargo check --workspace --all-targets --locked --offline` passed. Compiler
+ED5A710D linked the ARM64 PE with an exception directory, without ARM64
+execution evidence.

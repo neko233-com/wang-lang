@@ -6,6 +6,27 @@ use object::{
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 const MAX: usize = 16 * 1024 * 1024;
+// One bounded section vector, no per-relocated-byte tree. Charge both
+// records in a page pair before processing the section. At most 16 MiB
+// of relocation scratch is admitted, independent of section count.
+const RELOC_BUDGET: usize = MAX / std::mem::size_of::<(u64, object::Relocation)>();
+fn relocated_end(start:usize, width:usize, previous_end:usize, limit:usize)->Result<usize,String>{
+    let end=add(start,width)?;
+    if start<previous_end || end>limit{return Err(bad("overlapping/out-of-range relocation"));}
+    Ok(end)
+}
+#[cfg(test)]
+#[test]
+fn sorted_arm64_relocation_ranges_are_disjoint_and_bounded() {
+    assert!(RELOC_BUDGET>131072);
+    assert!(RELOC_BUDGET*std::mem::size_of::<(u64,object::Relocation)>()<=MAX);
+    assert_eq!(relocated_end(0,8,0,16).unwrap(),8);
+    assert_eq!(relocated_end(8,4,8,16).unwrap(),12);
+    assert_eq!(relocated_end(12,4,12,16).unwrap(),16);
+    assert!(relocated_end(12,4,16,16).is_err());
+    assert!(relocated_end(13,4,12,16).is_err());
+    assert!(relocated_end(usize::MAX,4,0,usize::MAX).is_err());
+}
 const SLOT: usize = 4 * 1024 * 1024;
 const PAGE: usize = 4096;
 fn bad(s: impl AsRef<str>) -> String {
@@ -719,14 +740,23 @@ fn prepare_profile(profile: Profile<'_>, bytes: &[u8], qualification:&QualifiedU
     for sec in f.sections(){
         let place=*layouts.get(&sec.index()).ok_or_else(||bad("missing layout"))?;
         let data=sec.data().map_err(|e|bad(e.to_string()))?;
-        let mut rows:Vec<_>=sec.relocations().collect();rows.sort_by_key(|(off,_)|*off);
-        let mut used=BTreeSet::new();let mut i=0usize;
+        let mut rows=Vec::new();
+        for row in sec.relocations() {
+            if count>=RELOC_BUDGET{return Err(bad("relocation budget"));}
+            if rows.len()==rows.capacity(){
+                let grow=(RELOC_BUDGET-rows.len()).min(4096);
+                rows.try_reserve_exact(grow).map_err(|_|bad("relocation scratch"))?;
+            }
+            rows.push(row);
+            count+=1;
+        }
+        rows.sort_unstable_by_key(|(off,_)|*off);
+        let mut previous_end=0usize;let mut i=0usize;
         while i<rows.len(){
-            count=add(count,1)?;if count>131072{return Err(bad("relocation limit"))}
             let (offset,rel)=&rows[i];let off=usize::try_from(*offset).map_err(|_|bad("relocation offset"))?;
             let typ=match rel.flags(){RelocationFlags::Coff{typ}=>typ.0,_=>return Err(bad("not COFF relocation"))};
             let width=match typ{14=>8,2|3|4|6|17=>4,_=>return Err(bad(format!("unsupported ARM64 relocation {typ}")))};
-            if add(off,width)?>place.len||!(off..off+width).all(|v|used.insert(v)){return Err(bad("overlapping/out-of-range relocation"))}
+            previous_end=relocated_end(off,width,previous_end,place.len)?;
             let RelocationTarget::Symbol(ix)=rel.target() else{return Err(bad("non-symbol relocation"))};
             let target=*targets.get(&ix).ok_or_else(||bad("unresolved relocation target"))?;
             let at=add(place.va,off)?;let loc=add(place.raw,off)?;
@@ -755,14 +785,15 @@ fn prepare_profile(profile: Profile<'_>, bytes: &[u8], qualification:&QualifiedU
                     let next_off=add(off,4)?;
                     if *next_offset!=next_off as u64||next.target()!=RelocationTarget::Symbol(ix)
                         ||!matches!(next.flags(),RelocationFlags::Coff{typ} if typ.0==6)
-                        ||add(next_off,4)?>place.len||!(next_off..next_off+4).all(|v|used.insert(v)){
+                        ||next_off!=previous_end {
                         return Err(bad("ARM64 page pair symbol/adjacency/overlap"))
                     }
+                    previous_end=relocated_end(next_off,4,previous_end,place.len)?;
                     let hi=u32::from_le_bytes(rng(data,off,4)?.try_into().unwrap());
                     let lo=u32::from_le_bytes(rng(data,next_off,4)?.try_into().unwrap());
                     let (hi,lo)=arm64_page_pair(hi,lo,at,effective(target,0)?)?;
                     put(payload,loc,&hi.to_le_bytes())?;put(payload,add(loc,4)?,&lo.to_le_bytes())?;
-                    count=add(count,1)?;if count>131072{return Err(bad("relocation limit"))}i+=1;
+                    i+=1;
                 }
                 _=>return Err(bad("orphan ARM64 low page relocation"))
             }
