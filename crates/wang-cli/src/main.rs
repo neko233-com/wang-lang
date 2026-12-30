@@ -3293,6 +3293,7 @@ fn cmd_targets(json: bool) -> Result<(), String> {
     for target in NATIVE_TARGETS {
         let (selection, setting) = match target_tooling(target.triple)? {
             TargetTooling::InTreePe => ("in-tree-pe", None),
+            TargetTooling::InTreePeExperimental => ("in-tree-pe-experimental", None),
             TargetTooling::InTreeElfExperimental => ("in-tree-elf-experimental", None),
             TargetTooling::InTreeMachoExperimental => ("in-tree-macho-experimental", None),
             TargetTooling::StockUnsupported => ("stock-unsupported", None),

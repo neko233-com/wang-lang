@@ -1,0 +1,2 @@
+# Preserve exact upstream and patched source bytes on all checkouts.
+* -text

@@ -1,0 +1,38 @@
+--- a/cranelift-codegen-meta/src/shared/settings.rs
++++ b/cranelift-codegen-meta/src/shared/settings.rs
+@@ -291,6 +291,16 @@
+         12,
+     );
+ 
++    // Embedder-specific opt-in final frame guard. Zero preserves the
++    // backend's ordinary limit/behavior. A host may request this limit
++    // before prologue emission, including all regalloc spill slots.
++    settings.add_num(
++        "max_final_frame_log2",
++        "Optional embedder-imposed post-regalloc frame bound.",
++        "Zero disables; otherwise refuse frame totals greater than 2^n bytes before prologue emission.",
++        0,
++    );
++
+     settings.add_enum(
+         "probestack_strategy",
+         "Controls what kinds of stack probes are emitted.",
+--- a/cranelift-codegen/src/machinst/abi.rs
++++ b/cranelift-codegen/src/machinst/abi.rs
+@@ -2328,6 +2328,16 @@
+         if Self::frame_layout_exceeds_limit(&frame_layout, M::maximum_frame_size()) {
+             return Err(CodegenError::ImplLimitExceeded);
+         }
++        let embedder_log2 = self.flags.max_final_frame_log2();
++        if embedder_log2 != 0 {
++            let maximum = 1u32.checked_shl(u32::from(embedder_log2))
++                .ok_or_else(|| CodegenError::Unsupported("invalid opt-in final frame bound".into()))?;
++            if Self::frame_layout_exceeds_limit(&frame_layout, maximum) {
++                return Err(CodegenError::Unsupported(
++                    "embedder opt-in post-regalloc frame bound exceeded before prologue".into(),
++                ));
++            }
++        }
+ 
+         self.frame_layout = Some(frame_layout);
+         Ok(())

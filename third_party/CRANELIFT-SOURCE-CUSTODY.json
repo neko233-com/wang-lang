@@ -1,0 +1,286 @@
+{
+  "license_sha256": "268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5",
+  "packages": {
+    "allocator-api2@0.2.22": {
+      "archive_bytes": 64324,
+      "archive_sha256": "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014",
+      "index_sha256": "4b7d9007e345c1445ae274bf18a229f4e7ea484f37858711d64db93097971184"
+    },
+    "anyhow@1.0.105": {
+      "archive_bytes": 49005,
+      "archive_sha256": "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902",
+      "index_sha256": "fab4f54c2fcdca7f5c3d6dbfccd4a1fbfc6cb672114eeeb32c012d441f8f99b0"
+    },
+    "arbitrary@1.5.0": {
+      "archive_bytes": 38686,
+      "archive_sha256": "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed",
+      "index_sha256": "e35f16345bf7cba64692ef5b9dc7d522e6402fe4ae0fcf990433f286344425e5"
+    },
+    "block-buffer@0.10.4": {
+      "archive_bytes": 10538,
+      "archive_sha256": "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71",
+      "index_sha256": "db0ed4fc9f2af1f7778d04bf1450d05622608cdddf28eaf6f66e307b7080cb5c"
+    },
+    "bumpalo@3.20.4": {
+      "archive_bytes": 99233,
+      "archive_sha256": "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db",
+      "index_sha256": "949eda93a8b3ead9fcd8801d8d574657d9a831a980206382954172ebaf4dc9b4"
+    },
+    "cfg-if@1.0.5": {
+      "archive_bytes": 9578,
+      "archive_sha256": "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600",
+      "index_sha256": "8f6eaea0f7fc5f6848486cbdf55738698871d39e9120c4c1c68fe5c964696d7d"
+    },
+    "cpufeatures@0.2.17": {
+      "archive_bytes": 13466,
+      "archive_sha256": "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280",
+      "index_sha256": "81b21c94c85ed48ec42b5af47114f0e1dd5604b81ad2786efcefa91e88a5f894"
+    },
+    "cranelift-assembler-x64-meta@0.138.1": {
+      "archive_bytes": 52841,
+      "archive_sha256": "fb3c47010315916ed3cb3ad200a2f6762e653c9efb295e756732890ee5c3a772",
+      "index_sha256": "e26ee03705270082de9cd45e81d2e0475a7743c894c26bdf9f105b5fe71df6fe"
+    },
+    "cranelift-assembler-x64@0.138.1": {
+      "archive_bytes": 33197,
+      "archive_sha256": "1e3f0670397b48cb1ac491069afd5229a7bac64eb6102c285f1185d56a2d1982",
+      "index_sha256": "dd9b4f24c86ef55dbf9a67c9617bb20a7fedf368f05235ada6a4189addd0a4fe"
+    },
+    "cranelift-bforest@0.138.1": {
+      "archive_bytes": 34570,
+      "archive_sha256": "31966de669d154078a789193b7be55db68e767f302119aa6d5f6c9eb307351ea",
+      "index_sha256": "9544d736e6a5ad23eb3868fc71e12ad0f5dbe2e299cb5e7b3e2ccc72fd8c299c"
+    },
+    "cranelift-bitset@0.138.1": {
+      "archive_bytes": 9189,
+      "archive_sha256": "f7fb2cb0d1e8551fa2cc98dd1b4c34c33f0a9c62170fcf2321a81d4b3ce1122f",
+      "index_sha256": "85e54438ec94b77bcd5ccc7de724c9a0bfa8d90a3aebc7fd372342179382f1a4"
+    },
+    "cranelift-codegen-meta@0.138.1": {
+      "archive_bytes": 95622,
+      "archive_sha256": "2f516745d087302bc038d41ee3e6a440270ec499b99aff997de08c980077c3be",
+      "index_sha256": "17efc2ab90ab5f37997b2bd60def7067613d50898d926755bc791d76d102c052"
+    },
+    "cranelift-codegen-shared@0.138.1": {
+      "archive_bytes": 6570,
+      "archive_sha256": "3cc33acbe213c870f12a8533f063e00bce075155492506f342ac0105603acbee",
+      "index_sha256": "bdaad3a98acc191dbde3714f68a0e84ed7a1c33c7410ec8d03e33152a8d7f6f1"
+    },
+    "cranelift-codegen@0.138.1": {
+      "archive_bytes": 1239068,
+      "archive_sha256": "380a92c92c3532dccdc76d6aaede0d1e44bfd7e564b57ba7c594769138d4a7cd",
+      "index_sha256": "d1471e6e46d5ebbc72d620ef91e7b20b14ee351f5a9e39ddaf2ec12191c1c9fa"
+    },
+    "cranelift-control@0.138.1": {
+      "archive_bytes": 8672,
+      "archive_sha256": "c1c425eefbef5e5c94464f827cbe44db138f372b25d8613df829002226a1f540",
+      "index_sha256": "3d264e2c41d19e42d5e948957d51604fcc12357d50e5ef9881ab0740413dce2c"
+    },
+    "cranelift-entity@0.138.1": {
+      "archive_bytes": 31163,
+      "archive_sha256": "3329ddee61c0af3e8c040b68e336a85d1c48eafb05461318359823366a231a9c",
+      "index_sha256": "a9825a338a68a6c5e21c5624d75f55c0ff1a6a3a3534e6936997ad6c6f379644"
+    },
+    "cranelift-isle@0.138.1": {
+      "archive_bytes": 90588,
+      "archive_sha256": "def117e190cbbfcdc21b6f6bf16a9e72e1c4161d3e24bf0325162e005342e6ef",
+      "index_sha256": "b7696ee256eb447e5e34b67f1945ff7f19fd2a6d823983424ff67c311fe61e5a"
+    },
+    "cranelift-module@0.138.1": {
+      "archive_bytes": 19326,
+      "archive_sha256": "d3f5e66aed4ff50e3ef5ab0fe573645d77bf6b8b4dd45c008707f9d51218b7fa",
+      "index_sha256": "3dfeec170ca5c7764675cdde466827f06e8224849b2a4fd09d27a50e5d1d64f7"
+    },
+    "cranelift-object@0.138.1": {
+      "archive_bytes": 26848,
+      "archive_sha256": "2c6861f6dd1743c9ea4f2521b23b8b0e143c5301f7b1d1847808f8b91971c9d8",
+      "index_sha256": "87d28c0b99881654e82eaaf0db47e24dd1a756764b2d942640fe3d269b7f15cb"
+    },
+    "cranelift-srcgen@0.138.1": {
+      "archive_bytes": 6120,
+      "archive_sha256": "edc821d1689091a9277e0638a6463d8a013cb1f5cae5d5e68b8582feef7b2e3a",
+      "index_sha256": "a511a998833cc34353635bce09c279947c765fbc189bc760612b3b897157e01a"
+    },
+    "crc32fast@1.5.6": {
+      "archive_bytes": 57837,
+      "archive_sha256": "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945",
+      "index_sha256": "5aabd995749bef663ed44c108054f700a066af4b0626266ee34af7139eded4ff"
+    },
+    "crypto-common@0.1.7": {
+      "archive_bytes": 9619,
+      "archive_sha256": "78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a",
+      "index_sha256": "888aa37a81634f87ae790d68b432c51f0c88a238fc08a760171958e263daef2f"
+    },
+    "derive_arbitrary@1.5.0": {
+      "archive_bytes": 12306,
+      "archive_sha256": "1b034bd7d5f032402a2479444dcc6f74e36a03f31854d41680fb240ef682a1ac",
+      "index_sha256": "a07741e5ee13c21c355644bb5b2d710a734dc1fe34486e6ba5f4dca03f1a1c64"
+    },
+    "digest@0.10.7": {
+      "archive_bytes": 19557,
+      "archive_sha256": "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292",
+      "index_sha256": "4a9f0a9b47df415003371f47ed05c5a48bab33e642a3476e8ad1d4124178cfa3"
+    },
+    "equivalent@1.0.3": {
+      "archive_bytes": 7495,
+      "archive_sha256": "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826",
+      "index_sha256": "729049a64e52f4c604ddd11332dee727e46c1771e868f5316f0761c75817b5f4"
+    },
+    "fnv@1.0.7": {
+      "archive_bytes": 11266,
+      "archive_sha256": "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1",
+      "index_sha256": "535e54358b84c1e2f8d9d580d87b7607d932075bfc4db309b0d3bade2b78cc94"
+    },
+    "foldhash@0.2.0": {
+      "archive_bytes": 23329,
+      "archive_sha256": "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb",
+      "index_sha256": "5a2c4fd3754fa9dff1655c21c0f42fbaba26071a94ed5254903ac25101de4df7"
+    },
+    "generic-array@0.14.7": {
+      "archive_bytes": 15950,
+      "archive_sha256": "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a",
+      "index_sha256": "ca57d9fc384febb27edb69462550ed8e38f8e11d2c074260759055af41affcb4"
+    },
+    "gimli@0.33.0": {
+      "archive_bytes": 330197,
+      "archive_sha256": "0bf7f043f89559805f8c7cacc432749b2fa0d0a0a9ee46ce47164ed5ba7f126c",
+      "index_sha256": "d4a59d241af1b52102aa92a82e6a13e8dc54c9a47408d300001a815ec8980458"
+    },
+    "hashbrown@0.16.1": {
+      "archive_bytes": 147785,
+      "archive_sha256": "841d1cc9bed7f9236f321df977030373f4a4163ae1a7dbfe1a51a2c1a51d9100",
+      "index_sha256": "4a2455cc9d2a66ee84683af8750a8c1887aacb30f9f3e4836d6e815f4830e5b0"
+    },
+    "hashbrown@0.17.2": {
+      "archive_bytes": 156299,
+      "archive_sha256": "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc",
+      "index_sha256": "4a2455cc9d2a66ee84683af8750a8c1887aacb30f9f3e4836d6e815f4830e5b0"
+    },
+    "heck@0.5.0": {
+      "archive_bytes": 11517,
+      "archive_sha256": "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea",
+      "index_sha256": "e569491216ead0f0c8bb3d72240e07cbc98b7dd3e0407ecac51a5e520882ff19"
+    },
+    "indexmap@2.14.2": {
+      "archive_bytes": 103014,
+      "archive_sha256": "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855",
+      "index_sha256": "fef4d37f54b3da049edd7f0c80281bfd0b2bf1602292046da4d3a5aad4fe2650"
+    },
+    "libc@0.2.191": {
+      "archive_bytes": 855401,
+      "archive_sha256": "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a",
+      "index_sha256": "1765162e0a77b516caa574f378ab666b4ffec89f18fd5f6a0d38c98e108df252"
+    },
+    "libm@0.2.16": {
+      "archive_bytes": 164243,
+      "archive_sha256": "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981",
+      "index_sha256": "7e31a20c4c1130714dc5cb50e1580b3492d4b08f143660924845236e71f91b52"
+    },
+    "log@0.4.35": {
+      "archive_bytes": 54093,
+      "archive_sha256": "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c",
+      "index_sha256": "ea1620c5f114d105646ea1bdda8cbfa5c9aaa05766f81f7dc75aba86ed3b362b"
+    },
+    "memchr@2.8.4": {
+      "archive_bytes": 99413,
+      "archive_sha256": "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36",
+      "index_sha256": "28ca091d1038b54f19f9fcb457d6899154b85c10e3620cdc7e24d65e66fb5695"
+    },
+    "object@0.40.0": {
+      "archive_bytes": 452431,
+      "archive_sha256": "dd229a0361b9d0d4396176e02d65897f487eebeab7caa6d443855ee152ca0b9c",
+      "index_sha256": "0fb0c866228b149b734466478d59abd0f93358174fdefc3fc395a10563d79128"
+    },
+    "proc-macro2@1.0.107": {
+      "archive_bytes": 59588,
+      "archive_sha256": "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9",
+      "index_sha256": "2e6739065e4fa3974fcc3c68164fea115ee94f29bf050bce1c72ee9cfed70f28"
+    },
+    "quote@1.0.47": {
+      "archive_bytes": 31622,
+      "archive_sha256": "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001",
+      "index_sha256": "bf97b4d031ad9a1159e896720b9227fb39947f370b48cb8ded9abd27b1515feb"
+    },
+    "regalloc2@0.15.4": {
+      "archive_bytes": 153965,
+      "archive_sha256": "f96f9aafc8017a29aac9910047746450f7379d9e9bb9c7dae1cf6ff925aac4e0",
+      "index_sha256": "572b96555298f4fb201b29da02ec106f137350ae524d7402fe8fa7f52852ace0"
+    },
+    "rustc-hash@2.1.4": {
+      "archive_bytes": 16168,
+      "archive_sha256": "ca420ddf5554e546a707e0ecb8bd311d505ee00b40982a7064b8bdc48aa59336",
+      "index_sha256": "2fd9bbf5afd5735581567aa53a7321baa9781e092b58c608e97dde92ae9d116b"
+    },
+    "serde@1.0.229": {
+      "archive_bytes": 83669,
+      "archive_sha256": "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba",
+      "index_sha256": "cb4c7eec2e4f132236268c9ba6a674b9076527d8aacf4717d4c6f278896201be"
+    },
+    "serde_core@1.0.229": {
+      "archive_bytes": 63100,
+      "archive_sha256": "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48",
+      "index_sha256": "d2ab19634fce97003073be1cb5100ca71371fe23e45a1ac30b7980d46a181367"
+    },
+    "serde_derive@1.0.229": {
+      "archive_bytes": 59864,
+      "archive_sha256": "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348",
+      "index_sha256": "9b727ca7f56278b015e2faddad4e0d132dd8a0a98eee2aabe92b87e6c1980e5e"
+    },
+    "sha2@0.10.9": {
+      "archive_bytes": 29271,
+      "archive_sha256": "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283",
+      "index_sha256": "afaadc6f0cbfaddfb569fe4fa65bf453787be572573189df559c2df41d28adf3"
+    },
+    "smallvec@1.16.6": {
+      "archive_bytes": 34956,
+      "archive_sha256": "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59",
+      "index_sha256": "774b9c010509e2403d6289e17cb5d27adf68ea28d11f148750349484dd131e05"
+    },
+    "stable_deref_trait@1.2.1": {
+      "archive_bytes": 8186,
+      "archive_sha256": "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596",
+      "index_sha256": "6ea841d5e85df1ecdf39e50137a555d09004c225709acd2270727a558c927c55"
+    },
+    "subtle@2.6.1": {
+      "archive_bytes": 14562,
+      "archive_sha256": "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292",
+      "index_sha256": "0c978c7a1b0c7b8b6db37da6ff803de77453896349b3cdacaafcbf4a357dcc4d"
+    },
+    "syn@3.0.10": {
+      "archive_bytes": 314214,
+      "archive_sha256": "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79",
+      "index_sha256": "7741b7f337fbff12803243070f1940c7126cdb69d38c9c69a4217f74147b3291"
+    },
+    "target-lexicon@0.13.6": {
+      "archive_bytes": 27375,
+      "archive_sha256": "8c447be3a2abfa84b2d91680c56600bd6b2873866de27b36ec911be705e291da",
+      "index_sha256": "6c2cedcda4e0318c2b63cd05ddd039f8bb2057b8cb1afce2137514cad31153ac"
+    },
+    "typenum@1.20.1": {
+      "archive_bytes": 105479,
+      "archive_sha256": "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20",
+      "index_sha256": "0aa39a82563fb4c1959ea3ce514ada50075c436f0ed5f6edcdabb90e995f7f18"
+    },
+    "unicode-ident@1.0.27": {
+      "archive_bytes": 48807,
+      "archive_sha256": "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563",
+      "index_sha256": "a0821e0a18fc924414c5454be047fc48ecc7b14fc2ed26683a101f4007d7a261"
+    },
+    "version_check@0.9.5": {
+      "archive_bytes": 15554,
+      "archive_sha256": "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a",
+      "index_sha256": "3b59bb407ec049518d98a4baee28599d2724767aad5c95c1b2f25ef511008a3d"
+    },
+    "wasmtime-internal-core@51.0.1": {
+      "archive_bytes": 55308,
+      "archive_sha256": "07cb09d8608a4343c2f039f4ed8ef734c08733887e5e50a19711668c324a1efd",
+      "index_sha256": "8e60d2157657880baa5b327510e06e945c711787d3c04d4556f8647617a4e1a0"
+    }
+  },
+  "patch_sha256": "99b8705a2a02ce5d9724905ede7cf6b3f520e1f887f6c737aecaea249f342df2",
+  "patched_source_sha256": {
+    "cranelift-codegen": "53d10691eadd915a5323b780ebd8bcd41e4f3229f54c802730604970162f1579",
+    "cranelift-codegen-meta": "83fa58427538a46b31ac86714aad54641c9b5b93eb6a6ad1267b7af883cd3d41"
+  },
+  "root_lock_sha256": "9b75939ef89961bebcb5198b988e742808b47613731472d8030323b185dfd42d"
+}

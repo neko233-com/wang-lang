@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-exclude = ["crates/wang-tls-runtime"]
+exclude = ["crates/wang-tls-runtime", "third_party/cranelift-codegen", "third_party/cranelift-codegen-meta"]
 members = ["crates/wang-core", "crates/wang-cli", "crates/wang-wasm", "crates/wang-host", "crates/wang-aot", "crates/wang-embed"]
 
 [workspace.package]
@@ -16,13 +16,20 @@ serde_json = "1"
 toml = "0.8"
 toml_edit = "0.22"
 clap = { version = "4", features = ["derive"] }
-cranelift-codegen = { version = "0.138", features = ["x86", "arm64"] }
-cranelift-frontend = "0.138"
-cranelift-module = "0.138"
-cranelift-object = "0.138"
+cranelift-codegen = { version = "=0.138.1", features = ["x86", "arm64"] }
+cranelift-frontend = "=0.138.1"
+cranelift-module = "=0.138.1"
+cranelift-object = "=0.138.1"
 object = { version = "0.40", default-features = false, features = ["read", "std", "unaligned"] }
-cranelift-native = "0.138"
+cranelift-native = "=0.138.1"
 target-lexicon = "0.13"
+
+# Exact upstream 0.138.1 source + audited opt-in final frame guard.
+# Default zero preserves existing target behavior; only qualified stock
+# Windows ARM64 can request it. See third_party/CRANELIFT-PROVENANCE.json.
+[patch.crates-io]
+cranelift-codegen = { path = "third_party/cranelift-codegen" }
+cranelift-codegen-meta = { path = "third_party/cranelift-codegen-meta" }
 
 [profile.release]
 lto = "thin"

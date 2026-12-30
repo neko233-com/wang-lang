@@ -23,3 +23,23 @@ pub(super) fn prepare(bytes:&[u8])->Result<Vec<u8>,String>{
         elf_stock_aarch64::prepare_arm64_with(template,bytes,notices,Some(&allowed),&public)
     }else{elf_stock_aarch64::prepare_arm64_with(base,bytes,notice,None,&public)}
 }
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]
+    fn arm64_stock_sha_and_new_atomic_dispatches(){
+        for source in [
+            "fn main(){const r=Crypto.Sha256Begin(0 as int64);Io.Println(Result.IsOk(r));}",
+            "fn main(){const b=Bytes.New(1);const r=Sys.FsWriteByteBufNewAtomic(\"ignored\",b);Io.Println(Result.IsOk(r));}",
+        ]{
+            let build=crate::tests::in_memory_build(source);
+            let mut compiler=crate::AotCompiler::new(&build,false,Some("aarch64-unknown-linux-musl"),Vec::new(),false).unwrap();
+            compiler.stock_no_external_ffi=true;
+            let (bytes,_,_)=compiler.compile().unwrap();
+            let obj=object::File::parse(&*bytes).unwrap();
+            assert!(obj.symbols().any(|s|s.is_undefined()&&s.name().ok()==Some("wang_posix_fs")));
+            assert!(prepare(&bytes).is_ok());
+        }
+    }
+}

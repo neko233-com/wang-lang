@@ -25,6 +25,12 @@ use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use cranelift_module::{default_libcall_names, DataDescription, FuncId, Linkage, Module};
 use cranelift_object::ObjectBuilder;
 mod native_object;
+mod win_arm64_preflight;
+mod win_arm64_runtime_authority;
+mod win_arm64_unwind_simple;
+mod win_arm64_unwind_pair;
+mod win_arm64_unwind_adapter;
+mod win_arm64_stock;
 use native_object::NativeObject;
 use target_lexicon::{BinaryFormat, Environment, OperatingSystem, Triple};
 use targets::{is_clang_family, is_win64_msvc, parse_target, target_cc, target_label};
@@ -876,6 +882,11 @@ impl Runtime {
     fn catalog(
         ptr: ClType, call_conv: CallConv, plugins: bool, default_win64: bool,
     ) -> Result<Self, String> {
+        Self::catalog_mode(ptr,call_conv,plugins,default_win64,false)
+    }
+    fn catalog_mode(
+        ptr: ClType, call_conv: CallConv, plugins: bool, default_win64: bool, arm64_owned_task:bool,
+    ) -> Result<Self, String> {
         let mut imports = Vec::new();
         let mut names = HashSet::new();
         let mut declare = |name: &str, params: &[ClType], returns: &[ClType]| -> Result<RuntimeId, String> {
@@ -972,7 +983,7 @@ impl Runtime {
                 &[types::I64, types::I64, types::I64],
                 &[types::I64],
             )?,
-            task_spawn_owned_ctx: if default_win64 && !plugins {
+            task_spawn_owned_ctx: if (default_win64||arm64_owned_task) && !plugins {
                 Some(declare("wang_task_spawn_owned_ctx", &[types::I64, types::I64], &[types::I64])?)
             } else {
                 None
@@ -1282,6 +1293,9 @@ struct FnState {
     typed_phase: typed_root::Phase,
     typed_i32_leaf: bool,
     ordinary_invocation_rollback: bool,
+    arm64_resource_constructor:Option<wang_core::ast::ExprId>,
+    arm64_resource_block_depth:usize,
+    arm64_resource_bindings:HashMap<String,Variable>,
     ready_await: Option<(u32, Value)>,
     ready_wide_alternate: bool,
     packed_local: [Option<packed_local::PackedLocalSlot>; wang_core::ir::PackedRecordLayout::PLACES_PER_FRAME],
@@ -1335,6 +1349,9 @@ impl FnState {
             typed_phase: typed_root::Phase::Outside,
             typed_i32_leaf: false,
             ordinary_invocation_rollback: false,
+            arm64_resource_constructor:None,
+            arm64_resource_block_depth:0,
+            arm64_resource_bindings:HashMap::new(),
             ready_await: None,
             ready_wide_alternate: false,
             packed_local: [None; wang_core::ir::PackedRecordLayout::PLACES_PER_FRAME],
@@ -1361,6 +1378,9 @@ impl FnState {
         }
     }
 
+    fn arm64_resource_receiver(&self,expr:&Expr)->bool{
+        matches!(&expr.kind,ExprKind::Ident(name) if self.arm64_resource_bindings.get(name).copied().is_some_and(|v|self.lookup(name)==Some(v)))
+    }
     fn lookup(&self, name: &str) -> Option<Variable> {
         self.scopes
             .iter()
@@ -1579,11 +1599,14 @@ impl<'a> AotCompiler<'a> {
         origin: Option<&wang_core::driver::FreestandingWin64Source>,
         symbols: private_symbols::Policy,
     ) -> Result<Self, String> {
-        let mut compiler = Self::with_undeclared_source_symbols(
-            build, plugins, target, test_entries, fast_compile, packages, origin, symbols,
-        )?;
-        compiler.declare_functions()?;
-        Ok(compiler)
+        Self::with_source_symbols_mode(build,plugins,target,test_entries,fast_compile,packages,origin,symbols,false)
+    }
+    fn with_source_symbols_mode(
+        build:&'a Build,plugins:bool,target:Option<&str>,test_entries:Vec<(String,String)>,fast_compile:bool,
+        packages:&BTreeSet<String>,origin:Option<&wang_core::driver::FreestandingWin64Source>,symbols:private_symbols::Policy,stock_arm64:bool,
+    )->Result<Self,String>{
+        let mut compiler=Self::with_undeclared_source_symbols_mode(build,plugins,target,test_entries,fast_compile,packages,origin,symbols,stock_arm64)?;
+        compiler.declare_functions()?;Ok(compiler)
     }
 
     fn with_undeclared_source_symbols(
@@ -1595,6 +1618,20 @@ impl<'a> AotCompiler<'a> {
         packages: &BTreeSet<String>,
         origin: Option<&wang_core::driver::FreestandingWin64Source>,
         symbols: private_symbols::Policy,
+    ) -> Result<Self, String> {
+        Self::with_undeclared_source_symbols_mode(build,plugins,target,test_entries,fast_compile,packages,origin,symbols,false)
+    }
+
+    fn with_undeclared_source_symbols_mode(
+        build: &'a Build,
+        plugins: bool,
+        target: Option<&str>,
+        test_entries: Vec<(String, String)>,
+        fast_compile: bool,
+        packages: &BTreeSet<String>,
+        origin: Option<&wang_core::driver::FreestandingWin64Source>,
+        symbols: private_symbols::Policy,
+        stock_arm64:bool,
     ) -> Result<Self, String> {
         if let Some(allowed)=&build.allowed_modules {
             for name in allowed {wang_core::manifest::validate_authority_key(name)?;}
@@ -1669,6 +1706,10 @@ impl<'a> AotCompiler<'a> {
             Some(raw) => parse_target(raw)?,
             None => host.clone(),
         };
+        if stock_arm64{
+            if !targets::is_stock_win_arm64(&target)||plugins||origin.is_some()||symbols.enabled()||fast_compile{return Err("Windows ARM64 stock base requires ordinary verified console compilation".into());}
+            if program.uses_resumable_tasks()||program.uses_deadline_tasks()||program.uses_typed_tasks()||program.uses_channel_pair_select()||program.uses_task_completion_owners()||program.uses_cooperative_deadlines(){return Err("Windows ARM64 stock base does not admit worker/coroutine/typed task profiles".into());}
+        }
         if program.uses_resumable_tasks() && !targets::supports_resumable_tasks(&host, &target) {
             return Err("Task.LaunchResumable native execution requires Windows x64 MSVC, static Linux x64 musl, or the local hosted target".into());
         }
@@ -1716,6 +1757,9 @@ impl<'a> AotCompiler<'a> {
         flag_builder
             .set("use_colocated_libcalls", "false")
             .map_err(|e| e.to_string())?;
+        if stock_arm64{
+            for (name,value) in [("preserve_frame_pointers","true"),("unwind_info","true"),("enable_verifier","true"),("enable_probestack","true"),("probestack_strategy","outline"),("max_final_frame_log2","9")]{flag_builder.set(name,value).map_err(|e|format!("Windows ARM64 stock frame guard: {e}"))?;}
+        }
         let pic = target.binary_format != BinaryFormat::Coff;
         flag_builder
             .set("is_pic", if pic { "true" } else { "false" })
@@ -1734,8 +1778,8 @@ impl<'a> AotCompiler<'a> {
             ObjectBuilder::new(isa, "wang_aot", default_libcall_names())
                 .map_err(|e| format!("cannot create object module: {}", e))?,
         );
-        let runtime = Runtime::catalog(
-            module.target_config().pointer_type(), call_conv, plugins, in_tree_win64,
+        let runtime = Runtime::catalog_mode(
+            module.target_config().pointer_type(), call_conv, plugins, in_tree_win64,false,
         )?;
         let native_heap_classes=if !plugins&&module.target_config().pointer_type()==types::I64 {
             wang_core::ir::native_heap_class_admission(program)?
@@ -1754,7 +1798,7 @@ impl<'a> AotCompiler<'a> {
             checked_leaf_frames,
             hosted_win64_leaf,
             self_link_win64: in_tree_win64,
-            stock_no_external_ffi: false,
+            stock_no_external_ffi: stock_arm64,
             reachable_prelinked_secure: false,
             root_plan: None,
             typed_plan,
@@ -1790,6 +1834,15 @@ impl<'a> AotCompiler<'a> {
         let (retained, reachable_prelinked_secure) = compiler.collect_reachable()?;
         compiler.retained_by = retained;
         compiler.reachable_prelinked_secure = reachable_prelinked_secure;
+        if stock_arm64 {
+            // Choose the immutable typed authority only after checked reachability,
+            // before the first declaration or codegen; ordinary base remains lean.
+            let authority=win_arm64_stock::selected_authority(reachable_prelinked_secure)?;
+            compiler.module.enable_stock_arm64(authority)?;
+            // Rebuild the exact selected runtime catalog before any bindings, root
+            // proof or declarations; never borrow task authority from base.
+            compiler.runtime=Runtime::catalog_mode(compiler.module.target_config().pointer_type(),call_conv,plugins,in_tree_win64,compiler.module.stock_arm64_ordinary_task())?;
+        }
         compiler.reachable = compiler.retained_by.keys()
             .map(|key| program.functions[key].clone()).collect();
         if compiler.has_typed_owner() && (!compiler.self_link_win64 || compiler.reachable.len() != 2
@@ -1988,12 +2041,14 @@ impl<'a> AotCompiler<'a> {
     }
 
     fn compile(self) -> Result<(Vec<u8>, MetadataEvidence, Vec<u8>), String> {
-        self.compile_with_leaf_cache(None)
+        let (bytes,metadata,whm,qualification)=self.compile_with_leaf_cache(None)?;
+        if qualification.is_some(){return Err("Windows ARM64 stock requires complete qualified object product".into());}Ok((bytes,metadata,whm))
     }
 
     fn compile_with_leaf_cache(
         mut self, mut leaves: Option<&mut native_cache::fragments::Bank<'_>>,
-    ) -> Result<(Vec<u8>, MetadataEvidence, Vec<u8>), String> {
+    ) -> Result<(Vec<u8>, MetadataEvidence, Vec<u8>,Option<win_arm64_unwind_adapter::QualifiedUnwind>), String> {
+        if self.module.stock_arm64()&&leaves.is_some(){return Err("Windows ARM64 stock refuses cached function fragments".into());}
         if let Some(plan) = &self.root_plan {
             plan.verify(&self)?;
         }
@@ -2073,10 +2128,8 @@ impl<'a> AotCompiler<'a> {
         self.module
             .define_data(whm_slot, &whm_desc)
             .map_err(|e| format!("cannot define hybrid meta data: {e}"))?;
-        let bytes = self.module
-            .emit()
-            .map_err(|e| format!("cannot emit AOT object: {}", e))?;
-        Ok((bytes, self.metadata, whm))
+        let (bytes,qualification)=self.module.emit_with_qualification().map_err(|e|format!("cannot emit AOT object: {e}"))?;
+        Ok((bytes,self.metadata,whm,qualification))
     }
 
     fn compile_function_body(
@@ -2144,7 +2197,7 @@ impl<'a> AotCompiler<'a> {
             state.fallible_task_frame = true;
             state.typed_i32_leaf = true;
         }
-        state.ordinary_invocation_rollback = self.self_link_win64
+        state.ordinary_invocation_rollback = (self.self_link_win64||self.module.stock_arm64_ordinary_task())
             && self.runtime.plugin.is_none()
             && !self.has_typed_owner()
             && resume.is_none()
@@ -2306,7 +2359,7 @@ impl<'a> AotCompiler<'a> {
             {
                 state.local_strong = local_strong::Plan::checked(self.program, f, body);
             }
-            if state.ordinary_invocation_rollback && !self.test_mode && !state.fallible_task_frame {
+            if self.self_link_win64 && state.ordinary_invocation_rollback && !self.test_mode && !state.fallible_task_frame {
                 state.local_arena = local_arena::Plan::checked(self.program, f);
             }
             self.compile_block(builder, state, body)?;
@@ -2684,19 +2737,31 @@ impl<'a> AotCompiler<'a> {
     ) -> Result<(), String> {
         let start = state.drops.len();
         let prior_loans = state.packed_loans;
+        let prior_arm64= self.module.stock_arm64().then(||state.arm64_resource_bindings.clone());
+        if prior_arm64.is_some(){state.arm64_resource_block_depth=state.arm64_resource_block_depth.checked_add(1).ok_or("ARM64 resource scope depth overflow")?;}
         for (position, instruction) in block.executable_prefix().iter().enumerate() {
             if is_terminated(builder) {
                 break;
             }
             state.temps.clear();
             let heap_from=state.drops.len();
+            let arm64_root=if self.module.stock_arm64(){self.arm64_resource_site(state,block,position)?}else{None};
+            let prior_constructor=state.arm64_resource_constructor;
+            state.arm64_resource_constructor=arm64_root.as_ref().map(|(_,id)|*id);
             self.compile_stmt(builder, state, &instruction.op)?;
+            state.arm64_resource_constructor=prior_constructor;
             if !is_terminated(builder){self.finish_heap_class_temps(builder,state,heap_from);}
+            let before_resource=state.drops.len();
             self.track_scoped_resource(state, block, position);
+            if let Some((name,_))=arm64_root{
+                let var=state.lookup(&name).ok_or("missing ARM64 checked local resource binding")?;
+                if state.drops.len()!=before_resource+1||!matches!(state.drops.last(),Some(Cleanup::ScopedResource{variable,..}) if *variable==var)||state.arm64_resource_bindings.insert(name,var).is_some(){return Err("ARM64 resource root does not have exact lexical retirement".into());}
+            }
         }
         if !is_terminated(builder) { self.cleanup(builder, state, start); }
         state.drops.truncate(start);
         state.packed_loans = prior_loans;
+        if let Some(prior)=prior_arm64{state.arm64_resource_bindings=prior;state.arm64_resource_block_depth-=1;}
         Ok(())
     }
 
@@ -2741,7 +2806,7 @@ impl<'a> AotCompiler<'a> {
                 }
             }
         };
-        let reference=self.module.declare_func_in_func(id, func);
+        let reference=self.module.declare_runtime_in_func(id,func);
         // Exact reachable prelinked secure stock profile only: every admitted named
         // runtime function is a verified executable address within the same
         // bounded PE image. Never hint a raw OS import or ordinary profile.
@@ -3185,9 +3250,16 @@ impl<'a> AotCompiler<'a> {
         use ordinary_task::CaptureOwner;
 
         let project = self.program;
+        let arm64=self.module.stock_arm64();
+        if arm64&&(!self.module.stock_arm64_ordinary_task()||!matches!(launch,TaskLaunch::Ordinary(Some(_)))||token.is_some()){
+            return Err("ARM64 native tasks require exact owned ordinary scalar launch".into());
+        }
         let plan = ordinary_task::InvocationPlan::checked(
-            project, key, args, launch, targets::is_win64_msvc(self.module.isa().triple()),
+            project, key, args, launch, targets::is_win64_msvc(self.module.isa().triple())||arm64,
         )?;
+        if arm64&&(!state.ordinary_invocation_rollback||!plan.has_exact_ordinary_captures()||!plan.slots().all(|(_,ty,owner)|owner==Some(CaptureOwner::Scalar)&&matches!(ty,Type::Bool|Type::Int(wang_core::types::IntTy::I64)|Type::UInt(wang_core::types::UIntTy::U64)|Type::Float(wang_core::types::FloatTy::F64)))){
+            return Err("ARM64 native tasks require exact scalar capture ownership proof".into());
+        }
         let rollback = state.ordinary_invocation_rollback
             && token.is_none()
             && plan.has_exact_ordinary_captures();
@@ -5995,6 +6067,19 @@ impl<'a> AotCompiler<'a> {
             CallTarget::BuiltinMethod { name, receiver: base } => {
                 self.reject_vector_args(name, args)?;
                 let recv_ty = self.expr_type(base.id)?;
+                if self.module.stock_arm64(){
+                    if matches!(&recv_ty,Type::Task|Type::AsyncTask(_)){
+                        if recv_ty!=Type::Task||!self.module.stock_arm64_ordinary_task()||!state.arm64_resource_receiver(base)||!matches!(name,"Join"|"IsDone"|"IsCompleted"|"Cancel"|"IsCancelled"|"IsFailed")||!args.is_empty(){return Err("ARM64 native Task receiver is outside exact lexical ordinary scope".into());}
+                    }
+                    if let Type::Channel(element)=&recv_ty{
+                        if **element!=Type::Int(wang_core::types::IntTy::I64)||!self.module.stock_arm64_local_i64_channel()||!state.arm64_resource_receiver(base){return Err("ARM64 native Channel requires exact local int64 root".into());}
+                        if name=="Capacity"&&args.is_empty(){let receiver=self.expr(builder,state,base)?;return self.channel_method(builder,state,name,receiver,args);}
+                        if !matches!(name,"TrySend"|"ReceiveOr"|"Close"|"IsClosed"|"Len"){return Err("ARM64 local int64 Channel method is not qualified".into());}
+                        let transfer=wang_core::ir::ChannelTransferCall::checked(plan,&self.program.types,self.program.types.get(call_expr.id as usize))?.ok_or("missing ARM64 checked Channel transfer")?;
+                        if transfer.word()!=Some(wang_core::ir::ChannelTransferWord::Signed64)||!transfer.is_native_word()||transfer.args.iter().any(|arg|self.program.types.get(arg.id as usize)!=Some(&Type::Int(wang_core::types::IntTy::I64))){return Err("ARM64 Channel operand is not exact int64".into());}
+                        return self.lower_channel_transfer(builder,state,transfer);
+                    }
+                }
                 if self.self_link_win64 && name == "ToF64" && recv_ty == Type::Str && args.is_empty() {
                     if let Some(bits) = float_literal::checked_finite_bits(base) {
                         return Ok(builder.ins().f64const(bits));
@@ -8014,6 +8099,20 @@ fn map_method(
         assertion: Option<Assertion<'_>>,
     ) -> Result<Value, String> {
         let call_id = call_site.id;
+        if self.module.stock_arm64(){
+            if name.starts_with("Task."){
+                match name{
+                    "Task.Launch" if self.module.stock_arm64_ordinary_task()&&state.arm64_resource_constructor==Some(call_id)&&self.program.checked_task_leaf(call_id).is_none()&&self.expr_type(call_id)?==Type::Task=>{},
+                    "Task.Join" if self.module.stock_arm64_ordinary_task()&&args.len()==1&&state.arm64_resource_receiver(&args[0])&&self.expr_type(args[0].id)?==Type::Task=>{},
+                    _=>return Err("ARM64 native Task operation is outside exact owned ordinary scope".into()),
+                }
+            }
+            if name.starts_with("Channel."){
+                if !self.module.stock_arm64_local_i64_channel()||!matches!(name,"Channel.Create"|"Channel.Buffered")||state.arm64_resource_constructor!=Some(call_id)||self.expr_type(call_id)?!=Type::Channel(Box::new(Type::Int(wang_core::types::IntTy::I64)))||args.len()!=1||!matches!(args[0].kind,ExprKind::Int(n) if (1..=1_000_000).contains(&n)){
+                    return Err("ARM64 Channel construction requires exact lexical int64 buffered capacity".into());
+                }
+            }
+        }
         self.require_builtin_module(name.split('.').next().unwrap_or(name), name)?;
         if args.iter().any(|a| self.program.types.get(a.id as usize).is_some_and(|ty| self.is_value_type(ty))) {
             return Err(format!("AOT builtin `{name}` cannot accept value structs"));
@@ -8227,8 +8326,8 @@ fn map_method(
             return Ok(out);
         }
         if name == "Net.TlsRawClientConfig" {
-            if !(tls_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_stock_linux_arm64(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) {
-                return Err("native raw TLS requires stock0 Linux x64/arm64 musl, Apple arm64 or Windows x64 MSVC (historical hosted Linux musl only)".into());
+            if !(tls_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_stock_linux_arm64(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple()) || (self.module.stock_arm64() && self.reachable_prelinked_secure)))) {
+                return Err("native raw TLS requires stock0 Linux x64/arm64 musl, Apple arm64 or Windows x64/ARM64 MSVC (historical hosted Linux musl only)".into());
             }
             if args.len() != 1 || self.expr_type(args[0].id)? != Type::Bytes {
                 return Err("raw TLS configuration requires a concrete byte owner".into());
@@ -8239,8 +8338,8 @@ fn map_method(
             return self.call_runtime(builder, entry, &[ca]).ok_or_else(|| "invalid raw TLS operation".into());
         }
         if name == "Net.TlsH2ClientConfig" || name == "Net.TlsH2ServerConfig" {
-            if !(tls_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_stock_linux_arm64(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) {
-                return Err("native H2 ALPN requires stock0 Linux x64/arm64 musl, Apple arm64 or Windows x64 MSVC (historical hosted Linux musl only)".into());
+            if !(tls_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_stock_linux_arm64(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple()) || (self.module.stock_arm64() && self.reachable_prelinked_secure)))) {
+                return Err("native H2 ALPN requires stock0 Linux x64/arm64 musl, Apple arm64 or Windows x64/ARM64 MSVC (historical hosted Linux musl only)".into());
             }
             let server = name == "Net.TlsH2ServerConfig";
             if args.len() != if server { 2 } else { 1 } {
@@ -8308,8 +8407,8 @@ fn map_method(
             "Net.TlsCloseSession" => Some(11), _ => None,
         };
         if let Some(op) = tls_op {
-            if !(tls_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_stock_linux_arm64(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) {
-                return Err("native TLS requires stock0 Linux x64/arm64 musl, Apple arm64 or Windows x64 MSVC (historical hosted Linux musl only)".into());
+            if !(tls_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_stock_linux_arm64(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple()) || (self.module.stock_arm64() && self.reachable_prelinked_secure)))) {
+                return Err("native TLS requires stock0 Linux x64/arm64 musl, Apple arm64 or Windows x64/ARM64 MSVC (historical hosted Linux musl only)".into());
             }
             let values = self.eval_args(builder, state, args)?;
             let zero = builder.ins().iconst(types::I64, 0);
@@ -8322,7 +8421,7 @@ fn map_method(
             return self.call_runtime(builder, entry, &call_args).ok_or_else(|| "invalid TLS operation".into());
         }
         if name == "Net.H2OpenForHttps" {
-            if !(h2_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_stock_linux_arm64(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) || args.len() != 1 || self.expr_type(args[0].id)? != Type::Bool {
+            if !(h2_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_stock_linux_arm64(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple()) || (self.module.stock_arm64() && self.reachable_prelinked_secure)))) || args.len() != 1 || self.expr_type(args[0].id)? != Type::Bool {
                 return Err("native H2 HTTPS mode requires a supported secure target and a concrete bool".into());
             }
             let values = self.eval_args(builder, state, args)?;
@@ -8331,8 +8430,8 @@ fn map_method(
             return self.call_runtime(builder, entry, &[server]).ok_or_else(|| "invalid H2 HTTPS mode".into());
         }
         if let Some(op) = h2_link::operation(name) {
-            if !(h2_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_stock_linux_arm64(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) {
-                return Err("native H2C requires stock0 Linux x64/arm64 musl, Apple arm64 or Windows x64 MSVC (historical hosted Linux musl only)".into());
+            if !(h2_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_stock_linux_arm64(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple()) || (self.module.stock_arm64() && self.reachable_prelinked_secure)))) {
+                return Err("native H2C requires stock0 Linux x64/arm64 musl, Apple arm64 or Windows x64/ARM64 MSVC (historical hosted Linux musl only)".into());
             }
             if args.len() != op.operands.len() {
                 return Err(format!("AOT {name} needs {} checked operands", op.operands.len()));
@@ -8357,8 +8456,8 @@ fn map_method(
             return self.call_runtime(builder, entry, &call_args).ok_or_else(|| "invalid H2C operation".into());
         }
         if let Some(op) = h3_link::operation(name) {
-            if !(h3_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_stock_linux_arm64(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())))) {
-                return Err("native H3 requires stock0 Linux x64/arm64 musl, Apple arm64 or Windows x64 MSVC (historical hosted Linux musl only)".into());
+            if !(h3_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_stock_linux_arm64(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple()) || (self.module.stock_arm64() && self.reachable_prelinked_secure)))) {
+                return Err("native H3 requires stock0 Linux x64/arm64 musl, Apple arm64 or Windows x64/ARM64 MSVC (historical hosted Linux musl only)".into());
             }
             if args.len()!=op.operands.len(){return Err(format!("AOT {name} needs {} checked operands", op.operands.len()));}
             for (arg,expected) in args.iter().zip(op.operands){
@@ -8655,17 +8754,22 @@ fn map_method(
             if args.len() != arity && !omitted_default_order {
                 return Err(format!("AOT {name} expects {arity} arguments"));
             }
+            let arm64_win_fs=self.module.stock_arm64_dispatch4("wang_win_fs");
+            let arm64_win_net=self.module.stock_arm64_dispatch4("wang_win_net");
+            let arm64_linux_fs=self.stock_no_external_ffi
+                && targets::is_stock_linux_arm64(self.module.isa().triple())
+                && linker::ARM64_LINUX_STOCK_VALIDATION_ERROR.is_none();
             if name == "Sys.FsWriteByteBufAtomic" {
-                if !targets::is_win64_msvc(self.module.isa().triple()) {
-                    return Err("AOT atomic byte writes require Win64 MSVC".into());
+                if !targets::is_win64_msvc(self.module.isa().triple()) && !arm64_win_fs {
+                    return Err("AOT atomic byte writes require a verified Windows MSVC stock provider".into());
                 }
                 if self.expr_type(args[0].id)? != Type::Str || self.expr_type(args[1].id)? != Type::Bytes {
                     return Err("AOT atomic byte writes require a string path and owned bytes".into());
                 }
             }
             if matches!(name,"Crypto.Sha256Begin"|"Crypto.Sha256Append"|"Crypto.Sha256Finish"|"Crypto.Sha256Abort"){
-                let target=self.module.isa().triple();let supported=targets::is_win64_msvc(target)||targets::is_stock_apple(target)||(target.operating_system==OperatingSystem::Linux&&target.architecture==target_lexicon::Architecture::X86_64&&matches!(target.environment,target_lexicon::Environment::Musl|target_lexicon::Environment::Gnu));
-                if !supported{return Err("AOT SHA stream requires desktop Linux x64, Mac arm64 or Win64".into());}
+                let target=self.module.isa().triple();let supported=targets::is_win64_msvc(target)||arm64_win_fs||arm64_linux_fs||targets::is_stock_apple(target)||(target.operating_system==OperatingSystem::Linux&&target.architecture==target_lexicon::Architecture::X86_64&&matches!(target.environment,target_lexicon::Environment::Musl|target_lexicon::Environment::Gnu));
+                if !supported{return Err("AOT SHA stream requires a supported desktop Linux, Apple arm64 or Windows MSVC provider".into());}
                 let i64ty=Type::Int(wang_core::types::IntTy::I64);let expected=if name=="Crypto.Sha256Append"{vec![i64ty.clone(),i64ty,Type::Bytes]}else{vec![i64ty]};
                 for(arg,ty)in args.iter().zip(expected){if self.expr_type(arg.id)?!=ty{return Err("AOT SHA stream requires exact signed int64 and owned bytes".into());}}
             }
@@ -8684,8 +8788,8 @@ fn map_method(
                     || (target.operating_system == OperatingSystem::Linux
                         && target.architecture == target_lexicon::Architecture::X86_64
                         && matches!(target.environment, target_lexicon::Environment::Musl | target_lexicon::Environment::Gnu));
-                if !targets::is_win64_msvc(target) && !supported {
-                    return Err("AOT new-only byte publication requires Win64, Apple arm64, or Linux x64 GNU/musl".into());
+                if !targets::is_win64_msvc(target) && !arm64_win_fs && !arm64_linux_fs && !supported {
+                    return Err("AOT new-only byte publication requires a supported Windows MSVC, Apple arm64, or Linux GNU/musl provider".into());
                 }
                 if self.expr_type(args[0].id)? != Type::Str || self.expr_type(args[1].id)? != Type::Bytes {
                     return Err("AOT new-only byte publication requires string path and owned bytes".into());
@@ -8695,7 +8799,7 @@ fn map_method(
                 let target = self.module.isa().triple();
                 let supported = matches!(target.operating_system, OperatingSystem::Darwin(_) | OperatingSystem::MacOSX(_))
                     || (target.operating_system == OperatingSystem::Linux && matches!(target.environment, target_lexicon::Environment::Musl | target_lexicon::Environment::Gnu));
-                if !targets::is_win64_msvc(target) && !supported {
+                if !targets::is_win64_msvc(target) && !arm64_win_fs && !supported {
                     return Err("AOT new-only atomic publication requires a supported desktop target".into());
                 }
                 if self.expr_type(args[0].id)? != Type::Str || self.expr_type(args[1].id)? != Type::Str {
@@ -8707,7 +8811,7 @@ fn map_method(
                 let desktop = matches!(target.operating_system, OperatingSystem::Darwin(_) | OperatingSystem::MacOSX(_))
                     || (target.operating_system == OperatingSystem::Linux
                         && matches!(target.environment, target_lexicon::Environment::Musl | target_lexicon::Environment::Gnu));
-                if !targets::is_win64_msvc(target) && !desktop {
+                if !targets::is_win64_msvc(target) && !arm64_win_net && !desktop {
                     return Err("AOT checked TCP listen/UDP bind requires a supported desktop target".into());
                 }
                 if args.len() != 1 || self.expr_type(args[0].id)? != Type::Str {
@@ -8718,7 +8822,7 @@ fn map_method(
                 let target = self.module.isa().triple();
                 let posix_desktop = matches!(target.operating_system, OperatingSystem::Darwin(_) | OperatingSystem::MacOSX(_))
                     || (target.operating_system == OperatingSystem::Linux && matches!(target.environment, target_lexicon::Environment::Musl | target_lexicon::Environment::Gnu));
-                if !targets::is_win64_msvc(target) && !posix_desktop { return Err("AOT checked held readers require supported desktop target".into()); }
+                if !targets::is_win64_msvc(target) && !arm64_win_fs && !posix_desktop { return Err("AOT checked held readers require supported desktop target".into()); }
                 let i64ty = Type::Int(wang_core::types::IntTy::I64);
                 if name == "Sys.FsOpenByteReader" {
                     if args.len()!=1 || self.expr_type(args[0].id)? != Type::Str { return Err("AOT checked held reader open requires string path".into()); }
@@ -8735,7 +8839,7 @@ fn map_method(
                     || (target.operating_system == OperatingSystem::Linux
                         && matches!(target.environment,
                             target_lexicon::Environment::Musl | target_lexicon::Environment::Gnu));
-                if !targets::is_win64_msvc(target) && !posix_desktop {
+                if !targets::is_win64_msvc(target) && !arm64_win_fs && !posix_desktop {
                     return Err("AOT bounded file reads require a supported Windows, macOS or Linux desktop target".into());
                 }
                 if self.expr_type(args[0].id)? != Type::Str
@@ -9327,7 +9431,7 @@ fn map_method(
                 .ok_or_else(|| format!("AOT {name} returned no value"));
         }
         if name=="Crypto.VerifyEd25519" {
-            if !self.stock_no_external_ffi || !(targets::is_stock_linux(self.module.isa().triple()) || targets::is_stock_linux_arm64(self.module.isa().triple()) || targets::is_stock_apple(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())) {
+            if !self.stock_no_external_ffi || !(targets::is_stock_linux(self.module.isa().triple()) || targets::is_stock_linux_arm64(self.module.isa().triple()) || targets::is_stock_apple(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple()) || (self.module.stock_arm64() && self.reachable_prelinked_secure)) {
                 return Err(ED25519_NATIVE_UNSUPPORTED.into());
             }
             if args.len()!=3 {return Err("Crypto.VerifyEd25519 requires three exact owned bytes".into());}
@@ -10810,7 +10914,7 @@ fn require_gui_native_target(program:&CheckedProject,stock_apple:bool,stock_win:
         _=>false,
     })){return Err(AotError::unsupported(GUI_NATIVE_UNSUPPORTED));}Ok(())
 }
-const ED25519_NATIVE_UNSUPPORTED:&str="Crypto.VerifyEd25519 native compiler-owned provider is currently available only for CWANG=0 x86_64 Linux musl, Apple arm64 or ordinary Windows x64 MSVC Ed-only profile; no fallback";
+const ED25519_NATIVE_UNSUPPORTED:&str="Crypto.VerifyEd25519 native compiler-owned provider is currently available only for CWANG=0 x86_64 Linux musl, Apple arm64 or ordinary Windows x64/ARM64 MSVC verified secure profile; no fallback";
 // Checked source admission precedes any hosted output directory, even
 // when a caller explicitly selects the historical external-C route.
 fn require_ed25519_native_target(program:&CheckedProject,stock_secure:bool)->Result<(),AotError>{
@@ -10828,7 +10932,7 @@ const FONT_NATIVE_UNSUPPORTED:&str="Sys.FontFace* is only available for CWANG=0 
 fn require_font_native_target(program:&CheckedProject,stock_apple:bool)->Result<(),AotError>{
     if !stock_apple&&program.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if name.starts_with("Sys.FontFace"))){return Err(AotError::unsupported(FONT_NATIVE_UNSUPPORTED));}Ok(())
 }
-fn require_stock_official_provider(object:&[u8],stock_linux:bool,stock_linux_arm64:bool,stock_apple:bool,stock_win:bool)->Result<(),AotError>{
+fn require_stock_official_provider(object:&[u8],stock_linux:bool,stock_linux_arm64:bool,stock_apple:bool,stock_win:bool,stock_win_arm64:bool)->Result<(),AotError>{
     let font=font_stock_abi::provider_imports(object).map_err(AotError::unsupported)?;
     if font {
         if !stock_apple{return Err(AotError::unsupported(FONT_NATIVE_UNSUPPORTED));}
@@ -10850,6 +10954,10 @@ fn require_stock_official_provider(object:&[u8],stock_linux:bool,stock_linux_arm
     }
     if gui{if !stock_apple{return Err(AotError::unsupported(GUI_NATIVE_UNSUPPORTED));}if elf_stock::official_provider_imports(object).map_err(AotError::unsupported)?{if let Some(e)=linker::APPLE_GUI_SECURE_STOCK_VALIDATION_ERROR{return Err(AotError::unsupported(format!("CWANG=0 combined GUI and secure provider asset invalid: {e}")));}return Ok(());}if let Some(e)=linker::APPLE_GUI_STOCK_VALIDATION_ERROR{return Err(AotError::unsupported(format!("CWANG=0 GUI provider asset invalid: {e}")));}}
 
+    if stock_win_arm64 && win_arm64_stock::secure_requested(object).map_err(AotError::unsupported)? {
+        win_arm64_stock::secure_ready().map_err(AotError::unsupported)?;
+        return Ok(());
+    }
     if stock_win && win_secure_stock::requested(object).map_err(AotError::unsupported)? {
         if let Some(e)=linker::WIN_SECURE_STOCK_VALIDATION_ERROR{return Err(AotError::unsupported(format!("CWANG=0 Windows secure provider asset invalid: {e}")));}
         return Ok(());
@@ -10904,13 +11012,15 @@ fn build_bin_impl_symbols(
     let stock_linux=stock_linux_arm64||(mode==targets::CwangMode::Stock && targets::is_stock_linux(&triple));
     let stock_apple=mode==targets::CwangMode::Stock && targets::is_stock_apple(&triple);
     let stock_win=mode==targets::CwangMode::Stock&&targets::is_win64_msvc(&triple);
-    require_ed25519_native_target(&build.program,stock_linux||stock_apple||stock_win)?;
+    let stock_win_arm64=mode==targets::CwangMode::Stock&&targets::is_stock_win_arm64(&triple);
+    require_ed25519_native_target(&build.program,stock_linux||stock_apple||stock_win||stock_win_arm64)?;
     require_gui_native_target(&build.program,stock_apple,stock_win)?;
     require_font_native_target(&build.program,stock_apple)?;
     require_msi_native_target(&build.program,stock_win)?;
+    if stock_win_arm64&&(origin.is_some()||plugins||subsystem!=WindowsSubsystem::Console||!matches!(requirement,LinkRequirement::Configured)){return Err(AotError::unsupported("Windows ARM64 stock base supports ordinary console only"));}
     let stock_ffi=mode==targets::CwangMode::Stock;
     let selected=triple.to_string();
-    let target=if stock_linux||stock_apple {Some(selected.as_str())} else {target};
+    let target=if stock_linux||stock_apple||stock_win_arm64 {Some(selected.as_str())} else {target};
     let cross = triple != host;
     if cross && plugins {
         return Err(AotError::config(
@@ -10925,12 +11035,13 @@ fn build_bin_impl_symbols(
     let ta = std::time::Instant::now();
     let create_output = || fs::create_dir_all(&dir)
         .map_err(|e| AotError::config(format!("cannot create {}: {}", dir.display(), e)));
-    let mut compiler = AotCompiler::with_source_symbols(
-        build, plugins, target, Vec::new(), fast_compile, packages, origin, symbols,
+    let mut compiler = AotCompiler::with_source_symbols_mode(
+        build, plugins, target, Vec::new(), fast_compile, packages, origin, symbols,stock_win_arm64,
     ).map_err(AotError::unsupported)?;
     // Carry forward the in-tree lane chosen by the compiler. Do not consult
     // the hosted override again after codegen or change linkers on failure.
     let self_link_win64 = compiler.self_link_win64;
+    let arm64_secure_selected=stock_win_arm64&&compiler.reachable_prelinked_secure;
     compiler.stock_no_external_ffi=stock_ffi;
     // The CLI's earlier environment check is not the final backend decision.
     requirement.check(self_link_win64)?;
@@ -10965,8 +11076,8 @@ fn build_bin_impl_symbols(
     // Names are fixed at declaration. Keep the audit witness only in this
     // invocation, not in the returned product or a cache sidecar.
     let cached = lookup.and_then(|(store, key)| store.load(key));
-    let ((object, metadata, whm), hit) = match cached {
-        Some((object, metadata)) => ((object, metadata, Vec::new()), true),
+    let ((object,metadata,whm,qualification),hit) = match cached {
+        Some((object, metadata)) => ((object, metadata, Vec::new(),None), true),
         None => {
             leaf_bank = leaf_plan.map(|(store, key)| native_cache::fragments::Bank::open(store, key));
             let product = compiler
@@ -10975,7 +11086,7 @@ fn build_bin_impl_symbols(
             (product, false)
         }
     };
-    if stock_ffi {require_stock_official_provider(&object,stock_linux,stock_linux_arm64,stock_apple,stock_win)?;}
+    if stock_ffi {require_stock_official_provider(&object,stock_linux,stock_linux_arm64,stock_apple,stock_win,stock_win_arm64)?;}
     if let Some(labels) = private_labels {
         if hit {
             return Err(AotError::unsupported(private_symbols::UNSUPPORTED));
@@ -11016,8 +11127,8 @@ fn build_bin_impl_symbols(
     } else {
         None
     };
-    let stock_image=if stock_linux||stock_apple||win_ed||win_gui||win_secure {
-        let image=if stock_linux {elf_stock::prepare_for_target(&object,&triple)} else if stock_apple {macho_stock::prepare(&object)} else if win_gui{win_d3d12_stock::prepare(&object)} else if win_secure{win_secure_stock::prepare(&object)} else {win_ed_stock::prepare(&object)}.map_err(AotError::unsupported)?;
+    let stock_image=if stock_win_arm64||stock_linux||stock_apple||win_ed||win_gui||win_secure {
+        let image=if stock_win_arm64{win_arm64_stock::prepare_selected(&object,qualification.as_ref().ok_or_else(||AotError::unsupported("missing Windows ARM64 actual unwind proof"))?,arm64_secure_selected)}else if stock_linux {elf_stock::prepare_for_target(&object,&triple)} else if stock_apple {macho_stock::prepare(&object)} else if win_gui{win_d3d12_stock::prepare(&object)} else if win_secure{win_secure_stock::prepare(&object)} else {win_ed_stock::prepare(&object)}.map_err(AotError::unsupported)?;
         create_output()?;
         Some(image)
     } else {None};
@@ -11192,17 +11303,19 @@ fn build_selected_tests_impl(
     let stock_linux=stock_linux_arm64||(mode==targets::CwangMode::Stock && targets::is_stock_linux(&triple));
     let stock_apple=mode==targets::CwangMode::Stock && targets::is_stock_apple(&triple);
     let stock_win=mode==targets::CwangMode::Stock&&targets::is_win64_msvc(&triple);
-    require_ed25519_native_target(&build.program,stock_linux||stock_apple||stock_win)?;
+    let stock_win_arm64=mode==targets::CwangMode::Stock&&targets::is_stock_win_arm64(&triple);
+    require_ed25519_native_target(&build.program,stock_linux||stock_apple||stock_win||stock_win_arm64)?;
     require_gui_native_target(&build.program,stock_apple,stock_win)?;
     require_font_native_target(&build.program,stock_apple)?;
     require_msi_native_target(&build.program,stock_win)?;
     let target=triple.to_string();
-    let mut compiler = AotCompiler::new(build, false, (stock_linux||stock_apple).then_some(target.as_str()), entries, false)
+    let mut compiler = AotCompiler::with_source_symbols_mode(build,false,(stock_linux||stock_apple||stock_win_arm64).then_some(target.as_str()),entries,false,&BTreeSet::new(),None,private_symbols::Policy::Preserve,stock_win_arm64)
         .map_err(AotError::unsupported)?;
     compiler.stock_no_external_ffi=mode==targets::CwangMode::Stock;
     let self_link_win64 = compiler.self_link_win64;
-    let (object, _, whm) = compiler.compile().map_err(AotError::unsupported)?;
-    if mode==targets::CwangMode::Stock {require_stock_official_provider(&object,stock_linux,stock_linux_arm64,stock_apple,stock_win)?;}
+    let arm64_secure_selected=stock_win_arm64&&compiler.reachable_prelinked_secure;
+    let (object,_,whm,qualification)=compiler.compile_with_leaf_cache(None).map_err(AotError::unsupported)?;
+    if mode==targets::CwangMode::Stock {require_stock_official_provider(&object,stock_linux,stock_linux_arm64,stock_apple,stock_win,stock_win_arm64)?;}
     if std::env::var_os("WANG_AOT_TIMING").is_some() {
         eprintln!("[timing] native-test-codegen-us={}", test_codegen_started.elapsed().as_micros());
     }
@@ -11219,7 +11332,7 @@ fn build_selected_tests_impl(
     let prepared = (self_link_win64&&!win_ed&&!win_gui&&!win_secure).then(|| {
         linker::prepare_ordinary_pe(&object, &obj_path, WindowsSubsystem::Console)
     }).transpose()?;
-    let stock_image=if stock_linux||stock_apple||win_ed||win_gui||win_secure {Some(if stock_linux {elf_stock::prepare_for_target(&object,&triple)} else if stock_apple {macho_stock::prepare(&object)} else if win_gui{win_d3d12_stock::prepare(&object)} else if win_secure{win_secure_stock::prepare(&object)} else {win_ed_stock::prepare(&object)}.map_err(AotError::unsupported)?)} else {None};
+    let stock_image=if stock_win_arm64||stock_linux||stock_apple||win_ed||win_gui||win_secure {Some(if stock_win_arm64{win_arm64_stock::prepare_selected(&object,qualification.as_ref().ok_or_else(||AotError::unsupported("missing Windows ARM64 actual unwind proof"))?,arm64_secure_selected)}else if stock_linux {elf_stock::prepare_for_target(&object,&triple)} else if stock_apple {macho_stock::prepare(&object)} else if win_gui{win_d3d12_stock::prepare(&object)} else if win_secure{win_secure_stock::prepare(&object)} else {win_ed_stock::prepare(&object)}.map_err(AotError::unsupported)?)} else {None};
     fs::create_dir_all(out_dir)
         .map_err(|e| AotError::config(format!("cannot create {}: {}", out_dir.display(), e)))?;
     if !whm.is_empty() {

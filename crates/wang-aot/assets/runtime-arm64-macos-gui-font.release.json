@@ -60,7 +60,7 @@
     "freetype-2.15.0.tar.xz": "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5",
     "harfbuzz-15.2.0.tar.xz": "e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb"
   },
-  "source_manifest_sha256": "11f2494cf9a38c13a0ceb3886b995e122101ce00cf5bf5e28d839e6107eb3029",
+  "source_manifest_sha256": "7dbfbd81d904ac7c2399978b9cb2671cb94ac71608864329cc0ae4bbd1896102",
   "system_imports": [
     "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
     "/System/Library/Frameworks/Metal.framework/Versions/A/Metal",

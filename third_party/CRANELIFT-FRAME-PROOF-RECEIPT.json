@@ -1,0 +1,7 @@
+{
+  "actual_log_sha256": "1a65ef127cdff71b7b8c5a8f41e24722bda95d9f31fb36b8c3073f9e6b3b35f1",
+  "metadata_log_sha256": "7b4ee188e260904e708aafc313168f3895bafb82c670cb447fbe221a0585c95c",
+  "private_lock_sha256": "4d41f881313ca8bf88363828a4bb79279b7a744977e7d5306c30250a5f7d0268",
+  "scope": "compiler-only patched Cranelift frame proof; no target runtime",
+  "source_custody_sha256": "93be2256b72758f41ca189fd3bd30a8e9edc2277dcfc5cb9f5d242d5f6bf52d0"
+}

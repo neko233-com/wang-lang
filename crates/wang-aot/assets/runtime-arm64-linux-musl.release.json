@@ -22,7 +22,7 @@
   "notices_sha256": "d701fcb6cfe4a68b9ce891931001a7c7ac2e43226f53f6cfa169ad4a8cd35348",
   "renderer_sha256": "c9d30038e3da5297ea3ed49252e32fdead37b8775791a3b54a7816120ef2ceeb",
   "repeat_link_equal": true,
-  "source_manifest_sha256": "0006e526294df10a53da30e0db92a00784459b5db2e22f409a94f1310d6b0484",
+  "source_manifest_sha256": "ec3839cb4e7faafc04c0c08e9f53625ba5e73897a7d553a65b1681c40b00577c",
   "target": "aarch64-unknown-linux-musl",
   "zig_version": "0.14.1"
 }

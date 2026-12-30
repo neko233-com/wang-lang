@@ -26,6 +26,10 @@ mod apple_font_stock_asset;
 mod apple_font_secure_stock_asset;
 #[path = "build_support/secure_stock_asset.rs"]
 mod secure_stock_asset;
+#[path = "build_support/win_arm64_base_asset.rs"]
+mod win_arm64_base_asset;
+#[path = "build_support/win_arm64_secure_asset.rs"]
+mod win_arm64_secure_asset;
 #[path = "build_support/win_ed_stock_asset.rs"]
 mod win_ed_stock_asset;
 #[path = "build_support/win_secure_stock_asset.rs"]
@@ -115,6 +119,30 @@ fn main() {
     generated.push_str(&format!("pub const APPLE_SECURE_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",apple_secure_error.as_deref()));
     let win_gui_error=win_d3d12_stock_asset::validate(&package).err();
     generated.push_str(&format!("pub const WIN_D3D12_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",win_gui_error.as_deref()));
+    let win_arm64_error=win_arm64_base_asset::validate(&package).err();
+    generated.push_str(&format!("pub const WIN_ARM64_BASE_VALIDATION_ERROR: Option<&str> = {:?};\n",win_arm64_error.as_deref()));
+    for (symbol,path,ty,mac) in [
+        ("TEMPLATE","assets/runtime-arm64-windows-base.exe","&[u8]","include_bytes"),
+        ("SHA","assets/runtime-arm64-windows-base.sha256","&str","include_str"),
+        ("EXPORTS","src/win_arm64_base_exports.txt","&str","include_str"),
+        ("IMPORTS","src/win_arm64_base_imports.txt","&str","include_str"),
+        ("NOTICES","assets/stock-windows-arm64-NOTICES.txt","&[u8]","include_bytes"),
+    ]{
+        let value=if win_arm64_error.is_none(){format!("Some({mac}!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/{path}\")))")}else{"None".into()};
+        generated.push_str(&format!("pub const WIN_ARM64_BASE_{symbol}: Option<{ty}> = {value};\n"));
+    }
+    let win_arm64_secure_error=win_arm64_secure_asset::validate(&package).err();
+    generated.push_str(&format!("pub const WIN_ARM64_SECURE_VALIDATION_ERROR: Option<&str> = {:?};\n",win_arm64_secure_error.as_deref()));
+    for (symbol,path,ty,mac) in [
+        ("TEMPLATE","assets/runtime-arm64-windows-secure.exe","&[u8]","include_bytes"),
+        ("SHA","assets/runtime-arm64-windows-secure.sha256","&str","include_str"),
+        ("EXPORTS","src/win_arm64_secure_exports.txt","&str","include_str"),
+        ("IMPORTS","src/win_arm64_secure_imports.txt","&str","include_str"),
+        ("NOTICES","assets/stock-windows-arm64-secure-NOTICES.txt","&[u8]","include_bytes"),
+    ]{
+        let value=if win_arm64_secure_error.is_none(){format!("Some({mac}!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/{path}\")))")}else{"None".into()};
+        generated.push_str(&format!("pub const WIN_ARM64_SECURE_{symbol}: Option<{ty}> = {value};\n"));
+    }
     let win_ed_error=win_ed_stock_asset::validate(&package).err();
     generated.push_str(&format!("pub const WIN_ED_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",win_ed_error.as_deref()));
     let win_secure_error=win_secure_stock_asset::validate(&package).err();

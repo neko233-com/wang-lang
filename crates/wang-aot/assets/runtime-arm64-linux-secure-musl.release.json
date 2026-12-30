@@ -1,6 +1,6 @@
 {
-  "asset_bytes": 8712616,
-  "asset_sha256": "1569f68d55b821a3c0a3cbc52825573885fcd27a1ecf0547109341e3169a6fab",
+  "asset_bytes": 8712336,
+  "asset_sha256": "64324c755a45be961ef745cb18ec22f1f38a2765354d020cf6adb801b17ad4e4",
   "format": "wang-stock-linux-secure-release/1",
   "inputs_sha256": {
     "cargo": "432da83b271c72c79fcb29a09d71a29f1fc6e7ccb09253545b7b0e1175908808",
@@ -37,7 +37,7 @@
     "rust-target:libtest-c11139c529bbdb43.rlib": "85797eb4d048dd788adbbf3d0f4011b4b90afdc90a9ac7498da1ba0ff77deb6b",
     "rust-target:libunwind-e8c26698febae4e3.rlib": "4151b8b7a3f166ac3cc6bf96c2210127306f66fd396fdb2023324f21125fb792",
     "rustc": "e0dcbc50f9763a8e66cc16316bf6d70193897fa7059573f6fbedc5d4fad47359",
-    "secure_archive": "7a007b74938424ded397cc5d59f35e4010dc6425dba5d8f9fb051c2709a83a11",
+    "secure_archive": "04610ab5da72ae39fa8afbc83b1f06c73cd3634829014ee4aab495771b57c531",
     "unified_cargo_lock": "c800053b8d19792e9845116cf5d80ca94c8f040924ec750b3a6d868a7d980b67",
     "unwind": "3ff5dcd17b4fe703ac91edf8ed0434ffa66c9ccd33701e940cfb8daab1dfda23",
     "zig": "b3de43be2f2a65738c11d6bba5520e3e2f75a3aadbedd4ac3640a6a107fcd593"
@@ -64,7 +64,7 @@
   "remapped_build_paths": true,
   "repeat_link_equal": true,
   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: aarch64-apple-darwin\nrelease: 1.100.1\nLLVM version: 23.1.5",
-  "source_manifest_sha256": "f67b9074d34633409f90f8c20e119bc51c5305337957f80b7fc58eab07827bf5",
+  "source_manifest_sha256": "00e2cb38182655517388d49aed78f3b36c4e1ae043e6e1374bf2612647c74154",
   "target": "aarch64-unknown-linux-musl",
   "zig_version": "0.14.1"
 }

@@ -49,7 +49,7 @@
     "freetype-2.15.0.tar.xz": "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5",
     "harfbuzz-15.2.0.tar.xz": "e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb"
   },
-  "source_manifest_sha256": "aea07f8eb592f7e07276e12cfd14c825bbf997b6f0f1ec54309d96aced3a94e9",
+  "source_manifest_sha256": "82cf50c5d76db9257f11edfec2ac456a7a904364024860b7830a6fbc9b1cc525",
   "system_imports": [
     "/usr/lib/libc++.1.dylib",
     "/usr/lib/libSystem.B.dylib"

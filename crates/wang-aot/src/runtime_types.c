@@ -8884,12 +8884,12 @@ static slot_t t_win_rt_platform(void) {
     t_win_rt_set(m, "family", t_sys_str("windows", 7));
     t_win_rt_set(m, "endian", t_sys_str("little", 6));
     t_win_rt_set(m, "pointer_bits", t_json_int((int64_t)(sizeof(void *) * 8)));
-#if defined(_M_ARM64)
-    t_win_rt_set(m, "target", t_sys_str("aarch64-pc-windows-msvc", 24));
-#elif defined(_M_X64)
-    t_win_rt_set(m, "target", t_sys_str("x86_64-pc-windows-msvc", 23));
-#elif defined(_M_IX86)
-    t_win_rt_set(m, "target", t_sys_str("i686-pc-windows-msvc", 21));
+#if defined(_M_ARM64) || defined(__aarch64__)
+    t_win_rt_set(m, "target", t_sys_str("aarch64-pc-windows-msvc", sizeof("aarch64-pc-windows-msvc") - 1));
+#elif defined(_M_X64) || defined(__x86_64__)
+    t_win_rt_set(m, "target", t_sys_str("x86_64-pc-windows-msvc", sizeof("x86_64-pc-windows-msvc") - 1));
+#elif defined(_M_IX86) || defined(__i386__)
+    t_win_rt_set(m, "target", t_sys_str("i686-pc-windows-msvc", sizeof("i686-pc-windows-msvc") - 1));
 #else
     t_win_rt_set(m, "target", t_sys_str("unknown", 7));
 #endif
@@ -8917,7 +8917,7 @@ static slot_t t_win_rt_cpu(void) {
     wang_list_push(features, t_sys_str("neon", 4));
 #endif
     t_win_rt_set(m, "features", features);
-    t_win_rt_set(m, "simd_baseline", t_sys_str("vector-baseline+runtime-dispatch", 31));
+    t_win_rt_set(m, "simd_baseline", t_sys_str("vector-baseline+runtime-dispatch", sizeof("vector-baseline+runtime-dispatch") - 1));
     return m;
 }
 

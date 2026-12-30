@@ -7,7 +7,15 @@ fn runtime_version_and_platform_are_present() {
     Assert(Json.AsI64(Json.Get(platform, "pointer_bits")) == 64);
     const target = Json.AsString(Json.Get(platform, "target"));
     Assert(target != "");
-    Assert(target.Contains(Json.AsString(Json.Get(platform, "arch"))) || target.Contains("unknown"));
+    const os = Json.AsString(Json.Get(platform, "os"));
+    const arch = Json.AsString(Json.Get(platform, "arch"));
+    if (os == "windows") {
+        if (arch == "aarch64") { AssertEq(target, "aarch64-pc-windows-msvc"); }
+        else if (arch == "x86_64") { AssertEq(target, "x86_64-pc-windows-msvc"); }
+        else { Assert(false); }
+    } else {
+        Assert(target.Contains(arch) || target.Contains("unknown"));
+    }
 }
 
 @Test
@@ -15,6 +23,10 @@ fn runtime_cpu_memory_gpu_disk_info_is_structured() {
     const cpu = Runtime.Cpu();
     Assert(Json.AsI64(Json.Get(cpu, "logical_cores")) >= 1);
     Assert(Json.AsString(Json.Get(cpu, "brand")) != "");
+    const platform = Runtime.Platform();
+    if (Json.AsString(Json.Get(platform, "os")) == "windows") {
+        AssertEq(Json.AsString(Json.Get(cpu, "simd_baseline")), "vector-baseline+runtime-dispatch");
+    }
     const memory = Runtime.Memory();
     Assert(Json.AsI64(Json.Get(memory, "total_bytes")) > 0);
     Assert(Json.AsI64(Json.Get(memory, "available_bytes")) >= 0);

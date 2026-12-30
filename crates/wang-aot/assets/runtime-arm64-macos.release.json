@@ -1,7 +1,7 @@
 {
   "asset_sha256": "a64a41a283a791126a3d07486ee038a49002b69eb30c118e279a66e2a2638084",
   "notices_sha256": "43330e2385dfeb2b0eb9056889ffee7346dedfa6a990b813ee94857452b11b32",
-  "source_manifest_sha256": "8b0475d15ad5318a23deb8de430d2c97374a0210eb70997766a0b9d31ac3a81c",
+  "source_manifest_sha256": "db722d26de85de793daa2c125b85c3ee576df6ee1ad3728d3b009396f03ac518",
   "toolchain": "Apple clang version 21.0.0 (clang-2100.5.3.3)",
   "minimum_macos": "12.0 (deployment target only; physical earlier versions unverified)",
   "layout": "sparse-virtual-user-segments/1",

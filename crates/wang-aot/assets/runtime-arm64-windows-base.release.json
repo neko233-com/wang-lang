@@ -1,0 +1,169 @@
+{
+  "archive_inputs": {
+    "000-probe.obj": {
+      "bytes": 11669,
+      "native_members": 1,
+      "sha256": "6a70801ebb4906c914ad2ab4168650bc311455f11fc10f1e84a1b1d3f75b0b6d"
+    },
+    "001-crt2.obj": {
+      "bytes": 27854,
+      "native_members": 1,
+      "sha256": "3e62300a8d9230b4bda78736fa182a27b399bf743a5e7f588613d8e190000421"
+    },
+    "002-libmingw32.lib": {
+      "bytes": 10192392,
+      "native_members": 431,
+      "sha256": "9143531b3d705d6fb3bf1a143f93b449a6052398ea91fa35707f463611eaa286"
+    },
+    "003-compiler_rt.lib": {
+      "bytes": 1148624,
+      "native_members": 1,
+      "sha256": "d954bb6a1a91ee34100629afc715a90c13d63024810469cb2022e912786777f9"
+    },
+    "004-bcrypt.lib": {
+      "bytes": 16244,
+      "native_members": 67,
+      "sha256": "246a87a6a91d39a0b265e6a0bffd05bbcb08e403468e5a5461fa6e0f9027931d"
+    },
+    "005-api-ms-win-crt-conio-l1-1-0.lib": {
+      "bytes": 9950,
+      "native_members": 41,
+      "sha256": "8de7a5633ac5f6e2100df4a203c997894349116fb5b405cff1810f12b55c09e7"
+    },
+    "006-api-ms-win-crt-convert-l1-1-0.lib": {
+      "bytes": 27426,
+      "native_members": 137,
+      "sha256": "14d1ec08d959fc12db7af1584362d905232d66764f7ec2b2f9499810eb835204"
+    },
+    "007-api-ms-win-crt-environment-l1-1-0.lib": {
+      "bytes": 6156,
+      "native_members": 25,
+      "sha256": "01594062ee8ba269b6691fefbde0422d1897910e34cb9f613c86b6fc354a0493"
+    },
+    "008-api-ms-win-crt-filesystem-l1-1-0.lib": {
+      "bytes": 26046,
+      "native_members": 110,
+      "sha256": "a2b344ed7834499ce96136383afa317192353f51f05839e81edaea36d0441a04"
+    },
+    "009-api-ms-win-crt-heap-l1-1-0.lib": {
+      "bytes": 7520,
+      "native_members": 32,
+      "sha256": "53a2f8029762e55c97bc63dbf355f897d267646509b895291829454309286af7"
+    },
+    "010-api-ms-win-crt-locale-l1-1-0.lib": {
+      "bytes": 6564,
+      "native_members": 25,
+      "sha256": "f2c66db78ba7c8d60ad4d17d876cff462673f6a78c13a79a645f548230658d2c"
+    },
+    "011-api-ms-win-crt-math-l1-1-0.lib": {
+      "bytes": 63914,
+      "native_members": 339,
+      "sha256": "9a8cdc2daf763eb245478db405339b4765fd158e5a1b4393bfc88e65f514c6cb"
+    },
+    "012-api-ms-win-crt-multibyte-l1-1-0.lib": {
+      "bytes": 41706,
+      "native_members": 203,
+      "sha256": "8ea1fc065ed7f6e2b6e436808c3dce1ee2cd6342ebdd8d41b6e2ebd1fb9e51ed"
+    },
+    "013-api-ms-win-crt-private-l1-1-0.lib": {
+      "bytes": 245834,
+      "native_members": 1155,
+      "sha256": "e1b8757385f4ec4baf2fe7772717ca652beba8e8217b6e12914673d377ce86e1"
+    },
+    "014-api-ms-win-crt-process-l1-1-0.lib": {
+      "bytes": 17274,
+      "native_members": 73,
+      "sha256": "218b196ee2e28f2ae06142d134cf34e4703a6ca89ac4e54464486754c354aeb5"
+    },
+    "015-api-ms-win-crt-runtime-l1-1-0.lib": {
+      "bytes": 25130,
+      "native_members": 112,
+      "sha256": "5c7218441407c8d4d8ec0727a48383edd983b08dd649271487a3d10cd3ab6774"
+    },
+    "016-api-ms-win-crt-stdio-l1-1-0.lib": {
+      "bytes": 50444,
+      "native_members": 228,
+      "sha256": "d36f59bc6ccfe5ab6d0a9e8fbc190fdcac6f34c5ea2e88577eccfdcb270e3869"
+    },
+    "017-api-ms-win-crt-string-l1-1-0.lib": {
+      "bytes": 50272,
+      "native_members": 237,
+      "sha256": "23ab1754c127cb88f5cedac55ebf70488f7ae3891380f0872d455a7e45f6b58d"
+    },
+    "018-api-ms-win-crt-time-l1-1-0.lib": {
+      "bytes": 22942,
+      "native_members": 103,
+      "sha256": "b99f806b1ca31e5f4eb08a5eb2c9427dd9844626baf8212d60b55bb575fbfc98"
+    },
+    "019-api-ms-win-crt-utility-l1-1-0.lib": {
+      "bytes": 8476,
+      "native_members": 39,
+      "sha256": "f375946309a7847677553e4f00d4f30cf4b0705dc7648cd807f3e1734208ecba"
+    },
+    "020-advapi32.lib": {
+      "bytes": 200914,
+      "native_members": 882,
+      "sha256": "e8a2d79ca6b65065d35cb6703fa340ca6114f93a0f7435876a23aed758cb943e"
+    },
+    "021-kernel32.lib": {
+      "bytes": 371610,
+      "native_members": 1650,
+      "sha256": "e74d211111d39132846bd7b2dd943fd7795f96cff34fcc23e9226df0d5a6d63d"
+    },
+    "022-ntdll.lib": {
+      "bytes": 522026,
+      "native_members": 2241,
+      "sha256": "e1b542792e4d3de1f7063d459bc5bfa0f458b9b78e162541704f14188261db7e"
+    },
+    "023-shell32.lib": {
+      "bytes": 85524,
+      "native_members": 389,
+      "sha256": "afb918dadc234f84ce61e5c897914dc004ec1efe5cc5bedc39b18368526440cd"
+    },
+    "024-user32.lib": {
+      "bytes": 207984,
+      "native_members": 984,
+      "sha256": "60024110630cfab6aceb105db5ebb349795e78cec936ce74c0c736bd9dc328f3"
+    },
+    "ws2_32.lib": {
+      "bytes": 42580,
+      "native_members": 200,
+      "sha256": "c29ffe17fa4b934cf16f78b26d6a8cacb9de3a3179404b6055a79dc282eeca5e"
+    }
+  },
+  "asset_bytes": 280064,
+  "asset_sha256": "50e23d3e5aa64c2b93acdc2f8a16923b95ebe11e3802ee74ff265617b3d4eec9",
+  "bootstrap_receipt_sha256": "0d2c0dc451fd5756c210d22d2cbd8fa7ad7b0be9c93d65fc46319364d589b6d3",
+  "exports_sha256": "a12f518b576ebd6c5e13f6805e1aae49a547eafe9e42e888cc476c52420e1273",
+  "format": "PE32+/ARM64",
+  "imports_sha256": "7603c547232f930122d809d6d47529de8ac5a4675008acf2c447a32df7614021",
+  "kind": "official-win-arm64-base-template",
+  "notices_sha256": "e62042a0d5afba5ce0b529d30a039d69f7d3c0e4bf1dd7a42fd499290a9b3849",
+  "provider_abi": "wang-win-arm64-base-v1",
+  "raw_seed_bytes_each": 4096,
+  "raw_template_sha256": "92415b3f7b4383df569fc84b1cf025cf886adb95c3733ded429903b36455c479",
+  "remapped_build_paths": true,
+  "repeat_link_equal": true,
+  "runtime_exception_rows": 358,
+  "runtime_import_rows": 140,
+  "scope": "structurally validated maintainer PE template; native OS execution qualification separate",
+  "sdk_stubs_redistributed": false,
+  "slots_bytes_each": 4194304,
+  "source_manifest_sha256": "9d1045d3ce11dd150ba9972b89d6c8d06fb157c67e08c41e4c18727348718e82",
+  "target": "aarch64-pc-windows-msvc",
+  "tool_inputs": {
+    "COPYING": "99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f",
+    "LICENSE": "5c537d6853e005298a285d508cff9ac7192cea23576c840d485b2b586a7ff177",
+    "api-ms-win-crt-private-l1-1-0.def.in": "1c857ad90d8f8ec512a7697a6fc42d95495258186fd097d570447170ad9bae3d",
+    "bcrypt.def": "c65ceff5ab79716af6244a4540a73192b8db41de69b7800fc254638f2391fd20",
+    "crtexe.c": "6cb5a1379a56201bea09f0c6a29f7b0aeb7708c7c75dda73eb0850f010f3e497",
+    "kernel32.def.in": "d47bcc0213335504c9c5189d32e3eb2f9200c3dfb4377f297e75de2440480c8f",
+    "libLLVM.dylib": "c3f41a97c17c618aa66177a9b475b87d9ffa2963b306b7476c5c0714de5ec3e5",
+    "rust-lld": "46bde9e42657f742f3d7fae9f261057ad0bfd2b3055ba37ae02089a80c2200fc",
+    "target.zig": "773b1b5139619f209eca75f11411daffdc87594e9d9c64ba9bdfd4e051336071",
+    "ucrtbase-common.def.in": "1ed7fb6a1f6a86ffc2b1036b01b66d0556a91f9c08300eb716eb0ff6bc44c3d8",
+    "zig": "b3de43be2f2a65738c11d6bba5520e3e2f75a3aadbedd4ac3640a6a107fcd593"
+  },
+  "typed_export_rows": 210,
+  "winsock_receipt_sha256": "b3cea2d17959faea5b33bfd983c2562913acd210c4e20740528254f6ff8784d4"
+}

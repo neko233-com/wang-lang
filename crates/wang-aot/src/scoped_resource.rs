@@ -76,6 +76,26 @@ impl BorrowOnly<'_> {
 }
 
 impl AotCompiler<'_> {
+    // First ARM64 resource cohort has one fresh direct local binding, no alias,
+    // shadow, reassignment, arbitrary nested flow or escape while live. The
+    // exact same existing scope cleanup predicate is also checked after emission.
+    pub(super) fn arm64_resource_site(&self,state:&FnState,body:&Body,position:usize)->Result<Option<(String,wang_core::ast::ExprId)>,String>{
+        let instructions=body.executable_prefix();
+        let Statement::Bind{name,init}=&instructions[position].op else{return Ok(None);};
+        let Some(Res::Builtin{name:builtin})=self.program.resolutions.get(init.id as usize) else{return Ok(None);};
+        if !matches!(builtin.as_str(),"Task.Launch"|"Channel.Create"|"Channel.Buffered"){return Ok(None);}
+        if state.arm64_resource_block_depth!=1||!state.loops.is_empty()||state.lookup(name).is_some(){return Err("ARM64 resource requires fresh outer direct local binding".into());}
+        let proof=BorrowOnly{program:self.program,names:HashSet::from([name.clone()])};
+        for ins in &instructions[position+1..]{
+            match &ins.op{
+                Statement::Bind{name:local,init} if local!=name&&!proof.is_owner(init)&&proof.expr(init)=>{},
+                Statement::Evaluate(expr) if proof.expr(expr)=>{},
+                Statement::Return(None)=>{},
+                _=>return Err("ARM64 resource requires direct lexical nonescaping use".into()),
+            }
+        }
+        Ok(Some((name.clone(),init.id)))
+    }
     pub(super) fn local_disposer(&self, init: &Expr) -> Option<RuntimeId> {
         if self.typed_plan.is_some() { return None; }
         let Res::Builtin { name } = self.program.resolutions.get(init.id as usize)? else { return None; };

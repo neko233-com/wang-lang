@@ -1,0 +1,19 @@
+// Exact native ARM64 owned ordinary scalar task + local nonblocking Channel<int64>.
+// No side effects beyond synthetic stdout. Each worker prints exactly once.
+fn work(value:int64) { Io.Println(value); }
+fn run(value:int64) {
+    const task = Task.Launch(work, value);
+    Assert(task.Join()); Assert(task.IsCompleted()); Assert(task.IsDone());
+    Assert(!task.Cancel()); Assert(task.Join());
+}
+fn main() {
+    const value:int64 = 7;
+    const fallback:int64 = -9;
+    const q:Channel<int64> = Channel.Create(2);
+    AssertEq(q.Capacity(), 2); AssertEq(q.Len(), 0);
+    Assert(q.TrySend(value)); Assert(q.TrySend(fallback)); Assert(!q.TrySend(value));
+    AssertEq(q.Len(), 2); AssertEq(q.ReceiveOr(fallback), value);
+    q.Close(); Assert(q.IsClosed()); Assert(!q.TrySend(value));
+    AssertEq(q.ReceiveOr(value), fallback); AssertEq(q.ReceiveOr(fallback), fallback);
+    run(value); run(fallback);
+}
