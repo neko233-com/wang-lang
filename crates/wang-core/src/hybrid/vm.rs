@@ -713,7 +713,7 @@ impl HostHandleTable {
         // Only the dedicated lexical class creation/field read path may
         // return a canonical private class handle. Generic inserts cannot
         // resurrect a stamped cell or mint another pinned/root alias.
-        if Self::reject_lexical_cell_insert(&value){return 0;}
+        if Self::reject_lexical_cell_insert(&value)||matches!(value,HostValue::WbcClassCollection(_)){return 0;}
         let track = !pinned && self.owner_depth > 0 && (scoped_owner(&value)||(self.scalar_sum_owners&&scoped_scalar_sum(&value)));
         let handle = self.insert_slot(value, ty, pinned);
         if track {
@@ -840,6 +840,7 @@ impl HostHandleTable {
     }
 
     pub fn resolve_mut(&mut self, handle: u64) -> Option<&mut HostValue> {
+        if self.shared_classes.is_collection(handle){return None;}
         let (index, generation) = unpack_handle(handle);
         let slot = self.slots.get_mut(index as usize)?;
         if !slot.occupied || slot.generation != generation || slot.delegate.is_some() {
@@ -1291,10 +1292,13 @@ fn wbc_channel_bump() {
     wake.condvar.notify_all();
 }
 
-fn wbc_channel_wait_wake() {
+fn wbc_channel_version() -> u64 {
+    *wbc_channel_wake().version.lock().expect("channel wake poisoned")
+}
+
+fn wbc_channel_wait_wake(observed: u64) {
     let wake = wbc_channel_wake();
     let version = wake.version.lock().expect("channel wake poisoned");
-    let observed = *version;
     let _ = wake
         .condvar
         .wait_timeout_while(version, std::time::Duration::from_millis(10), |current| {
@@ -1508,27 +1512,34 @@ fn wbc_channel_close(channel: &Arc<WbcChannel>) {
     wbc_channel_bump();
 }
 
-fn wbc_channel_ready(channel: &Arc<WbcChannel>) -> bool {
-    let state = channel.state.lock().expect("channel poisoned");
-    !state.queue.is_empty() || state.closed
-}
-
 fn wbc_channel_select(left: &Arc<WbcChannel>, right: &Arc<WbcChannel>) -> Result<i32, VmError> {
     if !super::bytecode::wbc_can_select_pair() {
         return Ok(crate::ir::ChannelSelectPair::UNSUPPORTED_SCOPE as i32);
     }
-    let same = Arc::ptr_eq(left, right);
+    let ready = |state: &WbcChannelState| !state.queue.is_empty() || state.closed;
     loop {
-        if wbc_channel_ready(left) {
-            return Ok(0);
-        }
-        if !same && wbc_channel_ready(right) {
-            return Ok(1);
-        }
+        let observed = wbc_channel_version();
         if crate::hybrid::bytecode::wbc_current_task_cancelled() {
             return Err(VmError::Native("task cancelled".into()));
         }
-        wbc_channel_wait_wake();
+        let index = if Arc::ptr_eq(left, right) {
+            ready(&left.state.lock().expect("channel poisoned")).then_some(0)
+        } else {
+            // Observe both states at one instant; source order only breaks a tie.
+            let left_first = (Arc::as_ptr(left) as usize) < (Arc::as_ptr(right) as usize);
+            let (first, second) = if left_first { (left, right) } else { (right, left) };
+            let first = first.state.lock().expect("channel poisoned");
+            let second = second.state.lock().expect("channel poisoned");
+            let (l, r) = if left_first { (&first, &second) } else { (&second, &first) };
+            if ready(l) { Some(0) } else if ready(r) { Some(1) } else { None }
+        };
+        if crate::hybrid::bytecode::wbc_current_task_cancelled() {
+            return Err(VmError::Native("task cancelled".into()));
+        }
+        if let Some(index) = index { return Ok(index); }
+        // Sample before observing either channel so a publisher between scan
+        // and park cannot be lost. Bounded wait also observes private cancel.
+        wbc_channel_wait_wake(observed);
     }
 }
 
@@ -3051,6 +3062,8 @@ mod packed_wbc;
 mod affine_frame;
 mod class_lease;
 mod shared_class;
+mod typed_class_collection;
+pub use typed_class_collection::WbcClassCollection;
 pub(super) fn discard_affine_frame(key:super::bytecode::AffineFrameKey){affine_frame::discard(key);}
 
 pub struct HybridHost<'a> {
@@ -3540,6 +3553,7 @@ impl HybridHost<'_> {
         method_codes: &HashMap<MethodHandle, u32>,
         resumable: bool,
         detached: bool,
+        pair_wait: bool,
     ) -> Option<u64> {
         if self.handles.collection_stamps.crosses_boundary(&args,self.handles)||args.iter().any(|v|self.reject_nested_sum_escape(*v).is_err()||self.reject_using_escape(*v).is_err()){return None;}
         let symbols = self.symbols?.clone();
@@ -3699,7 +3713,7 @@ impl HybridHost<'_> {
         } else {
             None
         };
-        crate::hybrid::bytecode::spawn_wbc_task_with(
+        crate::hybrid::bytecode::spawn_wbc_task_with_scope(
             method,
             outcome_kind,
             args,
@@ -3756,6 +3770,7 @@ impl HybridHost<'_> {
             resumer,
             resumable,
             detached,
+            pair_wait,
             Some(drop_inputs),
         )
     }
@@ -4093,7 +4108,14 @@ impl VmHost for HybridHost<'_> {
         method_codes: &HashMap<MethodHandle, u32>,
         resumable: bool,
     ) -> Option<u64> {
-        self.spawn_task_inner(method, args, token, unit, method_codes, resumable, false)
+        self.spawn_task_inner(method, args, token, unit, method_codes, resumable, false, false)
+    }
+
+    fn spawn_pair_wait_task(
+        &mut self, method: u64, args: Vec<BcValue>, unit: &CodeUnit,
+        method_codes: &HashMap<MethodHandle, u32>,
+    ) -> Option<u64> {
+        self.spawn_task_inner(method, args, None, unit, method_codes, false, false, true)
     }
 
     fn spawn_detached_task(
@@ -4104,7 +4126,7 @@ impl VmHost for HybridHost<'_> {
         unit: &CodeUnit,
         method_codes: &HashMap<MethodHandle, u32>,
     ) -> Option<u64> {
-        self.spawn_task_inner(method, args, token, unit, method_codes, false, true)
+        self.spawn_task_inner(method, args, token, unit, method_codes, false, true, false)
     }
 
     fn validate_virtual_args(&self,method:MethodHandle,args:&[BcValue])->Result<(),VmError>{
@@ -4174,6 +4196,13 @@ impl VmHost for HybridHost<'_> {
         self.authorize_class_field(method,object,field)
     }
 
+    fn new_shared_collection(&mut self,method:usize,pc:usize,desc:u32)->Result<u64,VmError>{self.shared_collection_new(method,pc,desc)}
+    fn call_shared_collection(&mut self,method:usize,pc:usize,desc:u32,args:&[BcValue])->Result<BcValue,VmError>{self.shared_collection_call(method,pc,desc,args)}
+    fn shared_collection_param(&mut self,method:usize,pc:usize,desc:u32,h:u64)->Result<(),VmError>{self.shared_collection_param_checked(method,pc,desc,h)}
+    fn shared_collection_return(&mut self,method:usize,pc:usize,desc:u32,h:u64)->Result<u64,VmError>{self.shared_collection_return_checked(method,pc,desc,h)}
+    fn shared_collection_global_type(&mut self,method:usize,pc:usize,desc:u32,h:u64)->Result<(),VmError>{self.shared_collection_global_type_checked(method,pc,desc,h)}
+    fn shared_collection_global_get(&mut self,method:usize,pc:usize,slot:u32)->Result<u64,VmError>{self.shared_collection_global_read(method,pc,slot)}
+    fn shared_collection_global_set(&mut self,method:usize,pc:usize,slot:u32,h:u64)->Result<(),VmError>{self.shared_collection_global_write(method,pc,slot,h)}
     fn move_shared_class(&mut self,method:usize,pc:usize,source:u64,ty:TypeHandle)->Result<u64,VmError>{self.shared_move(method,pc,source,ty)}
     fn release_maybe_moved_class(&mut self,method:usize,pc:usize,source:u64,ty:TypeHandle)->Result<(),VmError>{self.shared_release_maybe(method,pc,source,ty)}
     fn new_shared_class(&mut self,method:usize,pc:usize,ty:TypeHandle)->Result<u64,VmError>{self.shared_new(method,pc,ty)}
@@ -4330,6 +4359,7 @@ impl VmHost for HybridHost<'_> {
         field: FieldHandle,
         value: BcValue,
     ) -> Result<(), VmError> {
+        if matches!(value,BcValue::Ref(h) if self.handles.shared_classes.is_collection(h)){return Err(VmError::Native("E_WBC_CLASS_COLLECTION_OWNER: ordinary field storage refused".into()));}
         if self.class_set_field(object,field,value)?{return Ok(());}
         self.check_shared_field_cycle(object,field,value)?;
         self.reject_using_escape(value)?;
@@ -4839,23 +4869,22 @@ impl VmHost for HybridHost<'_> {
                         }
                         Ok(BcValue::I64(0))
                     }
-                    BUILTIN_IO_PRINT => {
+                    BUILTIN_IO_PRINT | BUILTIN_IO_PRINTLN | BUILTIN_IO_EPRINTLN => {
                         let text = str_arg(handles, 0)?;
-                        print!("{text}");
-                        Ok(BcValue::I64(0))
-                    }
-                    BUILTIN_IO_PRINTLN => {
-                        let text = str_arg(handles, 0)?;
-                        println!("{text}");
-                        Ok(BcValue::I64(0))
-                    }
-                    BUILTIN_IO_EPRINTLN => {
-                        let text = str_arg(handles, 0)?;
-                        eprintln!("{text}");
+                        if super::bytecode::wbc_cooperative_active() {
+                            let stream = if builtin == BUILTIN_IO_EPRINTLN { super::console::Stream::Err } else { super::console::Stream::Out };
+                            super::console::enqueue(stream, &text, builtin != BUILTIN_IO_PRINT).map_err(VmError::Native)?;
+                        } else {
+                            // Prior accepted async events have crossed the owner barrier
+                            // before ordinary/root output, including after Task.Join.
+                            super::console::drain().map_err(VmError::Native)?;
+                            match builtin { BUILTIN_IO_PRINT => print!("{text}"), BUILTIN_IO_PRINTLN => println!("{text}"), _ => eprintln!("{text}") }
+                        }
                         Ok(BcValue::I64(0))
                     }
                     BUILTIN_IO_FLUSH => {
                         use std::io::Write as _;
+                        super::console::drain().map_err(VmError::Native)?;
                         let _ = std::io::stdout().flush();
                         let _ = std::io::stderr().flush();
                         Ok(BcValue::I64(0))
@@ -8484,6 +8513,7 @@ impl VmHost for HybridHost<'_> {
             VmError::Native("hybrid host: global storage lock poisoned".into())
         })?;
         let value = storage.get(slot, expected)?;
+        if matches!(value,BcValue::Ref(h) if self.handles.shared_classes.is_collection(h)){return Err(VmError::Native("E_WBC_CLASS_COLLECTION_OWNER: ordinary global read refused".into()));}
         if let Some(pin)=resource::borrow(value){
             if self.handles.owner_depth==0 {
                 if let BcValue::Ref(raw)=value { self.handles.process_roots.insert(raw,pin); }
@@ -8493,7 +8523,7 @@ impl VmHost for HybridHost<'_> {
     }
 
     fn set_global(&mut self, slot:u32,value:BcValue)->Result<(),VmError>{
-        if matches!(value,BcValue::Ref(h) if self.handles.shared_classes.local(h)){return Err(VmError::Native("E_WBC_SHARED_CLASS: explicit global class owner not admitted".into()));}
+        if matches!(value,BcValue::Ref(h) if self.handles.shared_classes.local(h)||self.handles.shared_classes.is_collection(h)){return Err(VmError::Native("E_WBC_SHARED_CLASS: explicit global class owner not admitted".into()));}
         self.reject_class_escape(value)?;
         self.reject_using_escape(value)?;
         self.reject_nested_sum_escape(value)?;

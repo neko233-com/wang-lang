@@ -61,6 +61,13 @@ impl<H: Host> Vm<H> {
         rhs: &Expr,
         store: Option<&Store>,
     ) -> Result<Value, RuntimeError> {
+        if let Some(site)=self.project.as_ref().and_then(|p|p.typed_container_move(rhs.id)) {
+            let invalid=||RuntimeError::new(module,rhs.span,"invalid checked typed container move").with_code("E_SOURCE_CLASS_COLLECTION_MOVE");
+            if site.module!=module||site.assignment!=store.is_some()||!matches!(&rhs.kind,ExprKind::Ident(name) if name==&site.source){return Err(invalid());}
+            let slot=scopes.iter_mut().rev().find_map(|scope|scope.get_mut(&site.source)).ok_or_else(invalid)?;
+            if !matches!((&site.ty,&*slot),(Type::List(_),Value::List(_))|(Type::Map(_,_),Value::Map(_))){return Err(invalid());}
+            return Ok(std::mem::replace(slot,Value::Void));
+        }
         if store.is_none() {
             if let Some(site)=self.project.as_ref().and_then(|p|p.source_class_moves.by_expr.get(&rhs.id)) {
                 let invalid=||RuntimeError::new(module,rhs.span,"invalid checked lexical class owner").with_code("E_SOURCE_CLASS_MOVE");

@@ -480,6 +480,7 @@ typedef struct WangStr {
 #include <io.h>
 #else
 #include <pthread.h>
+#include <errno.h>
 #include <stdatomic.h>
 #include <time.h>
 #include <unistd.h>
@@ -2020,6 +2021,9 @@ struct FsResume {
     int admitted;
 };
 
+static volatile int wang_test_active = 0;
+static fs_i64 wang_test_unobserved = 0; /* heap gate; read only after drain */
+
 struct FsTaskRec {
     fs_i64 worker_id;
     fs_handle thread;
@@ -2038,6 +2042,7 @@ struct FsTaskRec {
     fs_i32 body_failed;
     fs_i32 child_failed;
     fs_i32 terminal_failed;
+    fs_i32 test_failure_pending;
     fs_i32 deadline_reason;
     FsResume *waiters;
     fs_i64 result;
@@ -2294,7 +2299,14 @@ static FsResume *fs_resume_collect_cancelled(void) {
 
 /* Called under the heap gate, after final child drain and failure precedence.
  * Both registration orders must copy the same frozen outcome into the ticket. */
-static FsResumeDelivery fs_resume_terminal(const FsTaskRec *target) {
+static void fs_test_ack_locked(FsTaskRec *task) {
+    if (task->test_failure_pending) {
+        task->test_failure_pending = 0;
+        if (wang_test_unobserved > 0) --wang_test_unobserved;
+    }
+}
+static FsResumeDelivery fs_resume_terminal(FsTaskRec *target) {
+    if (target->terminal_failed) fs_test_ack_locked(target);
     if (target->terminal_failed) return FS_RESUME_FAILED;
     if (target->terminal_cancelled) return FS_RESUME_CANCELLED;
     return FS_RESUME_COMPLETED;
@@ -2304,13 +2316,18 @@ static void fs_task_finish(FsTaskRec *t, FsResume **ready) {
     t->body_finished = 1;
     while (t->body_finished && t->children == 0) {
         t->terminal_failed = t->body_failed || t->child_failed;
+        if (wang_test_active && t->parent == 0 && t->terminal_failed) {
+            t->test_failure_pending = 1;
+            ++wang_test_unobserved;
+        }
         t->terminal_cancelled = !t->terminal_failed && (t->child_cancelled || fs_task_cancel_requested(t));
         FsResume *waiter = t->waiters;
         t->waiters = 0;
         while (waiter != 0) {
             FsResume *next = waiter->next;
             fs_resume_unindex(waiter);
-            waiter->delivery = fs_resume_terminal(t);
+            waiter->delivery = fs_task_cancel_requested(waiter->task) && t->terminal_failed
+                ? FS_RESUME_FAILED : fs_resume_terminal(t);
             waiter->next = *ready;
             *ready = waiter;
             waiter = next;
@@ -2405,6 +2422,7 @@ static fs_i64 fs_task_start(fs_i64 entry, fs_ptr ctx, fs_i32 detached, fs_i64 to
     t->body_failed = 0;
     t->child_failed = 0;
     t->terminal_failed = 0;
+    t->test_failure_pending = 0;
     t->deadline_reason = 0;
     t->waiters = 0;
     t->result = 0;
@@ -2534,7 +2552,8 @@ static void fs_resume_arm(FsResume *frame, FsResume **ready) {
     /* Re-arming clears the last PC's result. A cancelled waiter with a
      * pending target has no delivery: dispatch will only release its frame. */
     frame->delivery = cycle ? FS_RESUME_CYCLE
-        : target->done ? fs_resume_terminal(target) : FS_RESUME_WAITING;
+        : target->done ? (fs_task_cancel_requested(frame->task) && target->terminal_failed
+            ? FS_RESUME_FAILED : fs_resume_terminal(target)) : FS_RESUME_WAITING;
     if (frame->delivery != FS_RESUME_WAITING || fs_task_cancel_requested(frame->task)) {
         frame->next = *ready;
         *ready = frame;
@@ -2831,6 +2850,7 @@ fs_i64 wang_task_join(fs_i64 h) {
         fs_heap_enter();
         int done = t->done;
         int ok = !t->terminal_cancelled && !t->terminal_failed;
+        if (done && t->terminal_failed) fs_test_ack_locked(t);
         int owner_fault = fs_resume_owner_fault;
         int ordinary_fault = fs_ordinary_fault;
         fs_heap_leave();
@@ -2888,6 +2908,7 @@ fs_i64 wang_task_failed(fs_i64 h) {
     if (t == 0) return 0;
     fs_heap_enter();
     int failed = t->done && t->terminal_failed;
+    if (failed) fs_test_ack_locked(t);
     fs_heap_leave();
     return failed;
 }
@@ -3123,7 +3144,6 @@ fs_i64 wang_now_us(void) {
 /* Test-harness state, mirroring the hosted runtime below. Inside a test the
  * failure is recorded and control returns to the wrapper (the native model has
  * no exceptions to unwind); standalone programs exit with status 1. */
-static volatile int wang_test_active = 0;
 static volatile int wang_test_failed = 0;
 static char wang_test_msg[1024];
 static const char *wang_fail_loc_ptr = 0;
@@ -3186,11 +3206,15 @@ void wang_fail(const char *ptr, fs_size_t len) {
  * split is deliberate and matches the hosted runtime: the diagnostic rides
  * stderr, the `test <name> ...` line rides stdout, which is what
  * `wang test --native` parses to count ok / FAILED. */
-fs_i32 wang_test_run(const char *name, void (*fn)(void)) {
+fs_i32 wang_test_run(const char *name, void (*fn)(void), void (*drain)(void)) {
     fs_size_t nlen = wang_strlen(name);
 
     /* The generated harness opened this case before initializing globals. */
     if (!wang_test_failed) fn();
+    if (drain) drain();
+    if (wang_test_unobserved != 0)
+        wang_fail("E_TEST_UNOBSERVED_TASK: root task failure was not observed",
+                  sizeof("E_TEST_UNOBSERVED_TASK: root task failure was not observed") - 1);
     wang_test_active = 0;
 
     if (wang_test_failed) {
@@ -3796,6 +3820,7 @@ void wang_panic(const char *ptr, size_t len) {
 }
 
 static volatile int wang_test_active = 0;
+static int64_t wang_test_unobserved = 0; /* pool gate; read only after drain */
 static volatile int wang_test_failed = 0;
 static char wang_test_msg[1024];
 static const char *wang_fail_loc_ptr = 0;
@@ -3856,9 +3881,13 @@ void wang_fail(const char *ptr, size_t len) {
 /* Per-case wrapper called from the test harness main. Returns 0 when the
  * case passed, 1 when it recorded a failure.
  */
-int wang_test_run(const char *name, void (*fn)(void)) {
+int wang_test_run(const char *name, void (*fn)(void), void (*drain)(void)) {
     /* The generated harness opened this case before initializing globals. */
     if (!wang_test_failed) fn();
+    if (drain) drain();
+    if (wang_test_unobserved != 0)
+        wang_fail("E_TEST_UNOBSERVED_TASK: root task failure was not observed",
+                  sizeof("E_TEST_UNOBSERVED_TASK: root task failure was not observed") - 1);
     wang_test_active = 0;
     if (wang_test_failed) {
         fprintf(stderr, "%s\n", wang_test_msg);
@@ -4164,6 +4193,9 @@ typedef struct WToken {
     int64_t deadline_us;
 } WToken;
 int64_t wang_now_us(void);
+#if defined(__APPLE__) && defined(__aarch64__)
+static int wang_now_us_checked(int64_t *result);
+#endif
 static int w_token_expired(WToken *token) {
     return w_cancel_get(&token->flag) || (token->deadline_us >= 0 && wang_now_us() >= token->deadline_us);
 }
@@ -4225,9 +4257,11 @@ typedef struct WTask {
     int body_finished;
     int child_cancelled;
     int fallible;
+    int pair_wait; /* explicit checked synchronous fallible worker only */
     int body_failed;
     int child_failed;
     int failed;
+    int test_failure_pending;
     void (*entry)(void *);
     void *ctx;
 
@@ -4238,6 +4272,9 @@ typedef struct WTask {
     int observer_dropped;
     int worker_retired;
     int had_children;
+#if defined(__APPLE__) && defined(__aarch64__)
+    int deadline_reason;
+#endif
 } WTask;
 
 typedef struct WPoolNode {
@@ -4279,11 +4316,24 @@ typedef struct WPool {
 } WPool;
 
 static WPool wang_pool;
+static void wang_test_ack_locked(WTask *task) {
+    if (task->test_failure_pending) {
+        task->test_failure_pending = 0;
+        if (wang_test_unobserved > 0) --wang_test_unobserved;
+    }
+}
 #define WANG_MAX_RESUMABLE_TASKS 256
 static void wang_pool_init(void);
 static void wang_dispatch_resumes(WResume *ready);
 static void wang_resume_discard(WResume *frame, int failure, WResume **ready);
 static void wang_resume_discard_batch(WResume *discard);
+#if defined(__APPLE__) && defined(__aarch64__)
+static void wang_deadline_notify(void);
+static void wang_deadline_stop(void);
+#else
+static void wang_deadline_notify(void) { }
+static void wang_deadline_stop(void) { }
+#endif
 
 #if defined(_WIN32)
 __declspec(thread) static WTask *wang_current_task = NULL;
@@ -4325,6 +4375,45 @@ double wang_bits_f64(int64_t bits) {
 }
 
 static WChannel *wang_channels;
+#if defined(__APPLE__) && defined(__aarch64__)
+/* One readiness stamp, independent of channel and task locks. The checked
+ * lexical/domain owner keeps both handles live across this synchronous call. */
+static pthread_mutex_t wang_pair_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t wang_pair_cv = PTHREAD_COND_INITIALIZER;
+static uint64_t wang_pair_version;
+static void wang_pair_notify(void) {
+    pthread_mutex_lock(&wang_pair_mu);
+    if (wang_pair_version == UINT64_MAX) wang_runtime_error("channel readiness generation exhausted");
+    ++wang_pair_version;
+    pthread_cond_broadcast(&wang_pair_cv);
+    pthread_mutex_unlock(&wang_pair_mu);
+}
+static uint64_t wang_pair_observe(void) {
+    pthread_mutex_lock(&wang_pair_mu);
+    uint64_t result = wang_pair_version;
+    pthread_mutex_unlock(&wang_pair_mu);
+    return result;
+}
+static int wang_pair_wait_after(uint64_t observed, int scoped) {
+    pthread_mutex_lock(&wang_pair_mu);
+    int result = 0;
+    while (wang_pair_version == observed) {
+        if (scoped) {
+            /* Private token expiry need not pulse unrelated selectors. */
+            const struct timespec step = {0, 5000000};
+            result = pthread_cond_timedwait_relative_np(&wang_pair_cv, &wang_pair_mu, &step);
+            if (result == ETIMEDOUT) { result = 0; break; }
+        } else {
+            result = pthread_cond_wait(&wang_pair_cv, &wang_pair_mu);
+        }
+        if (result != 0) break;
+    }
+    pthread_mutex_unlock(&wang_pair_mu);
+    return result == 0;
+}
+#else
+static void wang_pair_notify(void) { }
+#endif
 int64_t wang_channel_create(int64_t capacity) {
     if (capacity < 1) capacity = 1;
     if (capacity > 1000000) capacity = 1000000;
@@ -4413,6 +4502,32 @@ int64_t wang_cancel_check(void) {
     return 1;
 }
 
+#if defined(__APPLE__) && defined(__aarch64__)
+int64_t wang_channel_select_pair(int64_t a, int64_t b) {
+    if (a == 0 || b == 0) return -3;
+    WChannel *left = wang_channel(a), *right = wang_channel(b);
+    int scoped = wang_current_task != NULL;
+    if (scoped && !wang_current_task->pair_wait) return -1;
+    WChannel *first = (uintptr_t)left <= (uintptr_t)right ? left : right;
+    WChannel *second = first == left ? right : left;
+    for (;;) {
+        uint64_t observed = wang_pair_observe();
+        if (wang_cancel_check()) return -2;
+        w_mutex_lock(&first->mu);
+        if (second != first) w_mutex_lock(&second->mu);
+        int l = left->len != 0 || left->closed;
+        int r = right->len != 0 || right->closed;
+        if (second != first) w_mutex_unlock(&second->mu);
+        w_mutex_unlock(&first->mu);
+        if (wang_cancel_check()) return -2;
+        if (l) return 0;
+        if (r) return 1;
+        if (scoped) wang_pool_grow_if_blocked();
+        if (!wang_pair_wait_after(observed, scoped)) return -3;
+    }
+}
+#endif
+
 int64_t wang_channel_send(int64_t handle, int64_t value) {
     WChannel *ch = wang_channel(handle);
     w_mutex_lock(&ch->mu);
@@ -4437,6 +4552,7 @@ int64_t wang_channel_send(int64_t handle, int64_t value) {
     ch->len += 1;
     w_cond_broadcast(&ch->cv);
     w_mutex_unlock(&ch->mu);
+    wang_pair_notify();
     return 1;
 }
 
@@ -4452,6 +4568,7 @@ int64_t wang_channel_try_send(int64_t handle, int64_t value) {
     ch->len += 1;
     w_cond_broadcast(&ch->cv);
     w_mutex_unlock(&ch->mu);
+    wang_pair_notify();
     return 1;
 }
 
@@ -4518,6 +4635,7 @@ int64_t wang_channel_close(int64_t handle) {
     wang_retire_ring_if_drained(ch);
     w_cond_broadcast(&ch->cv);
     w_mutex_unlock(&ch->mu);
+    wang_pair_notify();
     return 1;
 }
 
@@ -4572,6 +4690,7 @@ int64_t wang_token_cancel(int64_t handle) {
         w_mutex_unlock(&wang_pool.mu);
         wang_resume_discard_batch(discard);
     }
+    if (accepted) { wang_pair_notify(); wang_deadline_notify(); }
     return accepted;
 }
 
@@ -4611,12 +4730,17 @@ static void wang_task_finish(WTask *task, WResume **ready) {
         /* Lock order is task mutex then pool mutex, also used by Join, Cancel
          * and registration; a dispatched worker never runs under either. */
         w_mutex_lock(&wang_pool.mu);
+        if (wang_test_active && task->parent == NULL && task->failed) {
+            task->test_failure_pending = 1;
+            ++wang_test_unobserved;
+        }
         WResume *waiter = task->waiters;
         task->waiters = NULL;
         while (waiter != NULL) {
             WResume *next = waiter->next;
             wang_resume_unindex(waiter);
             waiter->result = task->failed ? 3 : task->cancelled ? 1 : 0;
+            if (task->failed && !wang_task_cancel_requested(waiter->task)) wang_test_ack_locked(task);
             waiter->next = *ready;
             *ready = waiter;
             waiter = next;
@@ -4648,6 +4772,7 @@ static void wang_resume_arm(WResume *frame, WResume **ready) {
     if (cycle || target->done || wang_task_cancel_requested(frame->task)) {
         frame->result = cycle ? 4
             : target->done ? (target->failed ? 3 : target->cancelled ? 1 : 0) : 0;
+        if (!cycle && target->done && target->failed && !wang_task_cancel_requested(frame->task)) wang_test_ack_locked(target);
         frame->next = *ready;
         *ready = frame;
     } else {
@@ -4739,6 +4864,7 @@ void wang_task_drain(void) {
     while (wang_pool.pending != 0)
         w_cond_wait(&wang_pool.cv, &wang_pool.mu, 1000);
     w_mutex_unlock(&wang_pool.mu);
+    wang_deadline_stop();
 }
 
 /* task->mu then pool.mu matches waiter registration. Child tasks can
@@ -4783,6 +4909,265 @@ void wang_task_domain_drop(void) {
         task = next;
     }
 }
+
+#if defined(__APPLE__) && defined(__aarch64__)
+/* One lazily started, joined monotonic timer owner for the generated root.
+ * A deadline occupies one bounded heap row and one existing WTask, not one
+ * worker/thread per deadline. Only this service removes pending rows; no
+ * callback or task/pool lock is entered with the timer gate held. */
+#define WANG_DEADLINE_INITIAL 256u
+#define WANG_DEADLINE_DEFAULT 65536u
+#define WANG_DEADLINE_MAX 1000000u
+/* Explicit count quota plus checked row-byte budget; no large eager array. */
+#define WANG_DEADLINE_ROW_BUDGET (64u * 1024u * 1024u)
+typedef struct WDeadlineRow {
+    WTask *task;
+    int64_t wake_us;
+    uint64_t order;
+} WDeadlineRow;
+static pthread_mutex_t wang_deadline_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t wang_deadline_cv = PTHREAD_COND_INITIALIZER;
+static pthread_t wang_deadline_thread;
+static WDeadlineRow *wang_deadline_heap;
+static size_t wang_deadline_len, wang_deadline_active, wang_deadline_capacity;
+static size_t wang_deadline_limit;
+static int wang_deadline_configured;
+
+/* Under the owner mutex. Same exact decimal grammar/default/maximum as
+ * source VM and WBC. Invalid configuration is service unavailable, not an
+ * implicit fallback or an arbitrary capacity. */
+static size_t wang_deadline_config(void) {
+    if (wang_deadline_configured) return wang_deadline_limit;
+    wang_deadline_configured = 1;
+    const char *value = getenv("WANG_TIMER_CAPACITY");
+    if (!value) return wang_deadline_limit = WANG_DEADLINE_DEFAULT;
+    size_t n = 0;
+    if (!*value) return 0;
+    for (; *value; ++value) {
+        if (*value < '0' || *value > '9') return 0;
+        size_t digit = (size_t)(*value - '0');
+        if (n > (WANG_DEADLINE_MAX - digit) / 10u) return 0;
+        n = n * 10u + digit;
+    }
+    return wang_deadline_limit = n;
+}
+static int wang_deadline_reserve(size_t limit) {
+    if (wang_deadline_len < wang_deadline_capacity) return 1;
+    size_t next = wang_deadline_capacity ? wang_deadline_capacity : WANG_DEADLINE_INITIAL;
+    if (wang_deadline_capacity) {
+        if (next > SIZE_MAX / 2u) return 0;
+        next *= 2u;
+    }
+    if (next > limit) next = limit;
+    if (next <= wang_deadline_len || next > SIZE_MAX / sizeof(WDeadlineRow) ||
+        next > WANG_DEADLINE_ROW_BUDGET / sizeof(WDeadlineRow)) return 0;
+    WDeadlineRow *replacement = (WDeadlineRow *)realloc(wang_deadline_heap, next * sizeof(WDeadlineRow));
+    if (!replacement) return 0; /* old rows remain owned and unchanged */
+    wang_deadline_heap = replacement;
+    wang_deadline_capacity = next;
+    return 1;
+}
+static uint64_t wang_deadline_order;
+static int wang_deadline_live, wang_deadline_stopping, wang_deadline_fault, wang_deadline_cancel_dirty;
+
+static int wang_deadline_less(WDeadlineRow a, WDeadlineRow b) {
+    return a.wake_us < b.wake_us || (a.wake_us == b.wake_us && a.order < b.order);
+}
+static void wang_deadline_swap(size_t a, size_t b) {
+    WDeadlineRow tmp = wang_deadline_heap[a];
+    wang_deadline_heap[a] = wang_deadline_heap[b];
+    wang_deadline_heap[b] = tmp;
+}
+static void wang_deadline_up(size_t i) {
+    while (i != 0) {
+        size_t parent = (i - 1) / 2;
+        if (!wang_deadline_less(wang_deadline_heap[i], wang_deadline_heap[parent])) break;
+        wang_deadline_swap(i, parent);
+        i = parent;
+    }
+}
+static void wang_deadline_down(size_t i) {
+    for (;;) {
+        size_t left = 2 * i + 1, right = left + 1;
+        if (left >= wang_deadline_len) return;
+        size_t child = right < wang_deadline_len &&
+            wang_deadline_less(wang_deadline_heap[right], wang_deadline_heap[left]) ? right : left;
+        if (!wang_deadline_less(wang_deadline_heap[child], wang_deadline_heap[i])) return;
+        wang_deadline_swap(i, child);
+        i = child;
+    }
+}
+static WDeadlineRow wang_deadline_remove(size_t i) {
+    WDeadlineRow result = wang_deadline_heap[i];
+    --wang_deadline_len;
+    if (i < wang_deadline_len) {
+        wang_deadline_heap[i] = wang_deadline_heap[wang_deadline_len];
+        if (i && wang_deadline_less(wang_deadline_heap[i], wang_deadline_heap[(i - 1) / 2]))
+            wang_deadline_up(i);
+        else wang_deadline_down(i);
+    }
+    wang_deadline_heap[wang_deadline_len] = (WDeadlineRow){0};
+    return result;
+}
+static void wang_deadline_notify(void) {
+    pthread_mutex_lock(&wang_deadline_mu);
+    if (wang_deadline_live) {
+        wang_deadline_cancel_dirty = 1;
+        pthread_cond_broadcast(&wang_deadline_cv);
+    }
+    pthread_mutex_unlock(&wang_deadline_mu);
+}
+static void wang_deadline_finish(WTask *task, int reason, int pending) {
+    WResume *ready = NULL;
+    w_mutex_lock(&task->mu);
+    if (wang_task_cancel_requested(task)) reason = 0;
+    task->deadline_reason = reason;
+    if (reason) task->body_failed = 1;
+    w_mutex_unlock(&task->mu);
+    wang_task_finish(task, &ready);
+    wang_dispatch_resumes(ready);
+    w_mutex_lock(&task->mu);
+    task->worker_retired = 1;
+    wang_drop_task_locked(task);
+    if (pending) {
+        /* Retire the timer row before publishing zero pending to root drain. */
+        pthread_mutex_lock(&wang_deadline_mu);
+        --wang_deadline_active;
+        pthread_mutex_unlock(&wang_deadline_mu);
+        w_mutex_lock(&wang_pool.mu);
+        if (--wang_pool.pending == 0) w_cond_broadcast(&wang_pool.cv);
+        w_mutex_unlock(&wang_pool.mu);
+    }
+}
+static void *wang_deadline_run(void *unused) {
+    (void)unused;
+    pthread_mutex_lock(&wang_deadline_mu);
+    for (;;) {
+        if (wang_deadline_len == 0) {
+            if (wang_deadline_stopping) break;
+            if (pthread_cond_wait(&wang_deadline_cv, &wang_deadline_mu) != 0) {
+                wang_deadline_fault = 1;
+                break; /* idle owner can still be joined by root drain */
+            }
+            continue;
+        }
+        int reason = 0;
+        /* Only a cancellation notification triggers a bounded live scan.
+         * Mark all cancelled rows in one pass, then heapify once. Normal
+         * due delivery stays O(log active), including inherited token due. */
+        if (wang_deadline_cancel_dirty) {
+            wang_deadline_cancel_dirty = 0;
+            for (size_t i = 0; i < wang_deadline_len; ++i)
+                if (wang_task_cancel_requested(wang_deadline_heap[i].task))
+                    wang_deadline_heap[i].wake_us = INT64_MIN;
+            for (size_t i = wang_deadline_len / 2u; i != 0;) wang_deadline_down(--i);
+        }
+        if (wang_deadline_fault) reason = 3;
+        else {
+            int64_t now;
+            if (!wang_now_us_checked(&now)) { wang_deadline_fault = 1; reason = 3; }
+            else if (now < wang_deadline_heap[0].wake_us) {
+                int64_t delta = wang_deadline_heap[0].wake_us - now;
+                struct timespec remaining = {delta / 1000000, (long)(delta % 1000000) * 1000L};
+                int wait = pthread_cond_timedwait_relative_np(&wang_deadline_cv, &wang_deadline_mu, &remaining);
+                if (wait != 0 && wait != ETIMEDOUT) wang_deadline_fault = 1;
+                continue;
+            }
+        }
+        WDeadlineRow row = wang_deadline_remove(0);
+        pthread_mutex_unlock(&wang_deadline_mu);
+        wang_deadline_finish(row.task, reason, 1);
+        pthread_mutex_lock(&wang_deadline_mu);
+    }
+    pthread_mutex_unlock(&wang_deadline_mu);
+    return NULL;
+}
+static void wang_deadline_stop(void) {
+    pthread_mutex_lock(&wang_deadline_mu);
+    if (!wang_deadline_live) { pthread_mutex_unlock(&wang_deadline_mu); return; }
+    if (wang_deadline_active || wang_deadline_len || wang_deadline_stopping)
+        wang_runtime_error("deadline owner drain is not empty");
+    wang_deadline_stopping = 1;
+    pthread_cond_broadcast(&wang_deadline_cv);
+    pthread_t worker = wang_deadline_thread;
+    pthread_mutex_unlock(&wang_deadline_mu);
+    if (pthread_join(worker, NULL) != 0) wang_runtime_error("deadline owner join failed");
+    pthread_mutex_lock(&wang_deadline_mu);
+    wang_deadline_live = 0;
+    wang_deadline_stopping = 0;
+    wang_deadline_order = 0;
+    wang_deadline_cancel_dirty = 0;
+    free(wang_deadline_heap);
+    wang_deadline_heap = NULL;
+    wang_deadline_capacity = 0;
+    pthread_mutex_unlock(&wang_deadline_mu);
+}
+int64_t wang_task_after_ms(int64_t delay) {
+    WTask *task = (WTask *)calloc(1, sizeof(WTask));
+    if (!task) return 0;
+    w_mutex_init(&task->mu);
+    w_cond_init(&task->cv);
+    task->parent = wang_current_task && !wang_current_task->detached ? wang_current_task : NULL;
+    if (task->parent) {
+        w_mutex_lock(&task->parent->mu);
+        task->parent->had_children = 1;
+        ++task->parent->children;
+        w_mutex_unlock(&task->parent->mu);
+    }
+    wang_pool_init();
+    int reason = delay < 0 || delay > 60000 ? 1 : 0;
+    int64_t due = 0;
+    if (!reason) {
+        int64_t now;
+        if (!wang_now_us_checked(&now) || now > INT64_MAX - delay * 1000) reason = 3;
+        else {
+            due = now + delay * 1000;
+            /* An immutable ancestor token deadline is another wake event. */
+            for (WTask *p = task->parent; p; p = p->parent)
+                if (p->token && p->token->deadline_us >= 0 && p->token->deadline_us < due)
+                    due = p->token->deadline_us;
+        }
+    }
+    pthread_mutex_lock(&wang_deadline_mu);
+    size_t limit = wang_deadline_config();
+    if (!reason && !limit) reason = 3;
+    if (!reason && wang_deadline_active >= limit) reason = 2;
+    if (!reason && (wang_deadline_fault || wang_deadline_stopping || wang_deadline_order == UINT64_MAX)) reason = 3;
+    if (!reason && !wang_deadline_reserve(limit)) reason = 3;
+    if (!reason && !wang_deadline_live) {
+        if (pthread_create(&wang_deadline_thread, NULL, wang_deadline_run, NULL) != 0) {
+            reason = 3;
+            free(wang_deadline_heap);
+            wang_deadline_heap = NULL;
+            wang_deadline_capacity = 0;
+        } else wang_deadline_live = 1;
+    }
+    w_mutex_lock(&wang_pool.mu);
+    task->registry_next = wang_pool.registry;
+    wang_pool.registry = task;
+    if (!reason) ++wang_pool.pending;
+    w_mutex_unlock(&wang_pool.mu);
+    if (!reason) {
+        size_t i = wang_deadline_len++;
+        if (wang_task_cancel_requested(task)) due = INT64_MIN;
+        wang_deadline_heap[i] = (WDeadlineRow){task, due, wang_deadline_order++};
+        ++wang_deadline_active;
+        wang_deadline_up(i);
+        pthread_cond_broadcast(&wang_deadline_cv);
+    }
+    pthread_mutex_unlock(&wang_deadline_mu);
+    if (reason) wang_deadline_finish(task, reason, 0);
+    return (int64_t)(intptr_t)task;
+}
+int64_t wang_task_deadline_failure_code(int64_t handle) {
+    if (!handle) return 0;
+    WTask *task = (WTask *)(intptr_t)handle;
+    w_mutex_lock(&task->mu);
+    int result = task->done && task->failed ? task->deadline_reason : 0;
+    w_mutex_unlock(&task->mu);
+    return result;
+}
+#endif
 
 static void wang_pool_run(WPoolNode *node) {
     WTask *task = node->task;
@@ -4999,6 +5384,7 @@ static int64_t wang_submit_task(int64_t entry, int64_t ctx, int64_t token_handle
     task->ctx = (void *)(intptr_t)ctx;
     task->detached = detached;
     task->fallible = scoped == 2;
+    task->pair_wait = scoped == 2;
     if (scoped && wang_current_task != NULL && !wang_current_task->detached) {
         task->parent = wang_current_task;
         w_mutex_lock(&task->parent->mu);
@@ -5118,6 +5504,7 @@ int64_t wang_task_cancel(int64_t handle) {
     }
     w_mutex_unlock(&task->mu);
     wang_resume_discard_batch(discard);
+    if (accepted) { wang_pair_notify(); wang_deadline_notify(); }
     return accepted;
 }
 
@@ -5136,6 +5523,11 @@ int64_t wang_task_join(int64_t handle) {
         w_cond_wait(&task->cv, &task->mu, 5);
     }
     int ok = !task->cancelled && !task->failed;
+    if (task->failed && task->test_failure_pending) {
+        w_mutex_lock(&wang_pool.mu);
+        wang_test_ack_locked(task);
+        w_mutex_unlock(&wang_pool.mu);
+    }
     w_mutex_unlock(&task->mu);
     return ok ? 1 : 0;
 }
@@ -5168,6 +5560,11 @@ int64_t wang_task_failed(int64_t handle) {
     WTask *task = wang_task(handle);
     w_mutex_lock(&task->mu);
     int failed = task->done && task->failed;
+    if (failed && task->test_failure_pending) {
+        w_mutex_lock(&wang_pool.mu);
+        wang_test_ack_locked(task);
+        w_mutex_unlock(&wang_pool.mu);
+    }
     w_mutex_unlock(&task->mu);
     return failed;
 }
@@ -5244,6 +5641,21 @@ int64_t wang_now_ms(void) {
 
 /* Process-local monotonic microseconds from the first read, matching the
  * interpreter's Host::monotonic_elapsed contract for hosted AOT programs. */
+#if defined(__APPLE__) && defined(__aarch64__)
+static int wang_now_us_checked(int64_t *result) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0 || ts.tv_sec < 0 ||
+        ts.tv_nsec < 0 || ts.tv_nsec >= 1000000000L ||
+        (uint64_t)ts.tv_sec > (uint64_t)(INT64_MAX - 999999) / 1000000u) return 0;
+    int64_t now = (int64_t)ts.tv_sec * 1000000LL + (int64_t)ts.tv_nsec / 1000LL;
+    static _Atomic int64_t origin = -1;
+    int64_t expected = -1;
+    if (atomic_compare_exchange_strong(&origin, &expected, now)) { *result = 0; return 1; }
+    if (now < expected) return 0;
+    *result = now - expected;
+    return 1;
+}
+#endif
 int64_t wang_now_us(void) {
 #if defined(_WIN32)
     LARGE_INTEGER now, frequency;
@@ -5262,6 +5674,9 @@ int64_t wang_now_us(void) {
     uint64_t delta = (uint64_t)(at - base);
     uint64_t ticks = (uint64_t)frequency.QuadPart;
     return (int64_t)((delta / ticks) * 1000000ULL + (delta % ticks) * 1000000ULL / ticks);
+#elif defined(__APPLE__) && defined(__aarch64__)
+    int64_t result;
+    return wang_now_us_checked(&result) ? result : 0;
 #else
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
@@ -5282,6 +5697,7 @@ int64_t wang_now_us(void) {
 void wang_test_begin(void) {
     wang_test_msg[0] = '\0';
     wang_test_failed = 0;
+    wang_test_unobserved = 0;
     wang_test_active = 1;
 }
 

@@ -658,6 +658,7 @@ pub struct Vm<H:Host>{
     cancel_flag: Option<Arc<TaskCancellation>>,
     current_task: Option<i64>,
     fallible_task: bool,
+    resuming_task: bool,
     #[cfg(all(feature = "private-win64-managed-task-vm", target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
     managed_task_scope: Option<Arc<crate::builtins::managed_task::Scope>>,
     #[cfg(all(feature = "private-win64-managed-task-vm", target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -669,6 +670,8 @@ pub struct Vm<H:Host>{
     pub(crate) fs_grants: Arc<crate::builtins::FsGrants>,
     #[cfg(not(target_arch = "wasm32"))]
     scheduler: Option<crate::scheduler::SchedulerBinding>,
+    #[cfg(not(target_arch = "wasm32"))]
+    test_task_tracking: bool,
     #[cfg(not(target_arch = "wasm32"))]
     ordinary_owner: Option<crate::scheduler::ordinary_ownership::Authority>,
     #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -735,6 +738,7 @@ impl<H: Host> Vm<H> {
             cancel_flag: None,
             current_task: None,
             fallible_task: false,
+            resuming_task: false,
             #[cfg(all(feature = "private-win64-managed-task-vm", target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
             managed_task_scope: None,
             #[cfg(all(feature = "private-win64-managed-task-vm", target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -747,6 +751,8 @@ impl<H: Host> Vm<H> {
             fs_grants: hybrid.handles().fs_grants.clone(),
             #[cfg(not(target_arch = "wasm32"))]
             scheduler: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            test_task_tracking: false,
             #[cfg(not(target_arch = "wasm32"))]
             ordinary_owner: None,
             #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -866,6 +872,7 @@ impl<H: Host> Vm<H> {
         // Known transitive callees cannot access globals. Do not replay
         // unrelated initializers on wake; the native resume entry never does.
         debug_assert!(self.in_worker && self.project.is_none() && project.uses_resumable_tasks());
+        self.resuming_task = true;
         self.await_delivery = AwaitDelivery::Closed; // a deadline start has no Join delivery
         self.project = Some(project);
     }
@@ -1059,7 +1066,7 @@ impl<H: Host> Vm<H> {
 
     pub(crate) fn can_wait_on_channel_pair(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
-        { !self.in_worker || (self.fallible_task && self.current_task.is_some()) }
+        { !self.in_worker || (self.fallible_task && !self.resuming_task && self.current_task.is_some()) }
         #[cfg(target_arch = "wasm32")]
         { false }
     }
@@ -1442,11 +1449,11 @@ impl<H: Host> Vm<H> {
             )]);
         }
         if project.uses_channel_pair_select()
-            && !cfg!(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))
+            && !cfg!(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64")))
         {
             return Err(vec![Diagnostic::error_code(
                 None, Span::default(), "E_CHANNEL_SELECT_TARGET",
-                "Channel.Select requires the Windows x64 MSVC VM",
+                "Channel.Select requires a supported desktop VM (Windows x64 MSVC or macOS arm64)",
             )]);
         }
         if preserve_hot && (project.uses_channel_pair_select()
@@ -3153,10 +3160,28 @@ impl<H: Host> Vm<H> {
     #[cfg(not(target_arch = "wasm32"))]
     fn ensure_scheduler(&mut self) -> Arc<crate::scheduler::Scheduler> {
         use crate::scheduler::{OwnedScheduler, SchedulerBinding};
-        self.scheduler.get_or_insert_with(|| {
+        let fresh = self.scheduler.is_none();
+        let scheduler = self.scheduler.get_or_insert_with(|| {
             let parallelism = std::thread::available_parallelism().map_or(1, |n| n.get());
             SchedulerBinding::Owned(OwnedScheduler::new(parallelism, self.fs_grants.clone()))
-        }).queue().clone()
+        }).queue().clone();
+        if fresh && self.test_task_tracking {
+            crate::builtins::begin_test_tasks(scheduler.identity());
+        }
+        scheduler
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn begin_test_task_scope(&mut self) {
+        self.test_task_tracking = true;
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn finish_test_task_scope(&mut self) -> usize {
+        self.join_coroutines();
+        self.test_task_tracking = false;
+        self.scheduler.as_ref().map_or(0, |binding|
+            crate::builtins::finish_test_tasks(binding.queue().identity()))
     }
 
     pub(crate) fn launch_deadline(

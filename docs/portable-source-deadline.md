@@ -1,16 +1,53 @@
 # Portable ordinary source-VM deadlines
 
-Narrow source-VM expansion: ordinary checked `Task.AfterMs` and the existing
-checked deadline-start continuation are admitted on macOS arm64 and Linux
-x64, alongside the prior Windows x64 MSVC path. Native AOT `Task.AfterMs`
-admission is unchanged (default self-linked Windows x64 MSVC only); no new
+Historical scope: the earlier source-VM expansion admitted ordinary checked
+`Task.AfterMs` and the existing checked deadline-start continuation on macOS
+arm64 and Linux x64, alongside the prior Windows x64 MSVC path. The current
+primary Mac extension below also admits stock native AOT. No new
 plugin/Wasm/watch/hot execution or typed Windows private executor authority.
 This is not unrestricted VM/native suspendable execution or a fixed worker
 count for every ordinary task. Synchronous joins and non-proven ordinary
 host calls may still block; the ordinary source root error drain semantics
 are unchanged.
 
-## Indexed deadline service
+## Current primary-platform extension
+
+Source VM and WBC share the process-local active timer quota and stable failure
+codes. On stock macOS arm64 the native implementation uses one lazy monotonic
+heap owner, joined at root drain; its initially 256-row allocation grows only
+as needed, with checked allocation and a 64 MiB heap-row budget. `WANG_TIMER_CAPACITY`
+accepts decimal digits for an integer in 1–1,000,000, defaults to 65,536 and is
+read once per process. Invalid configuration is failure code 3, exhausted
+admission is code 2, invalid delay is code 1. This quota is not a thread count
+or a per-timer worker pool. Equal due times use insertion order. Cancellation
+notifications mark a bounded live scan and heapify; ordinary due delivery
+removes the heap root with logarithmic maintenance. Inherited token expiration
+is included in the immutable wake time. The Mac pair select path uses a shared
+readiness notification and an ordered dual-channel inspection; synchronous
+worker waiting is limited to checked `Task.LaunchFallible`. No new nonprimary
+native verification is implied. The earlier Windows cap and historical platform
+receipts below describe the prior implementation, not this primary extension.
+
+Current actual stock0 Mac compiler `1975465df82c77aa5a1f0f45088ec0c3f355f11a955b85b089da4dc1e821930b`:
+ordinary and dynamic i32 deadline fixtures passed source VM, WBC and native;
+512 active / 513 capacity refusal, cleanup/restart, invalid process configuration
+vs delay failure code, released-observer root drain, and pair tie/duplicate/
+close/cancellation/unsupported-shape cases passed the scoped primary gates.
+Linux cross admission refused before output because its exact old runtime input
+manifest is stale; this is not Linux runtime execution proof.
+
+WBC cooperative `Io.Print`, `Io.Println` and `Io.EPrintln` now enqueue to one
+lazy console owner rather than execute an OS writer on a coroutine worker.
+The queue is bounded to 1,024 messages and 16 MiB queued + in-flight bytes;
+full or unavailable output is an explicit error, not silent truncation or a
+blocking worker fallback. The ordinary coordinator and final root/test drain
+barrier preserve accepted output order and propagate sink failure. Cooperative
+`Io.Flush` and other unproved synchronous host operations remain unavailable.
+Two bounded slow/failing-writer owner tests passed; both actual deadline
+continuations now deliver the expected output through the WBC lane.
+
+
+## Historical indexed deadline service
 
 The same root scheduler's generic Rust monotonic timer service remains
 bounded to 256 admitted tickets (including an active retirement receipt).

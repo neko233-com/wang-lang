@@ -292,3 +292,32 @@ fn exact_ambiguous_imported_name_refuses_not_first() {
     assert_eq!(exact["counts"]["total"], 0);
     assert!(!suite.run(&["Case.test.wang", "Same", "--exact", "--list", "--json"]).status.success());
 }
+
+#[test]
+fn jsonl_stream_file_identity_and_final_failure() {
+    let suite = Suite::new("jsonl");
+    for i in 0..12 { suite.write(&format!("Case{i}.test.wang"), "@Test fn Passing() { Assert(true); }"); }
+    suite.write("Bad.test.wang", "@Test fn Failing() { Panic(\"expected failure\"); }");
+    let out = suite.run(&[".", "--result-jsonl", "--strict", "-j", "3"]);
+    assert!(!out.status.success(), "{out:?}");
+    let rows: Vec<Value> = String::from_utf8_lossy(&out.stdout).lines()
+        .map(|line| serde_json::from_str(line).unwrap()).collect();
+    assert_eq!(rows[0]["format"], "wang-tests-jsonl/1");
+    assert_eq!(rows[0]["selected_files"], 13);
+    let ids: std::collections::BTreeSet<_> = rows[1..rows.len()-1].iter()
+        .map(|row| row["file_id"].as_str().unwrap()).collect();
+    assert_eq!(ids.len(), 13);
+    assert!(ids.contains("Bad.test.wang"));
+    let summary = rows.last().unwrap();
+    assert_eq!(summary["kind"], "summary");
+    assert_eq!(summary["complete"], true);
+    assert_eq!(summary["ok"], false);
+    assert_eq!(summary["counts"]["passed"], 12);
+    assert_eq!(summary["counts"]["failed"], 1);
+    let empty = suite.run(&[".", "MissingExact", "--exact", "--result-jsonl", "--strict", "-j", "1"]);
+    assert!(!empty.status.success());
+    let last: Value = serde_json::from_str(String::from_utf8_lossy(&empty.stdout).lines().last().unwrap()).unwrap();
+    assert_eq!(last["complete"], true);
+    assert_eq!(last["ok"], false);
+    assert_eq!(last["counts"]["total"], 0);
+}

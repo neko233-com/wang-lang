@@ -8,6 +8,30 @@
 // UTC, server timestamps, game events, cron math, and most backend code.
 // Named zones (Asia/Shanghai) and DST rules are on the roadmap.
 
+// Keep arithmetic in signed64 and refuse before an overflowing operation.
+fn checked_add(left: int64, right: int64) -> int64 {
+    if (right > 0 && left > 9223372036854775807 - right) { Panic("datetime overflow"); }
+    if (right < 0 && left < (-9223372036854775807 - 1) - right) { Panic("datetime overflow"); }
+    return left + right;
+}
+
+fn checked_sub(left: int64, right: int64) -> int64 {
+    if (right > 0 && left < (-9223372036854775807 - 1) + right) { Panic("datetime overflow"); }
+    if (right < 0 && left > 9223372036854775807 + right) { Panic("datetime overflow"); }
+    return left - right;
+}
+
+fn checked_scale(value: int64, positive_factor: int64) -> int64 {
+    if (value > 9223372036854775807 / positive_factor ||
+        value < (-9223372036854775807 - 1) / positive_factor) { Panic("datetime overflow"); }
+    return value * positive_factor;
+}
+
+fn checked_local_ms(epoch_ms: int64, offset_minutes: int32) -> int64 {
+    if (offset_minutes < -1439 || offset_minutes > 1439) { Panic("invalid datetime offset"); }
+    return checked_add(epoch_ms, (offset_minutes as int64) * 60000);
+}
+
 pub class DateTime {
     epoch_ms: int64;
     offset_minutes: int32;
@@ -21,11 +45,11 @@ pub class DateTime {
     }
 
     pub fn with_offset(offset_minutes: int32) -> DateTime {
-        return new DateTime { epoch_ms: self.epoch_ms, offset_minutes: offset_minutes };
+        return from_epoch_ms_at(self.epoch_ms, offset_minutes);
     }
 
     pub fn to_utc() -> DateTime {
-        return new DateTime { epoch_ms: self.epoch_ms, offset_minutes: 0 };
+        return from_epoch_ms_at(self.epoch_ms, 0);
     }
 
     pub fn year() -> int64 {
@@ -74,34 +98,34 @@ pub class DateTime {
     }
 
     pub fn plus_days(days: int64) -> DateTime {
-        return new DateTime { epoch_ms: self.epoch_ms + days * 86400000, offset_minutes: self.offset_minutes };
+        return self.plus_millis(checked_scale(days, 86400000));
     }
 
     pub fn minus_days(days: int64) -> DateTime {
-        return self.plus_days(-days);
+        return from_epoch_ms_at(checked_sub(self.epoch_ms, checked_scale(days, 86400000)), self.offset_minutes);
     }
 
     pub fn plus_hours(hours: int64) -> DateTime {
-        return new DateTime { epoch_ms: self.epoch_ms + hours * 3600000, offset_minutes: self.offset_minutes };
+        return self.plus_millis(checked_scale(hours, 3600000));
     }
 
     pub fn plus_minutes(minutes: int64) -> DateTime {
-        return new DateTime { epoch_ms: self.epoch_ms + minutes * 60000, offset_minutes: self.offset_minutes };
+        return self.plus_millis(checked_scale(minutes, 60000));
     }
 
     pub fn plus_seconds(seconds: int64) -> DateTime {
-        return new DateTime { epoch_ms: self.epoch_ms + seconds * 1000, offset_minutes: self.offset_minutes };
+        return self.plus_millis(checked_scale(seconds, 1000));
     }
 
     pub fn plus_millis(millis: int64) -> DateTime {
-        return new DateTime { epoch_ms: self.epoch_ms + millis, offset_minutes: self.offset_minutes };
+        return from_epoch_ms_at(checked_add(self.epoch_ms, millis), self.offset_minutes);
     }
 
     // Replace only the local calendar date, keeping the full clock and offset.
     pub fn with_date(year: int64, month: int64, day: int64) -> DateTime {
         const p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
-        const epoch_ms = epoch_of_at(year, month, day, p[3], p[4], p[5], self.offset_minutes) + p[6];
-        return new DateTime { epoch_ms: epoch_ms, offset_minutes: self.offset_minutes };
+        const epoch_ms = checked_add(epoch_of_at(year, month, day, p[3], p[4], p[5], self.offset_minutes), p[6]);
+        return from_epoch_ms_at(epoch_ms, self.offset_minutes);
     }
 
     pub fn with_time(hour: int64, minute: int64, second: int64) -> DateTime {
@@ -162,15 +186,15 @@ pub class Duration {
     }
 
     pub fn plus(other: Duration) -> Duration {
-        return new Duration { millis: self.millis + other.millis };
+        return new Duration { millis: checked_add(self.millis, other.millis) };
     }
 
     pub fn minus(other: Duration) -> Duration {
-        return new Duration { millis: self.millis - other.millis };
+        return new Duration { millis: checked_sub(self.millis, other.millis) };
     }
 
     pub fn negate() -> Duration {
-        return new Duration { millis: -self.millis };
+        return new Duration { millis: checked_sub(0, self.millis) };
     }
 
     pub fn is_zero() -> bool {
@@ -187,7 +211,7 @@ pub fn now() -> DateTime {
 }
 
 pub fn now_at(offset_minutes: int32) -> DateTime {
-    return new DateTime { epoch_ms: Time.NowMs(), offset_minutes: offset_minutes };
+    return from_epoch_ms_at(Time.NowMs(), offset_minutes);
 }
 
 pub fn from_epoch_ms(epoch_ms: int64) -> DateTime {
@@ -195,6 +219,7 @@ pub fn from_epoch_ms(epoch_ms: int64) -> DateTime {
 }
 
 pub fn from_epoch_ms_at(epoch_ms: int64, offset_minutes: int32) -> DateTime {
+    const local = checked_local_ms(epoch_ms, offset_minutes);
     return new DateTime { epoch_ms: epoch_ms, offset_minutes: offset_minutes };
 }
 
@@ -203,9 +228,25 @@ pub fn of(year: int64, month: int64, day: int64, hour: int64, minute: int64, sec
 }
 
 fn epoch_of_at(year: int64, month: int64, day: int64, hour: int64, minute: int64, second: int64, offset_minutes: int32) -> int64 {
+    // All potentially representable signed64 epoch years are inside this
+    // generous calendar-intermediate bound, before civil conversion.
+    if (year < -300000000 || year > 300000000 || month < 1 || month > 12 ||
+        day < 1 || day > days_in_month(year, month)) { Panic("invalid datetime date"); }
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) {
+        Panic("invalid datetime time");
+    }
+    if (offset_minutes < -1439 || offset_minutes > 1439) { Panic("invalid datetime offset"); }
     const days: int64 = days_from_civil(year, month, day);
-    const local_ms: int64 = days * 86400000 + hour * 3600000 + minute * 60000 + second * 1000;
-    return local_ms - (offset_minutes as int64) * 60000;
+    const clock_ms: int64 = hour * 3600000 + minute * 60000 + second * 1000;
+    // For negative days compute from the next day to admit the partial
+    // first day of the signed64 epoch domain without intermediate overflow.
+    var local_ms: int64 = 0;
+    if (days < 0) {
+        local_ms = checked_add(checked_scale(days + 1, 86400000), clock_ms - 86400000);
+    } else {
+        local_ms = checked_add(checked_scale(days, 86400000), clock_ms);
+    }
+    return checked_sub(local_ms, (offset_minutes as int64) * 60000);
 }
 
 pub fn of_at(year: int64, month: int64, day: int64, hour: int64, minute: int64, second: int64, offset_minutes: int32) -> DateTime {
@@ -218,11 +259,11 @@ pub fn duration_of_millis(millis: int64) -> Duration {
 }
 
 pub fn duration_of_seconds(seconds: int64) -> Duration {
-    return new Duration { millis: seconds * 1000 };
+    return new Duration { millis: checked_scale(seconds, 1000) };
 }
 
 pub fn duration_between(start: DateTime, end: DateTime) -> Duration {
-    return new Duration { millis: end.epoch_ms - start.epoch_ms };
+    return new Duration { millis: checked_sub(end.epoch_ms, start.epoch_ms) };
 }
 
 pub fn is_leap_year(year: int64) -> bool {
@@ -567,7 +608,7 @@ pub fn floor_mod(value: int64, divisor: int64) -> int64 {
 }
 
 fn local_parts(epoch_ms: int64, offset_minutes: int32) -> [int64] {
-    const local_ms: int64 = epoch_ms + (offset_minutes as int64) * 60000;
+    const local_ms: int64 = checked_local_ms(epoch_ms, offset_minutes);
     const days: int64 = floor_div(local_ms, 86400000);
     const ms: int64 = floor_mod(local_ms, 86400000);
     const ymd: [int64] = civil_from_days(days);
@@ -692,16 +733,16 @@ fn format_duration(millis: int64) -> string {
     var sign: string = "";
     if (value < 0) {
         sign = "-";
-        value = -value;
     }
-    const days: int64 = value / 86400000;
+    if (value > 0) { value = -value; }
+    const days: int64 = -(value / 86400000);
     var rest: int64 = value % 86400000;
-    const hours: int64 = rest / 3600000;
+    const hours: int64 = -(rest / 3600000);
     rest = rest % 3600000;
-    const minutes: int64 = rest / 60000;
+    const minutes: int64 = -(rest / 60000);
     rest = rest % 60000;
-    const seconds: int64 = rest / 1000;
-    const millis_part: int64 = rest % 1000;
+    const seconds: int64 = -(rest / 1000);
+    const millis_part: int64 = -(rest % 1000);
     if (days > 0) {
         return sign + ToString(days) + "d " + pad2(hours) + ":" + pad2(minutes) + ":" + pad2(seconds) + "." + pad3(millis_part);
     }

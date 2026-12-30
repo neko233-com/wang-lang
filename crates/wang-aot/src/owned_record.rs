@@ -17,7 +17,7 @@ pub(super) enum Cleanup {
     /// Exact checked acquisition; raw owner never escapes the lexical slot.
     CheckedUsingResource {variable:Variable,dispatch:RuntimeId,opcode:i64,failure_message:Value},
     /// A checked managed class expression; release at statement/arm or unwind.
-    HeapClassTemp(Value),
+    HeapManagedTemp(Value,i64),
     /// An acquired temporary that cannot be reassigned.
     Fixed(Value, i64),
     /// A lexical binding can hold different owners on different exit edges.
@@ -88,10 +88,10 @@ impl AotCompiler<'_> {
     }
 
     pub(super) fn finish_heap_class_temps(&mut self,builder:&mut FunctionBuilder,state:&mut FnState,from:usize){
-        if !state.drops[from..].iter().any(|e|matches!(e,Cleanup::HeapClassTemp(_))){return;}
+        if !state.drops[from..].iter().any(|e|matches!(e,Cleanup::HeapManagedTemp(..))){return;}
         let entries=state.drops.split_off(from);
-        for entry in entries.iter().rev(){if let Cleanup::HeapClassTemp(value)=*entry{self.own(builder,238,value,None);}}
-        state.drops.extend(entries.into_iter().filter(|e|!matches!(e,Cleanup::HeapClassTemp(_))));
+        for entry in entries.iter().rev(){if let Cleanup::HeapManagedTemp(value,drop)=*entry{self.own(builder,drop,value,None);}}
+        state.drops.extend(entries.into_iter().filter(|e|!matches!(e,Cleanup::HeapManagedTemp(..))));
     }
 
     fn cleanup_range(&mut self,builder:&mut FunctionBuilder,state:&FnState,start:usize,end:usize)->Option<(Value,Value)>{
@@ -119,7 +119,7 @@ impl AotCompiler<'_> {
                         None=>(count,failure_message),
                     });
                 }
-                Cleanup::HeapClassTemp(value)=>{self.own(builder,238,value,None);}
+                Cleanup::HeapManagedTemp(value,drop)=>{self.own(builder,drop,value,None);}
                 Cleanup::Fixed(value, op) => { self.own(builder, op, value, None); }
                 Cleanup::LocalOwner { variable, op } => {
                     let current = builder.use_var(variable);

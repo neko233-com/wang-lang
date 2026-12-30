@@ -98,6 +98,7 @@ pub(super) struct WbcTaskTable {
     ready: VecDeque<u64>,
     ready_set: BTreeSet<u64>,
     completion_watchers:HashMap<u64,std::sync::Weak<completion::CompletionQueue>>,
+    test_unobserved: Option<BTreeSet<u64>>,
 }
 impl Deref for WbcTaskTable {
     type Target = HashMap<u64, WbcTask>;
@@ -113,6 +114,14 @@ fn remove_edge(map: &mut HashMap<u64, BTreeSet<u64>>, key: u64, value: u64) {
     }
 }
 impl WbcTaskTable {
+    pub(super) fn begin_test_tasks(&mut self) { self.test_unobserved = Some(BTreeSet::new()); }
+    pub(super) fn finish_test_tasks(&mut self) -> usize { self.test_unobserved.take().map_or(0, |ids| ids.len()) }
+    pub(super) fn test_failed_root(&mut self, id: u64) {
+        if let Some(ids) = &mut self.test_unobserved { ids.insert(id); }
+    }
+    pub(super) fn test_observe(&mut self, id: u64) {
+        if let Some(ids) = &mut self.test_unobserved { ids.remove(&id); }
+    }
     pub(super) fn insert(&mut self, id: u64, task: WbcTask) {
         debug_assert!(!self.tasks.contains_key(&id));
         self.pending += 1;
@@ -143,7 +152,10 @@ impl WbcTaskTable {
     pub(super) fn lazy_ids(&self)->Vec<u64>{self.lazy.iter().copied().collect()}
     pub(super) fn mark_started(&mut self,id:u64){self.lazy.remove(&id);}
     pub(super) fn capacity(&self) -> bool { self.resumables < crate::ir::MAX_RESUMABLE_TASKS }
-    pub(super) fn timer_capacity(&self) -> bool { self.timers.len() < 256 }
+    pub(super) fn timer_capacity(&self) -> Result<(), crate::ir::DeadlineFailure> {
+        let limit = crate::ir::active_timer_capacity()?;
+        if self.timers.len() >= limit { Err(crate::ir::DeadlineFailure::Capacity) } else { Ok(()) }
+    }
     fn enqueue(&mut self, id: u64) {
         if self.ready_set.insert(id) { self.ready.push_back(id); }
     }
@@ -282,7 +294,12 @@ fn service() {
                     t.resuming = true;
                     Some((t.suspended.take()?, t.resumer.clone()?))
                 });
-                if let Some((frame,resumer)) = entry { jobs.push((id,frame,resumer)); }
+                if let Some((frame,resumer)) = entry {
+                    if !cancelled && table.get(&target).is_some_and(|t| t.state == WbcTaskState::Failed) {
+                        table.test_observe(target);
+                    }
+                    jobs.push((id,frame,resumer));
+                }
                 else { store_wbc_task_body(&mut table,id,Err(VmError::Native("missing WBC continuation".into()))); }
             }
             wbc_task_condvar().notify_all();
@@ -335,6 +352,7 @@ fn permitted_builtin(id:u32)->bool {
         BUILTIN_MATH_ABS..=BUILTIN_MATH_PI | BUILTIN_FLOAT64_TO_BITS..=BUILTIN_FLOAT32_FROM_BITS
         | BUILTIN_ASSERT_BOOL..=BUILTIN_ASSERT_NE_REF | BUILTIN_PANIC
         | BUILTIN_TIME_NOW_MS | BUILTIN_TIME_NOW_US | BUILTIN_THREAD_ID
+        | BUILTIN_IO_PRINT | BUILTIN_IO_PRINTLN | BUILTIN_IO_EPRINTLN
         | BUILTIN_TASK_AFTER_MS | BUILTIN_TASK_COOPERATIVE_AFTER_MS | BUILTIN_TASK_DEADLINE_FAILURE_CODE | BUILTIN_TASK_CANCEL..=BUILTIN_TASK_IS_FAILED
         | BUILTIN_CANCEL_TOKEN..=BUILTIN_CANCEL_THROW_IF_CANCELLED | BUILTIN_CANCEL_WITH_TIMEOUT
         | BUILTIN_CHANNEL_CREATE..=BUILTIN_CHANNEL_TRY_SEND_BOOL

@@ -588,6 +588,9 @@ enum Command {
         /// flag really runs the selected test functions on the VM or WBC.
         #[arg(long, conflicts_with_all = ["list", "list_groups", "native", "workspace_member", "all"])]
         result_json: bool,
+        /// Stream bounded file-level machine results; require final summary for success.
+        #[arg(long, conflicts_with_all = ["result_json", "list", "list_groups", "native", "workspace_member", "all", "quiet", "verbose"])]
+        result_jsonl: bool,
     },
     /// Internal isolated child for the checked WBC test runner.
     #[command(hide = true)]
@@ -1045,6 +1048,13 @@ fn main() {
             Ok(())
         }
         Command::Test {
+            path, filter, exact, group, profile, strict, jobs, wbc, wbc_timeout_ms, result_jsonl: true, ..
+        } => {
+            test_result::run_stream(&path, filter.as_deref(), exact, group.as_deref(), profile.as_deref(),
+                strict, jobs, wbc.then(|| Duration::from_millis(wbc_timeout_ms.map_or(60_000, |ms| ms.get()))));
+            Ok(())
+        }
+        Command::Test {
             path, filter, exact, group, profile, wbc: true, wbc_timeout_ms, jobs, strict,
             result_json, verbose, quiet, ..
         } => {
@@ -1473,7 +1483,7 @@ fn run_wbc_payload(payload: &[u8], args: Vec<String>) -> Result<i32, String> {
         .map_err(|error| format!("WBC main failed: {}", error.message))?;
     // Process-exit drain: every task spawned by this WBC root must settle
     // before the CLI reports the root exit status.
-    wang_core::hybrid::bytecode::drain_wbc_tasks();
+    wang_core::hybrid::bytecode::drain_wbc_tasks().map_err(|error| format!("WBC root drain failed: {error:?}"))?;
     Ok(match value {
         wang_core::Value::Int(value) => value as i32,
         wang_core::Value::UInt(value) => value as i32,
@@ -1546,7 +1556,7 @@ fn cmd_run_lib(path: &Path, watch: bool, args: Vec<String>) -> Result<(), String
         .run_hybrid_main_watch(&entry, &main_args)
         .map_err(|error| error.message)?;
     if code == 0 {
-        wang_core::hybrid::bytecode::drain_wbc_tasks();
+        wang_core::hybrid::bytecode::drain_wbc_tasks().map_err(|error| format!("WBC root drain failed: {error:?}"))?;
     }
     if code != 0 {
         exit(code);

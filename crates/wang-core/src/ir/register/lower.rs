@@ -411,8 +411,9 @@ pub(super) fn compile(
         collection_erasure: wbc_annotations&&!is_method&&!f.is_async&&!project.collection_restore_sites.is_empty(),
         collection_origins: if wbc_annotations&&!is_method&&!f.is_async&&!project.collection_restore_sites.is_empty(){collection_origins(project,f)}else{HashSet::new()},
         scoped_classes:if wbc_annotations&&!is_method&&!f.is_async&&!project.functions.values().any(|f|f.is_extern){crate::ir::ScopedClassPlan::checked(project,f)}else{crate::ir::ScopedClassPlan::default()},
-        shared_classes:wbc_annotations&&!is_method&&!f.is_async&&!project.functions.values().any(|f|f.is_extern),shared_owner_keys:HashMap::new(),
+        shared_classes:wbc_annotations&&!is_method&&!f.is_async&&!project.functions.values().any(|f|f.is_extern),shared_owner_keys:HashMap::new(),collection_owner_specs:HashMap::new(),
     };
+    for (i,(_,ty)) in f.params.iter().enumerate(){if let Some(spec)=lower.shared_collection_spec(ty){lower.emit(Op::SharedCollectionOwner{op:super::SharedCollectionOwnerOp::Parameter,dst:Reg(i as u8+offset),input:None,spec,span:f.span})?;}}
     if lower.body(body, false)? {
         if result != Kind::Void {
             return None;
@@ -480,7 +481,7 @@ fn reflect_new_table_json(project: &CheckedProject) -> String {
 }
 
 #[derive(Clone,Copy,PartialEq,Eq)]
-enum LexicalOwner{Strong,Scalar,Class,Shared,SharedMaybeMoved}
+enum LexicalOwner{Strong,Scalar,Class,Shared,SharedMaybeMoved,Collection,CollectionMaybeMoved}
 
 #[derive(Clone,Copy)]enum LocalBinding{Register(Reg),Spill{slot:u32,kind:Kind}}
 /// Only activated for a checked forward scalar method at lexical pressure.
@@ -518,6 +519,7 @@ struct Lower<'a> {
     scoped_classes:crate::ir::ScopedClassPlan,
     shared_classes:bool,
     shared_owner_keys:HashMap<usize,String>,
+    collection_owner_specs:HashMap<usize,super::SharedCollectionSpec>,
     using_scopes:Vec<Vec<Reg>>,
     packed_owners:[Option<(crate::ir::PackedPlace,Reg)>;2],
     packed_loans:HashMap<crate::ast::ExprId,Reg>,
@@ -591,6 +593,7 @@ pub(crate) fn compile_global_inits(
     module: usize,
     entries: &[(u32, &crate::checker::GlobalDef)],
 ) -> Option<Program> {
+    let typed=entries.iter().any(|(_,g)|match &g.ty{Type::List(inner)|Type::Map(_,inner)=>matches!(inner.as_ref(),Type::Struct(key) if project.wbc_shared_class_candidates.get_or_init(||crate::ir::shared_class_owner::candidates(project)).as_ref().is_ok_and(|keys|keys.contains(key))),_=>false});
     let mut lower = Lower {
         project,
         module,
@@ -612,11 +615,11 @@ pub(crate) fn compile_global_inits(
         free_ranges:Vec::new(),
         pinned: Vec::new(),
         frames: Vec::new(),
-        wbc_annotations: false,
+        wbc_annotations: typed,
         checked_resume: None,
         collection_erasure:false,
         collection_origins:HashSet::new(),
-        scoped_classes:crate::ir::ScopedClassPlan::default(),shared_classes:false,shared_owner_keys:HashMap::new(),
+        scoped_classes:crate::ir::ScopedClassPlan::default(),shared_classes:typed,shared_owner_keys:HashMap::new(),collection_owner_specs:HashMap::new(),
     };
     for (slot, g) in entries {
         lower.frames.push(Vec::new());
@@ -628,12 +631,7 @@ pub(crate) fn compile_global_inits(
             let _ = slot;
             lower.default_global(&g.ty, kind, g.span)?
         };
-        lower.emit(Op::GlobalSet {
-            module: g.module,
-            name: g.name.clone().into_boxed_str(),
-            input: value,
-            span: g.span,
-        })?;
+        if let Some(spec)=lower.shared_collection_spec(&g.ty){lower.emit(Op::SharedCollectionGlobal{reg:value,module:g.module,name:g.name.clone().into_boxed_str(),spec,get:false,span:g.span})?;lower.end_owner_temps(0,g.span)?;}else{lower.emit(Op::GlobalSet{module:g.module,name:g.name.clone().into_boxed_str(),input:value,span:g.span})?;}
         let frame = lower.frames.pop()?;
         lower.release_frame(frame);
     }
@@ -642,7 +640,7 @@ pub(crate) fn compile_global_inits(
     lower.emit(Op::Return(ret))?;
     Some(Program {
         direct_leaf: false,
-        wbc_annotations: false,
+        wbc_annotations: typed,
         params: 0,
         kinds: lower.kinds.into_boxed_slice(),
         ops: lower.ops.into_boxed_slice(),
@@ -653,6 +651,7 @@ pub(crate) fn compile_global_inits(
 impl Lower<'_> {
     fn default_global(&mut self, ty: &Type, kind: Kind, span: Span) -> Option<Reg> {
         let dst = self.reg(kind)?;
+        if let Some(spec)=self.shared_collection_spec(ty){self.owner_expressions+=1;self.shared_collection_owner(super::SharedCollectionOwnerOp::New,dst,None,spec,span)?;return Some(dst);}
         match ty {
             Type::Str => {
                 self.emit(Op::StrConst(dst, Box::from("")))?;
@@ -740,9 +739,24 @@ impl Lower<'_> {
         Some(())
     }
 
+    fn shared_collection_spec(&self,ty:&Type)->Option<super::SharedCollectionSpec>{
+        use crate::hybrid::typed_collection_wire::Key;
+        let (inner,key)=match ty{Type::List(inner)=>(inner,Key::Index),Type::Map(k,inner)=>(inner,match k.as_ref(){Type::Str=>Key::String,Type::Bool=>Key::Bool,Type::Int(IntTy::I64)=>Key::I64,Type::Int(_)=>Key::I32,Type::UInt(crate::types::UIntTy::U64)=>Key::U64,Type::UInt(_)=>Key::U32,_=>return None}),_=>return None};
+        let element=self.shared_key(inner)?.into_boxed_str();Some(super::SharedCollectionSpec{element,key:key as u8})
+    }
+    fn shared_collection_owner(&mut self,op:super::SharedCollectionOwnerOp,dst:Reg,input:Option<Reg>,spec:super::SharedCollectionSpec,span:Span)->Option<()>{self.emit(Op::SharedCollectionOwner{op,dst,input,spec,span})?;Some(())}
+    fn shared_collection_call(&mut self,receiver:&Expr,call_args:&[Expr],dst:Reg,want:Kind,spec:super::SharedCollectionSpec,name:&str,span:Span)->Option<Reg>{
+        use crate::hybrid::typed_collection_wire::{Action,Descriptor,Key};use Action::*;
+        let action=match name{"Push"|"Add"=>Push,"Get"=>Get,"Set"=>Set,"Insert"=>Insert,"Remove"|"RemoveAt"=>Remove,"Pop"=>Pop,"Clear"=>Clear,"Len"=>Len,"IsEmpty"=>IsEmpty,"Has"=>Has,"Last"=>Last,"Swap"=>Swap,"Reverse"=>Reverse,_=>return None};
+        let desc=Descriptor::decode(1|((spec.key as u32)<<20))?;if action.arity(desc)? as usize!=call_args.len()+1{return None;}
+        let mut args=vec![self.expr(receiver)?];for(i,arg)in call_args.iter().enumerate(){let offset=i as u8+1;let value=if action.class_arg(desc)==Some(offset){self.expr(arg)?}else if desc.key==Key::Index{self.index_arg(arg)?}else{let value=self.expr(arg)?;let key_kind=match desc.key{Key::String=>Kind::Str,Key::Bool=>Kind::Bool,Key::I32=>Kind::Integer(Integer::Signed(IntTy::I32)),Key::U32=>Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U32)),Key::I64=>Kind::SIGNED64,Key::U64=>Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U64)),Key::Index=>unreachable!()};self.coerce_literal(arg,value,key_kind)?};args.push(value);}
+        let actual=if action.class_result(){Kind::Ref}else if action==Len{Kind::Integer(Integer::Signed(IntTy::I32))}else if action.scalar_result(){Kind::Bool}else{Kind::Void};
+        let real=if actual==Kind::Void||want==actual{dst}else{self.reg(actual)?};self.emit(Op::SharedCollectionCall{dst:real,args:args.into_boxed_slice(),spec,action:action as u8,span})?;
+        if want==Kind::Void||real==dst{Some(dst)}else{let converted=self.coerce_kind(real,want)?;self.emit(Op::Copy(dst,converted))?;Some(dst)}
+    }
     fn shared_key(&self,ty:&Type)->Option<String>{
         let Type::Struct(key)=ty else{return None;};
-        (self.shared_classes&&self.project.wbc_shared_class_candidates.get_or_init(||crate::ir::shared_class_owner::candidates(self.project)).contains(key)).then(||key.clone())
+        (self.shared_classes&&self.project.wbc_shared_class_candidates.get_or_init(||crate::ir::shared_class_owner::candidates(self.project)).as_ref().is_ok_and(|keys|keys.contains(key))).then(||key.clone())
     }
     fn owner_op(&mut self, builtin: u32, reg: Reg, span: Span) -> Option<()> {
         self.emit(Op::Builtin {
@@ -761,7 +775,7 @@ impl Lower<'_> {
             for j in (0..self.using_scopes[i].len()).rev(){self.owner_op(BUILTIN_USING_RELEASE,self.using_scopes[i][j],span)?;}
             for j in (0..self.owners[i].len()).rev(){
                 let (reg,owner)=self.owners[i][j];
-                match owner{LexicalOwner::Class=>{self.emit(Op::ReleaseOwnedObj{owner:reg,span})?;},LexicalOwner::Shared=>{let key=self.shared_owner_keys.get(&reg.index())?.clone().into_boxed_str();self.emit(Op::ReleaseSharedClass{owner:reg,key,span})?;},LexicalOwner::SharedMaybeMoved=>{let key=self.shared_owner_keys.get(&reg.index())?.clone().into_boxed_str();self.emit(Op::ReleaseMaybeMovedClass{owner:reg,key,span})?;},LexicalOwner::Scalar=>self.owner_op(crate::hybrid::bytecode::BUILTIN_SCALAR_SUM_RELEASE,reg,span)?,LexicalOwner::Strong=>self.owner_op(BUILTIN_OWNER_RELEASE,reg,span)?,}
+                match owner{LexicalOwner::Class=>{self.emit(Op::ReleaseOwnedObj{owner:reg,span})?;},LexicalOwner::Shared=>{let key=self.shared_owner_keys.get(&reg.index())?.clone().into_boxed_str();self.emit(Op::ReleaseSharedClass{owner:reg,key,span})?;},LexicalOwner::SharedMaybeMoved=>{let key=self.shared_owner_keys.get(&reg.index())?.clone().into_boxed_str();self.emit(Op::ReleaseMaybeMovedClass{owner:reg,key,span})?;},LexicalOwner::Collection|LexicalOwner::CollectionMaybeMoved=>{let spec=self.collection_owner_specs.get(&reg.index())?.clone();self.shared_collection_owner(if owner==LexicalOwner::Collection{super::SharedCollectionOwnerOp::Release}else{super::SharedCollectionOwnerOp::ReleaseMaybeMoved},reg,None,spec,span)?;},LexicalOwner::Scalar=>self.owner_op(crate::hybrid::bytecode::BUILTIN_SCALAR_SUM_RELEASE,reg,span)?,LexicalOwner::Strong=>self.owner_op(BUILTIN_OWNER_RELEASE,reg,span)?,}
             }
         }
         Some(())
@@ -900,6 +914,10 @@ impl Lower<'_> {
                     }else{
                     let scalar=self.wbc_annotations&&scalar_sum_owner_type(ty);
                     if self.scoped_classes.roots.contains(&init.id){self.owners.last_mut()?.push((reg,LexicalOwner::Class));}
+                    else if let Some(spec)=self.shared_collection_spec(ty){
+                        if let Some(site)=self.project.typed_container_move(init.id){if site.module!=self.module||site.assignment||site.ty!=*ty{return None;}let source=self.local(&site.source)?;if source==reg||self.collection_owner_specs.get(&source.index())!=Some(&spec){return None;}let(_,owner)=self.owners.iter_mut().flatten().find(|(r,_)|*r==source)?;if *owner!=LexicalOwner::Collection{return None;}*owner=LexicalOwner::CollectionMaybeMoved;self.shared_collection_owner(super::SharedCollectionOwnerOp::Move,reg,Some(source),spec.clone(),stmt.span)?;}else{self.shared_collection_owner(super::SharedCollectionOwnerOp::Bind,reg,Some(reg),spec.clone(),stmt.span)?;}
+                        self.collection_owner_specs.insert(reg.index(),spec);self.owners.last_mut()?.push((reg,LexicalOwner::Collection));
+                    }
                     else if let Some(key)=self.shared_key(ty){
                         if let Some(plan)=self.project.source_class_moves.by_expr.get(&init.id){
                             if plan.module!=self.module||plan.owner!=key{return None;}
@@ -993,6 +1011,7 @@ impl Lower<'_> {
                     if self.kinds[reg.index()] != self.result {
                         return None;
                     }
+                    let reg=if let Some(spec)=self.shared_collection_spec(self.project.types.get(expr.id as usize)?){let result=self.reg(Kind::Ref)?;self.shared_collection_owner(super::SharedCollectionOwnerOp::Return,result,Some(reg),spec,stmt.span)?;result}else{reg};
                     self.emit(Op::Return(reg))?;
                     false
                 }
@@ -1195,12 +1214,17 @@ impl Lower<'_> {
                         } else {
                             self.coerce_kind(src, dst_kind)?
                         };
-                        if let Some((_,owner))=self.owners.iter().flatten().find(|(reg,_)|*reg==dst).copied().filter(|(_,owner)|match owner{LexicalOwner::Scalar=>self.wbc_annotations&&scalar_sum_owner_type(&store.ty),LexicalOwner::Strong=>is_scoped_owner(&store.ty)||(self.wbc_annotations&&task_list_type(&store.ty)),LexicalOwner::Class|LexicalOwner::Shared|LexicalOwner::SharedMaybeMoved=>false}) {
+                        if let Some((_,owner))=self.owners.iter().flatten().find(|(reg,_)|*reg==dst).copied().filter(|(_,owner)|match owner{LexicalOwner::Scalar=>self.wbc_annotations&&scalar_sum_owner_type(&store.ty),LexicalOwner::Strong=>is_scoped_owner(&store.ty)||(self.wbc_annotations&&task_list_type(&store.ty)),LexicalOwner::Class|LexicalOwner::Shared|LexicalOwner::SharedMaybeMoved|LexicalOwner::Collection|LexicalOwner::CollectionMaybeMoved=>false}) {
                             let scalar=owner==LexicalOwner::Scalar;
                             // Evaluate and adopt first, including when the RHS
                             // borrows the slot being overwritten.
                             self.owner_op(if scalar{crate::hybrid::bytecode::BUILTIN_SCALAR_SUM_BIND}else{BUILTIN_OWNER_BIND},src,span)?;
                             self.owner_op(if scalar{crate::hybrid::bytecode::BUILTIN_SCALAR_SUM_RELEASE}else{BUILTIN_OWNER_RELEASE},dst,span)?;
+                        }
+                        if let Some(spec)=self.shared_collection_spec(&store.ty){
+                            let (_,dest_owner)=self.owners.iter().flatten().find(|(reg,owner)|*reg==dst&&matches!(owner,LexicalOwner::Collection|LexicalOwner::CollectionMaybeMoved)).copied()?;
+                            if let Some(site)=self.project.typed_container_move(rhs.id){if site.module!=self.module||!site.assignment||site.ty!=store.ty{return None;}let source=self.local(&site.source)?;if source==dst{return Some(());}if self.collection_owner_specs.get(&source.index())!=Some(&spec){return None;}let(_,owner)=self.owners.iter_mut().flatten().find(|(r,_)|*r==source)?;if *owner!=LexicalOwner::Collection{return None;}*owner=LexicalOwner::CollectionMaybeMoved;self.shared_collection_owner(super::SharedCollectionOwnerOp::Move,src,Some(source),spec.clone(),span)?;}else{self.shared_collection_owner(super::SharedCollectionOwnerOp::Bind,src,Some(src),spec.clone(),span)?;}
+                            self.shared_collection_owner(if dest_owner==LexicalOwner::Collection{super::SharedCollectionOwnerOp::Release}else{super::SharedCollectionOwnerOp::ReleaseMaybeMoved},dst,None,spec,span)?;
                         }
                         if self.owners.iter().flatten().any(|(reg,owner)|*reg==dst&&*owner==LexicalOwner::Shared){
                             let key=self.shared_owner_keys.get(&dst.index())?.clone().into_boxed_str();
@@ -1333,6 +1357,11 @@ impl Lower<'_> {
             }
             Place::Global { module, name } => {
                 let kind = Kind::of(&store.ty)?;
+                if let Some(spec)=self.shared_collection_spec(&store.ty){let StoreValue::Set(rhs)=store.value_plan() else{return None;};let input=self.expr(rhs)?;let mut moved=false;
+                    if let Some(site)=self.project.typed_container_move(rhs.id){if site.module!=self.module||!site.assignment||site.ty!=store.ty{return None;}let source=self.local(&site.source)?;if self.collection_owner_specs.get(&source.index())!=Some(&spec){return None;}let(_,owner)=self.owners.iter_mut().flatten().find(|(r,_)|*r==source)?;if *owner!=LexicalOwner::Collection{return None;}*owner=LexicalOwner::CollectionMaybeMoved;self.shared_collection_owner(super::SharedCollectionOwnerOp::Move,input,Some(source),spec.clone(),span)?;moved=true;}
+                    self.emit(Op::SharedCollectionGlobal{reg:input,module,name:name.to_owned().into_boxed_str(),spec:spec.clone(),get:false,span})?;
+                    if moved{self.shared_collection_owner(super::SharedCollectionOwnerOp::Release,input,None,spec,span)?;}return Some(());
+                }
                 let write = |this: &mut Self, input: Reg, span: Span| -> Option<()> {
                     this.emit(Op::GlobalSet {
                         module,
@@ -1389,6 +1418,7 @@ impl Lower<'_> {
             }
             Place::Index { base, index } => {
                 let base_ty = self.project.types.get(base.id as usize)?.clone();
+                if let Some(spec)=self.shared_collection_spec(&base_ty){let StoreValue::Set(rhs)=store.value_plan()else{return None;};let value=self.expr(rhs)?;let r=self.expr(base)?;let idx=self.index_arg(index)?;let dst=self.reg(Kind::SIGNED64)?;self.emit(Op::SharedCollectionCall{dst,args:vec![r,idx,value].into_boxed_slice(),spec,action:crate::hybrid::typed_collection_wire::Action::Set as u8,span})?;return Some(());}
                 let i32_kind = Kind::Integer(Integer::Signed(IntTy::I32));
                 let (builtin, elem_kind) = match &base_ty {
                     ty if self.wbc_annotations&&task_list_type(ty)=>(crate::hybrid::bytecode::BUILTIN_TASK_LIST_SET,Kind::Ref),
@@ -3059,7 +3089,7 @@ impl Lower<'_> {
         }
         let ty = if self.collection_erasure{project.wbc_collection_erasure_sites.get(&expr.id).or_else(||project.types.get(id))?}else{project.types.get(id)?};
         let scalar=self.wbc_annotations&&scalar_sum_owner_type(ty);
-        if (scalar||is_scoped_owner(ty)||(self.wbc_annotations&&task_list_type(ty))||self.shared_key(ty).is_some()) && !matches!(expr.kind, ExprKind::Ident(_)) {
+        if (scalar||is_scoped_owner(ty)||(self.wbc_annotations&&task_list_type(ty))||self.shared_key(ty).is_some()||self.shared_collection_spec(ty).is_some()) && !matches!(expr.kind, ExprKind::Ident(_)) {
             self.owner_expressions += 1;
             self.scalar_sum_seen|=scalar;
         }
@@ -3285,6 +3315,7 @@ impl Lower<'_> {
                 }
                 (ExprKind::Index { base, index }, _) => {
                     let base_ty = project.types.get(base.id as usize)?;
+                    if let Some(spec)=self.shared_collection_spec(base_ty){return self.shared_collection_call(base,std::slice::from_ref(index.as_ref()),dst,kind,spec,"Get",expr.span);}
                     let (builtin, elem_kind) = match base_ty {
                         ty if self.wbc_annotations&&task_list_type(ty)=>(crate::hybrid::bytecode::BUILTIN_TASK_LIST_GET,Kind::Ref),
                         Type::Array(inner)
@@ -3826,6 +3857,7 @@ impl Lower<'_> {
             Res::Global { module, name } => {
                 let g = project.globals.get(&format!("m{module}::{name}"))?;
                 let gkind = Kind::of(&g.ty)?;
+                if let Some(spec)=self.shared_collection_spec(&g.ty){self.owner_expressions+=1;return self.emit(Op::SharedCollectionGlobal{reg:dst,module:*module,name:name.clone().into_boxed_str(),spec,get:true,span:expr.span}).map(|_|dst);}
                 if kind_same(kind, gkind) {
                     Op::GlobalGet {
                         dst,
@@ -5992,6 +6024,7 @@ impl Lower<'_> {
                         args: args.into_boxed_slice(),
                         token: token_reg,
                         detached: matches!(name.as_str(), "Task.Launch" | "Task.LaunchWith"),
+                        pair_wait: name == "Task.LaunchFallible",
                         resumable,
                         span: expr.span,
                     })?;
@@ -6163,6 +6196,7 @@ impl Lower<'_> {
                         expr.span,
                     );
                 }
+                if let Some(spec)=self.shared_collection_spec(ty){if matches!(name.as_str(),"List.New"|"Map.New"){if !call_args.is_empty()||kind!=Kind::Ref{return None;}self.shared_collection_owner(super::SharedCollectionOwnerOp::New,dst,None,spec,expr.span)?;return Some(dst);}}
                 if self.wbc_annotations&&name=="List.New"&&task_list_type(ty){
                     if !call_args.is_empty()||kind!=Kind::Ref{return None;}
                     return self.emit_builtin_result(dst,kind,crate::hybrid::bytecode::BUILTIN_TASK_LIST_NEW,vec![],Kind::Ref,expr.span);
@@ -6411,6 +6445,7 @@ impl Lower<'_> {
                     };
                     return self.emit_builtin_result(dst,kind,builtin,args,ret,expr.span);
                 }
+                if let Some(spec)=self.shared_collection_spec(receiver_ty){return self.shared_collection_call(receiver,call_args,dst,kind,spec,name,expr.span);}
                 // 集合 / 字节串方法：按 receiver 与元素类型映射到 WBC 内置调用。
                 match receiver_ty {
                     Type::Array(inner)
@@ -7459,6 +7494,7 @@ impl Lower<'_> {
                         args: args.into_boxed_slice(),
                         token: None,
                         detached: false,
+                        pair_wait: false,
                         resumable: true,
                         span: expr.span,
                     })?;

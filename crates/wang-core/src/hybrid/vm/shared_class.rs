@@ -1,15 +1,20 @@
 //! Private slot-level ownership of ordinary shared class cells. No raw object frees.
 use super::*;
+use super::super::typed_collection_wire::{self as collection,Descriptor,Action,Key};
+use super::typed_class_collection::{KeyValue,Operands,ResultValue};
 use std::collections::{BTreeMap,BTreeSet};
 const MAX_FRAME_SLOTS:usize=4096;
 const MAX_GRAPH_NODES:usize=4096;
 fn invalid(message:&str)->VmError{VmError::Native(format!("E_WBC_SHARED_CLASS: {message}"))}
-#[derive(Debug,Clone)]struct Slot{depth:usize,bound:bool,origin:Option<(usize,usize)>,nominal:TypeHandle,namespace:Arc<()>,cell:std::rc::Weak<crate::value::ObjectCell>}
+#[derive(Debug,Clone)]struct Slot{depth:usize,bound:bool,origin:Option<(usize,usize)>,nominal:TypeHandle,namespace:Arc<()>,cell:Identity}
+#[derive(Debug,Clone)]enum Identity{Class(std::rc::Weak<crate::value::ObjectCell>),Collection(std::rc::Weak<WbcClassCollection>)}
+impl Identity{fn matches(&self,value:&HostValue)->bool{match(self,value){(Self::Class(weak),HostValue::Obj(cell))=>weak.upgrade().is_some_and(|actual|Rc::ptr_eq(&actual,cell)),(Self::Collection(weak),HostValue::WbcClassCollection(cell))=>weak.upgrade().is_some_and(|actual|Rc::ptr_eq(&actual,cell)),_=>false}}fn from_value(value:&HostValue)->Option<Self>{Some(match value{HostValue::Obj(cell)=>Self::Class(Rc::downgrade(cell)),HostValue::WbcClassCollection(cell)=>Self::Collection(Rc::downgrade(cell)),_=>return None})}}
 #[derive(Debug,Clone,Default)]pub(super) struct SharedSlots{tags:BTreeMap<u64,Slot>,local_count:usize}
 impl SharedSlots{
  pub(super) fn active(&self)->bool{self.local_count!=0}
  pub(super) fn any(&self)->bool{!self.tags.is_empty()}
  pub(super) fn contains(&self,h:u64)->bool{self.tags.contains_key(&h)}
+ pub(super) fn is_collection(&self,h:u64)->bool{self.tags.get(&h).is_some_and(|tag|collection::owner_descriptor(tag.nominal.0).is_some())}
  pub(super) fn local(&self,h:u64)->bool{self.tags.get(&h).is_some_and(|tag|tag.depth!=0)}
 }
 impl HostHandleTable{
@@ -19,14 +24,23 @@ impl HostHandleTable{
   let init=cell.shared_class_init.try_borrow().map_err(|_|invalid("borrowed shared class initialization stamp"))?;
   if !init.as_ref().is_some_and(|stamp|stamp.nominal==ty.0&&Arc::ptr_eq(&stamp.namespace,namespace)){return Err(invalid("missing exact shared class initialization provenance"));}
   drop(init);
-  if let Some(tag)=self.shared_classes.tags.get(&h){if tag.nominal!=ty||!Arc::ptr_eq(&tag.namespace,namespace)||tag.depth>self.owner_depth||tag.cell.upgrade().is_none_or(|actual|!Rc::ptr_eq(&actual,cell))||self.type_of(h)!=Some(ty){return Err(invalid("wrong generational owner provenance"));}}
+  if let Some(tag)=self.shared_classes.tags.get(&h){if tag.nominal!=ty||!Arc::ptr_eq(&tag.namespace,namespace)||tag.depth>self.owner_depth||!tag.cell.matches(&HostValue::Obj(cell.clone()))||self.type_of(h)!=Some(ty){return Err(invalid("wrong generational owner provenance"));}}
   Ok(cell.clone())
+ }
+ fn exact_shared_value(&self,h:u64,ty:TypeHandle,ns:&Arc<()>)->Result<HostValue,VmError>{
+  if let Some(d)=collection::owner_descriptor(ty.0){let Some(HostValue::WbcClassCollection(cell))=self.resolve(h)else{return Err(invalid("missing typed collection slot"));};if !cell.exact(d,ns)||self.type_of(h)!=Some(ty){return Err(invalid("foreign or wrong typed collection descriptor"));}if let Some(tag)=self.shared_classes.tags.get(&h){if tag.nominal!=ty||!Arc::ptr_eq(&tag.namespace,ns)||tag.depth>self.owner_depth||!tag.cell.matches(&HostValue::WbcClassCollection(cell.clone())){return Err(invalid("wrong collection slot generation"));}}return Ok(HostValue::WbcClassCollection(cell.clone()));}
+  self.exact_shared_cell(h,ty,ns).map(HostValue::Obj)
+ }
+ fn exact_collection(&self,h:u64,ty:TypeHandle,ns:&Arc<()>)->Result<Rc<WbcClassCollection>,VmError>{if !self.shared_classes.contains(h){return Err(invalid("unproved typed collection handle"));}match self.exact_shared_value(h,ty,ns)?{HostValue::WbcClassCollection(cell)=>Ok(cell),_=>Err(invalid("typed collection expected"))}}
+ fn new_shared_value(&mut self,value:HostValue,ty:TypeHandle,ns:Arc<()>)->Result<u64,VmError>{let h=self.insert_slot(value,ty,false);if let Err(e)=self.mark_shared_slot(h,ty,ns){self.remove(h);return Err(e);}Ok(h)}
+ fn new_collection_root(&mut self,cell:Rc<WbcClassCollection>,ty:TypeHandle,ns:Arc<()>)->Result<u64,VmError>{
+  if !collection::owner_descriptor(ty.0).is_some_and(|d|cell.exact(d,&ns)){return Err(invalid("foreign typed global root"));}let h=self.insert_slot(HostValue::WbcClassCollection(cell.clone()),ty,false);self.shared_classes.tags.insert(h,Slot{depth:0,bound:false,origin:None,nominal:ty,namespace:ns,cell:Identity::Collection(Rc::downgrade(&cell))});Ok(h)
  }
  fn mark_shared_slot(&mut self,h:u64,ty:TypeHandle,ns:Arc<()>)->Result<(),VmError>{
   let depth=self.owner_depth;if depth==0||self.is_pinned(h)||self.shared_classes.contains(h)||self.type_of(h)!=Some(ty){return Err(invalid("invalid fresh class slot"));}
   if self.active_owners().temps.len().checked_add(self.active_owners().locals.len()).is_none_or(|n|n>=MAX_FRAME_SLOTS){return Err(invalid("bounded shared class frame exceeded"));}
-  let cell=self.exact_shared_cell(h,ty,&ns)?;
-  self.shared_classes.local_count=self.shared_classes.local_count.checked_add(1).ok_or_else(||invalid("shared slot count overflow"))?;self.shared_classes.tags.insert(h,Slot{depth,bound:false,origin:None,nominal:ty,namespace:ns,cell:Rc::downgrade(&cell)});self.active_owners().temps.insert(h);Ok(())
+  let value=self.exact_shared_value(h,ty,&ns)?;let cell=Identity::from_value(&value).ok_or_else(||invalid("invalid shared owner carrier"))?;
+  self.shared_classes.local_count=self.shared_classes.local_count.checked_add(1).ok_or_else(||invalid("shared slot count overflow"))?;self.shared_classes.tags.insert(h,Slot{depth,bound:false,origin:None,nominal:ty,namespace:ns,cell});self.active_owners().temps.insert(h);Ok(())
  }
  fn new_shared_alias(&mut self,cell:Rc<crate::value::ObjectCell>,ty:TypeHandle,ns:Arc<()>)->Result<u64,VmError>{
   let h=self.insert_slot(HostValue::Obj(cell),ty,false);
@@ -37,8 +51,7 @@ impl HostHandleTable{
   // Existing leave_owner_frame decrements owner_depth before dropping its slots.
   if tag.depth!=depth||self.is_pinned(h)||self.process_roots.contains_key(&h){return Err(invalid("wrong shared slot retirement owner"));}
   let (index,generation)=unpack_handle(h);let slot=self.slots.get_mut(index as usize).ok_or_else(||invalid("missing shared slot"))?;
-  let HostValue::Obj(cell)=&slot.value else{return Err(invalid("shared slot lost class"));};
-  if !slot.occupied||slot.generation!=generation||slot.ty!=tag.nominal||slot.delegate.is_some()||tag.cell.upgrade().is_none_or(|actual|!Rc::ptr_eq(&actual,cell)){return Err(invalid("stale or mismatched shared slot"));}
+  if !slot.occupied||slot.generation!=generation||slot.ty!=tag.nominal||slot.delegate.is_some()||!tag.cell.matches(&slot.value){return Err(invalid("stale or mismatched shared slot"));}
   if depth!=0{self.shared_classes.local_count=self.shared_classes.local_count.checked_sub(1).ok_or_else(||invalid("shared slot count underflow"))?;}self.shared_classes.tags.remove(&h);slot.occupied=false;slot.value=HostValue::Void;self.free.push(index);self.live-=1;Ok(true)
  }
  pub(super) fn transfer_shared_slot(&mut self,h:u64,from:usize,to:usize)->Result<(),VmError>{
@@ -92,7 +105,7 @@ impl HybridHost<'_>{
   // Validate entire set before altering any slot.
   for &h in &owned{let tag=self.handles.shared_classes.tags.get(&h).ok_or_else(||invalid("missing shared frame tag"))?;
    if tag.depth!=depth||self.handles.is_pinned(h)||self.handles.process_roots.contains_key(&h){return Err(invalid("invalid shared frame retirement"));}
-   self.handles.exact_shared_cell(h,tag.nominal,&tag.namespace)?;
+   self.handles.exact_shared_value(h,tag.nominal,&tag.namespace)?;
   }
   for h in owned{let frame=self.handles.owner_frames.last_mut().ok_or_else(||invalid("missing shared owner frame"))?;frame.locals.remove(&h);frame.temps.remove(&h);
    if Some(h)==escape{let parent=depth.checked_sub(1).ok_or_else(||invalid("shared caller depth"))?;self.handles.transfer_shared_slot(h,depth,parent)?;
@@ -103,12 +116,14 @@ impl HybridHost<'_>{
    }else if !self.handles.retire_shared_slot(h,depth)?{return Err(invalid("missing shared retirement"));}
   }result
  }
+ fn exact_shared_publish(&self,h:u64,ty:TypeHandle,ns:&Arc<()>)->Result<HostValue,VmError>{let value=self.handles.exact_shared_value(h,ty,ns)?;if let HostValue::Obj(cell)=&value{self.complete_shared_cell(cell,ns)?;}else if !self.handles.shared_classes.contains(h){return Err(invalid("unproved typed collection publication"));}Ok(value)}
  pub(super) fn validate_shared_args(&self,method:usize,args:&[BcValue])->Result<(),VmError>{
   let Some(symbols)=self.symbols else{if args.iter().any(|v|matches!(v,BcValue::Ref(h) if self.handles.shared_classes.contains(*h))){return Err(invalid("missing shared class call authority"));}return Ok(());};
-  for(i,arg)in args.iter().enumerate(){if let BcValue::Ref(h)=*arg{if let Some(tag)=self.handles.shared_classes.tags.get(&h){if symbols.shared_class_owner.as_ref().and_then(|a|a.parameters.get(&(method,i)))!=Some(&tag.nominal.0){return Err(invalid("unproved shared class argument"));}let cell=self.handles.exact_shared_cell(h,tag.nominal,&symbols.nominal_namespace)?;self.complete_shared_cell(&cell,&symbols.nominal_namespace)?;}}}Ok(())
+  for(i,arg)in args.iter().enumerate(){let expected=symbols.shared_class_owner.as_ref().and_then(|a|a.parameters.get(&(method,i))).copied();if let BcValue::Ref(h)=*arg{if let Some(tag)=self.handles.shared_classes.tags.get(&h){if expected!=Some(tag.nominal.0){return Err(invalid("unproved shared class argument"));}self.exact_shared_publish(h,tag.nominal,&symbols.nominal_namespace)?;continue;}}if expected.is_some_and(|ty|collection::owner_descriptor(ty).is_some()){return Err(invalid("typed collection argument missing authority"));}}Ok(())
  }
  pub(super) fn validate_shared_return(&self,method:usize,value:BcValue)->Result<(),VmError>{
-  if let BcValue::Ref(h)=value{if let Some(tag)=self.handles.shared_classes.tags.get(&h){let symbols=self.symbols.ok_or_else(||invalid("missing shared class return authority"))?;if symbols.shared_class_owner.as_ref().and_then(|a|a.results.get(&method))!=Some(&tag.nominal.0){return Err(invalid("unproved shared class return"));}let cell=self.handles.exact_shared_cell(h,tag.nominal,&symbols.nominal_namespace)?;self.complete_shared_cell(&cell,&symbols.nominal_namespace)?;}}
+  if let BcValue::Ref(h)=value{if let Some(tag)=self.handles.shared_classes.tags.get(&h){let symbols=self.symbols.ok_or_else(||invalid("missing shared class return authority"))?;if symbols.shared_class_owner.as_ref().and_then(|a|a.results.get(&method))!=Some(&tag.nominal.0){return Err(invalid("unproved shared class return"));}self.exact_shared_publish(h,tag.nominal,&symbols.nominal_namespace)?;return Ok(());}}
+  if self.symbols.and_then(|symbols|symbols.shared_class_owner.as_ref()).and_then(|a|a.results.get(&method)).is_some_and(|ty|collection::owner_descriptor(*ty).is_some()){return Err(invalid("typed collection return missing authority"));}
   Ok(())
  }
  pub(super) fn reject_shared_escape_args(&self,args:&[BcValue])->Result<(),VmError>{if args.iter().any(|v|matches!(v,BcValue::Ref(h) if self.handles.shared_classes.contains(*h))){Err(invalid("unproved shared class boundary"))}else{Ok(())}}
@@ -118,6 +133,7 @@ impl HybridHost<'_>{
   if builtin==BUILTIN_OWNERSHIP_REF&&args.len()==2&&matches!(args[0],BcValue::Ref(h) if matches!(self.handles.resolve(h),Some(HostValue::Str(name)) if name.as_ref()=="Rc.New")){
    if let BcValue::Ref(h)=args[1]{if let Some(HostValue::Obj(cell))=self.handles.resolve(h){if let Some(symbols)=self.symbols{if cell.wbc_nominal.as_ref().is_some_and(|(ns,id)|Arc::ptr_eq(ns,&symbols.nominal_namespace)&&symbols.shared_class_owner.as_ref().is_some_and(|auth|auth.nominals.contains(id)))&&!self.handles.shared_classes.contains(h){return Err(invalid("unproved ordinary slot entering shared Rc.New"));}}}}
   }
+  if args.iter().any(|v|matches!(v,BcValue::Ref(h) if self.handles.shared_classes.is_collection(*h))){return Err(invalid("typed class collection in ordinary builtin"));}
   if !args.iter().any(|v|matches!(v,BcValue::Ref(h) if self.handles.shared_classes.contains(*h))){return Ok(());}
   if builtin==BUILTIN_REF_EQUALS{for value in args{if let BcValue::Ref(h)=*value{if let Some(tag)=self.handles.shared_classes.tags.get(&h){let cell=self.handles.exact_shared_cell(h,tag.nominal,&tag.namespace)?;self.complete_shared_cell(&cell,&tag.namespace)?;}}}return Ok(());}
   if builtin==BUILTIN_OWNERSHIP_REF&&args.len()==2&&matches!(args[0],BcValue::Ref(h) if matches!(self.handles.resolve(h),Some(HostValue::Str(name)) if name.as_ref()=="Rc.New")){if let BcValue::Ref(h)=args[1]{if let Some(tag)=self.handles.shared_classes.tags.get(&h){let cell=self.handles.exact_shared_cell(h,tag.nominal,&tag.namespace)?;self.complete_shared_cell(&cell,&tag.namespace)?;return Ok(());}}}
@@ -132,9 +148,9 @@ impl HybridHost<'_>{
  }
  pub(super) fn shared_bind(&mut self,method:usize,pc:usize,source:u64,ty:TypeHandle)->Result<u64,VmError>{
   let(_,ns)=self.shared_site(method,pc,super::super::bytecode::Op::BindSharedClass,ty.0)?;
-  let cell=self.handles.exact_shared_cell(source,ty,&ns)?;self.complete_shared_cell(&cell,&ns)?;let depth=self.handles.owner_depth;
+  let value=self.exact_shared_publish(source,ty,&ns)?;let depth=self.handles.owner_depth;
   let take=self.handles.shared_classes.tags.get(&source).is_some_and(|tag|tag.depth==depth&&!tag.bound)&&self.handles.owner_frames.last().is_some_and(|f|f.depth==depth&&f.temps.contains(&source));
-  let h=if take{source}else{self.handles.new_shared_alias(cell,ty,ns)?};
+  let h=if take{source}else{self.handles.new_shared_value(value,ty,ns)?};
   let tag=self.handles.shared_classes.tags.get_mut(&h).ok_or_else(||invalid("missing shared bind tag"))?;
   if tag.depth!=depth||tag.bound{return Err(invalid("invalid shared bind owner"));}
   tag.bound=true;tag.origin=Some((method,pc));let frame=self.handles.active_owners();frame.temps.remove(&h);frame.locals.insert(h);Ok(h)
@@ -143,9 +159,9 @@ impl HybridHost<'_>{
  pub(super) fn shared_move(&mut self,method:usize,pc:usize,source:u64,ty:TypeHandle)->Result<u64,VmError>{
   let(_,ns)=self.shared_site(method,pc,super::super::bytecode::Op::MoveSharedClass,ty.0)?;
   let origin=self.shared_binding_origin(method,pc)?;let depth=self.handles.owner_depth;
-  let cell=self.handles.exact_shared_cell(source,ty,&ns)?;self.complete_shared_cell(&cell,&ns)?;
+  let value=self.exact_shared_publish(source,ty,&ns)?;
   if !self.handles.shared_classes.tags.get(&source).is_some_and(|tag|tag.depth==depth&&tag.bound&&tag.origin==Some(origin))||!self.handles.owner_frames.last().is_some_and(|f|f.depth==depth&&f.locals.contains(&source)&&!f.shared_move_tickets.contains(&origin)){return Err(invalid("invalid or already moved class binding"));}
-  let destination=self.handles.new_shared_alias(cell,ty,ns)?;
+  let destination=self.handles.new_shared_value(value,ty,ns)?;
   let retired=self.handles.retire_shared_slot(source,depth);
   if !matches!(retired,Ok(true)){self.handles.active_owners().temps.remove(&destination);self.handles.retire_shared_slot(destination,depth)?;return Err(invalid("failed exact class move source retirement"));}
   let tag=self.handles.shared_classes.tags.get_mut(&destination).ok_or_else(||invalid("missing class move destination"))?;tag.bound=true;tag.origin=Some((method,pc));
@@ -155,14 +171,14 @@ impl HybridHost<'_>{
   let(_,ns)=self.shared_site(method,pc,super::super::bytecode::Op::ReleaseMaybeMovedClass,ty.0)?;
   let origin=self.shared_binding_origin(method,pc)?;let depth=self.handles.owner_depth;
   if h==0{if !self.handles.owner_frames.last_mut().is_some_and(|frame|frame.depth==depth&&frame.shared_move_tickets.remove(&origin)){return Err(invalid("missing exact moved cleanup ticket"));}return Ok(());}
-  self.handles.exact_shared_cell(h,ty,&ns)?;
+  self.handles.exact_shared_value(h,ty,&ns)?;
   if !self.handles.shared_classes.tags.get(&h).is_some_and(|tag|tag.depth==depth&&tag.bound&&tag.origin==Some(origin))||!self.handles.owner_frames.last().is_some_and(|frame|frame.depth==depth&&frame.locals.contains(&h)&&!frame.shared_move_tickets.contains(&origin)){return Err(invalid("invalid maybe-moved class cleanup origin"));}
   if !self.handles.retire_shared_slot(h,depth)?{return Err(invalid("missing maybe-moved class owner"));}
   self.handles.active_owners().locals.remove(&h);Ok(())
  }
  pub(super) fn shared_release(&mut self,method:usize,pc:usize,h:u64,ty:TypeHandle)->Result<(),VmError>{
   let(_,ns)=self.shared_site(method,pc,super::super::bytecode::Op::ReleaseSharedClass,ty.0)?;
-  self.handles.exact_shared_cell(h,ty,&ns)?;let depth=self.handles.owner_depth;let origin=self.shared_binding_origin(method,pc)?;
+  self.handles.exact_shared_value(h,ty,&ns)?;let depth=self.handles.owner_depth;let origin=self.shared_binding_origin(method,pc)?;
   if !self.handles.shared_classes.tags.get(&h).is_some_and(|tag|tag.depth==depth&&tag.bound&&tag.origin==Some(origin))||!self.handles.owner_frames.last().is_some_and(|f|f.depth==depth&&f.locals.contains(&h)&&!f.shared_move_tickets.contains(&origin)){return Err(invalid("borrowed, temporary, foreign-origin or duplicate release"));}
   if !self.handles.retire_shared_slot(h,depth)?{return Err(invalid("missing shared owner"));}self.handles.active_owners().locals.remove(&h);Ok(())
  }
@@ -181,6 +197,21 @@ impl HybridHost<'_>{
   let cell={let value=wrapper.try_borrow().map_err(|_|invalid("borrowed Rc class payload"))?;let HostValue::Obj(cell)=&*value else{return Err(invalid("Rc payload is not class"));};cell.clone()};
   if cell.class_lease.try_borrow().map_or(true,|tag|tag.is_some())||!cell.wbc_nominal.as_ref().is_some_and(|(n,id)|Arc::ptr_eq(n,&ns)&&*id==ty.0){return Err(invalid("foreign or wrong nominal Rc class payload"));}
   self.complete_shared_cell(&cell,&ns)?;self.handles.new_shared_alias(cell,ty,ns)
+ }
+ pub(super) fn shared_collection_new(&mut self,method:usize,pc:usize,imm:u32)->Result<u64,VmError>{let(ty,ns)=self.shared_site(method,pc,super::super::bytecode::Op::NewSharedCollection,imm)?;let d=collection::owner_descriptor(ty.0).ok_or_else(||invalid("typed new descriptor"))?;self.handles.new_shared_value(HostValue::WbcClassCollection(WbcClassCollection::new(d,ns.clone())),ty,ns)}
+ pub(super) fn shared_collection_param_checked(&self,method:usize,pc:usize,imm:u32,h:u64)->Result<(),VmError>{let(ty,ns)=self.shared_site(method,pc,super::super::bytecode::Op::SharedCollectionParam,imm)?;self.handles.exact_collection(h,ty,&ns)?;Ok(())}
+ pub(super) fn shared_collection_return_checked(&mut self,method:usize,pc:usize,imm:u32,h:u64)->Result<u64,VmError>{let(ty,ns)=self.shared_site(method,pc,super::super::bytecode::Op::SharedCollectionReturn,imm)?;let cell=self.handles.exact_collection(h,ty,&ns)?;self.handles.new_shared_value(HostValue::WbcClassCollection(cell),ty,ns)}
+ pub(super) fn shared_collection_global_type_checked(&self,method:usize,pc:usize,imm:u32,h:u64)->Result<(),VmError>{let(ty,ns)=self.shared_site(method,pc,super::super::bytecode::Op::SharedCollectionGlobalType,imm)?;self.handles.exact_collection(h,ty,&ns)?;Ok(())}
+ pub(super) fn shared_collection_global_read(&mut self,method:usize,pc:usize,slot:u32)->Result<u64,VmError>{let(ty,ns)=self.shared_site(method,pc,super::super::bytecode::Op::SharedCollectionGlobalGet,slot)?;let globals=self.globals.as_ref().ok_or_else(||invalid("missing typed global storage"))?;let value=globals.lock().map_err(|_|invalid("typed global storage lock"))?.get(slot,super::super::bytecode::RegType::Ref)?;let BcValue::Ref(h)=value else{return Err(invalid("wrong typed global carrier"));};let cell=self.handles.exact_collection(h,ty,&ns)?;if !self.handles.shared_classes.tags.get(&h).is_some_and(|t|t.depth==0){return Err(invalid("typed global missing process root"));}self.handles.new_shared_value(HostValue::WbcClassCollection(cell),ty,ns)}
+ pub(super) fn shared_collection_global_write(&mut self,method:usize,pc:usize,slot:u32,h:u64)->Result<(),VmError>{let(ty,ns)=self.shared_site(method,pc,super::super::bytecode::Op::SharedCollectionGlobalSet,slot)?;let cell=self.handles.exact_collection(h,ty,&ns)?;let globals=self.globals.as_ref().ok_or_else(||invalid("missing typed global storage"))?.clone();let mut store=globals.lock().map_err(|_|invalid("typed global storage lock"))?;let BcValue::Ref(old)=store.get(slot,super::super::bytecode::RegType::Ref)? else{return Err(invalid("wrong typed global carrier"));};if old!=0 {self.handles.exact_collection(old,ty,&ns)?;if !self.handles.shared_classes.tags.get(&old).is_some_and(|t|t.depth==0){return Err(invalid("wrong old global process root"));}}
+  let root=self.handles.new_collection_root(cell,ty,ns)?;if let Err(error)=store.set(slot,BcValue::Ref(root)){self.handles.retire_shared_slot(root,0)?;return Err(error);}drop(store);if old!=0&&!self.handles.retire_shared_slot(old,0)?{return Err(invalid("missing displaced typed global owner"));}Ok(())
+ }
+ pub(super) fn shared_collection_call(&mut self,method:usize,pc:usize,imm:u32,args:&[BcValue])->Result<BcValue,VmError>{let(ty,ns)=self.shared_site(method,pc,super::super::bytecode::Op::CallSharedCollection,imm)?;let(a,d)=Action::descriptor(imm).ok_or_else(||invalid("typed collection action descriptor"))?;if collection::owner_code(d)!=Some(ty.0)||a.arity(d).map(usize::from)!=Some(args.len()){return Err(invalid("typed collection call arity or descriptor"));}let Some(BcValue::Ref(h))=args.first().copied()else{return Err(invalid("missing typed receiver"));};let cell=self.handles.exact_collection(h,ty,&ns)?;
+  if a.class_result(){if self.handles.owner_depth==0||self.handles.owner_frames.last().is_some_and(|f|f.depth==self.handles.owner_depth&&f.temps.len().checked_add(f.locals.len()).is_none_or(|n|n>=MAX_FRAME_SLOTS)){return Err(invalid("bounded typed collection output owner"));}}
+  let mut operands=Operands::default();for(i,&value)in args.iter().enumerate().skip(1){if Some(i as u8)==a.class_arg(d){let BcValue::Ref(h)=value else{return Err(invalid("wrong typed element carrier"));};if !self.handles.shared_classes.contains(h){return Err(invalid("unproved typed class collection element"));}let item=self.handles.exact_shared_cell(h,TypeHandle(d.element),&ns)?;self.complete_shared_cell(&item,&ns)?;operands.class=Some(item);continue;}
+    match d.key{Key::Index=>{let BcValue::I32(v)=value else{return Err(invalid("wrong typed list index"));};if i==1{operands.index=Some(v as i64);}else{operands.second=Some(v as i64);}},Key::I32=>{let BcValue::I32(v)=value else{return Err(invalid("wrong Int32 map key"));};operands.key=Some(KeyValue::I(v as i64));},Key::U32=>{let BcValue::I32(v)=value else{return Err(invalid("wrong UInt32 map key"));};operands.key=Some(KeyValue::U(v as u32 as u64));},Key::I64=>{let BcValue::I64(v)=value else{return Err(invalid("wrong Int64 map key"));};operands.key=Some(KeyValue::I(v));},Key::U64=>{let BcValue::I64(v)=value else{return Err(invalid("wrong UInt64 map key"));};operands.key=Some(KeyValue::U(v as u64));},Key::Bool=>{let BcValue::I64(v@0..=1)=value else{return Err(invalid("wrong bool map key"));};operands.key=Some(KeyValue::Bool(v==1));},Key::String=>{let BcValue::Ref(h)=value else{return Err(invalid("wrong string map key"));};let Some(HostValue::Str(text))=self.handles.resolve(h)else{return Err(invalid("missing string map key"));};let mut key=String::new();key.try_reserve(text.len()).map_err(|_|invalid("map key allocation failed"))?;key.push_str(text);operands.key=Some(KeyValue::Text(key));}}
+  }
+  match cell.invoke(a,operands).map_err(invalid)?{ResultValue::Void=>Ok(BcValue::I64(0)),ResultValue::Length(n)=>Ok(BcValue::I32(n)),ResultValue::Bool(b)=>Ok(BcValue::I64(i64::from(b))),ResultValue::Class(item)=>{self.complete_shared_cell(&item,&ns)?;Ok(BcValue::Ref(self.handles.new_shared_alias(item,TypeHandle(d.element),ns)?))}}
  }
  // Check strong edges before modifying an admitted shared class. An explicit
  // Rc edge has ordinary reference-counting semantics, including intentional

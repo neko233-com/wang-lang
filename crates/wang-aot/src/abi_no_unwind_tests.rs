@@ -29,7 +29,7 @@ const TEST_RECORD_MAIN: &str = r#"
 #include <stdio.h>
 extern void wang_fail(const char *ptr, int64_t len);
 extern void wang_test_begin(void);
-extern int wang_test_run(const char *name, void (*fn)(void));
+extern int wang_test_run(const char *name, void (*fn)(void), void (*drain)(void));
 
 static void failing_case(void) {
     wang_fail("E_TEST_RECORD", 13);
@@ -39,9 +39,9 @@ static void passing_case(void) {}
 
 int main(void) {
     wang_test_begin();
-    int failed = wang_test_run("failing", failing_case);
+    int failed = wang_test_run("failing", failing_case, NULL);
     wang_test_begin();
-    int passed = wang_test_run("passing", passing_case);
+    int passed = wang_test_run("passing", passing_case, NULL);
     printf("RECORD %d %d\n", failed, passed);
     return 0;
 }

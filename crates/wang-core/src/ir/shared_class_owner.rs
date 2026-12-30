@@ -4,6 +4,27 @@ use crate::{ast::{Block,Expr,ExprKind,Stmt,StrSeg,AssignOp,BinOp},checker::{Chec
 use std::collections::{HashMap,HashSet};
 
 fn class_key(ty:&Type)->Option<&str>{if let Type::Struct(key)=ty{Some(key)}else{None}}
+// Exact managed container shapes: one admitted heap-class element/value,
+// with canonical scalar or copied string keys. No opaque or nested carrier.
+fn collection_key(ty:&Type)->Option<&str>{match ty{
+ Type::List(inner)=>class_key(inner),
+ Type::Map(key,inner) if matches!(key.as_ref(),Type::Str|Type::Bool|Type::Int(_)|Type::UInt(_))=>class_key(inner),
+ _=>None,
+}}
+// Until native/WBC global mutable container custody is proved across task
+// executors, only synchronous projects may own these global roots. Do not
+// let an unrelated spawned helper race a merely local Rc container.
+fn has_spawn(body:&Block)->bool{let mut todo=vec![body];while let Some(b)=todo.pop(){for stmt in &b.stmts{match stmt{
+ Stmt::Spawn{..}=>return true,
+ Stmt::If{then_block,else_block,..}=>{todo.push(then_block);if let Some(b)=else_block{todo.push(b);}},
+ Stmt::While{body,..}|Stmt::For{body,..}|Stmt::Block(body)=>todo.push(body),_=>{},
+ }}}false}
+fn concurrent_project(project:&CheckedProject)->bool{project.functions.values().any(|f|f.is_async||f.body.as_ref().is_some_and(has_spawn))||project.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if name.starts_with("Task.Launch")))}
+fn collection_method(ty:&Type,name:&str)->bool{match ty{
+ Type::List(_)=>matches!(name,"Push"|"Add"|"Get"|"Set"|"Insert"|"Remove"|"RemoveAt"|"Pop"|"Clear"|"Len"|"IsEmpty"|"Last"|"Swap"|"Reverse"),
+ Type::Map(_,_)=>matches!(name,"Set"|"Get"|"Remove"|"Clear"|"Has"|"Len"|"IsEmpty"),
+ _=>false,
+}}
 const MAX_COHORT_NODES:usize=1<<20;
 const MAX_TYPE_WALK:usize=1<<16;
 fn collect_candidates(ty:&Type,keys:&HashSet<String>,out:&mut HashSet<String>){
@@ -47,6 +68,11 @@ struct Walk<'a>{native:bool,result_ty:&'a Type,project:&'a CheckedProject,keys:&
 impl Walk<'_>{
  fn key(&self,e:&Expr)->Option<&str>{let key=class_key(self.project.types.get(e.id as usize)?)?;self.keys.contains(key).then_some(key)}
  fn resolution(&self,e:&Expr)->Option<&Res>{self.project.resolutions.get(e.id as usize)}
+ fn managed_collection(&self,e:&Expr)->bool{self.native&&self.project.types.get(e.id as usize).and_then(collection_key).is_some_and(|key|self.keys.contains(key))}
+ fn collection_call(&self,callee:&Expr,call:&Expr)->bool{
+  let ExprKind::Field{base,..}=&callee.kind else{return false;};let Some(Res::Method{name})=self.resolution(call)else{return false;};
+  self.managed_collection(base)&&self.project.types.get(base.id as usize).is_some_and(|ty|collection_method(ty,name))
+ }
  fn expr(&mut self,e:&Expr,depth:usize){
   self.seen+=1;if depth>256||self.seen>1<<24{self.unsupported=true;return;}
   if self.native {
@@ -56,7 +82,17 @@ impl Walk<'_>{
    if let Some(ty)=self.project.types.get(e.id as usize){
     let mut contained=HashSet::new();collect_candidates(ty,self.keys,&mut contained);
     if !contained.is_empty(){self.used.extend(contained);
-     let direct=matches!(ty,Type::Struct(_)|Type::Rc(_)|Type::Weak(_)|Type::RcOption(_));
+     let direct=match ty{
+      Type::Struct(key)=>self.keys.contains(key),
+      Type::Rc(inner)|Type::Weak(inner)=>class_key(inner).is_some_and(|key|self.keys.contains(key)),
+      Type::RcOption(inner)=>matches!(inner.as_ref(),Type::Rc(payload) if class_key(payload).is_some_and(|key|self.keys.contains(key))),
+      _=>self.managed_collection(e)&&match (&e.kind,self.resolution(e)){
+       (ExprKind::Ident(_),Some(Res::None|Res::Global{..}))=>true,
+       (ExprKind::Call{args,..},Some(Res::Builtin{name}))=>args.is_empty()&&matches!((ty,name.as_str()),(Type::List(_),"List.New")|(Type::Map(_,_),"Map.New")),
+       (ExprKind::Call{..},Some(Res::Fn{is_extern:false,..}))=>true,
+       _=>false,
+      },
+     };
      if !direct{self.unsupported=true;}
     }
    }
@@ -67,15 +103,19 @@ impl Walk<'_>{
     (ExprKind::Field{base,..},Some(Res::None)) if self.key(base).is_some()=>{},
     (ExprKind::Call{..},Some(Res::Fn{is_extern:false,..}))=>{},
     (ExprKind::Call{callee,args},Some(Res::Method{name})) if name=="Get"&&args.is_empty()&&matches!(&callee.kind,ExprKind::Field{base,..} if matches!(self.project.types.get(base.id as usize),Some(Type::Rc(inner)) if class_key(inner).is_some_and(|k|self.keys.contains(k))))=>{},
+    (ExprKind::Call{callee,..},Some(Res::Method{..})) if self.collection_call(callee,e)=>{},
+    (ExprKind::Index{base,..},Some(Res::None)) if self.managed_collection(base)&&matches!(self.project.types.get(base.id as usize),Some(Type::List(_)))=>{},
     _=>self.unsupported=true,
    }
   }
   match &e.kind{
    ExprKind::Call{callee,args}=>{
+    let collection_use=self.collection_call(callee,e);
     if args.iter().any(|a|self.key(a).is_some()){
      let allowed=match self.resolution(e){
       Some(Res::Builtin{name})=>name=="Rc.New"&&args.len()==1,
       Some(Res::Fn{module,name,is_extern:false,take_params,mutable_params,..})=>take_params.is_empty()&&mutable_params.is_empty()&&self.project.functions.get(&format!("m{module}::{name}")).is_some_and(|f|!f.is_async&&args.iter().zip(&f.params).all(|(arg,(_,ty))|self.key(arg).is_none_or(|key|class_key(ty)==Some(key)))),
+      Some(Res::Method{..})=>collection_use,
       _=>false,
      };if !allowed{self.unsupported=true;}
     }
@@ -85,9 +125,9 @@ impl Walk<'_>{
      let carrier=touches(e)||args.iter().any(|arg|touches(arg))||match &callee.kind{ExprKind::Field{base,..}=>touches(base),_=>false};
      if carrier{
       let allowed=match self.resolution(e){
-       Some(Res::Builtin{name})=>matches!(name.as_str(),"Rc.New"|"Weak.New"|"Option.Some"|"Option.None"),
+       Some(Res::Builtin{name})=>matches!(name.as_str(),"Rc.New"|"Weak.New"|"Option.Some"|"Option.None")||self.managed_collection(e)&&args.is_empty()&&matches!(name.as_str(),"List.New"|"Map.New"),
        Some(Res::InlineSum{variant:crate::types::InlineVariant::None,layout:crate::types::InlineSum::RcOptionI64})=>args.is_empty()&&matches!(self.project.types.get(e.id as usize),Some(Type::RcOption(handle)) if matches!(handle.as_ref(),Type::Rc(inner) if class_key(inner).is_some_and(|key|self.keys.contains(key)))),
-       Some(Res::Method{name})=>matches!(name.as_str(),"Get"|"Clone"|"Downgrade"|"Upgrade"|"StrongCount")&&matches!(&callee.kind,ExprKind::Field{base,..} if matches!(self.project.types.get(base.id as usize),Some(Type::Rc(_)|Type::Weak(_)))),
+       Some(Res::Method{name})=>collection_use||matches!(name.as_str(),"Get"|"Clone"|"Downgrade"|"Upgrade"|"StrongCount")&&matches!(&callee.kind,ExprKind::Field{base,..} if matches!(self.project.types.get(base.id as usize),Some(Type::Rc(_)|Type::Weak(_)))),
        Some(Res::Fn{module,name,is_extern:false,take_params,mutable_params,..})=>take_params.is_empty()&&mutable_params.is_empty()&&self.project.functions.get(&format!("m{module}::{name}")).is_some_and(|f|!f.is_async&&args.len()==f.params.len()&&args.iter().zip(&f.params).all(|(arg,(_,ty))|!touches(arg)||self.project.types.get(arg.id as usize)==Some(ty))),
        _=>false,
       };if !allowed{self.unsupported=true;}
@@ -100,26 +140,27 @@ impl Walk<'_>{
    },
    ExprKind::Field{base,..}=>self.expr(base,depth+1),
    ExprKind::Index{base,index}=>{if self.key(base).is_some()||self.key(index).is_some(){self.unsupported=true;}self.expr(base,depth+1);self.expr(index,depth+1);},
-   ExprKind::StructLit{fields,..}=>{if fields.iter().any(|(_,v)|self.key(v).is_some())&&self.key(e).is_none(){self.unsupported=true;}for(_,v)in fields{self.expr(v,depth+1);}},
-   ExprKind::Array(items)=>{if items.iter().any(|v|self.key(v).is_some()){self.unsupported=true;}for v in items{self.expr(v,depth+1);}},
-   ExprKind::Binary{op,left,right}=>{if self.native&&matches!(op,BinOp::And|BinOp::Or){self.unsupported=true;}if (self.key(left).is_some()||self.key(right).is_some())&&(self.native||!matches!(op,BinOp::Eq|BinOp::Ne)){self.unsupported=true;}self.expr(left,depth+1);self.expr(right,depth+1);},
+   ExprKind::StructLit{fields,..}=>{if fields.iter().any(|(_,v)|self.managed_collection(v))||fields.iter().any(|(_,v)|self.key(v).is_some())&&self.key(e).is_none(){self.unsupported=true;}for(_,v)in fields{self.expr(v,depth+1);}},
+   ExprKind::Array(items)=>{if items.iter().any(|v|self.key(v).is_some()||self.managed_collection(v)){self.unsupported=true;}for v in items{self.expr(v,depth+1);}},
+   ExprKind::Binary{op,left,right}=>{if self.managed_collection(left)||self.managed_collection(right)||self.native&&matches!(op,BinOp::And|BinOp::Or){self.unsupported=true;}if (self.key(left).is_some()||self.key(right).is_some())&&(self.native||!matches!(op,BinOp::Eq|BinOp::Ne)){self.unsupported=true;}self.expr(left,depth+1);self.expr(right,depth+1);},
    ExprKind::Range{start,end}=>{self.expr(start,depth+1);self.expr(end,depth+1);},
-   ExprKind::Cast{expr,..}|ExprKind::Unary{expr,..}|ExprKind::TypeApply{callee:expr,..}=>{if self.key(expr).is_some(){self.unsupported=true;}self.expr(expr,depth+1);},
+   ExprKind::Cast{expr,..}|ExprKind::Unary{expr,..}|ExprKind::TypeApply{callee:expr,..}=>{if self.key(expr).is_some()||self.managed_collection(expr){self.unsupported=true;}self.expr(expr,depth+1);},
    ExprKind::Await(inner)|ExprKind::Lambda{body:inner,..}=>{self.unsupported=true;self.expr(inner,depth+1);},
-   ExprKind::Match{subject,arms}=>{self.expr(subject,depth+1);for arm in arms{if let Some(guard)=&arm.guard{self.expr(guard,depth+1);}self.expr(&arm.result,depth+1);}},
-   ExprKind::Str(segments)=>{for seg in segments{if let StrSeg::Expr(expr)=seg{if self.key(expr).is_some(){self.unsupported=true;}self.expr(expr,depth+1);}}},
+   ExprKind::Match{subject,arms}=>{if self.managed_collection(subject){self.unsupported=true;}self.expr(subject,depth+1);for arm in arms{if let Some(guard)=&arm.guard{self.expr(guard,depth+1);}self.expr(&arm.result,depth+1);}},
+   ExprKind::Str(segments)=>{for seg in segments{if let StrSeg::Expr(expr)=seg{if self.key(expr).is_some()||self.managed_collection(expr){self.unsupported=true;}self.expr(expr,depth+1);}}},
    _=>{},
   }
  }
  fn block(&mut self,block:&Block,depth:usize){
   if depth>256{self.unsupported=true;return;}
   for stmt in &block.stmts{self.seen+=1;if self.seen>1<<24{self.unsupported=true;return;}match stmt{
-   Stmt::Let{name,init,ty,..}=>{if self.native&&ty.is_some(){let mut found=HashSet::new();if let Some(ty)=self.project.types.get(init.id as usize){collect_candidates(ty,self.keys,&mut found);}if !found.is_empty(){self.used.extend(found);self.unsupported=true;}}if self.borrowed_formals.contains(name){self.unsupported=true;}if self.key(init).is_some()&&matches!(&init.kind,ExprKind::Ident(source) if !self.borrowed_formals.contains(source))&&!self.project.source_class_moves.by_expr.contains_key(&init.id){self.unsupported=true;}self.expr(init,depth+1);},
-   Stmt::Assign{target,value,op,..}=>{if self.native{let mut found=HashSet::new();if let Some(ty)=self.project.types.get(value.id as usize){collect_candidates(ty,self.keys,&mut found);}if !found.is_empty()&&self.project.types.get(value.id as usize)!=self.project.types.get(target.id as usize){self.used.extend(found);self.unsupported=true;}}if self.key(value).is_some(){
+   Stmt::Let{name,init,ty,..}=>{if self.native&&ty.is_some()&&!self.managed_collection(init){let mut found=HashSet::new();if let Some(ty)=self.project.types.get(init.id as usize){collect_candidates(ty,self.keys,&mut found);}if !found.is_empty(){self.used.extend(found);self.unsupported=true;}}if self.borrowed_formals.contains(name){self.unsupported=true;}if self.key(init).is_some()&&matches!(&init.kind,ExprKind::Ident(source) if !self.borrowed_formals.contains(source))&&!self.project.source_class_moves.by_expr.contains_key(&init.id){self.unsupported=true;}self.expr(init,depth+1);},
+   Stmt::Assign{target,value,op,..}=>{if self.managed_collection(value)&&(*op!=AssignOp::Set||!matches!(&target.kind,ExprKind::Ident(_))){self.unsupported=true;}if self.native{let mut found=HashSet::new();if let Some(ty)=self.project.types.get(value.id as usize){collect_candidates(ty,self.keys,&mut found);}if !found.is_empty()&&self.project.types.get(value.id as usize)!=self.project.types.get(target.id as usize){self.used.extend(found);self.unsupported=true;}}if self.key(value).is_some(){
     let allowed=*op==AssignOp::Set&&!matches!(self.resolution(target),Some(Res::Global{..}))&&match (&target.kind,&value.kind){
       (ExprKind::Ident(dst),ExprKind::Ident(src))=>dst==src,
       (ExprKind::Ident(_),_)=>true,
       (ExprKind::Field{base,..},_)=>self.key(base).is_some(),
+      (ExprKind::Index{base,..},_)=>self.managed_collection(base)&&matches!(self.project.types.get(base.id as usize),Some(Type::List(_))),
       _=>false,
     };if !allowed{self.unsupported=true;}
    }self.expr(target,depth+1);self.expr(value,depth+1);},
@@ -134,21 +175,44 @@ impl Walk<'_>{
   }}
  }
 }
-pub(crate) fn candidates(project:&CheckedProject)->HashSet<String>{candidates_mode(project,false)}
+pub(crate) fn candidates(project:&CheckedProject)->Result<HashSet<String>,String>{
+ let mut ordinary=candidates_mode(project,false).0;
+ let (native,typed)=candidates_mode(project,true);
+ if let Some(key)=typed.iter().filter(|key|!native.contains(*key)).min(){return Err(format!("E_WBC_CLASS_COLLECTION_OWNER: unproved typed class collection owner {key}"));}
+ if !typed.is_empty(){ordinary.extend(native);}
+ Ok(ordinary)
+}
 /// Initial native heap RC cohort: only actual owning class payload trees,
 /// no scoped stack-move cohort or opaque class/wrapper boundary.
-pub fn native_heap_class_candidates(project:&CheckedProject)->HashSet<String>{candidates_mode(project,true)}
-fn candidates_mode(project:&CheckedProject,native:bool)->HashSet<String>{
+pub fn native_heap_class_candidates(project:&CheckedProject)->HashSet<String>{candidates_mode(project,true).0}
+/// Any overlapping owning class collection with an unproved escape must not
+/// silently fall back to ordinary pointer slots (that would leak child owners).
+pub fn native_heap_class_admission(project:&CheckedProject)->Result<HashSet<String>,String>{
+ let (keys,typed)=candidates_mode(project,true);
+ if let Some(key)=typed.iter().filter(|key|!keys.contains(*key)).min(){return Err(format!("E_NATIVE_CLASS_COLLECTION_OWNER: unproved typed class collection owner {key}"));}
+ Ok(keys)
+}
+fn candidates_mode(project:&CheckedProject,native:bool)->(HashSet<String>,HashSet<String>){
  let mut seen=HashSet::new();let mut keys=HashSet::new();let mut components=Cohorts::default();
- for ty in &project.types{if let Type::Rc(inner)=ty{if let Some(key)=class_key(inner){if seen.insert(key.to_owned()){let mut one=HashSet::new();if shape(project,key,0,&mut HashSet::new(),&mut 0,&mut 0,&mut one)&&(!native||one.iter().any(|k|project.structs.get(k).is_some_and(|d|d.fields.iter().any(|(_,ty,_)|matches!(ty,Type::RcOption(_)))))){if keys.len().checked_add(one.len()).is_none_or(|n|n>MAX_COHORT_NODES){return HashSet::new();}components.add(&one);keys.extend(one);}}}}}
- if !native{for plan in project.source_class_moves.by_expr.values(){if seen.insert(plan.owner.clone()){let mut one=HashSet::new();if shape(project,&plan.owner,0,&mut HashSet::new(),&mut 0,&mut 0,&mut one){if keys.len().checked_add(one.len()).is_none_or(|n|n>MAX_COHORT_NODES){return HashSet::new();}components.add(&one);keys.extend(one);}}}}
- if keys.is_empty(){return keys;}
+ for ty in &project.types{if let Type::Rc(inner)=ty{if let Some(key)=class_key(inner){if seen.insert(key.to_owned()){let mut one=HashSet::new();if shape(project,key,0,&mut HashSet::new(),&mut 0,&mut 0,&mut one)&&(!native||one.iter().any(|k|project.structs.get(k).is_some_and(|d|d.fields.iter().any(|(_,ty,_)|matches!(ty,Type::RcOption(_)))))){if keys.len().checked_add(one.len()).is_none_or(|n|n>MAX_COHORT_NODES){return (HashSet::new(),HashSet::new());}components.add(&one);keys.extend(one);}}}}}
+ if !native{for plan in project.source_class_moves.by_expr.values(){if seen.insert(plan.owner.clone()){let mut one=HashSet::new();if shape(project,&plan.owner,0,&mut HashSet::new(),&mut 0,&mut 0,&mut one){if keys.len().checked_add(one.len()).is_none_or(|n|n>MAX_COHORT_NODES){return (HashSet::new(),HashSet::new());}components.add(&one);keys.extend(one);}}}}
+ if keys.is_empty(){return (keys,HashSet::new());}
  // Unproved uses block only their overlapping nominal dependency cohort,
  // not independent Rc payloads elsewhere in a large checked project.
  let mut blocked=HashSet::new();
+ let mut typed=HashSet::new();
  if native{for plan in project.source_class_moves.by_expr.values(){blocked.insert(plan.owner.clone());}}
- for ty in &project.types{if matches!(ty,Type::Array(_)|Type::List(_)|Type::Map(_,_)|Type::Set(_)|Type::Queue(_)|Type::ReadOnlyList(_)|Type::ReadOnlyMap(_,_)|Type::ReadOnlySet(_)|Type::Channel(_)|Type::ArenaRef(_)|Type::Arc(_)|Type::TaskResult(_)|Type::AsyncTask(_)){collect_candidates(ty,&keys,&mut blocked);}}
- for g in project.globals.values(){collect_candidates(&g.ty,&keys,&mut blocked);}
+ for ty in &project.types{if matches!(ty,Type::Array(_)|Type::List(_)|Type::Map(_,_)|Type::Set(_)|Type::Queue(_)|Type::ReadOnlyList(_)|Type::ReadOnlyMap(_,_)|Type::ReadOnlySet(_)|Type::Channel(_)|Type::ArenaRef(_)|Type::Arc(_)|Type::TaskResult(_)|Type::AsyncTask(_)){
+  if native{if let Some(key)=collection_key(ty).filter(|key|keys.contains(*key)){typed.insert(key.to_owned());}}
+  if !native||collection_key(ty).is_none(){collect_candidates(ty,&keys,&mut blocked);}
+ }}
+ let concurrent=native&&project.globals.values().any(|g|collection_key(&g.ty).is_some())&&concurrent_project(project);
+ for g in project.globals.values(){
+  // Admit only exact default/new managed collection roots; arbitrary class
+  // globals and initializer escape graphs remain outside this cohort.
+  let empty=native&&!concurrent&&!g.hot&&collection_key(&g.ty).is_some()&&g.init.as_ref().is_none_or(|e|matches!((&g.ty,project.resolutions.get(e.id as usize)),(Type::List(_),Some(Res::Builtin{name})) if name=="List.New")||matches!((&g.ty,project.resolutions.get(e.id as usize)),(Type::Map(_,_),Some(Res::Builtin{name})) if name=="Map.New"))&&g.init.as_ref().is_none_or(|e|matches!(&e.kind,ExprKind::Call{args,..} if args.is_empty()));
+  if !empty{collect_candidates(&g.ty,&keys,&mut blocked);}
+ }
  for def in project.functions.values(){
   let mut used=HashSet::new();collect_candidates(&def.ret,&keys,&mut used);for(_,ty)in &def.params{collect_candidates(ty,&keys,&mut used);}
   let named_method=def.key.rsplit_once("::").and_then(|(owner,_)|keys.contains(owner).then(||owner.to_owned()));
@@ -157,12 +221,20 @@ fn candidates_mode(project:&CheckedProject,native:bool)->HashSet<String>{
   if let Some(body)=&def.body{let borrowed_formals:HashSet<String>=def.params.iter().enumerate().filter(|(i,(_,ty))|!def.take_params.contains(i)&&!def.mutable_params.contains(i)&&class_key(ty).is_some_and(|k|keys.contains(k))).map(|(_, (name,_))|name.clone()).collect();let mut walk=Walk{native,result_ty:&def.ret,project,keys:&keys,borrowed_formals:&borrowed_formals,seen:0,used,unsupported};walk.block(body,0);if walk.unsupported{blocked.extend(walk.used);}}
   else if unsupported{blocked.extend(used);}
  }
- components.remove_blocked(&mut keys,&blocked);keys
+ components.remove_blocked(&mut keys,&blocked);(keys,typed)
 }
 
 #[cfg(test)]
 mod native_heap_tests {
  use super::*;
+ #[test]
+ fn native_managed_collection_admits_returns_aliases_and_global_roots(){
+  let source=include_str!("../../../../tests/fixtures/ManagedClassContainers.test.wang.txt");
+  let project=crate::driver::build_sources("Main.wang",&[("Main.wang".into(),source.into())]).unwrap();
+  let keys=native_heap_class_admission(&project).expect("closed typed collection cohort");
+  for name in ["Child","Holder"]{assert!(keys.iter().any(|key|key.ends_with(&format!("::{name}"))),"missing managed class {name}: {keys:?}");}
+ }
+
  #[test]
  fn actual_heap_class_fixture_requires_closed_native_cohort(){
   let source=include_str!("../../../../tests/fixtures/ClassStrongOwnershipV2.test.wang.txt");
@@ -178,11 +250,12 @@ mod native_heap_tests {
   class OtherLeaf { value:int32; }
   class OtherHolder { child:Option<Rc<OtherLeaf>>; }
   pub fn Good()->int32{const root=Rc.New(new Holder{child:Option.None()});return 1;}
-  pub fn Blocked()->int32{const root=Rc.New(new OtherHolder{child:Option.None()});const values:List<OtherHolder> = List.New();values.Push(root.Get());return 2;}
+  pub fn Blocked()->int32{const root=Rc.New(new OtherHolder{child:Option.None()});const values:List<OtherHolder> = List.New();values.Push(root.Get());if(values.Contains(root.Get())){return 2;}return 3;}
   "#;
   let project=crate::driver::build_sources("Main.wang",&[("Main.wang".into(),source.into())]).unwrap();
   let keys=native_heap_class_candidates(&project);
   assert!(keys.iter().any(|key|key.ends_with("::Holder")));
   assert!(!keys.iter().any(|key|key.ends_with("::OtherHolder")||key.ends_with("::OtherLeaf")));
+  assert!(native_heap_class_admission(&project).is_err());
  }
 }

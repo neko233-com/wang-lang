@@ -574,7 +574,8 @@ pub struct CheckedProject {
     /// Exact immutable local read ID to its checked constructor ID.
     pub(crate) class_equality_origins: HashMap<ExprId, ExprId>,
     pub(crate) source_class_moves: crate::ir::SourceClassMoves,
-    pub(crate) wbc_shared_class_candidates:std::sync::OnceLock<HashSet<String>>,
+    pub(crate) strict_ownership_report:std::sync::OnceLock<crate::ownership::StrictOwnershipReport>,
+    pub(crate) wbc_shared_class_candidates:std::sync::OnceLock<Result<HashSet<String>,String>>,
     // Sparse exact pre-coercion collection origins at actual Any boundaries.
     pub(crate) collection_erasure_sites: HashMap<ExprId,Type>,
     pub(crate) wbc_collection_erasure_sites: HashMap<ExprId,Type>,
@@ -604,6 +605,11 @@ pub struct CheckedProject {
 }
 
 impl CheckedProject {
+    pub fn typed_container_move(&self,id:ExprId)->Option<&crate::ownership::TypedContainerMove>{
+        let element=match self.types.get(id as usize)?{Type::List(inner)|Type::Map(_,inner)=>inner.as_ref(),_=>return None};
+        if !matches!(element,Type::Struct(key) if self.structs.get(key).is_some_and(|d|!d.is_value)){return None;}
+        crate::ownership::typed_container_move(self,id)
+    }
     #[doc(hidden)]
     pub fn is_associated_backing(&self, key: &str) -> bool { self.associated_backings.contains(key) }
 
@@ -2877,6 +2883,7 @@ impl Checker {
             direct_tcp_receives: self.direct_tcp_receives.clone(),
             class_equality_origins: std::mem::take(&mut self.class_equality_origins),
             source_class_moves: Default::default(),
+            strict_ownership_report:std::sync::OnceLock::new(),
             wbc_shared_class_candidates:std::sync::OnceLock::new(),
             collection_erasure_sites: std::mem::take(&mut self.collection_erasure_sites),
             wbc_collection_erasure_sites: std::mem::take(&mut self.wbc_collection_erasure_sites),
@@ -8342,7 +8349,19 @@ impl Checker {
             "Arena.Begin" => simple(self, args, &[], Type::Arena),
             "Weak.New" => simple(self, args, &[], Type::Weak(Box::new(Type::Error))),
             "Uuid.New" | "Uuid.V7" => simple(self, args, &[], Type::Str),
-            "Mock.Set" => simple(self, args, &[Type::Str, Type::Any], Type::Void),
+            "Mock.Set" => {
+                if let [key, value] = args {
+                    self.check_expr(key, Some(&Type::Str));
+                    let ty = self.check_slot_expr(value, None);
+                    if !ty.is_error() && !matches!(ty, Type::Bool | Type::Int(_) | Type::LitInt(_) | Type::Str) {
+                        self.error_code(module, value.span, "E_MOCK_VALUE_TYPE",
+                            "Mock.Set requires a concrete bool, signed integer or string; use a typed interface fake for other values");
+                    }
+                    Type::Void
+                } else {
+                    simple(self, args, &[Type::Str, Type::Any], Type::Void)
+                }
+            },
             "Mock.Get" => simple(self, args, &[Type::Str], Type::Str),
             "Mock.GetI64" => simple(self, args, &[Type::Str], Type::Int(IntTy::I64)),
             "Mock.GetBool" => simple(self, args, &[Type::Str], Type::Bool),

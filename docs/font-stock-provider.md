@@ -218,3 +218,21 @@ GUI, general VM/WBC font parity, all Unicode shaping, physical macOS12,
 Windows/Linux revalidation or common final release qualification claimed.
 The Mac stock provider remains `in-tree-macho-experimental` until the
 coordinated primary qualification gate, not a metadata-only promotion.
+
+
+### Subsequent primary runtime closure refresh (Wang 1.0.10 source gate)
+
+The current primary Mac ownership, timer/channel and test runtime C changes
+were rendered again in the isolated locked stock0 maintainer graph. Accepted
+candidate manifest SHA256
+`d9bee71a2b3aeed65ad81eb182825bdf3bb2eb243223f6a31597c1d92c6fc0c0`:
+all 40 files (30,945,414 bytes), all eight deterministic repeat-link and
+strict codesign checks, and all 64 frozen source inputs independently
+verified. Base exact public symbol set is 273, including the three checked
+new task/channel symbols; all 5,129 linked Rust-v0 secure symbols had actual
+native definitions in the exact paired archive (no relocation whitelist
+expansion), and the 336 non-v0 names were exact. The current grouped compiler
+passed all eight Mach stock relocation/dispatcher/signature tests. This
+updates the primary asset closure, not the prior physical mixed-app evidence or
+any nonprimary target qualification. Version-only release rendering and the
+full primary release gate remain separate; these are not 1.0.11 assets.

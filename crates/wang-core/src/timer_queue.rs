@@ -11,8 +11,6 @@ use std::{
     time::Instant,
 };
 
-const MAX_PENDING: usize = 256;
-
 // Staged private adapter; no typed source/backend route admits deadlines yet.
 #[allow(dead_code)]
 pub(crate) mod owned;
@@ -179,6 +177,10 @@ impl<T: DeadlineTicket> TimerQueue<T> {
         at: Instant,
         ticket: T,
     ) -> Result<(), (T, DeadlineFailure)> {
+        let limit = match crate::ir::active_timer_capacity() {
+            Ok(limit) => limit,
+            Err(reason) => return Err((ticket, reason)),
+        };
         match state.admission {
             Admission::Ordinary => {}
             Admission::OwnedUnused if !state.running && state.thread.is_none() => {
@@ -186,7 +188,7 @@ impl<T: DeadlineTicket> TimerQueue<T> {
             }
             _ => return Err((ticket, DeadlineFailure::ServiceUnavailable)),
         }
-        if state.active == MAX_PENDING {
+        if state.active >= limit {
             return Err((ticket, DeadlineFailure::Capacity));
         }
         if state.deadlines.next_seq == u64::MAX {

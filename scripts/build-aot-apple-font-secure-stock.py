@@ -49,7 +49,7 @@ def main():
  _,ss=secure['abi_check'](src);fs=font['typed_symbols'](src[SRC+'font_stock_abi.txt'],src[SRC+'FontRuntime.inc'],'wang_font_face_',8);gs=font['typed_symbols'](src[SRC+'gui_stock_abi.txt'],src[SRC+'GuiSurfaceRuntime.inc'],'wang_gui_',6) if a.gui else []
  symbols=sorted(ss+fs+gs);assert len(set(symbols))==len(symbols)==(23 if a.gui else 17)
  assert sorted(fr['provider_symbols'])==sorted(fs+gs) and sorted(sr['provider_symbols'])==sorted(ss)
- base=font['globals_defined'](repo/AS/'runtime-arm64-macos.macho');assert len(base)==270 and not base&{'_'+s for s in symbols};exports=base|{'_'+s for s in symbols};export_bytes=('\n'.join(sorted(exports))+'\n').encode()
+ base=font['globals_defined'](repo/AS/'runtime-arm64-macos.macho');assert len(base)==273 and sha(('\n'.join(sorted(base))+'\n').encode())=='ecc5cdf57b9bca06be279f1568ceb331249d25c603761b433f38006f44775ae9' and not base&{'_'+s for s in symbols};exports=base|{'_'+s for s in symbols};export_bytes=('\n'.join(sorted(exports))+'\n').encode()
  notice=src[AS+frnotice]+SEPARATOR+src[AS+srnotice];assert 0<len(notice)<4*1024*1024
  out.mkdir(parents=False,exist_ok=False);stem='runtime-arm64-macos-gui-font-secure' if a.gui else 'runtime-arm64-macos-font-secure';nt='stock-apple-gui-font-secure-NOTICES.txt' if a.gui else 'stock-apple-font-secure-NOTICES.txt'
  try:

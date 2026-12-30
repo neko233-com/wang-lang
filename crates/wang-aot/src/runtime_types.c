@@ -210,22 +210,26 @@ static int t_slot_eq(slot_t a, slot_t b, int64_t tag) {
     return a == b;
 }
 
-/* Grow a slot array; returns the (possibly relocated) item pointer. */
+/* Checked growth arithmetic; no signed multiply or old-pointer fallback. */
+static int t_collection_capacity(int64_t count, t_u64 width) {
+    return count > 0 && width > 0 && (t_u64)count <= (t_u64)INT64_MAX / width;
+}
+static int64_t t_collection_double(int64_t old, t_u64 width) {
+    if (old <= 0 || old > INT64_MAX / 2 || !t_collection_capacity(old * 2, width)) return 0;
+    return old * 2;
+}
+/* On failure caller retains exact old pointer/capacity/contents. */
 static slot_t *t_slot_grow(slot_t *old, int64_t old_cap, int64_t new_cap) {
+    if (!t_collection_capacity(old_cap, sizeof(slot_t)) || new_cap <= old_cap ||
+        !t_collection_capacity(new_cap, sizeof(slot_t))) return 0;
 #if defined(WANG_FREESTANDING)
     slot_t *n = (slot_t *)t_alloc((t_u64)new_cap * sizeof(slot_t));
-    if (n == 0) {
-        wang_fail("collection allocation failed", 28);
-        return old;
-    }
-    if (old != 0) {
-        t_copy(n, old, (t_u64)old_cap * sizeof(slot_t));
-    }
+    if (!n) return 0;
+    if (old) t_copy(n, old, (t_u64)old_cap * sizeof(slot_t));
+    if (old) t_free(old);
     return n;
 #else
-    slot_t *n = (slot_t *)realloc(old, (size_t)new_cap * sizeof(slot_t));
-    if (n == NULL) wang_fail("collection allocation failed", 28);
-    return n;
+    return (slot_t *)realloc(old, (size_t)new_cap * sizeof(slot_t));
 #endif
 }
 
@@ -292,6 +296,7 @@ void wang_obj_set(int64_t obj, int64_t idx, slot_t slot) {
 /* ------------------------------------------------------------------ */
 
 static WangSeq *t_seq_alloc(int64_t cap) {
+    if (!t_collection_capacity(cap, sizeof(slot_t))) return 0;
     WangSeq *s = (WangSeq *)t_alloc(sizeof(WangSeq));
     if (s == 0) {
         return 0;
@@ -301,6 +306,7 @@ static WangSeq *t_seq_alloc(int64_t cap) {
     s->cap = cap;
     s->head = 0;
     s->items = (slot_t *)t_alloc((t_u64)cap * sizeof(slot_t));
+    if (!s->items) { t_free(s); return 0; }
 #if defined(WANG_FREESTANDING)
     t_zero(s->items, (t_u64)cap * sizeof(slot_t));
 #else
@@ -316,17 +322,15 @@ int64_t wang_list_new(void) {
     return s == 0 ? 0 : (int64_t)(intptr_t)s;
 }
 
-static void t_seq_grow(WangSeq *s) {
-    if (s->len < s->cap) {
-        return;
-    }
-    int64_t new_cap = s->cap * 2;
-    slot_t *items = t_slot_grow(s->items, s->cap, new_cap);
+static int t_seq_grow(WangSeq *s) {
+    if (s->len < s->cap) return 1;
+    int64_t new_cap = t_collection_double(s->cap, sizeof(slot_t));
+    slot_t *items = new_cap ? t_slot_grow(s->items, s->cap, new_cap) : 0;
+    if (!items) { wang_fail("collection allocation failed", 28); return 0; }
     s->items = items;
     s->cap = new_cap;
-    for (int64_t i = s->len; i < s->cap; ++i) {
-        s->items[i] = 0;
-    }
+    for (int64_t i = s->len; i < s->cap; ++i) s->items[i] = 0;
+    return 1;
 }
 
 void wang_list_push(int64_t h, slot_t slot) {
@@ -334,7 +338,7 @@ void wang_list_push(int64_t h, slot_t slot) {
     if (s == 0) {
         return;
     }
-    t_seq_grow(s);
+    if (!t_seq_grow(s)) return;
     s->items[s->len++] = slot;
 }
 
@@ -548,7 +552,7 @@ int64_t wang_arena_alloc(int64_t h, slot_t value) {
     if (s == 0 || s->tag != 9) {
         return 0;
     }
-    t_seq_grow(s);
+    if (!t_seq_grow(s)) return 0;
     int64_t idx = s->len;
     s->items[s->len++] = value;
     WangArenaRef *ref = (WangArenaRef *)t_alloc(sizeof(WangArenaRef));
@@ -591,7 +595,7 @@ void wang_list_insert(int64_t h, int64_t i, slot_t slot) {
         wang_fail("[E_TRAP_BOUNDS] insert index out of bounds", sizeof("[E_TRAP_BOUNDS] insert index out of bounds") - 1);
         return;
     }
-    t_seq_grow(s);
+    if (!t_seq_grow(s)) return;
     for (int64_t j = s->len; j > i; --j) {
         s->items[j] = s->items[j - 1];
     }
@@ -755,10 +759,16 @@ void wang_list_add_range(int64_t h, int64_t other) {
         return;
     }
     int64_t n = o->len;
-    for (int64_t i = 0; i < n; ++i) {
-        t_seq_grow(s);
-        s->items[s->len++] = o->items[i];
+    if (n < 0 || s->len < 0 || n > INT64_MAX - s->len) { wang_fail("collection allocation failed", 28); return; }
+    int64_t need = s->len + n;
+    if (need > s->cap) {
+        int64_t cap = s->cap;
+        while (cap < need) { cap = t_collection_double(cap, sizeof(slot_t)); if (!cap) { wang_fail("collection allocation failed", 28); return; } }
+        slot_t *items = t_slot_grow(s->items, s->cap, cap);
+        if (!items) { wang_fail("collection allocation failed", 28); return; }
+        s->items = items; s->cap = cap;
     }
+    for (int64_t i = 0; i < n; ++i) s->items[s->len++] = o->items[i];
 }
 
 /* ------------------------------------------------------------------ */
@@ -805,6 +815,7 @@ int64_t wang_map_new(void) {
     m->len = 0;
     m->cap = 8;
     m->entries = (WangMapEntry *)t_alloc(8 * sizeof(WangMapEntry));
+    if (!m->entries) { t_free(m); return 0; }
 #if defined(WANG_FREESTANDING)
     t_zero(m->entries, 8 * sizeof(WangMapEntry));
 #else
@@ -820,32 +831,7 @@ int64_t wang_map_new(void) {
     return (int64_t)(intptr_t)m;
 }
 
-static void t_map_rehash(WangMap *m, int64_t new_cap) {
-    slot_t *table = (slot_t *)t_alloc((t_u64)new_cap * sizeof(slot_t));
-    if (table == 0) {
-        wang_fail("collection allocation failed", 28);
-        return;
-    }
-    for (int64_t i = 0; i < new_cap; ++i) {
-        table[i] = 0;
-    }
-    slot_t *old = m->index;
-    m->index = table;
-    m->index_cap = new_cap;
-    uint64_t mask = (uint64_t)(new_cap - 1);
-    for (int64_t i = 0; i < m->len; ++i) {
-        uint64_t pos = t_map_hash(m->entries[i].key, m->key_tag) & mask;
-        while (m->index[pos] != 0) {
-            pos = (pos + 1) & mask;
-        }
-        m->index[pos] = i + 1;
-    }
-    if (old != 0) {
-        t_free(old);
-    }
-}
-
-static int t_map_find(WangMap *m, slot_t key, int64_t tag) {
+static int64_t t_map_find(WangMap *m, slot_t key, int64_t tag) {
     if (m->len == 0 || m->index == 0 || m->index_cap == 0) {
         return -1;
     }
@@ -858,41 +844,61 @@ static int t_map_find(WangMap *m, slot_t key, int64_t tag) {
         }
         int64_t idx = slot - 1;
         if (idx >= 0 && idx < m->len && t_slot_eq(m->entries[idx].key, key, tag)) {
-            return (int)idx;
+            return idx;
         }
         pos = (pos + 1) & mask;
     }
     return -1;
 }
 
+/* Reserve the entry array and hash index together. Failure never installs
+ * either staged buffer, so lookups and the old capacity remain coherent. */
+static int t_map_reserve_insert(WangMap *m) {
+    if (!m || m->len < 0 || m->len == INT64_MAX || m->cap <= 0) return 0;
+    int64_t need = m->len + 1, cap = m->cap, index_cap = m->index_cap;
+    if (need > cap) { cap = t_collection_double(cap, sizeof(WangMapEntry)); if (!cap || cap < need) return 0; }
+    if (!index_cap) index_cap = 16;
+    // Floor 70% load using overflow-free arithmetic.
+    while (need >= (index_cap / 10) * 7 + ((index_cap % 10) * 7) / 10) {
+        index_cap = t_collection_double(index_cap, sizeof(slot_t)); if (!index_cap) return 0;
+    }
+    WangMapEntry *entries = m->entries;
+    slot_t *index = m->index;
+    if (cap != m->cap) {
+        entries = (WangMapEntry *)t_alloc((t_u64)cap * sizeof(WangMapEntry));
+        if (!entries) return 0;
+        t_copy(entries, m->entries, (t_u64)m->len * sizeof(WangMapEntry));
+    }
+    if (index_cap != m->index_cap) {
+        index = (slot_t *)t_alloc((t_u64)index_cap * sizeof(slot_t));
+        if (!index) { if (entries != m->entries) t_free(entries); return 0; }
+        t_zero(index, (t_u64)index_cap * sizeof(slot_t));
+        uint64_t mask = (uint64_t)(index_cap - 1);
+        for (int64_t i = 0; i < m->len; ++i) {
+            uint64_t pos = t_map_hash(entries[i].key, m->key_tag) & mask;
+            while (index[pos]) pos = (pos + 1) & mask;
+            index[pos] = i + 1;
+        }
+    }
+    if (entries != m->entries) { t_free(m->entries); m->entries = entries; m->cap = cap; }
+    if (index != m->index) { if (m->index) t_free(m->index); m->index = index; m->index_cap = index_cap; }
+    return 1;
+}
+
 static void t_map_index_add(WangMap *m, int64_t idx) {
-    if (m->index == 0 || m->index_cap == 0) {
-        t_map_rehash(m, 16);
-        return;
-    }
-    if (m->len * 10 >= m->index_cap * 7) {
-        t_map_rehash(m, m->index_cap * 2);
-        return;
-    }
     uint64_t mask = (uint64_t)(m->index_cap - 1);
     uint64_t pos = t_map_hash(m->entries[idx].key, m->key_tag) & mask;
-    while (m->index[pos] != 0) {
-        pos = (pos + 1) & mask;
-    }
+    while (m->index[pos]) pos = (pos + 1) & mask;
     m->index[pos] = idx + 1;
 }
 
-static WangMapEntry *t_map_grow(WangMap *m);
-
 static int64_t t_map_insert_full(WangMap *m, slot_t key, slot_t val, int64_t tag, int64_t owned_key) {
-    t_map_grow(m);
+    if (!t_map_reserve_insert(m)) { wang_fail("collection allocation failed", 28); return -1; }
     int64_t idx = m->len;
     m->entries[idx].key = key;
     m->entries[idx].val = val;
     m->entries[idx].owned_key = owned_key;
-    if (m->len == 0) {
-        m->key_tag = tag;
-    }
+    if (m->len == 0) m->key_tag = tag;
     ++m->len;
     t_map_index_add(m, idx);
     return idx;
@@ -913,38 +919,12 @@ static void t_map_free_key(WangMapEntry *entry) {
     }
 }
 
-static WangMapEntry *t_map_grow(WangMap *m) {
-    if (m->len < m->cap) {
-        return m->entries;
-    }
-    int64_t new_cap = m->cap * 2;
-#if defined(WANG_FREESTANDING)
-    WangMapEntry *n =
-        (WangMapEntry *)t_alloc((t_u64)new_cap * sizeof(WangMapEntry));
-    if (n == 0) {
-        wang_fail("collection allocation failed", 28);
-        return m->entries;
-    }
-    t_copy(n, m->entries, (t_u64)m->cap * sizeof(WangMapEntry));
-#else
-    WangMapEntry *n = (WangMapEntry *)realloc(
-        m->entries, (size_t)new_cap * sizeof(WangMapEntry));
-    if (n == NULL) {
-        wang_fail("collection allocation failed", 28);
-        return m->entries;
-    }
-#endif
-    m->entries = n;
-    m->cap = new_cap;
-    return n;
-}
-
 void wang_map_set(int64_t h, slot_t key, slot_t val, int64_t tag) {
     WangMap *m = (WangMap *)(intptr_t)h;
     if (m == 0) {
         return;
     }
-    int hit = t_map_find(m, key, tag);
+    int64_t hit = t_map_find(m, key, tag);
     if (hit >= 0) {
         m->entries[hit].val = val;
         return;
@@ -959,15 +939,17 @@ void wang_map_set_copy(int64_t h, slot_t key, slot_t val, int64_t tag) {
     if (m == 0) {
         return;
     }
-    int hit = t_map_find(m, key, tag);
+    int64_t hit = t_map_find(m, key, tag);
     if (hit >= 0) {
         m->entries[hit].val = val;
         return;
     }
     if (tag == 1 && key != 0) {
         const TWangStr *src = (const TWangStr *)(intptr_t)key;
+        if ((t_u64)src->len > (t_u64)INT64_MAX - 1u) { wang_fail("collection allocation failed", 28); return; }
         TWangStr *copy = t_wstr_new(src->data, (int64_t)src->len);
-        (void)t_map_insert_full(m, (slot_t)(intptr_t)copy, val, tag, 1);
+        if (!copy) { wang_fail("collection allocation failed", 28); return; }
+        if (t_map_insert_full(m, (slot_t)(intptr_t)copy, val, tag, 1) < 0) { t_free(copy->data); t_free(copy); }
         return;
     }
     (void)t_map_insert_full(m, key, val, tag, 0);
@@ -978,13 +960,13 @@ slot_t wang_map_get(int64_t h, slot_t key, int64_t tag) {
     if (m == 0) {
         return 0;
     }
-    int hit = t_map_find(m, key, tag);
+    int64_t hit = t_map_find(m, key, tag);
     return hit >= 0 ? m->entries[hit].val : 0;
 }
 
 slot_t wang_map_get_or(int64_t h, slot_t key, int64_t tag, slot_t fallback) {
     WangMap *m = (WangMap *)(intptr_t)h;
-    int hit = m ? t_map_find(m, key, tag) : -1;
+    int64_t hit = m ? t_map_find(m, key, tag) : -1;
     return hit >= 0 ? m->entries[hit].val : fallback;
 }
 
@@ -1035,7 +1017,7 @@ slot_t wang_map_remove(int64_t h, slot_t key, int64_t tag) {
     if (m == 0) {
         return 0;
     }
-    int hit = t_map_find(m, key, tag);
+    int64_t hit = t_map_find(m, key, tag);
     if (hit < 0) {
         return 0;
     }
@@ -1105,7 +1087,7 @@ int64_t wang_set_add(int64_t h, slot_t slot, int64_t tag) {
     if (wang_list_contains(h, slot, tag)) {
         return 0;
     }
-    t_seq_grow(s);
+    if (!t_seq_grow(s)) return 0;
     s->items[s->len++] = slot;
     return 1;
 }
@@ -1157,7 +1139,7 @@ void wang_queue_push(int64_t h, slot_t slot) {
     }
     if (s->len == s->cap) {
         int64_t old_cap = s->cap;
-        t_seq_grow(s);
+        if (!t_seq_grow(s)) return;
         /* The wrapped prefix now follows the old last slot, not the new last slot. */
         for (int64_t i = 0; i < s->head; ++i) s->items[old_cap + i] = s->items[i];
     }
@@ -1220,59 +1202,212 @@ int64_t wang_queue_equal(int64_t a, int64_t b, int64_t tag) {
 /* mock registry (test builtin only)                                   */
 /* ------------------------------------------------------------------ */
 
-#define T_MOCK_CAP 64
+/* Private test-only registry. Tags are logical checked source types, not
+ * raw slot heuristics. Keep test-local key/text ownership independent of
+ * caller lifetimes. A successful string getter returns a fresh string. */
+#define T_MOCK_MAX_ENTRIES 65536
+#define T_MOCK_MAX_TEXT_BYTES (64ULL * 1024ULL * 1024ULL)
+enum { T_MOCK_BOOL = 1, T_MOCK_INT = 2, T_MOCK_STRING = 3 };
 
 typedef struct TMockEntry {
-    int64_t key;   /* WangStr* */
+    int64_t key; /* registry-owned WangStr*, zero is empty */
     slot_t value;
-    int used;
+    int64_t tag;
 } TMockEntry;
 
-static TMockEntry t_mock[T_MOCK_CAP];
+static TMockEntry *t_mock;
+static int64_t t_mock_cap, t_mock_len;
+static uint64_t t_mock_text_bytes;
 
-static int t_mock_find(int64_t key) {
-    for (int i = 0; i < T_MOCK_CAP; ++i) {
-        /* Keys are Wang strings: compare by contents. Comparing the raw
-         * handles made `mock.set("a", ..)` invisible to `mock.get("a")`
-         * whenever the two literals were distinct allocations. */
-        if (t_mock[i].used && t_slot_eq(t_mock[i].key, key, 1)) {
-            return i;
-        }
-    }
-    return -1;
+/* Match the existing portable Random lock intrinsics. A test process may
+ * run native worker tasks: serialize registry operations, not scheduling. */
+#if defined(_MSC_VER)
+extern int64_t _InterlockedCompareExchange64(volatile int64_t *, int64_t, int64_t);
+extern int64_t _InterlockedExchange64(volatile int64_t *, int64_t);
+#pragma intrinsic(_InterlockedCompareExchange64)
+#pragma intrinsic(_InterlockedExchange64)
+#endif
+static volatile int64_t t_mock_lock = 0;
+static void t_mock_enter(void) {
+#if defined(_MSC_VER)
+    while (_InterlockedCompareExchange64(&t_mock_lock, 1, 0) != 0) {}
+#else
+    while (__sync_lock_test_and_set(&t_mock_lock, 1) != 0) {}
+#endif
+}
+static void t_mock_leave(void) {
+#if defined(_MSC_VER)
+    _InterlockedExchange64(&t_mock_lock, 0);
+#else
+    __sync_lock_release(&t_mock_lock);
+#endif
 }
 
-void wang_mock_set(int64_t key, slot_t value) {
-    int hit = t_mock_find(key);
-    if (hit >= 0) {
-        t_mock[hit].value = value;
+static uint64_t t_mock_text_size(int64_t handle) {
+    const TWangStr *s = (const TWangStr *)(intptr_t)handle;
+    if (!s || !s->data || s->len >= T_MOCK_MAX_TEXT_BYTES) return UINT64_MAX;
+    return (uint64_t)s->len + 1;
+}
+
+static int64_t t_mock_copy_text(int64_t handle) {
+    uint64_t size = t_mock_text_size(handle);
+    if (size == UINT64_MAX) return 0;
+    const TWangStr *source = (const TWangStr *)(intptr_t)handle;
+    TWangStr *copy = (TWangStr *)t_alloc(sizeof(TWangStr));
+    if (!copy) return 0;
+    copy->data = (char *)t_alloc(size);
+    if (!copy->data) { t_free(copy); return 0; }
+#if defined(WANG_FREESTANDING)
+    t_copy(copy->data, source->data, size - 1);
+#else
+    memcpy(copy->data, source->data, (size_t)(size - 1));
+#endif
+    copy->data[size - 1] = '\0';
+    copy->len = copy->cap = size - 1;
+    copy->owner = 0;
+    copy->owner_len = 0;
+    return (int64_t)(intptr_t)copy;
+}
+
+static void t_mock_free_text(int64_t handle) {
+    TWangStr *s = (TWangStr *)(intptr_t)handle;
+    if (!s) return;
+    t_free(s->data);
+    t_free(s);
+}
+
+/* With no individual removals, an empty slot ends lookup. Load factor
+ * never exceeds 1/2; the table holds at most MAX_ENTRIES live keys. */
+static TMockEntry *t_mock_slot(TMockEntry *table, int64_t capacity, int64_t key) {
+    uint64_t mask = (uint64_t)(capacity - 1);
+    uint64_t pos = t_map_hash(key, 1) & mask;
+    for (int64_t n = 0; n < capacity; ++n) {
+        TMockEntry *entry = &table[pos];
+        if (!entry->key || t_slot_eq(entry->key, key, 1)) return entry;
+        pos = (pos + 1) & mask;
+    }
+    return 0;
+}
+
+static int t_mock_grow(void) {
+    int64_t cap = t_mock_cap ? t_mock_cap * 2 : 16;
+    if (cap > T_MOCK_MAX_ENTRIES * 2) return 0;
+    TMockEntry *table = (TMockEntry *)t_alloc((uint64_t)cap * sizeof(TMockEntry));
+    if (!table) return 0;
+#if defined(WANG_FREESTANDING)
+    t_zero(table, (uint64_t)cap * sizeof(TMockEntry));
+#else
+    memset(table, 0, (size_t)cap * sizeof(TMockEntry));
+#endif
+    for (int64_t i = 0; i < t_mock_cap; ++i) {
+        if (!t_mock[i].key) continue;
+        TMockEntry *slot = t_mock_slot(table, cap, t_mock[i].key);
+        if (!slot) { t_free(table); return 0; }
+        *slot = t_mock[i];
+    }
+    if (t_mock) t_free(t_mock);
+    t_mock = table;
+    t_mock_cap = cap;
+    return 1;
+}
+
+void wang_mock_set(int64_t key, slot_t value, int64_t tag) {
+    uint64_t key_size = t_mock_text_size(key);
+    uint64_t value_size = tag == T_MOCK_STRING ? t_mock_text_size(value) : 0;
+    if (key_size == UINT64_MAX || value_size == UINT64_MAX ||
+        (tag != T_MOCK_STRING && tag != T_MOCK_INT && tag != T_MOCK_BOOL) ||
+        (tag == T_MOCK_BOOL && value != 0 && value != 1)) {
+        wang_fail("invalid typed mock key or value", sizeof("invalid typed mock key or value") - 1);
         return;
     }
-    for (int i = 0; i < T_MOCK_CAP; ++i) {
-        if (!t_mock[i].used) {
-            t_mock[i].used = 1;
-            t_mock[i].key = key;
-            t_mock[i].value = value;
+    t_mock_enter();
+    TMockEntry *entry = t_mock ? t_mock_slot(t_mock, t_mock_cap, key) : 0;
+    int exists = entry && entry->key;
+    uint64_t old_size = exists && entry->tag == T_MOCK_STRING ? t_mock_text_size(entry->value) : 0;
+    uint64_t needed = (exists ? 0 : key_size) + value_size;
+    if (needed > T_MOCK_MAX_TEXT_BYTES - (t_mock_text_bytes - old_size) ||
+        (!exists && t_mock_len >= T_MOCK_MAX_ENTRIES)) {
+        t_mock_leave();
+        wang_fail("mock registry test budget exceeded", sizeof("mock registry test budget exceeded") - 1);
+        return;
+    }
+    if (!exists && (!t_mock || (t_mock_len + 1) * 2 > t_mock_cap)) {
+        if (!t_mock_grow()) {
+            t_mock_leave();
+            wang_fail("mock registry allocation failed", sizeof("mock registry allocation failed") - 1);
             return;
         }
+        entry = t_mock_slot(t_mock, t_mock_cap, key);
     }
+    if (!entry) {
+        t_mock_leave();
+        wang_fail("mock registry slot missing", sizeof("mock registry slot missing") - 1);
+        return;
+    }
+    int64_t key_copy = exists ? entry->key : t_mock_copy_text(key);
+    slot_t value_copy = tag == T_MOCK_STRING ? t_mock_copy_text(value) : value;
+    if (!key_copy || (tag == T_MOCK_STRING && !value_copy)) {
+        if (!exists && key_copy) t_mock_free_text(key_copy);
+        if (tag == T_MOCK_STRING && value_copy) t_mock_free_text(value_copy);
+        t_mock_leave();
+        wang_fail("mock registry allocation failed", sizeof("mock registry allocation failed") - 1);
+        return;
+    }
+    if (exists && entry->tag == T_MOCK_STRING) t_mock_free_text(entry->value);
+    entry->key = key_copy;
+    entry->value = value_copy;
+    entry->tag = tag;
+    if (!exists) ++t_mock_len;
+    t_mock_text_bytes = t_mock_text_bytes - old_size + needed;
+    t_mock_leave();
 }
 
-slot_t wang_mock_get(int64_t key) {
-    int hit = t_mock_find(key);
-    return hit >= 0 ? t_mock[hit].value : 0;
+slot_t wang_mock_get(int64_t key, int64_t expected) {
+    t_mock_enter();
+    TMockEntry *entry = t_mock && key ? t_mock_slot(t_mock, t_mock_cap, key) : 0;
+    if (!entry || !entry->key) {
+        t_mock_leave();
+        wang_fail("mock value is not registered", sizeof("mock value is not registered") - 1);
+        return 0;
+    }
+    if (entry->tag != expected) {
+        t_mock_leave();
+        if (expected == T_MOCK_BOOL) wang_fail("mock value is not a bool", sizeof("mock value is not a bool") - 1);
+        else if (expected == T_MOCK_INT) wang_fail("mock value is not an integer", sizeof("mock value is not an integer") - 1);
+        else wang_fail("mock value is not a string", sizeof("mock value is not a string") - 1);
+        return 0;
+    }
+    if (expected == T_MOCK_STRING) {
+        slot_t copy = t_mock_copy_text(entry->value);
+        t_mock_leave();
+        if (!copy) wang_fail("mock string allocation failed", sizeof("mock string allocation failed") - 1);
+        return copy;
+    }
+    slot_t value = entry->value;
+    t_mock_leave();
+    return value;
 }
 
 int64_t wang_mock_has(int64_t key) {
-    return t_mock_find(key) >= 0 ? 1 : 0;
+    t_mock_enter();
+    TMockEntry *entry = t_mock && key ? t_mock_slot(t_mock, t_mock_cap, key) : 0;
+    int64_t found = entry && entry->key ? 1 : 0;
+    t_mock_leave();
+    return found;
 }
 
 void wang_mock_clear(void) {
-    for (int i = 0; i < T_MOCK_CAP; ++i) {
-        t_mock[i].used = 0;
-        t_mock[i].key = 0;
-        t_mock[i].value = 0;
+    t_mock_enter();
+    for (int64_t i = 0; i < t_mock_cap; ++i) {
+        if (!t_mock[i].key) continue;
+        t_mock_free_text(t_mock[i].key);
+        if (t_mock[i].tag == T_MOCK_STRING) t_mock_free_text(t_mock[i].value);
     }
+    if (t_mock) t_free(t_mock);
+    t_mock = 0;
+    t_mock_cap = t_mock_len = 0;
+    t_mock_text_bytes = 0;
+    t_mock_leave();
 }
 
 /* ------------------------------------------------------------------ */
@@ -1284,12 +1419,13 @@ void wang_mock_clear(void) {
 /* ------------------------------------------------------------------ */
 
 static TWangStr *t_wstr_new(const char *src, int64_t len) {
+    if (len < 0 || len == INT64_MAX) return 0;
     TWangStr *s = (TWangStr *)t_alloc(sizeof(TWangStr));
     if (s == 0) {
         return 0;
     }
     s->data = (char *)t_alloc((t_u64)len + 1u);
-    if (!s->data) return 0;
+    if (!s->data) { t_free(s); return 0; }
     if (len > 0 && src != 0) {
 #if defined(WANG_FREESTANDING)
         t_copy(s->data, src, (t_u64)len);
@@ -2069,7 +2205,7 @@ static slot_t t_path_walk(slot_t cur, TWangStr *path, int op) {
             slot_t key = (slot_t)(intptr_t)&part.key;
             if (remove) return wang_map_remove(cur, key, 1);
             WangMap *m = (WangMap *)(intptr_t)cur;
-            int hit = t_map_find(m, key, 1);
+            int64_t hit = t_map_find(m, key, 1);
             if (hit < 0) return 0;
             cur = m->entries[hit].val;
         }
@@ -2135,7 +2271,7 @@ static int t_json_equal(slot_t a, slot_t b) {
             WangMap *x = (WangMap *)(intptr_t)a, *y = (WangMap *)(intptr_t)b;
             if (x->len != y->len) return 0;
             for (int64_t i = 0; i < x->len; ++i) {
-                int j = t_map_find(y, x->entries[i].key, 1);
+                int64_t j = t_map_find(y, x->entries[i].key, 1);
                 if (j < 0 || !t_json_equal(x->entries[i].val, y->entries[j].val)) return 0;
             }
             return 1;
@@ -2295,16 +2431,23 @@ void wang_json_write(int64_t op, slot_t root, slot_t key, slot_t value) {
     while (t_path_next(path, &offset, &part)) {
         if (part.indexed) {
             if (t_json_kind(*dst) != T_JSON_ARRAY) *dst = wang_list_new();
-            while ((uint64_t)wang_list_len(*dst) <= part.index) wang_list_push(*dst, 0);
+            if (!*dst) T_JSON_REJECT("collection allocation failed");
+            while ((uint64_t)wang_list_len(*dst) <= part.index) {
+                int64_t before = wang_list_len(*dst); wang_list_push(*dst, 0);
+                if (wang_list_len(*dst) == before) T_JSON_REJECT("collection allocation failed");
+            }
             WangSeq *a = (WangSeq *)(intptr_t)*dst;
             dst = &a->items[part.index];
         } else {
             if (t_json_kind(*dst) != T_JSON_OBJECT) *dst = wang_map_new();
             WangMap *m = (WangMap *)(intptr_t)*dst;
+            if (!m) T_JSON_REJECT("collection allocation failed");
             int64_t pos = t_map_find(m, (slot_t)(intptr_t)&part.key, 1);
             if (pos < 0) {
-                slot_t key = (slot_t)(intptr_t)t_wstr_new(part.key.data, part.key.len);
-                pos = t_map_insert(m, key, 0, 1);
+                TWangStr *key = t_wstr_new(part.key.data, part.key.len);
+                if (!key) T_JSON_REJECT("collection allocation failed");
+                pos = t_map_insert_full(m, (slot_t)(intptr_t)key, 0, 1, 1);
+                if (pos < 0) { t_free(key->data); t_free(key); T_JSON_REJECT("collection allocation failed"); }
             }
             dst = &m->entries[pos].val;
         }

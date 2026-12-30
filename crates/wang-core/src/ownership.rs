@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::ast::{AssignOp, Block, Expr, ExprId, ExprKind, Stmt, StrSeg};
-use crate::checker::{CheckedProject, StructDef};
+use crate::checker::{CheckedProject, StructDef, Res};
 use crate::source::{Diagnostic, SourceFile};
 use crate::types::Type;
 
@@ -150,8 +150,15 @@ impl Edges {
 /// Run the conservative single-owner analysis over an already checked project.
 /// This is the strict mode: it reports local-move, borrow-escape, direct
 /// read-only place writes and the tracked lifetime rules.
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub struct TypedContainerMove { pub module:usize,pub source:String,pub ty:Type,pub assignment:bool }
+#[derive(Clone,Debug,Default)]
+pub(crate) struct StrictOwnershipReport { pub diagnostics:Vec<Diagnostic>,pub typed_container_moves:std::collections::BTreeMap<ExprId,TypedContainerMove> }
 pub fn check(project: &CheckedProject) -> Vec<Diagnostic> {
-    check_with(project, true)
+    project.strict_ownership_report.get_or_init(||check_with(project,true)).diagnostics.clone()
+}
+pub(crate) fn typed_container_move(project:&CheckedProject,id:ExprId)->Option<&TypedContainerMove>{
+    project.strict_ownership_report.get_or_init(||check_with(project,true)).typed_container_moves.get(&id)
 }
 
 /// Default safety-net analysis. It runs the same pass, but reference-counted
@@ -160,11 +167,11 @@ pub fn check(project: &CheckedProject) -> Vec<Diagnostic> {
 /// reference semantics. The direct read-only write gate is disabled. Arena
 /// lifetime and explicit `take`/`var` parameter rules still apply.
 pub fn check_relaxed(project: &CheckedProject) -> Vec<Diagnostic> {
-    check_with(project, false)
+    check_with(project, false).diagnostics
 }
 
-fn check_with(project: &CheckedProject, strict: bool) -> Vec<Diagnostic> {
-    let mut diagnostics = Vec::new();
+fn check_with(project: &CheckedProject, strict: bool) -> StrictOwnershipReport {
+    let mut diagnostics = Vec::new();let mut typed_container_moves=std::collections::BTreeMap::new();
     let checked_writes = read_only::entry_functions(project);
     let mut keys: Vec<_> = project.functions.keys().collect();
     keys.sort();
@@ -213,6 +220,7 @@ fn check_with(project: &CheckedProject, strict: bool) -> Vec<Diagnostic> {
                 },
             );
         }
+        let before=diagnostics.len();let mut moves=std::collections::BTreeMap::new();
         let mut analysis = Analysis {
             project,
             file: &module.source,
@@ -224,10 +232,13 @@ fn check_with(project: &CheckedProject, strict: bool) -> Vec<Diagnostic> {
             strict,
             check_writes,
             stores,
+            typed_moves:&mut moves,
+            module:def.module,
         };
         analysis.block(body, state, None);
+        if diagnostics.len()==before{typed_container_moves.extend(moves);}
     }
-    diagnostics
+    StrictOwnershipReport{diagnostics,typed_container_moves}
 }
 
 struct Analysis<'a> {
@@ -241,6 +252,8 @@ struct Analysis<'a> {
     strict: bool,
     check_writes: bool,
     stores: HashMap<ExprId, &'a Expr>,
+    typed_moves:&'a mut std::collections::BTreeMap<ExprId,TypedContainerMove>,
+    module:usize,
 }
 
 impl Analysis<'_> {
@@ -271,10 +284,22 @@ impl Analysis<'_> {
         flow
     }
 
+    // Exact direct lexical transfer, recorded by the same strict CFG pass
+    // that diagnoses moved reads. A borrowed formal is not owning; a local
+    // bound alias may transfer its own Rc reference independently.
+    fn record_typed_container_move(&mut self,rhs:&Expr,state:&State,assignment:bool){
+        if !self.strict{return;}let ExprKind::Ident(source)=&rhs.kind else{return;};
+        if !matches!(self.project.resolutions.get(rhs.id as usize),Some(Res::None))||!state.binding(source).is_some_and(|b|b.owning&&!b.moved){return;}
+        let Some(ty)=self.project.types.get(rhs.id as usize)else{return;};
+        let element=match ty{Type::List(inner)|Type::Map(_,inner)=>inner.as_ref(),_=>return};
+        if !matches!(element,Type::Struct(key) if self.project.structs.get(key).is_some_and(|d|!d.is_value)){return;}
+        self.typed_moves.insert(rhs.id,TypedContainerMove{module:self.module,source:source.clone(),ty:ty.clone(),assignment});
+    }
     fn statement(&mut self, stmt: &Stmt, mut state: State) -> Edges {
         match stmt {
             Stmt::Let { name, init, .. } => {
                 let binding = self.assigned_value(init, &state);
+                self.record_typed_container_move(init,&state,false);
                 self.expression(init, &mut state, true);
                 state.declare(name, binding);
             }
@@ -283,6 +308,7 @@ impl Analysis<'_> {
             } => {
                 if *op == AssignOp::Set {
                     let assigned = self.assigned_value(value, &state);
+                    if matches!(target.kind,ExprKind::Ident(_)){self.record_typed_container_move(value,&state,true);}
                     self.expression(value, &mut state, true);
                     self.check_store_write(target, &state);
                     if assigned.borrowed

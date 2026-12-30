@@ -72,18 +72,32 @@ fn shared_marker_required_and_unknown_nominal_rejected(){
 }
 
 #[test]
-fn class_collection_cohort_stays_ordinary(){
+fn typed_class_collection_cohort_retires_actual_children(){
  let source=r#"
  class Child { value:int32; }
  class Holder { child:Option<Rc<Child>>; }
  pub fn Legacy()->int32{
   const root=Rc.New(new Child{value:7});const w=root.Downgrade();
-  const h=Rc.New(new Holder{child:w.Upgrade()});
-  const values:List<Holder> = List.New();values.Push(h.Get());
-  return match(values.Get(0).child){Option.Some(x)=>x.Get().value,Option.None()=>-1};
+  {const values:List<Holder> = List.New();{const h=Rc.New(new Holder{child:w.Upgrade()});values.Push(h.Get());}
+   AssertEq(match(values.Get(0).child){Option.Some(x)=>x.Get().value,Option.None()=>-1},7);AssertEq(w.StrongCount(),2);values.Clear();}
+  AssertEq(w.StrongCount(),1);return 7;
  }
  "#;
  let p=build_sources("Main.wang",&[("Main.wang".into(),source.into())]).unwrap();let(_,bytes,report)=build_lib2_project(p,"ordinary-collection").unwrap();assert!(report.aot_only.is_empty(),"{report:?}");
- let lib=Lib2Image::decode(&bytes).unwrap();assert!(!lib.code.methods.iter().flat_map(|m|&m.code).any(|i|matches!(i.op,Op::NewSharedClass|Op::BindSharedClass|Op::ReleaseSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc)));
+ let lib=Lib2Image::decode(&bytes).unwrap();assert!(lib.code.methods.iter().flat_map(|m|&m.code).any(|i|matches!(i.op,Op::NewSharedCollection)));assert!(lib.code.methods.iter().flat_map(|m|&m.code).any(|i|matches!(i.op,Op::CallSharedCollection)));
+ // A different nominal/action or a truncated call must never be accepted
+ // as an ordinary host operation: the typed site is independently proved.
+ let mut wrong=lib.clone();
+ let site=wrong.code.methods.iter_mut().flat_map(|m|&mut m.code).find(|i|i.op==Op::CallSharedCollection).unwrap();
+ site.imm&=!((1<<20)-1);
+ assert!(wrong.encode().is_err());
+ let mut wrong=lib.clone();
+ let site=wrong.code.methods.iter_mut().flat_map(|m|&mut m.code).find(|i|i.op==Op::CallSharedCollection).unwrap();
+ site.c=0;
+ assert!(wrong.encode().is_err());
+ use sha2::{Digest,Sha256};
+ let body=&bytes[..bytes.len()-32];let mut off=16+u32::from_le_bytes(body[12..16].try_into().unwrap())as usize;let mut marker=None;
+ while off<body.len(){let len=u32::from_le_bytes(body[off+1..off+5].try_into().unwrap())as usize;let end=off+37+len;if body[off]==40{marker=Some((off,end));}off=end;}
+ let(start,end)=marker.expect("mandatory typed collection section");let mut missing=body[..start].to_vec();missing.extend_from_slice(&body[end..]);let digest=Sha256::digest(&missing);missing.extend_from_slice(&digest);assert!(Lib2Image::decode(&missing).is_err());
  let mut r=HybridRegistry::new();r.load(&bytes).unwrap();assert_eq!(invoke(&mut r,"Legacy",&[]).unwrap(),Value::I32(7));
 }

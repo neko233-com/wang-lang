@@ -617,6 +617,8 @@ pub enum Value {
     WbcFieldChannel(Rc<crate::hybrid::vm::WbcFieldChannel>),
     #[doc(hidden)]
     WbcTaskList(Rc<crate::hybrid::vm::WbcTaskList>),
+    #[doc(hidden)]
+    WbcClassCollection(Rc<crate::hybrid::vm::WbcClassCollection>),
     List(Rc<RefCell<Vec<Value>>>),
     Map(Rc<RefCell<Vec<(Value, Value)>>>),
     Set(Rc<RefCell<Vec<Value>>>),
@@ -849,6 +851,7 @@ impl Value {
             Value::ErasedCollection(value)=>value.inner().type_name(),
             Value::WbcFieldChannel(_)=>Obj::CHANNEL_KEY.to_string(),
             Value::WbcTaskList(_)=>"List<Task>".to_string(),
+            Value::WbcClassCollection(_)=>"checked class collection".to_string(),
             Value::List(_) => crate::ir::SequenceKind::List.concrete_name().unwrap().to_string(),
             Value::Map(_) => "map".to_string(),
             Value::Set(_) => "set".to_string(),
@@ -876,6 +879,7 @@ impl Value {
             Value::ErasedCollection(value)=>value.inner().display(),
             Value::WbcFieldChannel(_)=>"<Channel>".to_string(),
             Value::WbcTaskList(_)=>"<checked Task list>".to_string(),
+            Value::WbcClassCollection(_)=>"<checked class collection>".to_string(),
             Value::Void => String::new(),
             Value::Bool(v) => v.to_string(),
             Value::PayloadEnum(key, _) => format!("enum {}", key.rsplit("::").next().unwrap_or(key)),

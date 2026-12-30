@@ -280,3 +280,48 @@ ADK-wang 需要高逻辑并发，默认长期语义必须真正可挂起而非�
   GUI e5dbae77 + combined f1dfce88 exact 285 exports, actual combined Ed25519+
   v2 GPU, ordinary/secure-only unchanged. [Receipt](docs/gui-stock-surface.md#actual-v2-immutable-texture-follow-up).
   No general visible GUI, Windows/Linux GPU, sampled v3 or engine signoff.
+
+## 6. Agent-first testing, coroutine lifecycle and large-suite contract
+
+This is a plan, not a new release percentage or a claim every driver exists.
+Stabilize the language and primary test runner first; GUI/game adapters follow
+language release. No enormous physical dataset or desktop automation is required.
+
+- [x] Shared checked test discovery, PascalCase annotation, exact/filter/group selection,
+  strict zero-execution/invalid-signature rejection, ordered framed native receipts,
+  bounded owned WBC/native capture, and conservative current-graph affected planning
+  (wang-tests-affected/1, primary Mac focused receipt ef4dba8e). Existing per-file
+  concurrency remains bounded; affected planning is not historical coverage proof.
+- [ ] Awaited coroutine test lifecycle: actual successful/failed async tests, explicitly
+  observed terminal failure, unobserved root failure, cancellation and owned child drain.
+  Failures must be structured, not inferred from arbitrary captured output. Verify the
+  current source changes on the frozen language binary before checking this item.
+- [ ] Large-suite runner: stable portable test identity (member, normalized project-relative
+  file, qualified declaration), independent of ephemeral numeric compiler handles; exact
+  collision rejection, explicit deterministic opt-in shards, conservative workspace-aware
+  affected plan including manifest/lock/deletion uncertainty.
+- [ ] Streaming machine results with versioned header/row/final aggregate, bounded VM capture,
+  bounded reorder buffer and backpressure, no unbounded per-worker retained output; explicit
+  incomplete prefix/infrastructure failure on cancellation. Existing JSON inventory distinct.
+- [ ] Cooperative test deadlines/cancellation and resource budgets per case/file/run,
+  structured teardown even after assertion/panic/timeout, scoped fixtures with owned
+  scratch or loopback endpoints, no process-name kill/global cleanup. Unsupported
+  cancellation/isolation must report its boundary, never falsely pass. Tiny synthetic
+  cases and virtual counters/offsets verify huge logical scales; no huge data allocations.
+- [ ] Optional agent-native test-driver contract, after language release: explicit authorized
+  app/session, versioned capability discovery and semantic inspect/action/wait/capture/replay
+  operations; stable element IDs, structured results/errors, local loopback or in-process
+  transport, bounded input/output, explicit cancellation and deterministic fixture control.
+  Default deny arbitrary shell, public debug ports, whole-desktop input/capture,
+  unrequested application access or arbitrary network services. Record which adapter and
+  app state a receipt proves: headless service, VM simulation, native app window, or
+  supported game client. A game adapter may inspect scene/UI IDs and perform explicit
+  authorized semantic click/keyboard actions; screenshots scoped to declared app/session.
+  Keep providers optional stock CWANG=0 and never substitute a screenshot for interaction
+  or full-platform validation.
+
+
+### Current primary feature checkpoint (2026-12-30)
+
+- Mac stock0 exact source candidate `1975465df82c77aa5a1f0f45088ec0c3f355f11a955b85b089da4dc1e821930b`: typed managed class collection/global roots and direct checked moves, native and WBC selected execution; WBC cooperative console, portable pair select/timer and explicit timer capacity, structured async test terminal observation, typed Mock, bounded JSONL/VM capture, and checked DateTime arithmetic covered by affected actual tests. Latest retry 16/16, prior focused pass rows and exact per-feature evidence remain separate (overlapping tests are not summed into a coverage percentage).
+- Accepted eight Mac stock profiles manifest `d9bee71a2b3aeed65ad81eb182825bdf3bb2eb243223f6a31597c1d92c6fc0c0`, all source/hash/signature receipts validated; nonprimary old assets refuse on stale source. This is a verified primary feature checkpoint at workspace version 1.0.10, not a release or final all-primary pass. The 1.0.11 version-only source/asset freeze, complete primary-platform final acceptance, and explicit publication scope remain required.

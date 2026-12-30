@@ -64,38 +64,54 @@ fn wang(dir: &Path, args: &[&str]) -> Output {
 }
 
 fn verify_case(source: &str, stdout: &[u8], stderr: &[u8]) {
+    verify_case_with_timer_capacity(source, stdout, stderr, None)
+}
+
+fn verify_case_with_timer_capacity(source: &str, stdout: &[u8], stderr: &[u8], capacity: Option<&str>) {
     let dir = Scratch::new();
     fs::write(dir.0.join("entry.wang"), source).unwrap();
-    let vm = wang(&dir.0, &["run", "entry.wang"]);
+    let invoke = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_wang"));
+        command.current_dir(&dir.0).args(args).env_remove("WANG_AOT_CC");
+        if let Some(capacity) = capacity { command.env("WANG_TIMER_CAPACITY", capacity); }
+        bounded(&mut command)
+    };
+    let vm = invoke(&["run", "entry.wang"]);
     assert_eq!(vm.status.code(), Some(0), "{vm:?}");
     assert_eq!(vm.stdout, stdout, "{vm:?}");
     assert_eq!(vm.stderr, stderr, "{vm:?}");
 
     let archive = support::try_wbc_archive_to(&dir.0, "entry.wang", "case.wanglib", "server")
         .expect("parity case must lower to WBC");
-    let wbc = wang(&dir.0, &["run", archive.to_str().unwrap()]);
+    let wbc = invoke(&["run", archive.to_str().unwrap()]);
     assert_eq!(wbc.status.code(), Some(0), "WBC {wbc:?}");
     assert_eq!(wbc.stdout, stdout, "WBC {wbc:?}");
     assert_eq!(wbc.stderr, stderr, "WBC {wbc:?}");
 
     #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
     {
-        let build = wang(&dir.0, &["build", "entry.wang", "-o", "pe", "--no-plugins"]);
+        let build = invoke(&["build", "entry.wang", "-o", "pe", "--no-plugins"]);
         assert!(build.status.success(), "{build:?}");
         let pack: serde_json::Value =
             serde_json::from_slice(&fs::read(dir.0.join("pe/wang.pack.json")).unwrap()).unwrap();
         assert_eq!(pack["target"], "bin-aot");
         assert!(pack["retention"]["pe_runtime"].is_object());
-        let native = bounded(Command::new(dir.0.join("pe/entry.exe")).current_dir(&dir.0));
+        let mut command = Command::new(dir.0.join("pe/entry.exe"));
+        command.current_dir(&dir.0);
+        if let Some(capacity) = capacity { command.env("WANG_TIMER_CAPACITY", capacity); }
+        let native = bounded(&mut command);
         assert_eq!(native.status.code(), Some(0), "{native:?}");
         assert_eq!(native.stdout, stdout, "{native:?}");
         assert_eq!(native.stderr, stderr, "{native:?}");
     }
     #[cfg(unix)]
     {
-        let build = wang(&dir.0, &["build-bin", "entry.wang", "--no-plugins", "-o", "native"]);
+        let build = invoke(&["build-bin", "entry.wang", "--no-plugins", "-o", "native"]);
         assert!(build.status.success(), "{build:?}");
-        let native = bounded(Command::new(dir.0.join("native/entry")).current_dir(&dir.0));
+        let mut command = Command::new(dir.0.join("native/entry"));
+        command.current_dir(&dir.0);
+        if let Some(capacity) = capacity { command.env("WANG_TIMER_CAPACITY", capacity); }
+        let native = bounded(&mut command);
         assert_eq!(native.status.code(), Some(0), "{native:?}");
         assert_eq!(native.stdout, stdout, "{native:?}");
         assert_eq!(native.stderr, stderr, "{native:?}");
@@ -1184,7 +1200,7 @@ fn unsupported_runtime_targets_are_explicit_errors() {
     assert!(!dir.0.join("linux/entry.o").exists());
 }
 
-#[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+#[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64")))]
 #[test]
 fn after_ms_ordinary_wang_can_join_resume_cancel_inherit_and_drain() {
     verify_case(
@@ -1192,11 +1208,47 @@ fn after_ms_ordinary_wang_can_join_resume_cancel_inherit_and_drain() {
         b"zero ready\ndeadline ready\ndeadline cancelled\nscope drained\nmain released final handle\ndeadline ready\n",
         b"",
     );
-    verify_case(
+    verify_case_with_timer_capacity(
         include_str!("support/TaskAfterMsCapacity.wang"),
         b"bounded deadline capacity and restart\n",
         b"",
+        Some("256"),
     );
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[test]
+fn portable_deadline_capacity_grows_past_initial_256_and_restarts() {
+    let source = include_str!("support/TaskAfterMsCapacity.wang").replace("0..256", "0..512");
+    verify_case_with_timer_capacity(&source, b"bounded deadline capacity and restart\n", b"", Some("512"));
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[test]
+fn portable_timer_invalid_configuration_is_not_silent_fallback() {
+    let source = r#"fn Delay(value:int32)->int32{return value;}
+fn main(){
+    const invalid=Task.AfterMs(Delay(-1));
+    Assert(invalid.IsFailed()); AssertEq(Task.DeadlineFailureCode(invalid),1);
+    const unavailable=Task.AfterMs(0);
+    Assert(unavailable.IsFailed()); AssertEq(Task.DeadlineFailureCode(unavailable),3);
+    Assert(!unavailable.Join()); Io.Println("timer configuration refused");
+}"#;
+    verify_case_with_timer_capacity(source, b"timer configuration refused\n", b"", Some("1000001"));
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[test]
+fn portable_timer_root_drains_a_released_observer() {
+    let dir = Scratch::new();
+    fs::write(dir.0.join("entry.wang"), "fn main(){Task.AfterMs(40); Io.Println(\"root drained\");}").unwrap();
+    let build = wang(&dir.0, &["build-bin", "entry.wang", "--no-plugins", "-o", "native"]);
+    assert!(build.status.success(), "{build:?}");
+    let start = Instant::now();
+    let run = bounded(Command::new(dir.0.join("native/entry")).current_dir(&dir.0));
+    assert!(run.status.success(), "{run:?}");
+    assert_eq!(run.stdout, b"root drained\n");
+    assert!(start.elapsed() >= Duration::from_millis(35));
 }
 
 #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -1251,7 +1303,7 @@ fn after_ms_only_root_drains_even_when_the_handle_is_dropped() {
     assert!(!symbol_present(&plain_object, drain));
 }
 
-#[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+#[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64")))]
 #[test]
 fn after_ms_runtime_i32_has_explicit_bounds_failure_without_unstructured_trap() {
     verify_case(
@@ -1341,6 +1393,21 @@ fn after_ms_check_refuses_wrong_types_constants_async_and_global_initializers() 
     }
 }
 
+// A current stock Linux provider must reach the feature-specific refusal.
+// During a primary-Mac-only asset freeze, the exact stale source preflight
+// runs earlier. Admit only the actual named digest mismatch, never arbitrary errors.
+fn stale_linux_runtime_types_preflight(args: &[&str], stderr: &str) -> bool {
+    use sha2::{Digest, Sha256};
+    if !args.windows(2).any(|pair| pair == ["--target", "x86_64-unknown-linux-musl"]) {
+        return false;
+    }
+    let expected = include_str!("../../wang-aot/assets/runtime-x64-linux-musl.sources")
+        .lines().find_map(|line| line.split_once("  ").filter(|(_, name)| *name == "runtime_types.c").map(|(hash, _)| hash));
+    let actual = format!("{:x}", Sha256::digest(include_bytes!("../../wang-aot/src/runtime_types.c")));
+    expected.is_some_and(|hash| hash != actual) &&
+        stderr.trim() == "CWANG=0 stock Linux runtime release asset invalid: stale stock Linux runtime input runtime_types.c; regenerate at release time"
+}
+
 #[test]
 fn after_ms_unsupported_routes_reject_before_native_object_or_wasm_emission() {
     let dir = Scratch::new();
@@ -1369,7 +1436,7 @@ fn after_ms_unsupported_routes_reject_before_native_object_or_wasm_emission() {
         let got = wang(&dir.0, &args);
         assert!(!got.status.success(), "{args:?}: {got:?}");
         let text = String::from_utf8_lossy(&got.stderr);
-        assert!(text.contains(message), "{args:?}: {text}");
+        assert!(text.contains(message) || stale_linux_runtime_types_preflight(&args, &text), "{args:?}: {text}");
         assert!(!dir.0.join(output).exists());
     }
 
@@ -1395,12 +1462,12 @@ fn after_ms_unsupported_routes_reject_before_native_object_or_wasm_emission() {
     }
 }
 
-#[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+#[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64")))]
 #[test]
 fn channel_select_pair_observes_both_channels_and_cancels_without_publishing_index() {
     verify_case(
         include_str!("support/ChannelSelectPair.wang"),
-        b"-1\n10\n11\n1\n9\n0\n0\n0\n3\n0\n7\nselection scopes drained\n",
+        b"-1\n-1\n10\n11\n1\n9\n0\n0\n0\n3\n0\n7\nselection scopes drained\n",
         b"",
     );
 }
@@ -1437,7 +1504,8 @@ fn channel_select_pair_unavailable_routes_fail_before_emitting_an_artifact() {
     ] {
         let r = wang(&dir.0, &args);
         assert!(!r.status.success(), "{args:?}: {r:?}");
-        assert!(String::from_utf8_lossy(&r.stderr).contains(text), "{args:?}: {r:?}");
+        let stderr = String::from_utf8_lossy(&r.stderr);
+        assert!(stderr.contains(text) || stale_linux_runtime_types_preflight(&args, &stderr), "{args:?}: {r:?}");
         assert!(!dir.0.join(output).exists());
     }
     #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]

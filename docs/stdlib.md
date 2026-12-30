@@ -190,7 +190,7 @@ fn main() {
 
 | 函数 | 参数 | 返回 | 说明 |
 |---|---|---|---|
-| `Mock.Set` | `name: string, value` | `void` | 写入当前测试的 mock 值；native 同文件各用例也独立（已写待验） |
+| `Mock.Set` | name: string, value: bool / signed integer / string | `void` | 当前测试独立的明确类型值；其它类型（包括 any）报 E_MOCK_VALUE_TYPE，接口替身使用有类型的假类。native 每例最多 65,536 个键、64 MiB 注册表文本，超限明确失败。 |
 | `Mock.Get` | `name: string` | `string` | 读取字符串值；未注册/类型不符报错 |
 | `Mock.GetI64` | `name: string` | `int64` | 读取整数值 |
 | `Mock.GetBool` | `name: string` | `bool` | 读取布尔值 |
@@ -455,9 +455,9 @@ VM 的 `Yaml.Parse` 通过 serde_yaml 转为 JSON 值；Windows x64 自链接程
 | `Channel.Create` / `Channel.Buffered` | `capacity: int32` | `Channel<T>` | 有界通道，容量至少 1 |
 | `Channel.Unlimited` | — | `Channel<T>` | 容量 1,000,000 的通道 |
 | `Channel.Rendezvous` | — | `Channel<T>` | 当前按容量 1 实现 |
-| `Channel.Select` | `[left, right]`，两项为同一种整数 `Channel<T>` | `int32` | Windows x64 MSVC VM 和默认自链接 `--no-plugins`；返回首个就绪下标，不消费，关闭也算就绪；不受检 worker 返回 `-1` 而不等待 |
+| `Channel.Select` | `[left, right]`，两项为同一种整数 `Channel<T>` | `int32` | 主平台 macOS arm64 源码 VM/WBC 和默认自链接 `--no-plugins`；返回首个就绪下标，不消费，关闭也算就绪；不受检 worker 返回 `-1` 而不等待 |
 | `Task.Launch` | `fn`, `args...` | `Task` | 启动任务 |
-| `Task.AfterMs` | `ms: int32`，0–60,000 | `Task` | 普通源码 VM 定时任务准入 Windows x64 MSVC/macOS arm64/Linux x64，不占每任务 worker；原生仍仅 Windows x64 MSVC 默认自链接；新增 Mac 源 VM 实际验证，见 [定时任务](portable-source-deadline.md) |
+| `Task.AfterMs` | `ms: int32`，0–60,000 | `Task` | 源码 VM/WBC 和 macOS arm64 默认自链接定时服务；不占每任务 worker；活动容量由 `WANG_TIMER_CAPACITY` 配置（默认 65,536），见 [定时任务](portable-source-deadline.md) |
 | `Task.Completions` | `capacity: int32`, 1–256 常驻项 | `TaskCompletionOwner` | WBC 协调者专用，Track(int64, Task)/WaitNext(int32)/Status(int64)/Ack(int64)/Close；稳定提交 ID，任务失败或取消同样通知；见 [完成队列](wbc-coroutines.md#stable-indexed-completion-owners) |
 | `Task.NoCompletion` | 无 | `int64` | WaitNext 未交付终态时的命名哨兵（-1）；非负提交 ID 从不复用 |
 | `Task.DeadlineFailureCode` | `Task` | `int32` | 实验性定时任务失败原因：0 无，1 时长越界，2 容量耗尽，3 服务不可用 |

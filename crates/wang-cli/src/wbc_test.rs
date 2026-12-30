@@ -9,9 +9,23 @@ use wang_core::driver::Build;
 use wang_core::hybrid::{build::build_wbc_executable, image::ExportKind, ExecutionContract, Lib2Image, TypeHandle};
 use wang_core::testing::TestCase;
 use wang_core::wanglib::ArchiveTarget;
-use wang_core::{host::StdHost, Vm};
+use wang_core::{host::StdHost, Diagnostic, Vm};
 
 const STREAM_BYTES: usize = 1024 * 1024;
+const DIAGNOSTIC_DETAIL_BYTES: usize = 8 * 1024;
+
+fn execution_error(code: &str, message: impl Into<String>, stderr: &[u8]) -> Diagnostic {
+    let mut diagnostic = Diagnostic::error_plain(message);
+    diagnostic.code = Some(code.into());
+    if !stderr.is_empty() {
+        // The exit status/capture supervisor establishes failure; captured
+        // child stderr is useful context, not an authenticated result.
+        let detail = String::from_utf8_lossy(&stderr[..stderr.len().min(DIAGNOSTIC_DETAIL_BYTES)]);
+        diagnostic.notes.push(format!("Captured child stderr (untrusted): {detail}{}",
+            if stderr.len() > DIAGNOSTIC_DETAIL_BYTES { " [truncated]" } else { "" }));
+    }
+    diagnostic
+}
 
 pub struct PrepareError {
     pub unsupported: bool,
@@ -102,17 +116,24 @@ impl Prepared {
         Ok(Self { scratch, handles })
     }
 
-    pub fn run(&self, case: &TestCase, timeout: Duration) -> (&'static str, String, Option<String>) {
+    pub fn run(&self, case: &TestCase, timeout: Duration) -> (&'static str, String, Option<Diagnostic>) {
         let Some(&handle) = self.handles.get(&(case.module, case.name.clone())) else {
-            return ("fail", String::new(), Some("WBC test has no exact export".into()));
+            return ("fail", String::new(), Some(execution_error("E_WBC_TEST_EXPORT", "WBC test has no exact export", &[])));
         };
         match capture(&self.scratch.archive(), handle, timeout) {
             Ok((passed, out, err, issue)) => {
                 let output = format!("{}{}", String::from_utf8_lossy(&out), String::from_utf8_lossy(&err));
                 if passed && issue.is_none() { ("pass", output, None) }
-                else { ("fail", output, Some(issue.unwrap_or_else(|| "WBC test child failed".into()))) }
+                else {
+                    let diagnostic = match issue {
+                        Some(message) => execution_error("E_WBC_TEST_CAPTURE", message, &err),
+                        None => execution_error("E_WBC_TEST_CHILD", "WBC test child failed", &err),
+                    };
+                    ("fail", output, Some(diagnostic))
+                }
             }
-            Err(error) => ("fail", String::new(), Some(format!("WBC child capture: {error}"))),
+            Err(error) => ("fail", String::new(), Some(execution_error("E_WBC_TEST_CAPTURE",
+                format!("WBC child capture: {error}"), &[]))),
         }
     }
 }
@@ -129,9 +150,13 @@ pub fn run_child(archive: &Path, handle: u32) -> Result<(), String> {
     let name = &exports.next().ok_or_else(|| "WBC method is not exported".to_string())?.name;
     if exports.next().is_some() { return Err("ambiguous WBC test export".into()); }
     let mut vm = Vm::new(StdHost::with_args(Vec::new()));
-    vm.load_hybrid_module(&bytes).map_err(|error| format!("WBC load: {}", error.message))?;
-    vm.call_hybrid_export(name, &[]).map_err(|error| format!("WBC test failed: {}", error.message))?;
-    wang_core::hybrid::bytecode::drain_wbc_tasks();
+    wang_core::hybrid::bytecode::begin_wbc_test_tasks();
+    let result = vm.load_hybrid_module(&bytes).map_err(|error| format!("WBC load: {}", error.message))
+        .and_then(|_| vm.call_hybrid_export(name, &[]).map_err(|error| format!("WBC test failed: {}", error.message)));
+    let debt = wang_core::hybrid::bytecode::finish_wbc_test_tasks();
+    result?;
+    let debt = debt.map_err(|error| format!("WBC test drain failed: {error:?}"))?;
+    if debt != 0 { return Err(format!("E_TEST_UNOBSERVED_TASK: {debt} root task failure(s) were not observed with Join, await or IsFailed")); }
     Ok(())
 }
 
@@ -154,4 +179,23 @@ fn capture(archive: &Path, handle: u32, timeout: Duration) -> io::Result<Outcome
 #[cfg(not(any(target_os = "macos", target_os = "linux", all(windows, target_arch = "x86_64"))))]
 fn capture(_archive: &Path, _handle: u32, _timeout: Duration) -> io::Result<Outcome> {
     Err(io::Error::other("WBC child capture unsupported on this host"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diagnostic_detail_is_bounded_and_not_result_authority() {
+        let mut stderr = vec![b'x'; DIAGNOSTIC_DETAIL_BYTES];
+        stderr.extend_from_slice(b"not captured beyond cap");
+        let diagnostic = execution_error("E_WBC_TEST_CHILD", "WBC test child failed", &stderr);
+        assert_eq!(diagnostic.code.as_deref(), Some("E_WBC_TEST_CHILD"));
+        assert_eq!(diagnostic.message, "WBC test child failed");
+        assert_eq!(diagnostic.notes.len(), 1);
+        assert!(diagnostic.notes[0].starts_with("Captured child stderr (untrusted): "));
+        assert!(diagnostic.notes[0].ends_with(" [truncated]"));
+        assert!(!diagnostic.notes[0].contains("not captured beyond cap"));
+        assert!(execution_error("E_WBC_TEST_CAPTURE", "capture failure", &[]).notes.is_empty());
+    }
 }

@@ -45,7 +45,7 @@ impl AotCompiler<'_> {
         if key_temporary { self.free_rt(builder, key); }
         let value = self.value_from_slot(builder, value, value_ty);
         // Get borrows the stored slot; Remove transfers its ownership out.
-        Ok(if op == MapAccessOp::Get && owned_sum_drop(value_ty).is_some() {
+        Ok(if op==MapAccessOp::Get&&self.heap_class(value_ty){self.own(builder,237,value,None)}else if op == MapAccessOp::Get && owned_sum_drop(value_ty).is_some() {
             self.own(builder, 240, value, None)
         } else {
             value

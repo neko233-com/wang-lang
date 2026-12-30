@@ -100,6 +100,7 @@ const SECTION_SCALAR_SUM_OWNERS:u8=36;
 const SECTION_CLASS_LEASE:u8=37;
 const SECTION_SHARED_CLASS:u8=38;
 const SECTION_SCALAR_SPILL:u8=39;
+const SECTION_TYPED_CLASS_COLLECTION:u8=40;
 const PACKED_WBC_MARKER:&[u8]=b"wang.lexical-packed/1";
 fn packed_wbc_section(image:&WangImage,program:Option<&WbcProgram>,code:&CodeUnit)->Result<Option<Vec<u8>>,Lib2Error>{
     use crate::hybrid::bytecode::*;
@@ -1166,7 +1167,7 @@ impl Lib2Image {
         }
         if let Some(marker)=super::scalar_spill::section(&self.validate_scalar_spills()?){sections.push((SECTION_SCALAR_SPILL,marker));}
         if let Some(proof)=self.validate_class_owners()?{sections.push((SECTION_CLASS_LEASE,super::class_lease::section(&proof).map_err(|e|Lib2Error::InvalidSchemaIdentities(e.into()))?));}
-        if let Some(proof)=self.validate_shared_class_owners()?{sections.push((SECTION_SHARED_CLASS,super::shared_class::section(&proof).map_err(|e|Lib2Error::InvalidSchemaIdentities(e.into()))?));}
+        if let Some(proof)=self.validate_shared_class_owners()?{sections.push((SECTION_SHARED_CLASS,super::shared_class::section(&proof).map_err(|e|Lib2Error::InvalidSchemaIdentities(e.into()))?));if let Some(marker)=super::shared_class::collection_section(&proof).map_err(|e|Lib2Error::InvalidSchemaIdentities(e.into()))?{sections.push((SECTION_TYPED_CLASS_COLLECTION,marker));}}
         let mut out=Vec::new();
         out.extend_from_slice(WBC_MAGIC);
         out.extend_from_slice(&self.image.abi_version.to_le_bytes());
@@ -1250,11 +1251,11 @@ impl Lib2Image {
         let mut task_list_marker=None;
         let mut task_completion_marker=None;
         let mut scalar_sum_owner_marker=None;
-        let mut class_owner_marker=None;let mut shared_class_marker=None;
+        let mut class_owner_marker=None;let mut shared_class_marker=None;let mut typed_collection_marker=None;
         let mut scalar_spill_marker=None;
         let mut private_nominal_marker=None;
         let mut verified_virtual_marker=None;
-        let mut seen = [false; SECTION_SCALAR_SPILL as usize + 1];
+        let mut seen = [false; SECTION_TYPED_CLASS_COLLECTION as usize + 1];
         while r.remaining() > 0 {
             let id = r.u8()?;
             if id == 0 || id as usize >= seen.len() {
@@ -1307,6 +1308,7 @@ impl Lib2Image {
                 SECTION_SCALAR_SUM_OWNERS=>scalar_sum_owner_marker=Some(payload.to_vec()),
                 SECTION_CLASS_LEASE=>class_owner_marker=Some(payload.to_vec()),
                 SECTION_SHARED_CLASS=>shared_class_marker=Some(payload.to_vec()),
+                SECTION_TYPED_CLASS_COLLECTION=>typed_collection_marker=Some(payload.to_vec()),
                 SECTION_SCALAR_SPILL=>scalar_spill_marker=Some(payload.to_vec()),
                 SECTION_PRIVATE_NOMINAL_BOUND=>private_nominal_marker=Some(payload.to_vec()),
                 SECTION_VERIFIED_VIRTUAL=>verified_virtual_marker=Some(payload.to_vec()),
@@ -1503,7 +1505,10 @@ impl Lib2Image {
         if scalar_spill_marker.as_deref()!=expected_spill.as_deref(){return Err(Lib2Error::InvalidSchemaIdentities("E_WBC_SCALAR_SPILL: missing or mismatched exact layout".into()));}
         let expected_class=lib.validate_class_owners()?.as_ref().map(super::class_lease::section).transpose().map_err(|e|Lib2Error::InvalidSchemaIdentities(e.into()))?;
         if class_owner_marker.as_deref()!=expected_class.as_deref(){return Err(Lib2Error::InvalidSchemaIdentities("E_WBC_CLASS_OWNER: missing or mismatched exact lexical class marker".into()));}
-        let expected_shared=lib.validate_shared_class_owners()?.as_ref().map(super::shared_class::section).transpose().map_err(|e|Lib2Error::InvalidSchemaIdentities(e.into()))?;
+        let shared_authority=lib.validate_shared_class_owners()?;
+        let expected_shared=shared_authority.as_ref().map(super::shared_class::section).transpose().map_err(|e|Lib2Error::InvalidSchemaIdentities(e.into()))?;
+        let expected_collection=shared_authority.as_ref().map(super::shared_class::collection_section).transpose().map_err(|e|Lib2Error::InvalidSchemaIdentities(e.into()))?.flatten();
+        if typed_collection_marker.as_deref()!=expected_collection.as_deref(){return Err(Lib2Error::InvalidSchemaIdentities("E_WBC_CLASS_COLLECTION_OWNER: missing or mismatched exact typed collection marker".into()));}
         if shared_class_marker.as_deref()!=expected_shared.as_deref(){return Err(Lib2Error::InvalidSchemaIdentities("E_WBC_SHARED_CLASS: missing or mismatched exact shared class marker".into()));}
 
 

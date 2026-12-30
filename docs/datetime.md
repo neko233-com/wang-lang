@@ -1,13 +1,13 @@
 # Built-in datetime
 
-`datetime` is part of the Wang standard library, not an external package. A
+`DateTime` is part of the Wang standard library, not an external package. A
 fresh project can import it without a `wang.toml` dependency:
 
 ```wang
-import datetime;
+import DateTime;
 
 fn main() {
-    const now = datetime.now();
+    const now = DateTime.now();
     Io.Println(now.format("yyyy-MM-dd HH:mm:ss"));
 }
 ```
@@ -57,7 +57,7 @@ outer whitespace and requires ASCII digits and the indicated separators:
   or `±HH:MM`, using hours 00–23 and minutes 00–59. This describes a
   numeric offset, not a real-world zone lookup. Omitting the suffix means UTC.
 
-For example, `datetime.parse_iso("1970-01-01T05:30:00.98765+0530")` has
+For example, `DateTime.parse_iso("1970-01-01T05:30:00.98765+0530")` has
 epoch millisecond 987 and offset 330 minutes. `to_iso8601()` still prints
 whole seconds; use `format("yyyy-MM-dd'T'HH:mm:ss.SSSZZ")` to include milliseconds.
 
@@ -66,8 +66,30 @@ whole seconds; use `format("yyyy-MM-dd'T'HH:mm:ss.SSSZZ")` to include millisecon
 or ignored trailing text after fractional digits. Correct the source data;
 use `00:00:00` on the next date instead of `24:00:00`, and write `+08`
 rather than `+8`. A bare decimal point, incomplete offset, out-of-range field
-or unconsumed suffix is not accepted. The general pattern parser, calendar
-constructors and arithmetic have not changed.
+or unconsumed suffix is not accepted. Calendar constructors and arithmetic now additionally reject invalid civil
+fields, offsets outside ±23:59 and signed64 overflow before calculation.
+This also validates numeric fields passed by the pattern parser; its documented
+literal, weekday-label and fraction behavior is unchanged.
+
+## Checked calendar and arithmetic boundaries
+
+`of`/`of_at` reject invalid month/day, hour 24, leap seconds and invalid
+offset rather than normalizing them. Year 0000 remains a valid ISO/proleptic
+Gregorian year. Calendar construction checks intermediates and signed64 local
+and UTC milliseconds. `from_epoch_ms_at`, offset conversion, `plus_*`,
+`minus_days`, duration seconds conversion, duration add/subtract/negate and
+duration between refuse overflow with `Panic("datetime overflow")`; invalid
+fields use specific date/time/offset panics. Duration formatting handles
+INT64_MIN without negation overflow. This is not a change to the documented
+ISO or pattern token grammar, nor a checked alternative to every public
+low-level civil helper. For recoverable untrusted timestamps use
+`try_parse_rfc3339`.
+
+Actual integrated Mac primary `CWANG=0` compiler SHA256
+`2aff45ee1b2479f8c9d6eba8facd1811bad4e2421d30c428c8e09531904a060c`:
+DateTime strict ownership clean, all 22 affected tests passed, ten separate
+invalid/overflow CLI probes exited 1 with exact expected panic. No new
+native execution or cross-platform claim.
 
 [Focused Windows checks and negative cases](../openspec/changes/validate-iso-calendar-fields/verification.md)
 
@@ -111,11 +133,11 @@ form, not the number of characters to read. For example, both `May` and
 `September` match `MMMM`. The next field starts after the whole name.
 
 ```wang
-import datetime;
+import DateTime;
 
 fn main() {
     const pattern = "yyyy'年'MMMM dd EEEE";
-    const t = datetime.parse("2024年September 01 Sunday", pattern);
+    const t = DateTime.parse("2024年September 01 Sunday", pattern);
     Io.Println(t.to_date_string()); // 2024-09-01
     Io.Println(t.format("EEE, dd MMM yyyy")); // Sun, 01 Sep 2024
 }
@@ -137,8 +159,8 @@ fn main() {
 **Migration:** unknown names, invalid weekday labels, missing or mismatched
 literals, unclosed quotes and extra text now panic. Older versions could
 substitute January or ignore a suffix. Correct the input rather than
-relying on a partial match. Numeric date arithmetic and `parse_iso` are
-unchanged; these token checks do not add ISO field validation to patterns.
+relying on a partial match. These token rules are unchanged by the later
+checked calendar and arithmetic boundaries above.
 
 [Focused fixture and Windows acceptance criteria](../openspec/changes/match-datetime-pattern-tokens/validation.md)
 
@@ -173,4 +195,4 @@ wang test crates/wang-core/stdlib/tests/DateTime.test.wang --native --strict -j 
 - Error codes: `input_length`, `invalid_date`, `invalid_separator`, `invalid_time`, `invalid_fraction`, `fraction_precision`, `invalid_offset`, `unknown_offset`. Length admission precedes field parsing, so an overlong input is rejected as input_length before deeper syntax diagnostics.
 - No system time, locale, DST or named timezone database used. This is an explicitly restricted RFC 3339 profile, not full support for every legal RFC spelling or leap-second representation.
 
-Focused Mac arm64 acceptance: actual embedded DateTime VM/native each passed 21/21, including every proper prefix of an explicit-offset millisecond timestamp, Gregorian/offset boundaries and legacy parse behavior. Actual CLI source VM, WBC archive and native passed the scoped timestamp fixture.
+Historical RFC3339-focused Mac arm64 acceptance (before the arithmetic stage): actual embedded DateTime VM/native each passed 21/21, including every proper prefix of an explicit-offset millisecond timestamp, Gregorian/offset boundaries and legacy parse behavior. Actual CLI source VM, WBC archive and native passed the scoped timestamp fixture.

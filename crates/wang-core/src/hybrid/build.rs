@@ -751,6 +751,7 @@ fn build_lib2_inner(
     reuse_scalar: bool,
 ) -> Result<(Lib2Image, Vec<u8>, BuildReport), String> {
     let project = build.program.as_ref();
+    project.wbc_shared_class_candidates.get_or_init(||crate::ir::shared_class_owner::candidates(project)).as_ref().map_err(Clone::clone)?;
     let checked_paths=consumed.is_some();
     if let Some(namespace)=consumed {
         let reject=|| "E_WBC_BUILD_SESSION_SCHEMA: root-local schema and valid consumed package stable_id required".to_owned();
@@ -3275,8 +3276,12 @@ pub fn sys_sync_case() -> int {\n\
     Time.SleepMs(20);\n\
     ch.Send(5);\n\
 }\n\
-fn select_block(left: Channel<int>, right: Channel<int>) {\n\
+fn select_block(armed: Channel<int>, left: Channel<int>, right: Channel<int>) {\n\
+    armed.Send(1);\n\
     const _ = Channel.Select([left, right]);\n\
+}\n\
+fn select_unproven(left: Channel<int>, right: Channel<int>, result: Channel<int>) {\n\
+    result.Send(Channel.Select([left, right]));\n\
 }\n\
 pub fn channel_select_case() -> int {\n\
     const a: Channel<int> = Channel.Create(1);\n\
@@ -3296,7 +3301,13 @@ pub fn channel_select_case() -> int {\n\
     AssertEq(b.Receive(), 7);\n\
     const pending: Channel<int> = Channel.Create(1);\n\
     const closed: Channel<int> = Channel.Create(1);\n\
-    const first = Task.Launch(select_block, pending, closed);\n\
+    const armed: Channel<int> = Channel.Create(1);\n\
+    const result: Channel<int> = Channel.Create(1);\n\
+    const unproven = Task.LaunchScoped(select_unproven, pending, closed, result);\n\
+    Assert(unproven.Join());\n\
+    AssertEq(result.Receive(), -1);\n\
+    const first = Task.LaunchFallible(select_block, armed, pending, closed);\n\
+    armed.Receive();\n\
     Assert(first.Cancel());\n\
     Assert(!first.Join());\n\
     Assert(first.IsCancelled());\n\

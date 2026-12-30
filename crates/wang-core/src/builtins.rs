@@ -599,6 +599,8 @@ struct TaskState {
     retire_on_terminal: Option<i64>,
     // None is running; a terminal result is immutable.
     terminal: Option<TaskOutcome>,
+    #[cfg(not(target_arch = "wasm32"))]
+    unobserved_test_failure: bool,
     #[cfg(all(test, not(target_arch = "wasm32")))]
     rejected_payload_probe: Option<rejected_task_probe::Probe>,
     // The historical slot owns the cancellation graph only when live.
@@ -714,6 +716,28 @@ impl Drop for TaskCancellation {
 fn task_table() -> &'static Mutex<HashMap<i64, Arc<TaskSlot>>> {
     static TABLE: OnceLock<Mutex<HashMap<i64, Arc<TaskSlot>>>> = OnceLock::new();
     TABLE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+// Test-only terminal failure debt is scoped to the exact owned scheduler.
+#[cfg(not(target_arch = "wasm32"))]
+fn test_task_debt() -> &'static Mutex<HashMap<u64, usize>> {
+    static DEBT: OnceLock<Mutex<HashMap<u64, usize>>> = OnceLock::new();
+    DEBT.get_or_init(|| Mutex::new(HashMap::new()))
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn begin_test_tasks(scheduler: u64) {
+    test_task_debt().lock().unwrap().entry(scheduler).or_insert(0);
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn finish_test_tasks(scheduler: u64) -> usize {
+    test_task_debt().lock().unwrap().remove(&scheduler).unwrap_or(0)
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn acknowledge_test_failure(slot: &TaskSlot, state: &mut TaskState) {
+    if !std::mem::take(&mut state.unobserved_test_failure) { return; }
+    if let Some(debt) = test_task_debt().lock().unwrap().get_mut(&slot.scheduler) {
+        *debt = debt.saturating_sub(1);
+    }
 }
 
 fn next_task_id() -> i64 {
@@ -1029,6 +1053,13 @@ fn task_finish_slot_with_body(
             probe.observe(outcome);
         }
         state.terminal = Some(outcome);
+        #[cfg(not(target_arch = "wasm32"))]
+        if outcome == TaskOutcome::Failed && state.parent.is_none() {
+            if let Some(debt) = test_task_debt().lock().unwrap().get_mut(&slot.scheduler) {
+                *debt = debt.saturating_add(1);
+                state.unobserved_test_failure = true;
+            }
+        }
         let retire_on_terminal = state.retire_on_terminal.take();
         let parent = state.parent.take();
         #[cfg(not(target_arch = "wasm32"))]
@@ -1267,6 +1298,12 @@ impl ResumeRegistration {
             // registration. The suffix receives the result, not the target.
             parked.release_pin(&tail);
             if let Some(result) = result {
+                if result == ResumeJoin::Terminal(TaskOutcome::Failed) {
+                    if let Some(target) = self.target.upgrade() {
+                        let mut state = target.state.lock().expect("task state poisoned");
+                        acknowledge_test_failure(&target, &mut state);
+                    }
+                }
                 parked.frame.ready(result);
             } else {
                 parked.frame.discard(false);
@@ -1738,6 +1775,7 @@ fn task_join_slot<H: Host>(vm: &mut Vm<H>, slot: &TaskSlot, module: usize, span:
             // boundary; do not hand it to a cancelled waiter.
             vm.check_cancelled(module, span)?;
             if let Some(outcome) = state.terminal {
+                if outcome == TaskOutcome::Failed { acknowledge_test_failure(slot, &mut state); }
                 return Ok(outcome == TaskOutcome::Completed);
             }
             waiting.get_or_insert_with(|| vm.grow_scheduler());
@@ -1954,7 +1992,17 @@ pub(crate) fn call_task_method<H: Host>(
         "Join" | "Await" => Ok(Value::Bool(task_join(vm, id, module, span)?)),
         "IsDone" => Ok(Value::Bool(observe_task(id).is_done())),
         "IsCompleted" => Ok(Value::Bool(observe_task(id).is_completed())),
-        "IsFailed" => Ok(Value::Bool(observe_task(id).is_failed())),
+        "IsFailed" => {
+            let failed = observe_task(id).is_failed();
+            #[cfg(not(target_arch = "wasm32"))]
+            if failed {
+                if let Some(slot) = observed_task_record(id) {
+                    let mut state = slot.state.lock().expect("task state poisoned");
+                    acknowledge_test_failure(&slot, &mut state);
+                }
+            }
+            Ok(Value::Bool(failed))
+        },
         "IsCancelled" => Ok(Value::Bool(observe_task(id).is_cancelled())),
         _ => Err(err(module, span, format!("Task has no method `{name}`"))),
     }
@@ -2123,8 +2171,8 @@ pub(crate) fn channel_select_pair<H: Host>(
     module: usize,
     span: Span,
 ) -> R<Value> {
-    if !cfg!(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc")) {
-        return Err(err(module, span, "Channel.Select requires the Windows x64 MSVC VM"));
+    if !cfg!(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"))) {
+        return Err(err(module, span, "Channel.Select requires a supported desktop VM (Windows x64 MSVC or macOS arm64)"));
     }
     if !vm.can_wait_on_channel_pair() {
         return Ok(Value::Int(crate::ir::ChannelSelectPair::UNSUPPORTED_SCOPE));
@@ -2170,7 +2218,7 @@ pub(crate) fn channel_select_pair<H: Host>(
     }
 }
 
-#[cfg(all(test, target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+#[cfg(all(test, any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"))))]
 mod channel_pair_tests {
     use super::*;
     use crate::host::StdHost;

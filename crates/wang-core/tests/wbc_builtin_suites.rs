@@ -115,10 +115,12 @@ fn run_suite(path: &Path, package: Option<&str>) -> Result<usize, String> {
             }
         };
         let result = vm.call_hybrid_export(&entry.name, &[]);
-        drain_wbc_tasks();
+        let drain = drain_wbc_tasks();
         std::env::set_current_dir(&cwd).unwrap();
         if let Err(error) = result {
             errors.push(format!("{name}: {}", error.message));
+        } else if let Err(error) = drain {
+            errors.push(format!("{name}: WBC drain {error:?}"));
         }
     }
     if errors.is_empty() {

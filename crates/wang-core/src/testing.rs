@@ -13,12 +13,23 @@ use crate::Vm;
 // Preserve the isolated input/output and deterministic wall clock of a
 // captured test. Native root tests must honor SleepMs just like workers.
 // BufferHost itself remains nonblocking for embedders and browser VMs.
+const VM_STREAM_LIMIT: usize = 1024 * 1024;
+
 #[derive(Default)]
-struct TestHost(BufferHost);
+struct TestHost(BufferHost, bool);
+
+fn bounded_append(target: &mut String, text: &str, limit: usize) -> bool {
+    let remaining = limit.saturating_sub(target.len());
+    if text.len() <= remaining { target.push_str(text); return false; }
+    let mut end = remaining;
+    while !text.is_char_boundary(end) { end -= 1; }
+    target.push_str(&text[..end]);
+    true
+}
 
 impl Host for TestHost {
-    fn print(&mut self, text: &str) { self.0.print(text); }
-    fn eprint(&mut self, text: &str) { self.0.eprint(text); }
+    fn print(&mut self, text: &str) { self.1 |= bounded_append(&mut self.0.out, text, VM_STREAM_LIMIT); }
+    fn eprint(&mut self, text: &str) { self.1 |= bounded_append(&mut self.0.err, text, VM_STREAM_LIMIT); }
     fn now_ms(&mut self) -> i64 { self.0.now_ms() }
     fn read_line(&mut self) -> Option<String> { self.0.read_line() }
     fn args(&self) -> Vec<String> { self.0.args() }
@@ -80,11 +91,30 @@ pub fn execute_vm_test_case(
     let _restore = changes_cwd.then(|| RestoreCwd(std::env::current_dir().unwrap()));
     let started = Instant::now();
     let mut vm = Vm::new(TestHost::default());
+    #[cfg(not(target_arch = "wasm32"))]
+    vm.begin_test_task_scope();
     let setup = vm.set_allowed_modules(allowed).map_err(|message| vec![crate::Diagnostic::error_code(None, crate::Span::default(), "E_MODULE_POLICY_NAME", message)]);
     let diagnostics = match setup.and_then(|()| vm.load(program.clone(), false)) {
         Ok(()) => vm.run_function(case.module, &case.name, Vec::<Value>::new()).err(),
         Err(diags) => Some(diags),
     };
+    #[cfg(not(target_arch = "wasm32"))]
+    let diagnostics = {
+        let debt = vm.finish_test_task_scope();
+        if debt == 0 { diagnostics }
+        else {
+            let mut errors = diagnostics.unwrap_or_default();
+            errors.push(crate::Diagnostic::error_code(None, crate::Span::default(),
+                "E_TEST_UNOBSERVED_TASK", format!("{debt} root task failure(s) were not observed with Join, await or IsFailed")));
+            Some(errors)
+        }
+    };
+    let diagnostics = if vm.host().1 {
+        let mut errors = diagnostics.unwrap_or_default();
+        errors.push(crate::Diagnostic::error_code(None, crate::Span::default(),
+            "E_TEST_OUTPUT_LIMIT", "VM direct test capture exceeded 1 MiB per stream"));
+        Some(errors)
+    } else { diagnostics };
     let elapsed_ms = started.elapsed().as_millis();
     let host = &mut vm.host().0;
     let mut output = host.take_out();
@@ -814,4 +844,19 @@ fn run_checked_file(
         total,
     };
     Ok((stats, report))
+}
+
+
+#[cfg(test)]
+mod bounded_test_output {
+    use super::bounded_append;
+    #[test]
+    fn capture_keeps_utf8_and_marks_overflow() {
+        let mut text = String::new();
+        assert!(!bounded_append(&mut text,"ab",5));
+        assert!(bounded_append(&mut text,"猫狗",5));
+        assert_eq!(text,"ab猫");
+        assert!(bounded_append(&mut text,"z",5));
+        assert_eq!(text.len(),5);
+    }
 }

@@ -166,7 +166,103 @@ static int64_t own_slots_next(int64_t cap) {
     return cap ? cap * 2 : 16;
 }
 
+/* Compiler-only class-container ABI. The owned wrapper is never a raw
+ * WangSeq/WangMap; only checked AOT methods borrow the exact view. Views
+ * contain one strong OwnClass reference per occupied value, never arbitrary
+ * raw pointer slots. Distinct operation numbers cannot enter old arena ABI. */
+#define OWN_COLLECTION_LIST 1
+#define OWN_COLLECTION_MAP 2
+typedef struct OwnCollection {
+    int64_t strong, kind;
+    slot_t view;
+} OwnCollection;
+typedef struct OwnCollectionWrite {
+    uint64_t version; /* exactly 1 */
+    slot_t key, value, mode; /* list: index/mode 0=set,1=insert; map key/tag */
+} OwnCollectionWrite;
+static OwnCollection *own_collection_exact(slot_t raw, int64_t kind) {
+    OwnCollection *c=(OwnCollection *)(intptr_t)raw;
+    if (!c || !c->view || c->strong<=0 || (c->kind!=OWN_COLLECTION_LIST&&c->kind!=OWN_COLLECTION_MAP) || (kind&&c->kind!=kind)) {
+        OWN_FAIL("class collection: invalid owner or kind");return 0;
+    }
+    return c;
+}
+static slot_t own_collection_new(int64_t kind) {
+    if (kind!=OWN_COLLECTION_LIST&&kind!=OWN_COLLECTION_MAP) { OWN_FAIL("class collection: invalid kind");return 0; }
+    OwnCollection *c=(OwnCollection *)t_alloc(sizeof(*c));
+    if (!c) { OWN_FAIL("collection allocation failed");return 0; }
+    c->view=kind==OWN_COLLECTION_LIST?wang_list_new():wang_map_new();
+    if (!c->view) { t_free(c);OWN_FAIL("collection allocation failed");return 0; }
+    c->strong=1;c->kind=kind;return (slot_t)(intptr_t)c;
+}
+static void own_collection_clear(OwnCollection *c) {
+    OwnDropNode *work=0;
+    if (c->kind==OWN_COLLECTION_LIST) {
+        WangSeq *s=(WangSeq *)(intptr_t)c->view;
+        int64_t n=s->len;s->len=0;s->head=0;
+        for(int64_t i=0;i<n;++i){slot_t value=s->items[i];s->items[i]=0;own_class_release_enqueue((OwnClass *)(intptr_t)value,&work);}
+    } else {
+        WangMap *m=(WangMap *)(intptr_t)c->view;
+        for(int64_t i=0;i<m->len;++i){slot_t value=m->entries[i].val;m->entries[i].val=0;own_class_release_enqueue((OwnClass *)(intptr_t)value,&work);}
+        wang_map_clear(c->view);
+    }
+    own_drop_drain(work);
+}
+static slot_t own_collection_retain(slot_t raw) {
+    if (!raw) return 0;
+    OwnCollection *c=(OwnCollection *)(intptr_t)raw;
+    own_enter();int ok=c->strong>0&&c->strong<INT64_MAX&&(c->kind==OWN_COLLECTION_LIST||c->kind==OWN_COLLECTION_MAP);if(ok)++c->strong;own_leave();
+    if (!ok) { OWN_FAIL("class collection: invalid retain");return 0; }return raw;
+}
+static void own_collection_release(slot_t raw) {
+    if (!raw) return;
+    OwnCollection *c=(OwnCollection *)(intptr_t)raw;
+    own_enter();int ok=c->strong>0&&(c->kind==OWN_COLLECTION_LIST||c->kind==OWN_COLLECTION_MAP);int last=ok&&!--c->strong;own_leave();
+    if (!ok) { OWN_FAIL("class collection: invalid release");return; }
+    if(last){own_collection_clear(c);if(c->kind==OWN_COLLECTION_LIST)wang_list_free(c->view);else wang_map_free(c->view);t_free(c);}
+}
+static int own_collection_value(slot_t raw) {
+    if (!raw) { OWN_FAIL("class collection: missing class value");return 0; }
+    return own_class_retain((OwnClass *)(intptr_t)raw);
+}
+static void own_collection_replace(slot_t *slot,slot_t value) {
+    slot_t old=*slot;*slot=value;OwnDropNode*work=0;own_class_release_enqueue((OwnClass *)(intptr_t)old,&work);own_drop_drain(work);
+}
+static slot_t own_collection_list_write(OwnCollection *c,slot_t key,slot_t value,int64_t mode) {
+    WangSeq *s=(WangSeq *)(intptr_t)c->view;
+    if (mode==2) key=s->len; /* Push */
+    if (key<0||key>s->len||(!mode&&key==s->len)||mode<0||mode>2) { OWN_FAIL("[E_TRAP_BOUNDS] class list index out of bounds");return 0; }
+    if (mode&&!t_seq_grow(s)) return 0;
+    if (!own_collection_value(value)) return 0;
+    if (!mode) own_collection_replace(&s->items[key],value);
+    else { for(int64_t i=s->len;i>key;--i)s->items[i]=s->items[i-1];s->items[key]=value;++s->len; }
+    return 1;
+}
+static slot_t own_collection_map_write(OwnCollection *c,slot_t key,slot_t value,int64_t tag) {
+    WangMap *m=(WangMap *)(intptr_t)c->view;
+    // Checked Map key families: canonical scalar slot or copied string.
+    if ((tag!=0&&tag!=1)||(m->len&&m->key_tag!=tag)) { OWN_FAIL("class collection: invalid map key carrier");return 0; }
+    int64_t hit=t_map_find(m,key,tag);
+    if(hit>=0){if(!own_collection_value(value))return 0;own_collection_replace(&m->entries[hit].val,value);return 1;}
+    TWangStr *copy=0;
+    if(tag==1){const TWangStr *src=(const TWangStr *)(intptr_t)key;if(!src||(t_u64)src->len>(t_u64)INT64_MAX-1u){OWN_FAIL("class collection: invalid map string key");return 0;}
+        copy=t_wstr_new(src->data,(int64_t)src->len);if(!copy){OWN_FAIL("collection allocation failed");return 0;}}
+    if(!t_map_reserve_insert(m)){if(copy){t_free(copy->data);t_free(copy);}OWN_FAIL("collection allocation failed");return 0;}
+    if(!own_collection_value(value)){if(copy){t_free(copy->data);t_free(copy);}return 0;}
+    if(t_map_insert_full(m,copy?(slot_t)(intptr_t)copy:key,value,tag,copy!=0)<0){if(copy){t_free(copy->data);t_free(copy);}OwnDropNode*work=0;own_class_release_enqueue((OwnClass *)(intptr_t)value,&work);own_drop_drain(work);return 0;}
+    return 1;
+}
 slot_t wang_ownership(int64_t op, slot_t a, slot_t b) {
+    if(op==245)return own_collection_new(a);
+    if(op==246)return own_collection_retain(a);
+    if(op==247){own_collection_release(a);return 0;}
+    if(op==248){OwnCollection*c=own_collection_exact(a,b);return c?c->view:0;}
+    if(op==249){OwnCollection*c=own_collection_exact(a,OWN_COLLECTION_LIST);return c?own_collection_list_write(c,0,b,2):0;}
+    if(op==250||op==251){OwnCollection*c=own_collection_exact(a,op==250?OWN_COLLECTION_LIST:OWN_COLLECTION_MAP);const OwnCollectionWrite*w=(const OwnCollectionWrite *)(intptr_t)b;
+        if(!c||!w||w->version!=1){OWN_FAIL("class collection: invalid write descriptor");return 0;}
+        return op==250?own_collection_list_write(c,w->key,w->value,w->mode):own_collection_map_write(c,w->key,w->value,w->mode);}
+    if(op==252){OwnCollection*c=own_collection_exact(a,0);if(c)own_collection_clear(c);return 0;}
+
     if (op==236) return own_class_new(a,b);
     if (op==237) return own_class_retain((OwnClass *)(intptr_t)a)?a:0;
     if (op==238) { OwnDropNode *work=0;own_class_release_enqueue((OwnClass *)(intptr_t)a,&work);own_drop_drain(work);return 0; }

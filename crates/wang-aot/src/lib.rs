@@ -1031,7 +1031,7 @@ impl Runtime {
             fail: declare("wang_fail", &[ptr, types::I64], &[])?,
             test_begin: declare("wang_test_begin", &[], &[])?,
             test_failure_pending: declare("wang_test_failure_pending", &[], &[types::I32])?,
-            test_run: declare("wang_test_run", &[ptr, ptr], &[types::I32])?,
+            test_run: declare("wang_test_run", &[ptr, ptr, ptr], &[types::I32])?,
             hex_encode: declare("wang_hex_encode", &[ptr], &[ptr])?,
             hex_decode: declare("wang_hex_decode", &[ptr], &[ptr])?,
             random_f64: declare("wang_math_random", &[], &[types::F64])?,
@@ -1150,8 +1150,8 @@ impl Runtime {
             queue_peek: declare("wang_queue_peek", &[ptr], &[types::I64])?,
             queue_len: declare("wang_queue_len", &[ptr], &[types::I64])?,
             queue_equal: declare("wang_queue_equal", &[ptr, ptr, types::I64], &[types::I64])?,
-            mock_set: declare("wang_mock_set", &[ptr, types::I64], &[])?,
-            mock_get: declare("wang_mock_get", &[ptr], &[types::I64])?,
+            mock_set: declare("wang_mock_set", &[ptr, types::I64, types::I64], &[])?,
+            mock_get: declare("wang_mock_get", &[ptr, types::I64], &[types::I64])?,
             mock_has: declare("wang_mock_has", &[ptr], &[types::I64])?,
             mock_clear: declare("wang_mock_clear", &[], &[])?,
             f64_bits: declare("wang_f64_bits", &[types::F64], &[types::I64])?,
@@ -1687,26 +1687,16 @@ impl<'a> AotCompiler<'a> {
         } else {
             (HashSet::new(), HashSet::new())
         };
-        if program.uses_channel_pair_select()
-            && (cross
-                || target.operating_system != OperatingSystem::Windows
-                || target.architecture != target_lexicon::Architecture::X86_64
-                || target.environment != target_lexicon::Environment::Msvc
-                || targets::hosted_win_override()
-                || plugins)
-        {
-            return Err("Channel.Select requires default self-linked Windows x64 MSVC with --no-plugins; hosted and other targets are unsupported".into());
+        let local_apple = !cross && targets::is_stock_apple(&target);
+        let local_stock_desktop = local_apple || (local_win64 && !targets::hosted_win_override());
+        if program.uses_channel_pair_select() && (!local_stock_desktop || plugins) {
+            return Err("Channel.Select requires default self-linked Windows x64 MSVC or local macOS arm64 with --no-plugins; hosted and other targets are unsupported".into());
         }
         if program.uses_task_completion_owners(){return Err("E_TASK_COMPLETION_TARGET: Task.Completions currently requires WBC".into());}
         if program.uses_cooperative_deadlines(){return Err("E_TASK_COOPERATIVE_TARGET: general local coroutine Task.AfterMs currently requires WBC".into());}
         if program.uses_deadline_tasks() {
-            if cross
-                || target.operating_system != OperatingSystem::Windows
-                || target.architecture != target_lexicon::Architecture::X86_64
-                || target.environment != target_lexicon::Environment::Msvc
-                || targets::hosted_win_override()
-            {
-                return Err("Task.AfterMs requires the default self-linked Windows x64 MSVC backend; hosted and other targets are not supported".into());
+            if !local_stock_desktop {
+                return Err("Task.AfterMs requires the default self-linked Windows x64 MSVC backend or local macOS arm64; hosted and other targets are not supported".into());
             }
             if plugins {
                 return Err("Task.AfterMs does not support plugin/hot execution; pass --no-plugins".into());
@@ -1744,7 +1734,7 @@ impl<'a> AotCompiler<'a> {
             module.target_config().pointer_type(), call_conv, plugins, in_tree_win64,
         )?;
         let native_heap_classes=if !plugins&&module.target_config().pointer_type()==types::I64 {
-            wang_core::ir::native_heap_class_candidates(program)
+            wang_core::ir::native_heap_class_admission(program)?
         }else{HashSet::new()};
         let mut compiler = Self {
             program,native_heap_classes,
@@ -1933,7 +1923,7 @@ impl<'a> AotCompiler<'a> {
         // Reset before evaluating initializers: an earlier initializer can read
         // the default of a later declaration, including in subsequent tests.
         for g in &defs {
-            let default = match &g.ty {
+            let default = if let Some(kind)=self.heap_collection_kind(&g.ty){let kind=builder.ins().iconst(types::I64,kind);self.own(builder,245,kind,None)}else{match &g.ty {
                 // A default byte buffer uses the same fresh handle as b"".
                 // Earlier initializers can retain it across a later store.
                 Type::Str | Type::Bytes => self.make_string(builder, b"")?,
@@ -1946,21 +1936,26 @@ impl<'a> AotCompiler<'a> {
                     self.call_runtime(builder, self.runtime.set_new, &[]).unwrap(),
                 Type::Queue(_) => self.call_runtime(builder, self.runtime.queue_new, &[]).unwrap(),
                 _ => builder.ins().iconst(types::I64, 0),
-            };
+            }};
             let address = self.global_address(builder, &g.key)?;
             builder.ins().store(MemFlagsData::trusted(), default, address, 0);
+            if self.heap_collection_kind(&g.ty).is_some(){self.emit_test_failure_check(builder,&state)?;}
         }
         for g in defs {
             let Some(expr) = &g.init else { continue };
             let ct = cl_type(&g.ty)?.ok_or("void global")?;
             state.source_module = Some(g.module);
+            let from=state.drops.len();
             let raw = self.expr(builder, &mut state, expr)?;
-            let value = match drop_op(&g.ty) {
+            let value = match self.heap_class_drop(&g.ty) {
                 Some(op) => self.own_result(builder, expr, raw, op)?,
                 None => self.coerce(builder, raw, ct),
             };
             let address = self.global_address(builder, &g.key)?;
+            let old=self.heap_collection_kind(&g.ty).map(|_|builder.ins().load(types::I64,MemFlagsData::trusted(),address,0));
             builder.ins().store(MemFlagsData::trusted(), value, address, 0);
+            if let Some(old)=old{self.own(builder,247,old,None);}
+            self.finish_heap_class_temps(builder,&mut state,from);
         }
         if let Some(done) = state.test_init_exit {
             builder.ins().jump(done, &[]);
@@ -1972,11 +1967,13 @@ impl<'a> AotCompiler<'a> {
     /// Release the strong reference held by each ownership global, so a global
     /// handle does not outlive the entry frame or the current test case.
     fn release_globals(&mut self, builder: &mut FunctionBuilder) -> Result<(), String> {
-        for g in self.program.globals.values() {
-            let Some(op) = drop_op(&g.ty) else { continue };
+        let globals:Vec<_>=self.program.globals_in_initialization_order().collect();
+        for g in globals.into_iter().rev() {
+            let Some(op) = self.heap_class_drop(&g.ty) else { continue };
             if !self.global_slots.contains_key(&g.key) { continue }
             let address = self.global_address(builder, &g.key)?;
             let handle = builder.ins().load(types::I64, MemFlagsData::trusted(), address, 0);
+            let zero=builder.ins().iconst(types::I64,0);builder.ins().store(MemFlagsData::trusted(),zero,address,0);
             self.own(builder, op, handle, None);
         }
         Ok(())
@@ -2552,10 +2549,21 @@ impl<'a> AotCompiler<'a> {
                 let fn_addr = builder.ins().func_addr(ptr, callee_ref);
                 let name_ptr = self.make_c_str(&mut builder, name.as_bytes())?;
                 let run = self.runtime_ref(test_run_id, builder.func);
-                let call = builder.ins().call(run, &[name_ptr, fn_addr]);
+                // The test wrapper must drain before publishing its framed
+                // result. Only real worker-using images bind this callback.
+                let drain = if self.has_worker_runtime() {
+                    let callee = self.runtime_ref(self.runtime.task_drain, builder.func);
+                    builder.ins().func_addr(ptr, callee)
+                } else {
+                    builder.ins().iconst(ptr, 0)
+                };
+                let call = builder.ins().call(run, &[name_ptr, fn_addr, drain]);
                 let status = builder.inst_results(call)[0];
-                self.drain_workers(&mut builder);
                 acc = builder.ins().bor(acc, status);
+            }
+            self.release_globals(&mut builder)?;
+            if matches!(self.runtime.mock_set, RuntimeId::Slot(i) if self.runtime.imports[i].bound.is_some()) {
+                self.call_runtime(&mut builder, self.runtime.mock_clear, &[]);
             }
             self.retire_resource_domains(&mut builder);
             builder.ins().return_(&[acc]);
@@ -2569,7 +2577,30 @@ impl<'a> AotCompiler<'a> {
     }
 
     fn heap_class(&self,ty:&Type)->bool { matches!(ty,Type::Struct(key) if self.native_heap_classes.contains(key)) }
-    fn heap_class_drop(&self,ty:&Type)->Option<i64>{self.heap_class(ty).then_some(238).or_else(||drop_op(ty))}
+    fn heap_collection_kind(&self,ty:&Type)->Option<i64>{match ty{
+        Type::List(inner) if self.heap_class(inner)=>Some(1),
+        Type::Map(key,inner) if self.heap_class(inner)&&matches!(key.as_ref(),Type::Str|Type::Bool|Type::Int(_)|Type::UInt(_))=>Some(2),
+        _=>None,
+    }}
+    fn heap_class_drop(&self,ty:&Type)->Option<i64>{self.heap_class(ty).then_some(238).or_else(||self.heap_collection_kind(ty).map(|_|247)).or_else(||drop_op(ty))}
+    fn take_heap_collection_move(&self,builder:&mut FunctionBuilder,state:&FnState,rhs:&Expr,assignment:bool)->Result<Option<Value>,String>{
+        let ty=self.expr_type(rhs.id)?;if self.heap_collection_kind(&ty).is_none(){return Ok(None);}
+        let Some(site)=self.program.typed_container_move(rhs.id)else{return Ok(None);};
+        if site.ty!=ty||site.assignment!=assignment||state.source_module!=Some(site.module)||!matches!(&rhs.kind,ExprKind::Ident(name) if name==&site.source){return Err("native typed class collection move proof changed".into());}
+        let source=state.lookup(&site.source).ok_or("missing exact native collection move source")?;
+        if state.lookup_type(&site.source)!=Some(ty)||!state.drops.iter().any(|entry|matches!(entry,Cleanup::LocalOwner{variable,op:247} if *variable==source)){return Err("missing native collection lexical move owner".into());}
+        let value=builder.use_var(source);let zero=builder.ins().iconst(types::I64,0);builder.def_var(source,zero);Ok(Some(value))
+    }
+    fn heap_collection_view(&mut self,builder:&mut FunctionBuilder,ty:&Type,handle:Value)->Value{
+        if let Some(kind)=self.heap_collection_kind(ty){let kind=builder.ins().iconst(types::I64,kind);self.own(builder,248,handle,Some(kind))}else{handle}
+    }
+    fn heap_collection_write(&mut self,builder:&mut FunctionBuilder,handle:Value,key:Value,value:Value,mode:i64,op:i64)->Value{
+        use cranelift_codegen::ir::{StackSlotData,StackSlotKind};
+        let storage=builder.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot,32,3));
+        let version=builder.ins().iconst(types::I64,1);let mode=builder.ins().iconst(types::I64,mode);
+        for (offset,word) in [(0,version),(8,key),(16,value),(24,mode)]{builder.ins().stack_store(types::I64,word,storage,offset);}
+        let descriptor=builder.ins().stack_addr(types::I64,storage,0);self.own(builder,op,handle,Some(descriptor))
+    }
     fn own(&mut self, builder: &mut FunctionBuilder, op: i64, handle: Value, arg: Option<Value>) -> Value {
         let zero = builder.ins().iconst(types::I64, 0);
         if op == 240 {
@@ -2612,7 +2643,7 @@ impl<'a> AotCompiler<'a> {
         use wang_core::ir::OptionReferenceOrigin;
         // Every admitted class expression has an independent temporary owner
         // until its enclosing statement/arm. Acquire the target edge now.
-        if op==238{return Ok(self.own(builder,237,value,None));}
+        if op==238||op==247{return Ok(self.own(builder,if op==238{237}else{246},value,None));}
         if op == 222 && matches!(expr.kind, ExprKind::Cast { .. }) {
             if let Some(origin) = self.option_reference_cast_origin(expr, &self.expr_type(expr.id)?)? {
                 return Ok(match origin {
@@ -3120,16 +3151,18 @@ impl<'a> AotCompiler<'a> {
         Ok(task)
     }
 
-    fn drain_workers(&mut self, builder: &mut FunctionBuilder) {
+    fn has_worker_runtime(&self) -> bool {
         // A dropped handle does not detach its task from the process lifetime.
         // Deadlines own scheduler tickets even when no Wang worker was spawned.
-        if self.runtime.task_spawn_owned_ctx.into_iter().chain([
+        self.runtime.task_spawn_owned_ctx.into_iter().chain([
             self.runtime.task_spawn_detached, self.runtime.task_spawn,
             self.runtime.task_spawn_scoped, self.runtime.task_spawn_fallible,
             self.runtime.task_spawn_checked_leaf, self.runtime.task_spawn_resumable, self.runtime.task_after_ms,
-        ]).any(|id| matches!(id, RuntimeId::Slot(i) if self.runtime.imports[i].bound.is_some())) {
-            self.call_runtime(builder, self.runtime.task_drain, &[]);
-        }
+        ]).any(|id| matches!(id, RuntimeId::Slot(i) if self.runtime.imports[i].bound.is_some()))
+    }
+
+    fn drain_workers(&mut self, builder: &mut FunctionBuilder) {
+        if self.has_worker_runtime() { self.call_runtime(builder, self.runtime.task_drain, &[]); }
     }
 
     fn emit_task_spawn(
@@ -3388,8 +3421,9 @@ impl<'a> AotCompiler<'a> {
                     .ok_or_else(|| format!("AOT cannot assign unknown local `{name}`"))?;
                 let target_ct = self.register_type(&store.ty)?.ok_or("AOT void local")?;
                 if let Some(drop) = owned_store {
-                    let raw = self.assignment_value(builder, state, store)?;
-                    let value = self.own_result(builder, &store.rhs, raw, drop)?;
+                    if drop==247&&!state.drops.iter().any(|entry|matches!(entry,Cleanup::LocalOwner{variable,op:247} if *variable==var)){return Err("unproved native collection assignment destination".into());}
+                    let moved=if drop==247{self.take_heap_collection_move(builder,state,&store.rhs,true)?}else{None};
+                    let value=if let Some(value)=moved{value}else{let raw=self.assignment_value(builder,state,store)?;self.own_result(builder,&store.rhs,raw,drop)?};
                     let previous = builder.use_var(var);
                     builder.def_var(var, value);
                     self.own(builder, drop, previous, None);
@@ -3440,13 +3474,13 @@ impl<'a> AotCompiler<'a> {
             Place::Global { module, name } => {
                 let address = self.global_address(builder, &format!("m{module}::{name}"))?;
                 let target_ct = self.register_type(&store.ty)?.ok_or("AOT void global")?;
-                if let Some(drop) = drop_op(&store.ty) {
-                    let raw = self.assignment_value(builder, state, store)?;
-                    let value = self.own_result(builder, &store.rhs, raw, drop)?;
+                if let Some(drop) = self.heap_class_drop(&store.ty) {
+                    let moved=if drop==247{self.take_heap_collection_move(builder,state,&store.rhs,true)?}else{None};
+                    let value=if let Some(value)=moved{value}else{let raw=self.assignment_value(builder,state,store)?;self.own_result(builder,&store.rhs,raw,drop)?};
                     let value = self.coerce(builder, value, target_ct);
                     let previous = builder.ins().load(types::I64, MemFlagsData::trusted(), address, 0);
-                    self.own(builder, drop, previous, None);
                     builder.ins().store(MemFlagsData::trusted(), value, address, 0);
+                    self.own(builder, drop, previous, None);
                 } else {
                     let value = self.assignment_value(builder, state, store)?;
                     let value = Self::normalize_number(builder, value, &store.ty);
@@ -3491,6 +3525,8 @@ impl<'a> AotCompiler<'a> {
                 let base_ty = self.expr_type(base.id)?;
                 if matches!(base_ty, Type::Bytes | Type::MemView) {
                     self.bytes_call(builder, state, 3, &[base_value, index_value, value])?;
+                } else if self.heap_collection_kind(&base_ty)==Some(1){
+                    self.heap_collection_write(builder,base_value,index_value,value,0,250);
                 } else if let Type::Array(element) | Type::List(element) = &base_ty {
                     let value = match owned_sum_drop(element) {
                         Some(drop) => self.own_result(builder, &store.rhs, value, drop)?,
@@ -3618,6 +3654,7 @@ impl<'a> AotCompiler<'a> {
         let Res::Builtin { name } = self.program.resolutions.get(init.id as usize)? else {
             return None;
         };
+        if self.heap_collection_kind(ty).is_some(){return None;}
         match (ty, name.as_str()) {
             (Type::List(_), "List.New") => Some(ContainerKind::List),
             (Type::Map(_, _), "Map.New") => Some(ContainerKind::Map),
@@ -3635,6 +3672,10 @@ impl<'a> AotCompiler<'a> {
             Statement::Bind { name, init } => {
                 if !matches!(state.typed_phase, typed_root::Phase::Outside) {
                     return self.typed_bind(builder, state, name, init);
+                }
+                if let Some(value)=self.take_heap_collection_move(builder,state,init,false)?{
+                    let ty=self.expr_type(init.id)?;let destination=state.bind_typed(builder,name,ClTy::I64,ty);builder.def_var(destination,value);
+                    state.drops.push(Cleanup::LocalOwner{variable:destination,op:247});return Ok(());
                 }
                 if let Some(movement)=state.scoped_classes.moves.get(&init.id).cloned(){
                     let ty=self.expr_type(init.id)?;if ty!=Type::Struct(movement.owner.clone()){return Err("native class move nominal changed".into());}
@@ -3694,7 +3735,9 @@ impl<'a> AotCompiler<'a> {
                 let ty = self.expr_type(init.id)?;
                 let container_kind = self.fresh_container_kind(init, &ty);
                 let fresh_string = matches!(ty, Type::Str)
-                    && matches!(init.kind, ExprKind::Str(_));
+                    && (matches!(init.kind, ExprKind::Str(_))
+                        || matches!(self.program.resolutions.get(init.id as usize),
+                            Some(Res::Builtin { name }) if name == "Mock.Get"));
                 if container_kind.is_none() && !fresh_string {
                     self.mark_escape_expr(state, init);
                 }
@@ -4312,15 +4355,15 @@ impl<'a> AotCompiler<'a> {
                 ExprKind::Unary { op: UnOp::Neg, .. } |
                 ExprKind::Binary { op: BinOp::Add | BinOp::Sub | BinOp::Mul, .. });
         let previous_span = state.current_span.replace(expr.span);
-        let managed=self.heap_class(&ty);
+        let managed=if self.heap_class(&ty){Some((237,238))}else if self.heap_collection_kind(&ty).is_some(){Some((246,247))}else{None};
         let value = self.lower_expr(builder, state, expr, ty)?;
         state.current_span = previous_span;
-        let value=if managed{
+        let value=if let Some((retain,drop))=managed{
             match &expr.kind{
                 // Construction is registered before its first initializer.
                 ExprKind::StructLit{..}=>value,
-                ExprKind::Call{..}=>{state.drops.push(Cleanup::HeapClassTemp(value));value},
-                ExprKind::Ident(_)|ExprKind::Field{..}=>{let value=self.own(builder,237,value,None);state.drops.push(Cleanup::HeapClassTemp(value));value},
+                ExprKind::Call{..}=>{state.drops.push(Cleanup::HeapManagedTemp(value,drop));value},
+                ExprKind::Ident(_)|ExprKind::Field{..}|ExprKind::Index{..}=>{let value=self.own(builder,retain,value,None);state.drops.push(Cleanup::HeapManagedTemp(value,drop));value},
                 _=>return Err("unproved native heap class expression carrier".into()),
             }
         }else{value};
@@ -4869,7 +4912,7 @@ impl<'a> AotCompiler<'a> {
         let nominal=builder.ins().iconst(types::I64,type_id_of(&def.key) as i64);
         let descriptor=builder.ins().iconst(types::I64,packed as i64);
         let object=self.own(builder,236,nominal,Some(descriptor));
-        state.drops.push(Cleanup::HeapClassTemp(object));
+        state.drops.push(Cleanup::HeapManagedTemp(object,238));
         self.emit_test_failure_check(builder,state)?;
         for field in fields{let ty=self.expr_type(field.expression.id)?;
             let mut value=self.expr(builder,state,field.expression)?;
@@ -5044,6 +5087,7 @@ impl<'a> AotCompiler<'a> {
         plan: IndexPlan<'_, '_>,
     ) -> Result<Value, String> {
         let base = self.expr(builder, state, plan.base)?;
+        let base_ty=self.expr_type(plan.base.id)?;let base=self.heap_collection_view(builder,&base_ty,base);
         let index = self.expr(builder, state, plan.index)?;
         if state.fallible_task_frame {
             let check = builder.create_block();
@@ -5975,11 +6019,12 @@ impl<'a> AotCompiler<'a> {
                     if !access.native_key_is_proven() {
                         return Err(wang_core::ir::NATIVE_MAP_ACCESS_ERROR.into());
                     }
-                    let (key_ty, value_ty) = match recv_ty {
+                    let (key_ty, value_ty) = match &recv_ty {
                         Type::Map(key, value) | Type::ReadOnlyMap(key, value) => (key, value),
                         _ => return Err("invalid checked Map access receiver".into()),
                     };
                     let receiver = self.expr(builder, state, access.receiver)?;
+                    let receiver=self.heap_collection_view(builder,&recv_ty,receiver);
                     let key = self.expr(builder, state, access.key)?;
                     let key_temporary = self.take_materialized_text(state, access.key, key);
                     return self.checked_map_access(
@@ -6505,6 +6550,17 @@ impl<'a> AotCompiler<'a> {
         let vals = self.eval_args(builder, state, args)?;
         self.emit_fail_loc(builder, state)?;
         let zero = builder.ins().iconst(types::I64, 0);
+        let managed=self.heap_collection_kind(recv_ty)==Some(1);
+        if managed {
+            match name {
+                "Push"|"Add"=>{self.own(builder,249,receiver,Some(vals[0]));return Ok(zero);},
+                "Set"|"Insert"=>{self.heap_collection_write(builder,receiver,vals[0],vals[1],if name=="Set"{0}else{1},250);return Ok(zero);},
+                "Clear"=>{self.own(builder,252,receiver,None);return Ok(zero);},
+                "Get"|"Remove"|"RemoveAt"|"Pop"|"Len"|"IsEmpty"|"Last"|"Swap"|"Reverse"=>{},
+                _=>return Err("unproved native managed List operation".into()),
+            }
+        }
+        let receiver=self.heap_collection_view(builder,recv_ty,receiver);
         let owned_element = match recv_ty {
             Type::Array(t) | Type::List(t) | Type::ReadOnlyList(t) => Some(t.as_ref()),
             _ => None,
@@ -6591,7 +6647,7 @@ impl<'a> AotCompiler<'a> {
                 }
                 .ok_or_else(|| format!("AOT List.{name} returned no value"))?;
                 let value = self.value_from_slot(builder, slot, &inner);
-                Ok(if owned_drop.is_some() {
+                Ok(if managed{self.own(builder,237,value,None)}else if owned_drop.is_some() {
                     self.own(builder, 240, value, None)
                 } else { value })
             }
@@ -6661,7 +6717,7 @@ impl<'a> AotCompiler<'a> {
                 let value = self.value_from_slot(builder, slot, &inner);
                 // Get returns a borrowed slot; transfer an owning copy so an
                 // overwrite of the list slot cannot invalidate the reader.
-                Ok(if name == "Get" && owned_drop.is_some() {
+                Ok(if name=="Get"&&managed{self.own(builder,237,value,None)}else if name == "Get" && owned_drop.is_some() {
                     self.own(builder, 240, value, None)
                 } else { value })
             }
@@ -7127,10 +7183,20 @@ fn map_method(
             _ => return Err("AOT expected a map receiver".into()),
         };
         let owned_drop = owned_sum_drop(value_ty);
+        let managed=self.heap_collection_kind(recv_ty)==Some(2);
         let key = match vals.first() {
             Some(v) => self.slot_from_value(builder, *v, key_ty),
             None => zero,
         };
+        if managed {
+            match name {
+                "Set"=>{let tag=Self::slot_tag(key_ty);self.heap_collection_write(builder,receiver,key,vals[1],tag,251);return Ok(zero);},
+                "Clear"=>{self.own(builder,252,receiver,None);return Ok(zero);},
+                "Has"|"Len"|"IsEmpty"=>{},
+                _=>return Err("unproved native managed Map operation".into()),
+            }
+        }
+        let receiver=self.heap_collection_view(builder,recv_ty,receiver);
         if let Some(op) = wang_core::ir::MapConditionalOp::from_method(name) {
             use wang_core::ir::MapConditionalOp::*;
             if !matches!(recv_ty, Type::Map(_, _))
@@ -8327,6 +8393,11 @@ fn map_method(
             return self.log_call(builder, state, name, args);
         }
         if name == "List.New" || name == "Map.New" || name == "Set.New" || name == "Queue.New" {
+            let checked=self.expr_type(call_id)?;
+            if let Some(kind)=self.heap_collection_kind(&checked){
+                if !args.is_empty()||!matches!((kind,name),(1,"List.New")|(2,"Map.New")){return Err("invalid managed class collection constructor".into());}
+                let kind=builder.ins().iconst(types::I64,kind);return Ok(self.own(builder,245,kind,None));
+            }
             let id = match name {
                 "List.New" => self.runtime.list_new,
                 "Map.New" => self.runtime.map_new,
@@ -8789,15 +8860,26 @@ fn map_method(
                 .ok_or_else(|| "AOT `sys.fs_mkdir` returned no value".to_string());
         }
         if name == "Mock.Set" {
+            let tag = match self.expr_type(args[1].id)? {
+                Type::Bool => 1,
+                Type::Int(_) | Type::LitInt(_) => 2,
+                Type::Str => 3,
+                _ => return Err("E_MOCK_VALUE_TYPE: native mock value must be a checked bool, signed integer or string".into()),
+            };
             let key = self.expr(builder, state, &args[0])?;
             let value = self.expr(builder, state, &args[1])?;
-            self.call_runtime(builder, self.runtime.mock_set, &[key, value]);
+            let value = if tag == 1 { self.bool_widen(builder, value) } else { value };
+            let tag = builder.ins().iconst(types::I64, tag);
+            self.call_runtime(builder, self.runtime.mock_set, &[key, value, tag]);
             return Ok(builder.ins().iconst(types::I64, 0));
         }
         if name == "Mock.Get" || name == "Mock.GetI64" || name == "Mock.GetBool" {
             let key = self.expr(builder, state, &args[0])?;
+            let tag = builder.ins().iconst(types::I64, match name {
+                "Mock.GetBool" => 1, "Mock.GetI64" => 2, _ => 3,
+            });
             let out = self
-                .call_runtime(builder, self.runtime.mock_get, &[key])
+                .call_runtime(builder, self.runtime.mock_get, &[key, tag])
                 .ok_or_else(|| "AOT `mock.get` returned no value".to_string())?;
             if name == "Mock.GetBool" {
                 return Ok(self.as_bool(builder, out));

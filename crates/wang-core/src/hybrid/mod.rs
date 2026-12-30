@@ -13,6 +13,7 @@
 pub mod abi;
 pub mod build;
 pub mod bytecode;
+mod console;
 #[cfg(test)]
 mod scoped_callable_suspend_test;
 pub mod container;
@@ -27,6 +28,7 @@ pub mod embed_call;
 mod nominal_bound_abi;
 mod class_lease;
 mod shared_class;
+pub(crate) mod typed_collection_wire;
 mod scalar_spill;
 mod pod_tree;
 mod virtual_abi;

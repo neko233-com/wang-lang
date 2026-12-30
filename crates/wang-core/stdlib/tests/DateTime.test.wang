@@ -238,3 +238,18 @@ fn DateTimeStrictRfc3339RejectsAmbiguityAndNeverSilentlyTruncates() {
     Assert(!bad.ok && bad.epoch_ms == 0 && bad.offset_minutes == 0);
     AssertEq(DateTime.parse_iso("1970-01-01 05:30:00.98765+0530").to_epoch_ms(), 987);
 }
+
+@Test
+fn DateTimeCheckedArithmeticKeepsSigned64Boundaries() {
+    const low: int64 = -9223372036854775807 - 1;
+    const high: int64 = 9223372036854775807;
+    AssertEq(DateTime.duration_of_millis(low).format(), "-106751991167d 07:12:55.808");
+    AssertEq(DateTime.duration_of_seconds(-9223372036854775).to_millis(), -9223372036854775000);
+    AssertEq(DateTime.duration_of_seconds(9223372036854775).to_millis(), 9223372036854775000);
+    const start = DateTime.from_epoch_ms(low);
+    AssertEq(start.plus_millis(1).to_epoch_ms(), low + 1);
+    const end = DateTime.from_epoch_ms(high);
+    AssertEq(end.plus_millis(-1).to_epoch_ms(), high - 1);
+    AssertEq(DateTime.of_at(0, 2, 29, 0, 0, 0, 0).to_date_string(), "0000-02-29");
+    AssertEq(DateTime.of_at(2024, 2, 29, 1, 2, 3, 1439).to_date_string(), "2024-02-29");
+}

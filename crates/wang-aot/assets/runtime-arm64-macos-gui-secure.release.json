@@ -1,8 +1,8 @@
 {
-  "asset_bytes": 4357712,
-  "asset_sha256": "e774ca35a9cfa34a913f9a8f158edb259c33e2a9430382c536c2beed94e224a4",
-  "exact_export_count": 285,
-  "exact_export_names_sha256": "a32de1e19223b7449e5cbe6e603dd724eacf421df6edda70f1482b7a6285d0c4",
+  "asset_bytes": 4374464,
+  "asset_sha256": "0db42754bfd443fe8046bf7e17d536351279aca88bc600f6a56e99ab29ae8a6c",
+  "exact_export_count": 288,
+  "exact_export_names_sha256": "7136e7604e0880aa3f6086017786eaa98e56d633552b01de727e12d38f891467",
   "format": "wang-stock-apple-gui-secure-release/1",
   "gui_provider_signature_sha256": "5a56d21bef993f123d5d9e29ef73d9ff58c92be059ed8c8d775653320a26b803",
   "inputs_sha256": {
@@ -38,7 +38,7 @@
     "rust-target:libtest-8a659bd7ce308d7c.rlib": "6f6d97290759679b75a1ad4a9c04459f65a91deaeca7ce05656a1fd2ebc84398",
     "rust-target:libunwind-4408af4fe84af0f4.rlib": "6ccd2110c931eb209124bd49b4eea4fdd74d5fa9e5ba0d9aaf0879b14aa00e44",
     "rustc": "e0dcbc50f9763a8e66cc16316bf6d70193897fa7059573f6fbedc5d4fad47359",
-    "secure_archive": "1fb14e3862ab3d75bbfff8fefb6889e99cf19e3aff46a5891352d4554e835559",
+    "secure_archive": "f6aee5ae9d9a97dcd3cd4f386af76906afa9a8a24a661684b5fbdab0092cebef",
     "unified_cargo_lock": "c800053b8d19792e9845116cf5d80ca94c8f040924ec750b3a6d868a7d980b67"
   },
   "kind": "official-gui-secure-template",
@@ -72,7 +72,7 @@
   "sdk_version": "27.3",
   "secure_provider_signature_sha256": "be2cf2edbde1b813b0d84f0db4b1c95ceb62f4d094a8f8e040f41b9dd79810ad",
   "slots_bytes_each": 16384,
-  "source_manifest_sha256": "123686b31899d7500db56815df080ca91fb413bedcfaf95cf37dd813c81c2a1a",
+  "source_manifest_sha256": "a8d3dc6f12536100b7ead0cfe7cbbf56265718dbb9d65da0f4c8e4941395050b",
   "system_imports": [
     "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
     "/System/Library/Frameworks/Metal.framework/Versions/A/Metal",

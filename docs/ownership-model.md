@@ -699,3 +699,85 @@ compiler/runtime sources; stale nonprimary stock profiles are not qualified.
 `Rc.Get()` 合法别名在包装器释放后仍然存活的生命周期。8/8 原生用例和 2/2
 cohort 证明通过；没有引入 GC，也未宣称未知逃逸、容器/全局根、所有循环策略或
 其他平台全部通过。
+
+### Checked typed owning class collection roots and moves
+
+For the checked native heap class and WBC shared-class cohorts, the
+compiler now admits direct `List<Class>` and `Map<Key,Class>` storage
+when the element nominal is a proven owning class tree. Map keys are
+the checked string, boolean or signed/unsigned integer carriers. Each
+occupied slot retains one class reference, not an arbitrary raw pointer;
+replace retains the incoming edge before retiring the old one. Remove
+transfers the exact removed reference, Clear retires all entries, and
+final container retirement releases remaining entries. An independently
+retained element alias survives Clear and container retirement. Return
+and direct borrowing preserve the checked container carrier.
+
+For an admitted strict local direct binding or assignment move, the
+source slot is retired at the actual executed move and destination
+becomes the owner. The source VM uses the same strict ownership proof;
+native clears the owning SSA location and WBC retires the exact
+generation with the existing one-shot moved-source cleanup authority.
+There is no general clone-on-move or null-as-stale-owner interpretation.
+
+Native uses a separate managed class-collection carrier over its
+sequence/map view and the existing checked class retain/release
+primitives. Its sequence/map capacity-growth paths check arithmetic
+and allocation before publishing new storage, preserving prior
+pointer/capacity/contents on failed reserve and freeing displaced
+allocations only after success. A small maintainer-only C allocation
+fault probe (seven growth faults and five managed-edge faults) checked
+failure preservation and zero live allocations; this is not a separate
+Wang-generated production acceptance claim.
+
+WBC uses versioned typed collection opcodes 128–134 and mandatory
+section 40. Verification checks exact nominal/key/action/arity and
+provenance alongside the shared class owner marker. The actual host
+carrier is generation/namespace scoped, with no generic raw host slot,
+untyped collection mutation, native callback or ordinary field/global
+escape authority. Typed insert requires a complete initialized class.
+Typed global slots use dedicated initialized roots and replace their
+previous ownership explicitly; old/foreign handles cannot substitute
+for checked typed roots.
+
+The admitted non-hot global collection roots start as empty/default or
+exact New and are currently limited to synchronous projects. A project
+containing a task launch/spawn/async path may be refused conservatively
+even if that worker never accesses the root. Precise per-global worker
+reachability and safe shared mutable root synchronization remain
+separate work; neither native nor WBC silently claims them. Unknown
+collection operations and unproved overlapping nominal components
+are explicit unsupported scopes, including class-valued List.Contains
+in the present certificate. This is not general nested or erased
+collection ownership, arbitrary class globals, coroutine suspension,
+hot reload of live typed roots or arbitrary strong-cycle collection.
+Explicit Rc strong cycles retain the documented ordinary reference
+count semantics; Weak (or explicit edge retirement) is required to
+break a cycle. A WBC image containing these typed ownership operations
+is not silently translated by the narrower standalone archive-to-AOT
+backend.
+
+Actual primary Mac arm64 stock0 compiler SHA-256
+`2aff45ee1b2479f8c9d6eba8facd1811bad4e2421d30c428c8e09531904a060c`:
+`shared_class_collection_native` 2/2 CLI selectors (strict source VM
+10/10 including the two previously failing direct List/Map moves;
+native 10/10), and `shared_class_collection_wbc` 1/1 (WBC 10/10).
+The fixture observes actual child strong counts after Clear, lexical
+drop, self/field replacement, insertion, remove, element alias, return,
+borrow, typed global replace/clear and both local moves. Core
+`wbc_shared_class` 3/3, `wbc_class_lease` 2/2, native heap admission
+3/3, and corrected adjacent `wbc_shared_move` 3/3 passed in the grouped
+primary wave. The latter admits the previously ordinary List and
+overlapping class nominal graph, checks explicit typed collection
+opcodes, and refuses a List.Contains use outside the exact typed
+certificate before image publication. The malformed typed descriptor,
+arity and missing section tests also pass. These are affected primary
+receipts only; nonprimary assets and final cross-platform regression
+remain separate release work.
+
+中文：本阶段实际闭合已证明类元素的 List/Map 容器槽位保留与释放、独立元素
+别名、直接借用/返回、非 hot 的已检查全局容器根，以及直接局部绑定/赋值 move。
+Mac 主平台 source、WBC、native 各 10/10，包含原先失败的 List/Map move。
+WBC 采用独立类型操作及必需证书，拒绝未知/未证明的容器操作。目前全局容器
+根的任务限制仍为保守策略；未宣称所有容器形态、跨线程全局共享、热更新或
+其他平台全部通过。

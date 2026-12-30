@@ -157,6 +157,10 @@ impl Reg {
     }
 }
 
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub struct SharedCollectionSpec { pub element:Box<str>,pub key:u8 }
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum SharedCollectionOwnerOp{New,Bind,Release,Move,ReleaseMaybeMoved,Parameter,Return}
 #[derive(Debug)]
 #[doc(hidden)]
 pub enum Op {
@@ -186,6 +190,9 @@ pub enum Op {
     ReleaseSharedClass{owner:Reg,key:Box<str>,span:Span},
     GetSharedClassField{dst:Reg,base:Reg,owner:Box<str>,field:Box<str>,span:Span},
     GetSharedClassRc{dst:Reg,input:Reg,key:Box<str>,span:Span},
+    SharedCollectionOwner{op:SharedCollectionOwnerOp,dst:Reg,input:Option<Reg>,spec:SharedCollectionSpec,span:Span},
+    SharedCollectionCall{dst:Reg,args:Box<[Reg]>,spec:SharedCollectionSpec,action:u8,span:Span},
+    SharedCollectionGlobal{reg:Reg,module:usize,name:Box<str>,spec:SharedCollectionSpec,get:bool,span:Span},
     /// 生成模块级函数值（引用类型；WBC 中编码为方法句柄）。
     FnRef {
         dst: Reg,
@@ -205,6 +212,9 @@ pub enum Op {
         token: Option<Reg>,
         /// Ordinary and token launches do not attach to the caller's scope.
         detached: bool,
+        /// Only an explicit checked Task.LaunchFallible owns a synchronous
+        /// channel-pair wait in a worker; ordinary/scoped/async do not.
+        pair_wait: bool,
         /// Direct async calls and `Task.LaunchResumable` occupy the bounded
         /// resumable-frame pool and may suspend/release their worker.
         resumable: bool,

@@ -237,6 +237,7 @@ impl<'a> AotCompiler<'a> {
                 | Unary { .. } | Binary { .. } | Return(_) => {}
                 StrConst(..) | BytesConst(..) | Builtin { .. } | SpillLoad{..} | SpillStore{..} | SpillClear{..} | NewObj { .. } | ReleaseOwnedObj { .. } | NewSharedClass { .. } | BindSharedClass { .. } | ReleaseSharedClass { .. } | GetSharedClassField { .. } | GetSharedClassRc { .. } | MoveSharedClass { .. } | ReleaseMaybeMovedClass { .. }
                 | FnRef { .. } | DelegateRef { .. } | DelegateCall { .. } | ScopedCallableRef { .. } | ScopedCallableCall { .. } | TaskLaunch { .. } | ReturnVoid
+                | SharedCollectionOwner { .. } | SharedCollectionCall { .. } | SharedCollectionGlobal { .. }
                 | GlobalGet { .. } | GlobalSet { .. }
                 | GetField { .. } | SetField { .. } | CallMethod { .. }
                 | CallInterface { .. }
@@ -416,6 +417,7 @@ impl<'a> AotCompiler<'a> {
                 Statement(_) | EndStatement => {}
                 StrConst(..) | BytesConst(..) | Builtin { .. } | SpillLoad{..} | SpillStore{..} | SpillClear{..} | NewObj { .. } | ReleaseOwnedObj { .. } | NewSharedClass { .. } | BindSharedClass { .. } | ReleaseSharedClass { .. } | GetSharedClassField { .. } | GetSharedClassRc { .. } | MoveSharedClass { .. } | ReleaseMaybeMovedClass { .. }
                 | FnRef { .. } | DelegateRef { .. } | DelegateCall { .. } | ScopedCallableRef { .. } | ScopedCallableCall { .. } | TaskLaunch { .. } | ReturnVoid
+                | SharedCollectionOwner { .. } | SharedCollectionCall { .. } | SharedCollectionGlobal { .. }
                 | GlobalGet { .. } | GlobalSet { .. }
                 | GetField { .. } | SetField { .. } | CallMethod { .. }
                 | CallInterface { .. }

@@ -104,6 +104,13 @@ fn opcode_name(op: Op) -> &'static str {
         ConvertF64ToU32 => "cvt.f64.u32", ConvertF64ToU64 => "cvt.f64.u64",
         Jmp => "jmp", Jz => "jz", Jnz => "jnz", CallLocal => "call.local",
         CallNative => "call.native", Ret => "ret", NewObj => "newobj", NewOwnedObj=>"new.owned.obj", ReleaseOwnedObj=>"release.owned.obj", SpillLoad=>"spill.load", SpillStore=>"spill.store", SpillClear=>"spill.clear", NewSharedClass=>"new.shared.class",BindSharedClass=>"bind.shared.class",ReleaseSharedClass=>"release.shared.class",GetSharedClassField=>"get.shared.class.field",GetSharedClassRc=>"get.shared.class.rc",MoveSharedClass=>"move.shared.class",ReleaseMaybeMovedClass=>"release.maybe.moved.class", GetField => "getfield",
+        NewSharedCollection => "new.shared.collection",
+        CallSharedCollection => "call.shared.collection",
+        SharedCollectionParam => "shared.collection.param",
+        SharedCollectionReturn => "shared.collection.return",
+        SharedCollectionGlobalType => "shared.collection.global.type",
+        SharedCollectionGlobalGet => "shared.collection.global.get",
+        SharedCollectionGlobalSet => "shared.collection.global.set",
         SetField => "setfield", IsNull => "isnull", Throw => "throw", Halt => "halt",
         CallBuiltin => "call.builtin", CallVirtual => "call.virtual", MakeFn => "make.fn",
         GetGlobalI32 => "get.global.i32", GetGlobalI64 => "get.global.i64",
@@ -138,6 +145,9 @@ fn is_supported(op: Op, ret: RegType) -> bool {
         | EqRef | NeRef | CallBuiltin | CallVirtual | MakeFn | GetGlobalI32 | GetGlobalI64
         | GetGlobalF64 | GetGlobalRef | SetGlobalI32 | SetGlobalI64 | SetGlobalF64
         | SetGlobalRef | SumMake | SumVariant | SumPayload | SumEquals | TaskLaunch
+        | NewSharedCollection | CallSharedCollection | SharedCollectionParam
+        | SharedCollectionReturn | SharedCollectionGlobalType | SharedCollectionGlobalGet
+        | SharedCollectionGlobalSet
         | TaskLaunchWith | TaskLaunchAsync | Rethrow | FinallyEnd => false,
     }
 }

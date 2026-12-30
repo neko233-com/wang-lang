@@ -57,7 +57,7 @@ fn moved_source_cannot_be_released_as_live_or_rebound_from_stale_slot(){
 }
 
 #[test]
-fn independent_nominal_cohort_survives_unproved_overlapping_collection_cohort(){
+fn independent_and_overlapping_typed_collection_cohorts_are_proved(){
  let source=r#"
  class GoodLeaf { value:int32; }
  class GoodHolder { item:Option<Rc<GoodLeaf>>; }
@@ -71,7 +71,7 @@ fn independent_nominal_cohort_survives_unproved_overlapping_collection_cohort(){
    AssertEq(match(wrapper.Get().item.item){Option.Some(x)=>x.Get().value,Option.None()=>-1},7);}
   return w.StrongCount();
  }
- pub fn OrdinaryList()->int32{
+ pub fn OwnedList()->int32{
   const r=Rc.New(new LegacyLeaf{value:7});const w=r.Downgrade();
   const wrapper=Rc.New(new LegacyHolder{item:w.Upgrade()});
   const values:List<LegacyHolder> = List.New();values.Push(wrapper.Get());
@@ -86,6 +86,15 @@ fn independent_nominal_cohort_survives_unproved_overlapping_collection_cohort(){
  let project=build_sources("Main.wang",&[("Main.wang".into(),source.into())]).unwrap();let(_,bytes,report)=build_lib2_project(project,"independent-cohorts").unwrap();assert!(report.aot_only.is_empty(),"{report:?}");
  let lib=Lib2Image::decode(&bytes).unwrap();
  let marked=|name:&str|{let method=lib.image.methods.iter().find(|m|m.name==name).unwrap().code.unwrap().method as usize;lib.code.methods[method].code.iter().any(|i|matches!(i.op,Op::NewSharedClass|Op::BindSharedClass|Op::ReleaseSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc|Op::MoveSharedClass|Op::ReleaseMaybeMovedClass))};
- assert!(marked("Independent"));assert!(!marked("OrdinaryList"));assert!(!marked("OverlappingNested"));
- let mut r=HybridRegistry::new();r.load(&bytes).unwrap();assert_eq!(call(&mut r,"Independent",&[]).unwrap(),Value::I64(1));assert_eq!(call(&mut r,"OrdinaryList",&[]).unwrap(),Value::I32(7));assert_eq!(call(&mut r,"OverlappingNested",&[]).unwrap(),Value::I32(7));
+ assert!(marked("Independent"));assert!(marked("OwnedList"));assert!(marked("OverlappingNested"));
+ let method=lib.image.methods.iter().find(|m|m.name=="OwnedList").unwrap().code.unwrap().method as usize;
+ assert!(lib.code.methods[method].code.iter().any(|i|i.op==Op::NewSharedCollection));
+ assert!(lib.code.methods[method].code.iter().any(|i|i.op==Op::CallSharedCollection));
+ let mut r=HybridRegistry::new();r.load(&bytes).unwrap();assert_eq!(call(&mut r,"Independent",&[]).unwrap(),Value::I64(1));assert_eq!(call(&mut r,"OwnedList",&[]).unwrap(),Value::I32(7));assert_eq!(call(&mut r,"OverlappingNested",&[]).unwrap(),Value::I32(7));
+ // An actually unproved collection method must never silently fall back
+ // to ordinary host slots while carrying the same owning nominal graph.
+ let opaque=source.replace("values.Push(wrapper.Get());","values.Push(wrapper.Get());if(values.Contains(wrapper.Get())){return 7;}");
+ let project=build_sources("Main.wang",&[("Main.wang".into(),opaque)]).unwrap();
+ let error=build_lib2_project(project,"overlapping-opaque-cohort").unwrap_err();
+ assert!(error.contains("E_WBC_CLASS_COLLECTION_OWNER"),"{error}");
 }

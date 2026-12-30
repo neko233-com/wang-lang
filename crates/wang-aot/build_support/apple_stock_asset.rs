@@ -1,5 +1,17 @@
 use std::{collections::{BTreeMap,BTreeSet},fs,path::Path};
 use sha2::{Digest,Sha256};
+use object::{Architecture,BinaryFormat,Object,ObjectKind,ObjectSymbol,SymbolSection};
+// Exact reviewed prior 270 names plus the three typed portable exports.
+const ORDINARY_EXPORT_COUNT:usize=273;
+const ORDINARY_EXPORT_SHA256:&str="ecc5cdf57b9bca06be279f1568ceb331249d25c603761b433f38006f44775ae9";
+fn validate_ordinary_exports(data:&[u8])->Result<(),String>{
+    let file=object::File::parse(data).map_err(|e|e.to_string())?;
+    if file.format()!=BinaryFormat::MachO||file.architecture()!=Architecture::Aarch64||file.kind()!=ObjectKind::Executable{return Err("stock Apple export architecture".into());}
+    let mut names=BTreeSet::new();for symbol in file.symbols(){if symbol.is_global()&&matches!(symbol.section(),SymbolSection::Section(_)){let name=symbol.name().map_err(|e|e.to_string())?;if name.is_empty()||!names.insert(name){return Err("duplicate stock Apple global export".into());}}}
+    let exact=names.iter().map(|n|format!("{n}\n")).collect::<String>();
+    if names.len()!=ORDINARY_EXPORT_COUNT||format!("{:x}",Sha256::digest(exact.as_bytes()))!=ORDINARY_EXPORT_SHA256{return Err("unreviewed stock Apple ordinary global export set".into());}
+    Ok(())
+}
 pub fn validate(root:&Path)->Result<(),String>{
     let source=root.join("src");
     let manifest=root.join("assets/runtime-arm64-macos.sources");
@@ -7,7 +19,7 @@ pub fn validate(root:&Path)->Result<(),String>{
     let hash=root.join("assets/runtime-arm64-macos.sha256");
     for p in [&manifest,&asset,&hash] {println!("cargo:rerun-if-changed={}",p.display());}
     let expected=fs::read_to_string(&hash).map_err(|e|e.to_string())?;
-    let actual=format!("{:x}",Sha256::digest(fs::read(&asset).map_err(|e|e.to_string())?));
+    let data=fs::read(&asset).map_err(|e|e.to_string())?;let actual=format!("{:x}",Sha256::digest(&data));validate_ordinary_exports(&data)?;
     if expected.trim()!=actual{return Err("runtime template hash differs".into());}
     let wanted=fs::read_to_string(&manifest).map_err(|e|e.to_string())?;
     let receipt=root.join("assets/runtime-arm64-macos.release.json");
@@ -17,16 +29,17 @@ pub fn validate(root:&Path)->Result<(),String>{
     let notice_hash=format!("{:x}",Sha256::digest(fs::read(notice).map_err(|e|e.to_string())?));
     let manifest_hash=format!("{:x}",Sha256::digest(wanted.as_bytes()));
     let renderer=root.parent().and_then(Path::parent).ok_or("stock Apple source root")?.join("scripts/build-aot-apple-stock.py");println!("cargo:rerun-if-changed={}",renderer.display());let renderer_hash=format!("{:x}",Sha256::digest(fs::read(&renderer).map_err(|e|e.to_string())?));
+    let export_hash=ORDINARY_EXPORT_SHA256.to_owned();
     // The maintainer renderer emits one exact canonical field per line.
     // Reject ambiguous/mismatched receipt fields; no release-time tool is
     // sought on the user's machine.
-    for (key,value) in [("asset_sha256",&actual),("notices_sha256",&notice_hash),("source_manifest_sha256",&manifest_hash),("renderer_sha256",&renderer_hash)] {
+    for (key,value) in [("asset_sha256",&actual),("notices_sha256",&notice_hash),("source_manifest_sha256",&manifest_hash),("renderer_sha256",&renderer_hash),("exact_export_names_sha256",&export_hash)] {
         let field=format!("  \"{key}\": ");
         let mut lines=release.lines().filter_map(|l|l.strip_prefix(&field));
         let want=format!("\"{value}\",");
         if lines.next()!=Some(want.as_str()) || lines.next().is_some(){return Err(format!("stock Apple release receipt mismatch: {key}"));}
     }
-    for (key,value) in [("layout","\"sparse-virtual-user-segments/1\","),("repeat_link_equal","true,"),("sdk_stubs_redistributed","false,"),("slots_bytes_each","16384,"),("virtual_slot_capacity_bytes_each","4194304,")] {
+    for (key,value) in [("layout","\"sparse-virtual-user-segments/1\","),("repeat_link_equal","true,"),("sdk_stubs_redistributed","false,"),("slots_bytes_each","16384,"),("virtual_slot_capacity_bytes_each","4194304,"),("exact_export_count","273,")] {
         let prefix=format!("  \"{key}\": ");let mut fields=release.lines().filter_map(|line|line.strip_prefix(&prefix));if fields.next()!=Some(value)||fields.next().is_some(){return Err(format!("stock Apple scalable receipt mismatch: {key}"));}
     }
     let mut entries=BTreeMap::new();

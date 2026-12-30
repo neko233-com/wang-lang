@@ -293,6 +293,7 @@ pub enum Op {
     SpillLoad=125,
     SpillStore=126,
     SpillClear=127,
+    NewSharedCollection=128,CallSharedCollection=129,SharedCollectionParam=130,SharedCollectionReturn=131,SharedCollectionGlobalType=132,SharedCollectionGlobalGet=133,SharedCollectionGlobalSet=134,
 }
 
 /// 宿主内置（字符串/集合等）静态签名，供验证器检查调用点。
@@ -1779,6 +1780,7 @@ impl Op {
             125=>Op::SpillLoad,
             126=>Op::SpillStore,
             127=>Op::SpillClear,
+            128=>Op::NewSharedCollection,129=>Op::CallSharedCollection,130=>Op::SharedCollectionParam,131=>Op::SharedCollectionReturn,132=>Op::SharedCollectionGlobalType,133=>Op::SharedCollectionGlobalGet,134=>Op::SharedCollectionGlobalSet,
             _ => return None,
         })
     }
@@ -1800,6 +1802,7 @@ impl Op {
                 | Op::MakeDelegate | Op::CallDelegate | Op::MakeScopedCallable | Op::CallScopedCallable
                 | Op::CallBuiltin
                 | Op::NewOwnedObj | Op::ReleaseOwnedObj | Op::NewSharedClass | Op::BindSharedClass | Op::ReleaseSharedClass | Op::GetSharedClassField | Op::GetSharedClassRc | Op::MoveSharedClass | Op::ReleaseMaybeMovedClass
+                | Op::NewSharedCollection | Op::CallSharedCollection | Op::SharedCollectionParam | Op::SharedCollectionReturn | Op::SharedCollectionGlobalType | Op::SharedCollectionGlobalGet | Op::SharedCollectionGlobalSet
                 | Op::Throw
                 | Op::Rethrow
                 | Op::TaskLaunch
@@ -1821,14 +1824,23 @@ pub struct Instruction {
 /// Only TaskLaunch and TaskLaunchWith use this flag. Old validators reject
 /// flagged windows as out of range. Clear bits preserve older archives.
 pub(crate) const TASK_DETACHED: u32 = 1 << 31;
+/// Checked fallible synchronous pair-wait authority; only plain TaskLaunch.
+pub(crate) const TASK_PAIR_WAIT: u32 = 1 << 30;
 
 impl Instruction {
     fn detached_task(&self) -> bool {
         matches!(self.op, Op::TaskLaunch | Op::TaskLaunchWith) && self.imm & TASK_DETACHED != 0
     }
 
+    fn pair_wait_task(&self) -> bool {
+        self.op == Op::TaskLaunch && !self.detached_task() && self.imm & TASK_PAIR_WAIT != 0
+    }
+
     fn task_base(&self) -> usize {
-        if self.detached_task() { (self.imm & !TASK_DETACHED) as usize } else { self.imm as usize }
+        let mut imm = self.imm;
+        if self.detached_task() { imm &= !TASK_DETACHED; }
+        if self.pair_wait_task() { imm &= !TASK_PAIR_WAIT; }
+        imm as usize
     }
 
     pub fn new(op: Op, a: u8, b: u8, c: u8, imm: u32) -> Self {
@@ -2013,6 +2025,13 @@ pub trait VmHost {
     fn prepare_lexical_class_args(&mut self,_method:usize,_args:&[Value])->Result<(),VmError>{Ok(())}
     fn validate_delegate_return(&mut self,_method:usize,_value:Value)->Result<(),VmError>{Ok(())}
     fn resolve_delegate(&mut self,_handle:u64,_signature:crate::ir::delegate::DelegateSig)->Result<usize,VmError>{Err(VmError::Native("E_DELEGATE_TARGET: host does not support typed delegates".into()))}
+    fn new_shared_collection(&mut self,_method:usize,_pc:usize,_desc:u32)->Result<u64,VmError>{Err(VmError::Native("typed collection host unsupported".into()))}
+    fn call_shared_collection(&mut self,_method:usize,_pc:usize,_desc:u32,_args:&[Value])->Result<Value,VmError>{Err(VmError::Native("typed collection host unsupported".into()))}
+    fn shared_collection_param(&mut self,_method:usize,_pc:usize,_desc:u32,_h:u64)->Result<(),VmError>{Err(VmError::Native("typed collection parameter unsupported".into()))}
+    fn shared_collection_return(&mut self,_method:usize,_pc:usize,_desc:u32,_h:u64)->Result<u64,VmError>{Err(VmError::Native("typed collection return unsupported".into()))}
+    fn shared_collection_global_type(&mut self,_method:usize,_pc:usize,_desc:u32,_h:u64)->Result<(),VmError>{Err(VmError::Native("typed collection global unsupported".into()))}
+    fn shared_collection_global_get(&mut self,_method:usize,_pc:usize,_slot:u32)->Result<u64,VmError>{Err(VmError::Native("typed collection global unsupported".into()))}
+    fn shared_collection_global_set(&mut self,_method:usize,_pc:usize,_slot:u32,_h:u64)->Result<(),VmError>{Err(VmError::Native("typed collection global unsupported".into()))}
     fn move_shared_class(&mut self,_method:usize,_pc:usize,_source:u64,_ty:TypeHandle)->Result<u64,VmError>{Err(VmError::Native("shared class move host unsupported".into()))}
     fn release_maybe_moved_class(&mut self,_method:usize,_pc:usize,_source:u64,_ty:TypeHandle)->Result<(),VmError>{Err(VmError::Native("shared class move host unsupported".into()))}
     fn new_shared_class(&mut self,_method:usize,_pc:usize,_ty:TypeHandle)->Result<u64,VmError>{Err(VmError::Native("shared class host unsupported".into()))}
@@ -2196,6 +2215,12 @@ pub trait VmHost {
         self.spawn_task(method, args, token, unit, method_codes, false)
     }
 
+    /// Explicit checked fallible pair worker. Never implicitly run it inline.
+    fn spawn_pair_wait_task(
+        &mut self, _method: u64, _args: Vec<Value>, _unit: &CodeUnit,
+        _method_codes: &HashMap<MethodHandle, u32>,
+    ) -> Option<u64> { None }
+
     /// Spawn a WBC task on a host-provided worker thread. Returning `None`
     /// keeps the interpreter's lazy inline task fallback.
     fn spawn_task(
@@ -2302,6 +2327,10 @@ pub fn verify_method_types(
             }
             Op::NewSharedClass|Op::ReleaseSharedClass|Op::ReleaseMaybeMovedClass=>{reg(ins.a,pc)?;if ins.b!=0||ins.c!=0||ins.imm==0{return Err(BytecodeError::BadTag(ins.op as u8));}}
             Op::BindSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc|Op::MoveSharedClass=>{reg(ins.a,pc)?;reg(ins.b,pc)?;if ins.c!=0||(ins.op!=Op::GetSharedClassField&&ins.imm==0)||(ins.op==Op::MoveSharedClass&&ins.a==ins.b){return Err(BytecodeError::BadTag(ins.op as u8));}}
+            Op::NewSharedCollection|Op::SharedCollectionParam|Op::SharedCollectionGlobalType=>{reg(ins.a,pc)?;if ins.b!=0||ins.c!=0||super::typed_collection_wire::Descriptor::decode(ins.imm).is_none(){return Err(BytecodeError::BadTag(ins.op as u8));}},
+            Op::SharedCollectionReturn=>{reg(ins.a,pc)?;reg(ins.b,pc)?;if ins.c!=0||super::typed_collection_wire::Descriptor::decode(ins.imm).is_none(){return Err(BytecodeError::BadTag(ins.op as u8));}},
+            Op::SharedCollectionGlobalGet|Op::SharedCollectionGlobalSet=>{reg(ins.a,pc)?;if ins.b!=0||ins.c!=0{return Err(BytecodeError::BadTag(ins.op as u8));}},
+            Op::CallSharedCollection=>{let(a,d)=super::typed_collection_wire::Action::descriptor(ins.imm).ok_or(BytecodeError::BadTag(ins.op as u8))?;if a.arity(d)!=Some(ins.c)||(ins.b as usize).checked_add(ins.c as usize).is_none_or(|end|end>mc.num_regs as usize||end>256){return Err(BytecodeError::BadTag(ins.op as u8));}if a.result().is_some(){reg(ins.a,pc)?;}},
             Op::SpillLoad|Op::SpillStore|Op::SpillClear=>{
                 if ins.op==Op::SpillClear {if ins.a!=0{return Err(BytecodeError::BadTag(ins.op as u8));}}else{reg(ins.a,pc)?;}
                 if !matches!(ins.b,1..=3)||ins.c!=0||ins.imm as usize>=crate::ir::register::spill::MAX_SLOTS{return Err(BytecodeError::BadTag(ins.op as u8));}
@@ -2754,9 +2783,10 @@ pub fn verify_method_types(
                     }
                 }
             }
-            Op::NewObj|Op::NewOwnedObj|Op::NewSharedClass => write(&mut out, ins.a, RegType::Ref),
-            Op::BindSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc|Op::MoveSharedClass=>{read(&state,ins.b,RegType::Ref,pc)?;write(&mut out,ins.a,RegType::Ref);}
-            Op::ReleaseOwnedObj|Op::ReleaseSharedClass|Op::ReleaseMaybeMovedClass=>read(&state,ins.a,RegType::Ref,pc)?,
+            Op::NewObj|Op::NewOwnedObj|Op::NewSharedClass|Op::NewSharedCollection|Op::SharedCollectionGlobalGet => write(&mut out, ins.a, RegType::Ref),
+            Op::BindSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc|Op::MoveSharedClass|Op::SharedCollectionReturn=>{read(&state,ins.b,RegType::Ref,pc)?;write(&mut out,ins.a,RegType::Ref);}
+            Op::ReleaseOwnedObj|Op::ReleaseSharedClass|Op::ReleaseMaybeMovedClass|Op::SharedCollectionParam|Op::SharedCollectionGlobalType|Op::SharedCollectionGlobalSet=>read(&state,ins.a,RegType::Ref,pc)?,
+            Op::CallSharedCollection=>{let(a,d)=super::typed_collection_wire::Action::descriptor(ins.imm).ok_or(BytecodeError::BadTag(ins.op as u8))?;for offset in 0..ins.c{let r=(ins.b as usize+offset as usize)as u8;read(&state,r,a.operand(d,offset).ok_or(BytecodeError::BadTag(ins.op as u8))?,pc)?;}if let Some(ret)=a.result(){write(&mut out,ins.a,ret);}},
             Op::SpillLoad=>write(&mut out,ins.a,RegType::from_tag(ins.b).ok_or(BytecodeError::BadTag(ins.b))?),
             Op::SpillStore=>read(&state,ins.a,RegType::from_tag(ins.b).ok_or(BytecodeError::BadTag(ins.b))?,pc)?,
             Op::SpillClear=>{},
@@ -2984,8 +3014,10 @@ pub fn verify_method_types(
                     check(ins.a)?;
                 }
             }
-            Op::SpillStore|Op::ReleaseOwnedObj|Op::ReleaseSharedClass|Op::ReleaseMaybeMovedClass=>check(ins.a)?,
-            Op::BindSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc|Op::MoveSharedClass=>check(ins.b)?,
+            Op::SpillStore|Op::ReleaseOwnedObj|Op::ReleaseSharedClass|Op::ReleaseMaybeMovedClass|Op::SharedCollectionParam|Op::SharedCollectionGlobalType|Op::SharedCollectionGlobalSet=>check(ins.a)?,
+            Op::BindSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc|Op::MoveSharedClass|Op::SharedCollectionReturn=>check(ins.b)?,
+            Op::CallSharedCollection=>{for r in ins.b as usize..ins.b as usize+ins.c as usize{check(r as u8)?;}},
+            Op::NewSharedCollection|Op::SharedCollectionGlobalGet=>{},
             Op::SpillLoad|Op::SpillClear=>{},
             Op::GetField | Op::IsNull => check(ins.b)?,
             Op::SetGlobalI32 | Op::SetGlobalI64 | Op::SetGlobalF64 | Op::SetGlobalRef => {
@@ -3097,7 +3129,7 @@ fn writes_reg(ins: Instruction) -> Option<u8> {
         | Op::EqI32 | Op::NeI32 | Op::LtI32 | Op::LeI32 | Op::GtI32 | Op::GeI32
         | Op::LtU32 | Op::LeU32 | Op::GtU32 | Op::GeU32
         | Op::LtU64 | Op::LeU64 | Op::GtU64 | Op::GeU64
-        | Op::SpillLoad | Op::NewObj | Op::NewOwnedObj | Op::NewSharedClass | Op::BindSharedClass | Op::GetSharedClassField | Op::GetSharedClassRc | Op::MoveSharedClass | Op::MakeFn | Op::MakeDelegate | Op::MakeScopedCallable | Op::TaskLaunch | Op::TaskLaunchWith | Op::TaskLaunchAsync
+        | Op::NewSharedCollection | Op::SharedCollectionGlobalGet | Op::SharedCollectionReturn | Op::SpillLoad | Op::NewObj | Op::NewOwnedObj | Op::NewSharedClass | Op::BindSharedClass | Op::GetSharedClassField | Op::GetSharedClassRc | Op::MoveSharedClass | Op::MakeFn | Op::MakeDelegate | Op::MakeScopedCallable | Op::TaskLaunch | Op::TaskLaunchWith | Op::TaskLaunchAsync
         | Op::GetGlobalI32 | Op::GetGlobalI64 | Op::GetGlobalF64
         | Op::GetGlobalRef | Op::GetField | Op::IsNull
         | Op::CallLocal | Op::CallNative | Op::CallIndirect | Op::CallDelegate | Op::CallScopedCallable | Op::CallBuiltin | Op::CallVirtual
@@ -3105,6 +3137,7 @@ fn writes_reg(ins: Instruction) -> Option<u8> {
         | Op::XorI32 | Op::ShlI32 | Op::ShrSI32 | Op::ShrUI32
         | Op::EqRef | Op::NeRef
         | Op::SumMake | Op::SumVariant | Op::SumPayload | Op::SumEquals => Some(ins.a),
+        Op::CallSharedCollection=>super::typed_collection_wire::Action::descriptor(ins.imm).and_then(|(a,_)|a.result()).map(|_|ins.a),
         // 读改写同一寄存器；槽位的确定赋值由读取检查覆盖。
         Op::IncI64 | Op::IncI32 => None,
         _ => None,
@@ -3738,6 +3771,7 @@ struct WbcTask {
     task_list_provenance:Option<Arc<TaskListProvenance>>,
     outcome_kind: Option<TaskOutcomeKind>,
     detached: bool,
+    pair_wait: bool,
     retire_on_terminal: bool,
     captures: Vec<Pin>,
     result_pin: Option<Pin>,
@@ -3822,7 +3856,7 @@ fn wbc_cancelled_locked(table: &HashMap<u64, WbcTask>, id: u64) -> bool {
 pub(super) fn wbc_can_select_pair() -> bool {
     let Some(id) = wbc_current_task_id() else { return true };
     let table = wbc_task_table().lock().expect("task table poisoned");
-    table.get(&id).is_some_and(|task| !task.detached)
+    table.get(&id).is_some_and(|task| task.pair_wait && !task.detached && !task.resumable)
 }
 
 /// True when the worker currently executing on this thread was cancelled.
@@ -3967,6 +4001,7 @@ fn finalize_wbc_tasks(table: &mut WbcTaskTable, start: u64) {
             }
             task.parent.take()
         };
+        if parent.is_none() && outcome == WbcTaskState::Failed { table.test_failed_root(id); }
         table.publish_completion(id,outcome);
         if table[&id].retire_on_terminal { table.remove(&id); }
         if let Some(parent_id) = parent {
@@ -4068,7 +4103,7 @@ fn create_wbc_task(
                     socket_wait:None,
                     task_list_provenance:None,
                     outcome_kind,
-                detached, retire_on_terminal: false,completion_claimed:false,
+                detached, pair_wait:false, retire_on_terminal: false,completion_claimed:false,
                 captures: Vec::new(),
                 result_pin: None,
                 method: function,
@@ -4106,7 +4141,7 @@ fn create_wbc_task(
                     socket_wait:None,
                     task_list_provenance:None,
                     outcome_kind,
-            detached, retire_on_terminal: false,completion_claimed:false,
+            detached, pair_wait:false, retire_on_terminal: false,completion_claimed:false,
             captures: argument_pins(&args, token),
             result_pin: None,
             method: function,
@@ -4155,6 +4190,24 @@ pub(crate) fn spawn_wbc_task_with<F>(
 where
     F: FnOnce() -> WbcStepOutcome + Send + 'static,
 {
+    spawn_wbc_task_with_scope(method,outcome_kind,args,token,runner,resumer,resumable,detached,false,drop_inputs)
+}
+
+pub(crate) fn spawn_wbc_task_with_scope<F>(
+    method: u64,
+    outcome_kind: Option<TaskOutcomeKind>,
+    args: Vec<Value>,
+    token: Option<u64>,
+    runner: F,
+    resumer: Option<WbcResumer>,
+    resumable: bool,
+    detached: bool,
+    pair_wait: bool,
+    drop_inputs: Option<Box<dyn FnOnce() -> bool + Send>>,
+) -> Option<u64>
+where
+    F: FnOnce() -> WbcStepOutcome + Send + 'static,
+{
     let id = resource::next_id(&WBC_TASK_NEXT)?;
     let handle = WBC_TASK_HANDLE_BASE | id;
     let current = wbc_current_task_id();
@@ -4169,7 +4222,7 @@ where
                     socket_wait:None,
                     task_list_provenance:None,
                     outcome_kind,
-                    detached, retire_on_terminal: false,completion_claimed:false,
+                    detached, pair_wait, retire_on_terminal: false,completion_claimed:false,
                     captures: Vec::new(),
                     result_pin: None,
                     method,
@@ -4209,7 +4262,7 @@ where
                     socket_wait:None,
                     task_list_provenance:None,
                     outcome_kind,
-                detached, retire_on_terminal: false,completion_claimed:false,
+                detached, pair_wait, retire_on_terminal: false,completion_claimed:false,
                 captures: argument_pins(&args, token),
                 result_pin: None,
                 method,
@@ -4355,7 +4408,19 @@ fn ensure_wbc_resume_scheduler() {
 
 /// Wait for every root task spawned by the current WBC program to reach a
 /// terminal state, matching the VM/AOT process-exit drain contract.
-pub fn drain_wbc_tasks() {
+pub fn begin_wbc_test_tasks() {
+    wbc_task_table().lock().expect("task table poisoned").begin_test_tasks();
+}
+
+pub fn finish_wbc_test_tasks() -> Result<usize, VmError> {
+    let drain = drain_wbc_tasks();
+    let debt = wbc_task_table().lock().expect("task table poisoned").finish_test_tasks();
+    drain.map(|()| debt)
+}
+
+pub(super) fn wbc_cooperative_active() -> bool { coroutine::active() }
+
+pub fn drain_wbc_tasks() -> Result<(), VmError> {
     let mut table = wbc_task_table().lock().expect("task table poisoned");
     loop {
         // Only never-started lazy fallback IDs are examined. Timers and
@@ -4369,9 +4434,11 @@ pub fn drain_wbc_tasks() {
             }
             finalize_wbc_tasks(&mut table,id);
         }
-        if table.pending()==0 { return; }
+        if table.pending()==0 { break; }
         table=wbc_task_condvar().wait(table).expect("task table poisoned");
     }
+    drop(table);
+    super::console::drain().map_err(VmError::Native)
 }
 
 fn create_wbc_after_ms_task(delay_ms: i64) -> Result<u64,VmError> {
@@ -4381,10 +4448,16 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> Result<u64,VmError> {
     let current = wbc_current_task_id();
     let mut table = wbc_task_table().lock().expect("task table poisoned");
     let parent = wbc_attach_parent(&mut table, current.filter(|_| !detached));
-    // Match the process-wide Windows timer queue. Only live deadlines
-    // occupy capacity. Terminal handles can still be observed and joined.
-    let valid_delay = (0..=60_000).contains(&delay_ms);
-    if valid_delay && table.timer_capacity() && coroutine::ensure_service() {
+    // Only live deadlines occupy the configured service quota. Terminal
+    // handles remain observable; configuration/service failure is distinct.
+    let admission = if !(0..=60_000).contains(&delay_ms) {
+        Err(crate::ir::DeadlineFailure::OutOfRange)
+    } else {
+        table.timer_capacity().and_then(|_| if coroutine::ensure_service() {
+            Ok(())
+        } else { Err(crate::ir::DeadlineFailure::ServiceUnavailable) })
+    };
+    if admission.is_ok() {
         table.insert(
             id,
             WbcTask {
@@ -4392,7 +4465,7 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> Result<u64,VmError> {
                     socket_wait:None,
                     task_list_provenance:None,
                     outcome_kind: Some(TaskOutcomeKind::Unit),
-                detached, retire_on_terminal: false,completion_claimed:false,
+                detached, pair_wait:false, retire_on_terminal: false,completion_claimed:false,
                 captures: Vec::new(),
                 result_pin: None,
                 method: u64::MAX,
@@ -4431,7 +4504,7 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> Result<u64,VmError> {
                     socket_wait:None,
                     task_list_provenance:None,
                     outcome_kind: Some(TaskOutcomeKind::Unit),
-                detached, retire_on_terminal: false,completion_claimed:false,
+                detached, pair_wait:false, retire_on_terminal: false,completion_claimed:false,
                 captures: Vec::new(),
                 result_pin: None,
                 method: u64::MAX,
@@ -4450,7 +4523,7 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> Result<u64,VmError> {
                 result: None,
                 thrown: Some(Value::I64(0)),
                 deadline_at: None,
-                deadline_failure: if valid_delay { 2 } else { 1 },
+                deadline_failure: admission.expect_err("failed deadline admission") as i32,
                 spawned: false,
                 resumer: None,
                 suspended: None,
@@ -4489,14 +4562,14 @@ pub(super) fn create_socket_readiness(domain:&Arc<crate::net::SocketDomain>,sock
     let deadline_at=connect_deadline.map_or(deadline_at,|d|d.min(deadline_at));
     {
         let mut table=wbc_task_table().lock().unwrap();
-        if !table.timer_capacity()||!coroutine::ensure_service(){
+        if table.timer_capacity().is_err()||!coroutine::ensure_service(){
             lease.mark_retired();
             return Err(VmError::Native("E_TCP_AWAIT: readiness capacity unavailable".into()));
         }
         let parent=wbc_attach_parent(&mut table,wbc_current_task_id());
         table.insert(id,WbcTask{
             socket_wait:Some(lease.clone()),task_list_provenance:None,outcome_kind:Some(TaskOutcomeKind::Int32),
-            detached:false,retire_on_terminal:false,completion_claimed:false,captures:vec![token_pin],result_pin:None,method:u64::MAX,args:vec![],token:Some(expect_ref_opt(token)?),parent,children:0,
+            detached:false,pair_wait:false,retire_on_terminal:false,completion_claimed:false,captures:vec![token_pin],result_pin:None,method:u64::MAX,args:vec![],token:Some(expect_ref_opt(token)?),parent,children:0,
             child_cancelled:false,child_failed:false,body_done:false,body_error:false,body_cancelled_before_run:false,started:true,state:WbcTaskState::Pending,
             cancel_requested:false,result:None,thrown:None,deadline_at:Some(deadline_at),deadline_failure:0,spawned:true,resumer:None,suspended:None,resuming:false,resumable:false,drop_inputs:None
         });
@@ -4584,7 +4657,9 @@ fn join_wbc_task(
                 return Err(VmError::Native(format!("unknown task id {id}")));
             };
             if task.state != WbcTaskState::Pending {
-                return Ok(WbcJoined::Ready(task.state, task.result, task.thrown));
+                let ready = WbcJoined::Ready(task.state, task.result, task.thrown);
+                guard.test_observe(id);
+                return Ok(ready);
             }
             if guard.get(&wbc_current_task_id().unwrap_or(0)).is_some_and(|t| t.resumer.is_some()) {
                 return Err(VmError::Native("E_WBC_COROUTINE_BLOCKING: pending Task join requires a checked suspension".into()));
@@ -4835,6 +4910,7 @@ fn run_wbc_task_builtin(
             let failed = table
                 .get(&id)
                 .is_some_and(|task| task.state == WbcTaskState::Failed);
+            if failed { table.test_observe(id); }
             Ok(Value::I64(i64::from(failed)))
         }
         BUILTIN_TASK_CANCEL_AND_JOIN => {
@@ -5826,6 +5902,7 @@ fn run_body(
             Op::TaskLaunch | Op::TaskLaunchAsync | Op::TaskLaunchWith => {
                 let resumable = ins.op == Op::TaskLaunchAsync;
                 let detached = ins.detached_task();
+                let pair_wait = ins.pair_wait_task();
                 host.reject_shared_class_boundary(&[regs[b]])?;host.reject_callable_escape_args(&[regs[b]])?;
                 let function = expect_ref_opt(regs[b])?;
                 let start = ins.task_base();
@@ -5833,13 +5910,16 @@ fn run_body(
                 let token = if with_token { Some(expect_ref_opt(regs[start])?) } else { None };
                 host.reject_shared_class_boundary(&regs[start..start+c])?;host.reject_callable_escape_args(&regs[start..start+c])?;
                 let worker_args = regs[start + usize::from(with_token)..start + c].to_vec();
-                let handle = if detached {
+                let handle = if pair_wait {
+                    host.spawn_pair_wait_task(function, worker_args.clone(), unit, method_codes)
+                } else if detached {
                     host.spawn_detached_task(function, worker_args.clone(), token, unit, method_codes)
                 } else {
                     host.spawn_task(function, worker_args.clone(), token, unit, method_codes, resumable)
                 };
                 regs[a] = Value::Ref(match handle {
                     Some(handle) => handle,
+                    None if pair_wait=>return Err(VmError::Native("E_WBC_CHANNEL_SELECT_SCOPE: checked pair worker admission failed; no inline fallback".into())),
                     None if resumable=>return Err(VmError::Native("E_WBC_COROUTINE_CAPTURE: checked worker admission failed; no synchronous fallback".into())),
                     None => create_wbc_task(function,Some(TaskOutcomeKind::Unit),worker_args,token,false,detached)?,
                 });
@@ -5867,6 +5947,13 @@ fn run_body(
                 }
                 return Ok(regs[a]);
             }
+            Op::NewSharedCollection=>{regs[a]=Value::Ref(host.new_shared_collection(method_index,pc,ins.imm)?);},
+            Op::CallSharedCollection=>{let action=super::typed_collection_wire::Action::descriptor(ins.imm).ok_or_else(||VmError::Native("invalid typed collection action".into()))?.0;let value=host.call_shared_collection(method_index,pc,ins.imm,&regs[b..b+c])?;if action.result().is_some(){regs[a]=value;}},
+            Op::SharedCollectionParam=>{host.shared_collection_param(method_index,pc,ins.imm,expect_ref(regs[a])?)?;},
+            Op::SharedCollectionReturn=>{regs[a]=Value::Ref(host.shared_collection_return(method_index,pc,ins.imm,expect_ref(regs[b])?)?);},
+            Op::SharedCollectionGlobalType=>{host.shared_collection_global_type(method_index,pc,ins.imm,expect_ref(regs[a])?)?;},
+            Op::SharedCollectionGlobalGet=>{regs[a]=Value::Ref(host.shared_collection_global_get(method_index,pc,ins.imm)?);},
+            Op::SharedCollectionGlobalSet=>{host.shared_collection_global_set(method_index,pc,ins.imm,expect_ref(regs[a])?)?;},
             Op::MoveSharedClass=>{let source=expect_ref(regs[b])?;let destination=host.move_shared_class(method_index,pc,source,TypeHandle(ins.imm))?;regs[b]=Value::Ref(0);pins.write(b,regs[b]);regs[a]=Value::Ref(destination);}
             Op::ReleaseMaybeMovedClass=>{let source=expect_ref_opt(regs[a])?;host.release_maybe_moved_class(method_index,pc,source,TypeHandle(ins.imm))?;}
             Op::NewSharedClass=>{let ty=TypeHandle(ins.imm);host.authorize_new_object(method_index,ty)?;regs[a]=Value::Ref(host.new_shared_class(method_index,pc,ty)?);}
@@ -6245,12 +6332,14 @@ mod tests {
             assert_eq!(old.task_base(), 1);
             assert!(check(op, 1, 1).is_ok());
             assert!(check(op, 1, TASK_DETACHED | 1).is_ok());
-            for invalid in [1 << 30, (1 << 30) | TASK_DETACHED, TASK_DETACHED | 3, u32::MAX] {
+            assert_eq!(check(op, 1, TASK_PAIR_WAIT | 1).is_ok(),op==Op::TaskLaunch);
+            for invalid in [TASK_PAIR_WAIT | TASK_DETACHED, TASK_DETACHED | 3, TASK_PAIR_WAIT | 3, u32::MAX] {
                 assert!(matches!(check(op, 1, invalid), Err(BytecodeError::ArgWindowOutOfRange { .. })));
             }
         }
         assert!(check(Op::TaskLaunchWith, 0, TASK_DETACHED).is_err());
         assert!(check(Op::TaskLaunchAsync, 1, TASK_DETACHED | 1).is_err());
+        assert!(check(Op::TaskLaunchAsync, 1, TASK_PAIR_WAIT | 1).is_err());
     }
 
     #[test]

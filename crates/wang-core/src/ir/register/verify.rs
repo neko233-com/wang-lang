@@ -1539,6 +1539,19 @@ impl Program {
                 Some(dst)
             }
             Op::ReleaseOwnedObj{owner,..}=>{if !self.wbc_annotations||read(owner)?!=Kind::Ref{return None;}None}
+            Op::SharedCollectionOwner{op,dst,input,ref spec,..}=>{
+                use super::SharedCollectionOwnerOp as O;
+                if !self.wbc_annotations||kind(dst)?!=Kind::Ref||project.structs.get(spec.element.as_ref())?.is_value||spec.key>6{return None;}
+                match op{O::New=>{if input.is_some(){return None;}Some(dst)},O::Bind|O::Move|O::Return=>{if read(input?)?!=Kind::Ref{return None;}Some(dst)},O::Release|O::ReleaseMaybeMoved|O::Parameter=>{if input.is_some()||read(dst)?!=Kind::Ref{return None;}None}}
+            },
+            Op::SharedCollectionCall{dst,ref args,ref spec,action,..}=>{
+                use crate::hybrid::typed_collection_wire::{Descriptor,Action};
+                if !self.wbc_annotations||project.structs.get(spec.element.as_ref())?.is_value{return None;}
+                let d=Descriptor::decode(1|((spec.key as u32)<<20))?;let a=Action::decode(action as u32)?;if a.arity(d)? as usize!=args.len(){return None;}
+                for(i,&reg)in args.iter().enumerate(){let k=read(reg)?;let expected=a.operand(d,i as u8)?;if match expected{crate::hybrid::bytecode::RegType::Ref=>!matches!(k,Kind::Ref|Kind::Str),crate::hybrid::bytecode::RegType::I32=>!matches!(k,Kind::Integer(x) if x.bits()<=32),crate::hybrid::bytecode::RegType::I64=>!matches!(k,Kind::Integer(x) if x.bits()==64)&&k!=Kind::Bool,_=>true}{return None;}}
+                if a.result().is_some(){Some(dst)}else{None}
+            },
+            Op::SharedCollectionGlobal{reg,ref spec,get,..}=>{if !self.wbc_annotations||kind(reg)?!=Kind::Ref||project.structs.get(spec.element.as_ref())?.is_value||spec.key>6{return None;}if get{Some(reg)}else{if read(reg)?!=Kind::Ref{return None;}None}},
             Op::NewSharedClass{dst,ref key,..}=>{if !self.wbc_annotations||kind(dst)?!=Kind::Ref||project.structs.get(key.as_ref())?.is_value{return None;}Some(dst)}
             Op::BindSharedClass{dst,input,ref key,..}|Op::GetSharedClassRc{dst,input,ref key,..}=>{if !self.wbc_annotations||kind(dst)?!=Kind::Ref||read(input)?!=Kind::Ref||project.structs.get(key.as_ref())?.is_value{return None;}Some(dst)}
             Op::MoveSharedClass{dst,source,ref key,..}=>{if !self.wbc_annotations||dst==source||kind(dst)?!=Kind::Ref||read(source)?!=Kind::Ref||project.structs.get(key.as_ref())?.is_value{return None;}Some(dst)}
@@ -1549,8 +1562,12 @@ impl Program {
                 func,
                 ref args,
                 token,
+                detached,
+                pair_wait,
+                resumable,
                 ..
             } => {
+                if pair_wait && (detached || resumable || token.is_some()) { return None; }
                 if kind(dst)? != Kind::Ref || read(func)? != Kind::Ref {
                     return None;
                 }

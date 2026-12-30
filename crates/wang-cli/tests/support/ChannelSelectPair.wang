@@ -30,6 +30,9 @@ fn main() {
     const unproven = Task.Launch(ordinary, a, b, outcome);
     Assert(unproven.Join());
     Io.Println(outcome.Receive());
+    const scoped_unproven = Task.LaunchScoped(ordinary, a, b, outcome);
+    Assert(scoped_unproven.Join());
+    Io.Println(outcome.Receive());
 
     b.Send(9);
     Io.Println(Channel.Select([observed(a, 10), observed(b, 11)]));

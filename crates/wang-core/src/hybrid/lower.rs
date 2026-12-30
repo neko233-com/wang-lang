@@ -269,7 +269,7 @@ pub fn lower_scalar_graph_mapped(
     for op in ops {
         match op {
             ScalarRegisterOp::ScopedCallableRef {args,..} | ScalarRegisterOp::DelegateCall {args,..} | ScalarRegisterOp::Call { args, .. }
-            | ScalarRegisterOp::Builtin { args, .. }
+            | ScalarRegisterOp::Builtin { args, .. } | ScalarRegisterOp::SharedCollectionCall{args,..}
             | ScalarRegisterOp::CallMethod { args, .. }
             | ScalarRegisterOp::CallInterface { args, .. } => {
                 let pattern = args
@@ -491,6 +491,22 @@ pub fn lower_scalar_graph_mapped(
             ScalarRegisterOp::MoveSharedClass{dst,source,key,..}=>{let h=maps.type_handles.and_then(|m|m.get(key.as_ref())).ok_or_else(||LowerError::UnknownSymbol(format!("type {key}")))?;emit(&mut code,Op::MoveSharedClass,dst.index()as u8,source.index()as u8,0,h.0);},
             ScalarRegisterOp::ReleaseMaybeMovedClass{owner,key,..}=>{let h=maps.type_handles.and_then(|m|m.get(key.as_ref())).ok_or_else(||LowerError::UnknownSymbol(format!("type {key}")))?;emit(&mut code,Op::ReleaseMaybeMovedClass,owner.index()as u8,0,0,h.0);},
             ScalarRegisterOp::ReleaseSharedClass{owner,key,..}=>{let h=maps.type_handles.and_then(|m|m.get(key.as_ref())).ok_or_else(||LowerError::UnknownSymbol(format!("type {key}")))?;emit(&mut code,Op::ReleaseSharedClass,owner.index()as u8,0,0,h.0);},
+            ScalarRegisterOp::SharedCollectionOwner{op:owner,dst,input,spec,..}=>{
+                use crate::ir::register::SharedCollectionOwnerOp as O;
+                let ty=maps.type_handles.and_then(|m|m.get(spec.element.as_ref())).ok_or_else(||LowerError::UnknownSymbol(format!("type {}",spec.element)))?;
+                let desc=super::typed_collection_wire::Descriptor::decode(ty.0|((spec.key as u32)<<20)).filter(|d|d.element==ty.0).ok_or_else(||LowerError::UnknownSymbol("typed collection descriptor".into()))?;
+                let (op,imm)=match owner{
+                 O::New=>(Op::NewSharedCollection,desc.encode().unwrap()),O::Parameter=>(Op::SharedCollectionParam,desc.encode().unwrap()),O::Return=>(Op::SharedCollectionReturn,desc.encode().unwrap()),
+                 O::Bind=>(Op::BindSharedClass,super::typed_collection_wire::owner_code(desc).unwrap()),O::Move=>(Op::MoveSharedClass,super::typed_collection_wire::owner_code(desc).unwrap()),O::Release=>(Op::ReleaseSharedClass,super::typed_collection_wire::owner_code(desc).unwrap()),O::ReleaseMaybeMoved=>(Op::ReleaseMaybeMovedClass,super::typed_collection_wire::owner_code(desc).unwrap()),};
+                emit(&mut code,op,dst.index() as u8,input.map_or(0,|r|r.index()as u8),0,imm);
+            },
+            ScalarRegisterOp::SharedCollectionCall{dst,args,spec,action,..}=>{
+                let ty=maps.type_handles.and_then(|m|m.get(spec.element.as_ref())).ok_or_else(||LowerError::UnknownSymbol(format!("type {}",spec.element)))?;let desc=super::typed_collection_wire::Descriptor::decode(ty.0|((spec.key as u32)<<20)).filter(|d|d.element==ty.0).ok_or_else(||LowerError::UnknownSymbol("typed collection descriptor".into()))?;
+                let action=super::typed_collection_wire::Action::decode(*action as u32).ok_or_else(||LowerError::UnknownSymbol("typed collection action".into()))?;
+                let imm=action.encode(desc).ok_or_else(||LowerError::UnknownSymbol("typed collection action kind".into()))?;
+                let pattern=args.iter().map(|arg|kind_reg(kinds[arg.index()])).collect::<Result<Vec<_>,_>>()?;let base=scratch_window(&pattern)?;for(i,arg)in args.iter().enumerate(){emit(&mut code,Op::Mov,(base+i)as u8,arg.index()as u8,0,0);}
+                emit(&mut code,Op::CallSharedCollection,dst.index()as u8,base as u8,args.len()as u8,imm);
+            },
             ScalarRegisterOp::GetSharedClassField{dst,base,owner,field,..}=>{let h=maps.field_handles.and_then(|m|m.get(&(owner.to_string(),field.to_string()))).ok_or_else(||LowerError::UnknownSymbol(format!("field {owner}.{field}")))?;emit(&mut code,Op::GetSharedClassField,dst.index()as u8,base.index()as u8,0,h.0);},
             ScalarRegisterOp::GetField {
                 dst,
@@ -613,6 +629,7 @@ pub fn lower_scalar_graph_mapped(
                 ref args,
                 token,
                 detached,
+                pair_wait,
                 resumable,
                 ..
             } => {
@@ -660,9 +677,17 @@ pub fn lower_scalar_graph_mapped(
                     dst.index() as u8,
                     func.index() as u8,
                     total as u8,
-                    base as u32 | if *detached { super::bytecode::TASK_DETACHED } else { 0 },
+                    base as u32 | if *detached { super::bytecode::TASK_DETACHED } else { 0 }
+                        | if *pair_wait { super::bytecode::TASK_PAIR_WAIT } else { 0 },
                 );
             }
+            ScalarRegisterOp::SharedCollectionGlobal{reg,module,name,spec,get,..}=>{
+                let key=format!("m{module}::{name}");let slot=maps.global_slots.and_then(|m|m.get(&key)).copied().ok_or_else(||LowerError::UnknownSymbol(format!("global {key}")))?;
+                let ty=maps.type_handles.and_then(|m|m.get(spec.element.as_ref())).ok_or_else(||LowerError::UnknownSymbol(format!("type {}",spec.element)))?;
+                let desc=super::typed_collection_wire::Descriptor::decode(ty.0|((spec.key as u32)<<20)).filter(|d|d.element==ty.0).ok_or_else(||LowerError::UnknownSymbol("typed collection descriptor".into()))?.encode().unwrap();
+                if *get {emit(&mut code,Op::SharedCollectionGlobalGet,reg.index()as u8,0,0,slot);emit(&mut code,Op::SharedCollectionGlobalType,reg.index()as u8,0,0,desc);}
+                else{emit(&mut code,Op::SharedCollectionGlobalType,reg.index()as u8,0,0,desc);emit(&mut code,Op::SharedCollectionGlobalSet,reg.index()as u8,0,0,slot);}
+            },
             ScalarRegisterOp::GlobalGet {
                 dst,
                 module,

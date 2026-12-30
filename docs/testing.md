@@ -42,6 +42,29 @@ wang test . --strict -q -j 8
 
 在已发现的多项目工作区中，`wang test --all` 的每个成员只发现自己的测试文件，不递归进入另一个成员。VM、native 与 `--list-groups` 共用该选集；组路径仍相对当前成员。若父成员未选中自有用例，`--all --strict` 会记录该成员失败，仍继续执行子成员。显式单文件、普通目录递归和只读 `--list --json` 不变。
 
+WBC result JSON uses existing diagnostic fields for machine-readable failure categories:
+`E_WBC_TEST_CHILD` (nonzero child exit), `E_WBC_TEST_CAPTURE` (capture/supervision failure),
+`E_WBC_TEST_EXPORT` (missing exact export), `E_WBC_TEST_PREPARE` (preparation failure),
+or `E_WBC_INCOMPLETE` (unsupported checked image). Failure diagnostics include a bounded
+8 KiB captured child stderr note when available, explicitly untrusted context; it does not determine
+success or failure. The existing combined bounded `output` field is preserved.
+
+### Bounded streaming result receipts
+
+Use wang test ROOT --result-jsonl --strict -j 4 (optional --wbc) for large file
+sets. The opt-in wang-tests-jsonl/1 header declares completion order and the
+stable portable ROOT-relative file identity. Each file receipt contains its
+existing checked case results; a final summary with complete=true, ok=true
+and successful process exit is required for success. A truncated stream,
+failed writer or absent summary is not a passing run. Worker count is bounded
+to 8 and a bounded synchronous result channel applies writer backpressure.
+Memory is bounded by in-flight file reports, not all suite reports; a single
+very large file still retains that file's case rows, and numeric module
+handles are not cross-build case IDs. Direct VM test stdout/stderr capture each
+stops at 1 MiB and marks the test failed with E_TEST_OUTPUT_LIMIT rather than
+passing truncated output. Worker-side native host capture and per-case
+streaming are separate planned boundaries.
+
 ### 只读增量测试计划
 
 `wang test ROOT --list --json --affected --changed Shared.wang --changed Tests/Unit.test.wang` emits `wang-tests-affected/1`, with stable selected/unselected file rows, reasons, matching runnable and skipped counts, and explicit fallback. Changed paths must be relative to ROOT (the parent for a single test file); include every change. The checked current source graph and ordinary test-entry loader are reused; no lifecycle hook or test is executed. Missing/deleted/unrecognized source, resource/manifest/lock/policy changes, aliases or outside paths select the full catalog within the requested scope. Tests with unknown/dynamic runtime authority are conservatively included. `--group`, positional name filter and `--exact` retain their ordinary selection semantics; workspace member/all planning is not yet supported. This is not historical coverage proof: compare baseline inventory using the existing tools/test-plan workflow, and run a full suite before a release.
@@ -61,6 +84,12 @@ Windows x64 原生测试**默认每个文件生成的程序最多执行 60 秒**
 ### Mac / Linux 原生测试进程监督
 
 当前原生测试每个文件默认执行限时 60 秒（可用 `--native-timeout-ms` 指定正整数毫秒），计时不含排队、前端或 AOT 构建；stdout、stderr 各保留最多 1 MiB。Unix WBC 也用同一有界捕获器，但仍为每个用例单独执行并保留 `--wbc-timeout-ms`。运行器创建自己专属的进程组，先确认未回收的直属子进程身份，只终止该组，且不等待未关闭的子进程管道。超时、超限、未完整捕获、退出异常或状态与完整有序运行时结果不一致均视为文件/用例基础设施错误，不把部分输出当成功。该机制不是不可信代码沙箱，也不保证脱离该进程组的外部进程、系统不可中断等待或硬件故障能够被回收。Windows Job 路径仍保留。
+
+### 当前主平台异步、Mock 与流式结果实证
+
+测试根任务结束前必须收尾所有已启动的任务。独立根任务失败但未通过 `Join`、`await` 或实际已失败的 `IsFailed` 观察时，测试报告 `E_TEST_UNOBSERVED_TASK` 并失败；不是从 stderr 文本猜测。已处理的失败不会误判。原生测试结果行在真实 root drain 之后发布。当前 Mac stock0 精确编译器 `1975465df82c77aa5a1f0f45088ec0c3f355f11a955b85b089da4dc1e821930b` 的五种独立用例在 VM/WBC/native 均得到 3 pass / 2 fail，其中未观察失败和 await 后失败正确拒绝。WBC 协作输出经单一有界写入 owner，错误经 root/test drain 传播；不允许任意阻塞调用。
+
+Mock 保留布尔、带符号整数和字符串的类型，拒绝错误读取、缺失键以及不受支持的 erased/引用值。主平台真实 native 65 键增长和两个已 join worker 的 70 键更新、清空隔离、旧字符串独立保留均已通过；WBC 布尔/整数错型与清空也有实际证据。结构化/JSONL 试验中有界慢写入、截断前缀不冒充成功、文件精确身份及最终失败汇总均通过；无遥测吞吐量承诺，也不是非主平台的执行资格。
 
 ## 内置包与 Rust 回归（2026-12-13，Windows x64）
 

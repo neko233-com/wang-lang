@@ -30,7 +30,7 @@ mod constructor;
 mod local_class_owner;
 mod scoped_class_owner;
 pub(crate) mod shared_class_owner;
-pub use shared_class_owner::native_heap_class_candidates;
+pub use shared_class_owner::{native_heap_class_candidates,native_heap_class_admission};
 pub use scoped_class_owner::{ClassLayout as ScopedClassLayout,ClassMoveLayout, ScopedClassPlan};
 pub(crate) use scoped_class_owner::SourceClassMoves;
 mod field;
@@ -97,7 +97,8 @@ pub use channel_select::ChannelSelectPair;
 mod channel_transfer;
 pub use channel_transfer::{ChannelTransferCall, ChannelTransferOp, ChannelTransferResult, ChannelTransferWord};
 mod task_deadline;
-pub use task_deadline::{task_delay_ms, DeadlineFailure, MAX_TASK_DELAY_MS};
+pub use task_deadline::{task_delay_ms, DeadlineFailure, MAX_TASK_DELAY_MS, DEFAULT_ACTIVE_TIMER_CAPACITY, MAX_ACTIVE_TIMER_CAPACITY};
+pub(crate) use task_deadline::active_timer_capacity;
 mod task_result;
 mod typed_scalar_continuation;
 #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]

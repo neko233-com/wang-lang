@@ -15,6 +15,7 @@
 
 use serde::Serialize;
 use serde_json::{json, Value};
+use std::io::{self, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use crate::wbc_test::Prepared;
@@ -136,6 +137,125 @@ pub fn run_wbc(
         println!("WBC test result: {}", doc["counts"]);
     }
     if failed { std::process::exit(1); }
+}
+
+const STREAM_FORMAT: &str = "wang-tests-jsonl/1";
+
+fn write_stream_line(writer: &mut impl Write, row: &impl Serialize) -> io::Result<()> {
+    serde_json::to_writer(&mut *writer, row).map_err(io::Error::other)?;
+    writer.write_all(b"\n")?;
+    writer.flush()
+}
+
+#[derive(Serialize)]
+struct StreamFile<'a> {
+    kind: &'static str,
+    file_id: &'a str,
+    report: &'a FileRow,
+}
+
+pub fn run_stream(root: &Path, filter: Option<&str>, exact: bool, group: Option<&str>,
+                  profile: Option<&str>, strict: bool, jobs: usize, wbc: Option<Duration>) {
+    let mut stdout = io::stdout().lock();
+    match stream(&mut stdout, root, filter, exact, group, profile, strict, jobs, wbc) {
+        Ok(true) => {},
+        Ok(false) => std::process::exit(1),
+        Err(error) => {
+            eprintln!("test JSONL stream incomplete: {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn stream(writer: &mut impl Write, root: &Path, filter: Option<&str>, exact: bool,
+          group: Option<&str>, profile: Option<&str>, strict: bool, jobs: usize,
+          wbc: Option<Duration>) -> io::Result<bool> {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    let selected = testing::preflight_test_files(root, None)
+        .map_err(|error| plain(error.into_message()))
+        .and_then(|files| testing::filter_test_group(files, group).map_err(plain));
+    let jobs = jobs.clamp(1, 8);
+    let selected_count = selected.as_ref().ok().map(|files| files.len());
+    write_stream_line(writer, &json!({
+        "format": STREAM_FORMAT, "kind": "header", "scope": if wbc.is_some() { "executed-wbc-tests" } else { "executed-vm-tests" },
+        "order": "file-completion", "selected_files": selected_count,
+        "jobs": jobs, "file_identity": "portable-root-relative-test-file", "filter": filter,
+        "exact": exact, "group": group, "profile": profile,
+    }))?;
+    let selected = match selected {
+        Ok(files) => files,
+        Err(diagnostics) => {
+            write_stream_line(writer, &json!({"kind":"summary", "ok":false, "complete":false,
+                "counts":Totals::default(), "diagnostics":crate::inspect::query_diagnostics(&diagnostics)}))?;
+            return Ok(false);
+        }
+    };
+    let mut counts = Totals::default();
+    let mut failed = false;
+    let mut diagnostics = Vec::new();
+    let next = AtomicUsize::new(0);
+    let stop = AtomicBool::new(false);
+    let expected = selected.len();
+    let wbc = wbc.map(|timeout| (strict, timeout));
+
+    // At most jobs buffered file results plus one in-flight result per
+    // worker. A slow writer blocks producers; it does not retain the suite.
+    let (tx, rx) = std::sync::mpsc::sync_channel::<(FileRow, bool)>(jobs);
+    let mut write_error = None;
+    std::thread::scope(|scope| {
+        let mut workers = Vec::new();
+        for _ in 0..jobs.min(expected) {
+            let sender = tx.clone();
+            let selected = &selected;
+            let next = &next;
+            let stop = &stop;
+            match std::thread::Builder::new().stack_size(testing::TEST_WORKER_STACK_BYTES).spawn_scoped(scope, move || {
+                let mut syntax = testing::test_syntax_worker_cache(expected, jobs);
+                while !stop.load(Ordering::Acquire) {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(entry) = selected.get(index) else { break };
+                    let row = run_file(entry, filter, exact, strict, profile, wbc, &mut syntax);
+                    if sender.send(row).is_err() { break; }
+                }
+            }) {
+                Ok(worker) => workers.push(worker),
+                Err(error) => {
+                    stop.store(true, Ordering::Release);
+                    diagnostics.push(Diagnostic::error_plain(format!("cannot spawn streaming test worker: {error}")));
+                    break;
+                }
+            }
+        }
+        drop(tx);
+        while let Ok((row, row_failed)) = rx.recv() {
+            if write_error.is_some() { continue; }
+            if let Err(error) = write_stream_line(writer, &StreamFile { kind: "file", file_id: &row.file, report: &row }) {
+                write_error = Some(error);
+                stop.store(true, Ordering::Release);
+                continue;
+            }
+            failed |= row_failed;
+            counts.files += 1;
+            counts.passed += row.counts.passed;
+            counts.failed += row.counts.failed;
+            counts.skipped += row.counts.skipped;
+            counts.unsupported += row.counts.unsupported;
+            counts.total += row.counts.total;
+        }
+        for worker in workers {
+            if worker.join().is_err() { diagnostics.push(Diagnostic::error_plain("streaming test worker panicked")); }
+        }
+    });
+    if let Some(error) = write_error { return Err(error); }
+    let complete = counts.files == expected && diagnostics.is_empty();
+    if strict && counts.passed + counts.failed == 0 {
+        failed = true;
+        diagnostics.push(Diagnostic::error_plain("strict test run has no executed cases"));
+    }
+    let ok = complete && !failed;
+    write_stream_line(writer, &json!({"kind":"summary", "ok":ok, "complete":complete,
+        "counts":counts, "diagnostics":crate::inspect::query_diagnostics(&diagnostics)}))?;
+    Ok(ok)
 }
 
 fn collect(
@@ -324,13 +444,16 @@ fn run_file(
             let started = Instant::now();
             let (status, output, diagnostic) = match prepared.as_ref().unwrap() {
                 Ok(prepared) => prepared.run(&case, wbc.unwrap().1),
-                Err(error) => (if error.unsupported { "unsupported" } else { "fail" },
-                    String::new(), Some(error.message.clone())),
+                Err(error) => {
+                    let mut diagnostic = Diagnostic::error_plain(error.message.clone());
+                    diagnostic.code = Some(if error.unsupported { "E_WBC_INCOMPLETE" } else { "E_WBC_TEST_PREPARE" }.into());
+                    (if error.unsupported { "unsupported" } else { "fail" }, String::new(), Some(diagnostic))
+                },
             };
             CaseRow {
                 name: case.name.clone(), module: case.module, platform: case.platform.clone(),
                 status, elapsed_ms: started.elapsed().as_millis(), skip_reason: None, output,
-                diagnostics: diagnostic.map(|message| crate::inspect::query_diagnostics(&plain(message))).unwrap_or_default(),
+                diagnostics: diagnostic.map(|diagnostic| crate::inspect::query_diagnostics(&[diagnostic])).unwrap_or_default(),
             }
         };
         match row.status {
@@ -418,5 +541,47 @@ fn print_document(doc: Value, compact: bool) {
         println!("{doc}");
     } else {
         println!("{doc:#}");
+    }
+}
+
+#[cfg(test)]
+mod streaming_tests {
+    use super::*;
+    struct SlowWriter {
+        data: Vec<u8>,
+        frames: usize,
+        fail_after: Option<usize>,
+    }
+    impl Write for SlowWriter {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if self.fail_after.is_some_and(|limit| self.frames >= limit) {
+                return Err(io::Error::other("synthetic closed writer"));
+            }
+            self.data.extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            self.frames += 1;
+            std::thread::sleep(Duration::from_millis(1));
+            Ok(())
+        }
+    }
+    struct Scratch(std::path::PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+    }
+    #[test]
+    fn streaming_slow_writer_and_incomplete_prefix() {
+        let scratch = Scratch(std::env::temp_dir().join(format!("wang-jsonl-slow-{}", std::process::id())));
+        std::fs::create_dir(&scratch.0).unwrap();
+        for i in 0..16 { std::fs::write(scratch.0.join(format!("Case{i}.test.wang")), "@Test fn Good() { Assert(true); }").unwrap(); }
+        let mut slow = SlowWriter { data: vec![], frames: 0, fail_after: None };
+        assert!(stream(&mut slow, &scratch.0, None, false, None, None, true, 2, None).unwrap());
+        assert_eq!(slow.frames, 18);
+        let rows: Vec<Value> = String::from_utf8_lossy(&slow.data).lines().map(|row| serde_json::from_str(row).unwrap()).collect();
+        assert_eq!(rows.last().unwrap()["counts"]["passed"], 16);
+        let mut closed = SlowWriter { data: vec![], frames: 0, fail_after: Some(1) };
+        assert!(stream(&mut closed, &scratch.0, None, false, None, None, true, 2, None).is_err());
+        assert_eq!(String::from_utf8_lossy(&closed.data).lines().count(), 1);
     }
 }

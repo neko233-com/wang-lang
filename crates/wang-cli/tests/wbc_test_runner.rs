@@ -136,7 +136,11 @@ fn mock_bool_and_integer_are_not_interchangeable() {
     assert_eq!(doc["counts"]["failed"], 2);
     let cases = doc["files"][0]["cases"].as_array().unwrap();
     assert_eq!(cases[0]["diagnostics"][0]["message"], "WBC test child failed");
+    assert_eq!(cases[0]["diagnostics"][0]["code"], "E_WBC_TEST_CHILD");
+    assert!(cases[0]["diagnostics"][0]["notes"][0].as_str().unwrap().contains("not an integer"));
     assert!(cases[0]["output"].as_str().unwrap().contains("not an integer"));
     assert_eq!(cases[2]["diagnostics"][0]["message"], "WBC test child failed");
+    assert_eq!(cases[2]["diagnostics"][0]["code"], "E_WBC_TEST_CHILD");
+    assert!(cases[2]["diagnostics"][0]["notes"][0].as_str().unwrap().contains("not a bool"));
     assert!(cases[2]["output"].as_str().unwrap().contains("not a bool"));
 }
