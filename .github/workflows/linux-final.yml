@@ -1,0 +1,96 @@
+name: Linux final candidates (manual, public standard runners)
+"on":
+  workflow_dispatch:
+    inputs:
+      candidate_commit: {description: 'Exact final public main commit', required: true, type: string}
+      candidate_tree: {description: 'Exact candidate Git tree', required: true, type: string}
+      mac_primary_receipt_sha256: {description: 'Verified complete Mac primary receipt SHA256', required: true, type: string}
+      mac_wasm_run_id: {description: 'Exact successful Mac primary workflow run ID', required: true, type: string}
+      mac_wasm_artifact_sha256: {description: 'Exact Mac Wasm workflow artifact digest (hex)', required: true, type: string}
+      mac_wasm_manifest_sha256: {description: 'Exact Mac Wasm source manifest SHA256', required: true, type: string}
+      mac_wasm_runtime_sha256: {description: 'Exact Mac-built Wasm runtime SHA256', required: true, type: string}
+      mac_wasm_runtime_bytes: {description: 'Exact Mac-built Wasm byte count', required: true, type: string}
+      expected_stock_provider: {description: 'Exact candidate ELF provider; experimental is candidate-only', required: true, type: choice, options: [in-tree-elf-experimental, in-tree-elf]}
+      previous_tag: {description: 'Previous exact official stable tag', required: true, type: string}
+      previous_sums_sha256: {description: 'Trusted previous SHA256SUMS SHA256', required: true, type: string}
+      previous_x64_sha256: {description: 'Trusted previous Linux x64 archive SHA256', required: true, type: string}
+      previous_arm64_sha256: {description: 'Trusted previous Linux ARM64 archive SHA256', required: true, type: string}
+permissions:
+  actions: read
+concurrency:
+  group: wang-linux-final
+  cancel-in-progress: false
+jobs:
+  native:
+    if: ${{ github.repository == 'neko233-com/wang-mig' && github.event.repository.private == false && github.event.repository.visibility == 'public' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+            name: x64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+            name: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    env:
+      CANDIDATE_COMMIT: ${{ inputs.candidate_commit }}
+      CANDIDATE_TREE: ${{ inputs.candidate_tree }}
+      MAC_PRIMARY_RECEIPT_SHA256: ${{ inputs.mac_primary_receipt_sha256 }}
+      MAC_WASM_RUN_ID: ${{ inputs.mac_wasm_run_id }}
+      MAC_WASM_ARTIFACT_SHA256: ${{ inputs.mac_wasm_artifact_sha256 }}
+      MAC_WASM_MANIFEST_SHA256: ${{ inputs.mac_wasm_manifest_sha256 }}
+      MAC_WASM_RUNTIME_SHA256: ${{ inputs.mac_wasm_runtime_sha256 }}
+      MAC_WASM_RUNTIME_BYTES: ${{ inputs.mac_wasm_runtime_bytes }}
+      EXPECTED_STOCK_PROVIDER: ${{ inputs.expected_stock_provider }}
+      PREVIOUS_TAG: ${{ inputs.previous_tag }}
+      PREVIOUS_SUMS_SHA256: ${{ inputs.previous_sums_sha256 }}
+      PREVIOUS_ARCHIVE_SHA256: ${{ matrix.name == 'x64' && inputs.previous_x64_sha256 || inputs.previous_arm64_sha256 }}
+      QUAL_ARCH: ${{ matrix.arch }}
+      QUAL_NAME: ${{ matrix.name }}
+      CWANG: '0'
+    steps:
+      - name: Acquire and verify exact public main without stored credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_COMMIT" =~ ^[0-9a-f]{40}$ && "$CANDIDATE_TREE" =~ ^[0-9a-f]{40}$ ]]
+          test "$(uname -s)" = Linux
+          test "$(uname -m)" = "$QUAL_ARCH"
+          case "$QUAL_ARCH:$RUNNER_ARCH" in x86_64:X64|aarch64:ARM64) ;; *) exit 1;; esac
+          remote=https://github.com/neko233-com/wang-mig.git
+          test "$(git ls-remote --heads "$remote" refs/heads/main | cut -f1)" = "$CANDIDATE_COMMIT"
+          git -c core.autocrlf=false clone --depth=1 --single-branch --no-tags --branch main "$remote" "$RUNNER_TEMP/wang-linux-final-source"
+          cd "$RUNNER_TEMP/wang-linux-final-source"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_COMMIT"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
+          test -z "$(git status --porcelain)"
+      - name: Run exact native Linux candidate build, stock runtime and local install qualification
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/wang-linux-final-source"
+          /usr/bin/python3 -I -B scripts/verify-linux-final.py
+      - name: Retain verified target tar and raw receipt for one day (no release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wang-1.0.11-linux-${{ matrix.name }}-final
+          path: ${{ runner.temp }}/wang-linux-final-upload/*
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+      - name: Retain bounded failure receipts only (never an unverified package)
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wang-1.0.11-linux-${{ matrix.name }}-failure-receipts
+          path: |
+            ${{ runner.temp }}/wang-linux-final-upload/receipts/*
+            ${{ runner.temp }}/wang-linux-final-upload/qualification.json
+          retention-days: 1
+          compression-level: 6
+          if-no-files-found: ignore
