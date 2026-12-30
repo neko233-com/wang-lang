@@ -5,3 +5,10 @@ rustflags = ["-C", "target-feature=+crt-static"]
 
 [target.aarch64-unknown-linux-musl]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# Maintainer-only aliases: explicitly select a package, use the existing
+# workspace target/cache and exact Cargo.lock. Missing package is an error.
+# These do not change target flags, features, profile or release/provider ABI.
+[alias]
+wang-check = ["check", "--locked", "--offline", "-p"]
+wang-test = ["test", "--locked", "--offline", "-p"]
