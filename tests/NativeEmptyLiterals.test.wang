@@ -1,0 +1,10 @@
+@Test
+fn empty_literal_has_zero_logical_length_and_nonempty_is_unchanged(){
+    const text="";
+    const raw=b"";
+    AssertEq(text.Len(),0);
+    AssertEq(raw.Len(),0);
+    AssertEq(text+"Z","Z");
+    AssertEq(b"Z".Len(),1);
+    AssertEq(b"Z"[0],90);
+}

@@ -10447,7 +10447,12 @@ fn map_method(
             .declare_data(&name, Linkage::Local, false, false)
             .map_err(|e| format!("cannot declare AOT string data: {}", e))?;
         let mut desc = DataDescription::new();
-        desc.define(bytes.to_vec().into_boxed_slice());
+        // A zero-length logical string/byte literal still needs an addressable
+        // immutable object symbol. Keep an exact one-byte zero sentinel in
+        // the object, but pass the original logical length to str_new below.
+        // This keeps stock linkers' allocated symbol-extent checks strict.
+        let backing = if bytes.is_empty() { vec![0] } else { bytes.to_vec() };
+        desc.define(backing.into_boxed_slice());
         self.module
             .define_data(data_id, &desc)
             .map_err(|e| format!("cannot define AOT string data: {}", e))?;

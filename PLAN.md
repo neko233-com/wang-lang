@@ -1,6 +1,13 @@
 # Wang 语言计划（2026-12-29 审核版）
 
-**当前工作区为 1.0.11 候选（尚未发布）；最新实际稳定版为 [1.0.10](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.10)（2026-12-29 06:30:36 UTC），历史 [1.0.9](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.9)（`71ef178`）保留。** 本次语法迁移统一使用 `const`、`var` 和逐段 PascalCase 注解。发布状态以 [GitHub Releases](https://github.com/neko233-com/wang-mig/releases) 为准。本页只把**语言本体必要缺口**列为 P0/P1；产品化、外部库、引擎和应用单列，不再混入语言阻塞项。证据入口：[EVIDENCE.md](EVIDENCE.md)、[基础契约](docs/foundation.md)、[语言参考](docs/language-reference.md)、[WBC 目标](docs/wbc-full-runtime-target.md)、`openspec/changes/*`。
+**[1.0.11](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.11) 已按用户授权分阶段公开：已公开 macOS arm64 与 Linux x64 musl 的各自实际验证包（产品源码 `4491d07a`），不移动此标签，不覆盖已验证资产；全局 Latest 与默认更新仍为 [1.0.10](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.10)，历史 [1.0.9](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.9) 保留。后续 1.0.12 修复需独立冻结，不能把修改后源码生成的二进制混入 1.0.11。** 本次语法迁移统一使用 `const`、`var` 和逐段 PascalCase 注解。发布状态以 [GitHub Releases](https://github.com/neko233-com/wang-mig/releases) 为准。本页只把**语言本体必要缺口**列为 P0/P1；产品化、外部库、引擎和应用单列，不再混入语言阻塞项。证据入口：[EVIDENCE.md](EVIDENCE.md)、[基础契约](docs/foundation.md)、[语言参考](docs/language-reference.md)、[WBC 目标](docs/wbc-full-runtime-target.md)、`openspec/changes/*`。
+
+## 当前发行与维护（2026-12-30）
+
+- 1.0.11 macOS arm64 已实际验证：源码/WBC/native 各 57,025 精确用例身份，870/870 原始任务完备，所有明确限定拒绝、跳过与控制匹配，无未分类项。TLS1.3、独立 H2、同栈 H3、安装/回滚/恢复、实际 Web ABI 均有独立证据。Linux x64 亦已实际编译、原生运行、独立 TLS/H2、同栈 H3、安装/回滚/恢复及指定平台 Rust 夹具（54 步均通过，独立静态 musl CLI；无 host sidecar，符合已有目标契约）。原生 provider 仍标明 experimental；五平台完整验收、默认 Latest、完整 Rust 平台矩阵、21 条 P0 正式签收均不能由此替代。独立 WangFetch 不在该 stock0 包内。
+- 1.0.12 优先真实缺陷：Linux ARM64 stock ELF 空字面量零长符号（旧版空/非空实际 A/B 已复现；新修补定向 AOT 单元实际通过，真实生成 extent1/零背衬且伪造 extent0/越界仍拒绝，逻辑长度不变；新 Linux ARM64 真实运行仍需验收）；普通受检不逃逸 Rc 容器/类嵌套生命周期（VM5/5、WBC1/5 的确切退役矩阵，保持合法独立 Rc.Get/Weak 别名、覆盖、嵌套及拒绝外来引用，不做无类型扫描释放）。按实际平台验证，不把未完成项标为通过。
+- 后续独立工具链里程碑：普通项目/工作区成员/依赖声明唯一严格的 `[toolchain] wang = "<精确语言版本>"`，规范解析、版本一致性先于源码、钩子或 fetch，缓存/锁身份纳入版本；迁移现已使用的精确 `wang-toolchain.toml` sidecar 后不保留重复或浮动权威。单文件合成项目显式豁免。先完成受检边界再推广生态，不静默忽略字段。
+- 后续独立 GUI provider 里程碑：当前 typed Sys.Gui API 仅受检 offscreen Apple arm64 Metal 与 Windows x64 D3D12；可见窗口、主线程事件泵、resize/DPI、输入/IME 需新增明确类型化窗口/事件句柄与生命周期、受限事件数据及 stock provider 精确 ABI/导出。保持 offscreen、实际可见物理输入、IME、字体/GPU 与平台分别验证，未支持目标在效果前拒绝，禁止把 VM 或截图测试冒充实际设备。
 
 ## 协程优先（2026-12-29 用户硬规范）
 
