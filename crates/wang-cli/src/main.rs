@@ -1042,14 +1042,14 @@ fn main() {
         }
         Command::WbcTestChild { archive, handle } => wbc_test::run_child(&archive, handle),
         Command::Test {
-            path, filter, group, profile, result_json: true, ..
+            path, filter, group, profile, strict, jobs, result_json: true, ..
         } => {
             test_result::run(
                 &path,
                 filter.as_deref(),
                 group.as_deref(),
                 profile.as_deref(),
-                false,
+                strict, jobs, false,
             );
             Ok(())
         }

@@ -19,7 +19,8 @@ pub fn BorrowHolder(h:Holder)->int32{return Read(h);}
 pub fn MakeNode()->Rc<Node>{return Rc.New(new Node{back:Option.None()});}
 pub fn MakeNodeWeak(root:Rc<Node>)->Weak<Node>{return root.Downgrade();}
 pub fn NodeCount(w:Weak<Node>)->int64{return w.StrongCount();}
-pub fn RejectCycle(root:Rc<Node>)->int32{const alias=root.Get();const w=root.Downgrade();alias.back=w.Upgrade();return 1;}
+pub fn MakeCycle(root:Rc<Node>)->int32{const alias=root.Get();const w=root.Downgrade();alias.back=w.Upgrade();return 1;}
+pub fn ClearCycle(root:Rc<Node>)->int32{const alias=root.Get();alias.back=Option.None();return 1;}
 
 pub fn LastWrapper(w:Weak<Child>)->int64{
  {const h=Rc.New(new Holder{child:w.Upgrade()});AssertEq(w.StrongCount(),2);AssertEq(Read(h.Get()),7);}
@@ -57,7 +58,7 @@ fn rc_payload_last_owner_and_independent_aliases(){
  let foreign=invoke(&mut r,"MakeBareChild",&[]).unwrap();assert!(invoke(&mut r,"BorrowHolder",&[foreign]).is_err());
  let Value::Ref(h)=holder else{panic!()};assert!(r.release_handle(h));assert_eq!(invoke(&mut r,"Count",args).unwrap(),Value::I64(1));
  let new_holder=invoke(&mut r,"MakeHolder",args).unwrap();assert!(invoke(&mut r,"BorrowHolder",&[holder]).is_err());let Value::Ref(h)=new_holder else{panic!()};assert!(r.release_handle(h));let Value::Ref(h)=foreign else{panic!()};assert!(r.release_handle(h));
- let node=invoke(&mut r,"MakeNode",&[]).unwrap();let node_weak=invoke(&mut r,"MakeNodeWeak",&[node]).unwrap();assert!(invoke(&mut r,"RejectCycle",&[node]).is_err());assert_eq!(invoke(&mut r,"NodeCount",&[node_weak]).unwrap(),Value::I64(1));
+ let node=invoke(&mut r,"MakeNode",&[]).unwrap();let node_weak=invoke(&mut r,"MakeNodeWeak",&[node]).unwrap();assert_eq!(invoke(&mut r,"MakeCycle",&[node]).unwrap(),Value::I32(1));assert_eq!(invoke(&mut r,"NodeCount",&[node_weak]).unwrap(),Value::I64(2));assert_eq!(invoke(&mut r,"ClearCycle",&[node]).unwrap(),Value::I32(1));assert_eq!(invoke(&mut r,"NodeCount",&[node_weak]).unwrap(),Value::I64(1));
  let Value::Ref(h)=node else{panic!()};assert!(r.release_handle(h));assert_eq!(invoke(&mut r,"NodeCount",&[node_weak]).unwrap(),Value::I64(0));let Value::Ref(h)=node_weak else{panic!()};assert!(r.release_handle(h));
  let Value::Ref(root)=root else{panic!()};let Value::Ref(w)=w else{panic!()};assert!(r.release_handle(root));assert!(r.release_handle(w));
 }

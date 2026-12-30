@@ -182,8 +182,10 @@ impl HybridHost<'_>{
   if cell.class_lease.try_borrow().map_or(true,|tag|tag.is_some())||!cell.wbc_nominal.as_ref().is_some_and(|(n,id)|Arc::ptr_eq(n,&ns)&&*id==ty.0){return Err(invalid("foreign or wrong nominal Rc class payload"));}
   self.complete_shared_cell(&cell,&ns)?;self.handles.new_shared_alias(cell,ty,ns)
  }
- // Check strong edges before modifying an admitted shared class. Refuse any
- // ambiguous carrier or oversized graph rather than introducing a cycle.
+ // Check strong edges before modifying an admitted shared class. An explicit
+ // Rc edge has ordinary reference-counting semantics, including intentional
+ // strong cycles; direct class-child cycles remain refused. Retain the exact
+ // initialized namespace and bounded foreign-carrier validation.
  pub(super) fn check_shared_field_cycle(&self,parent:u64,field:FieldHandle,value:BcValue)->Result<(),VmError>{
   let Some(symbols)=self.symbols else{return Ok(())};let Some(auth)=symbols.shared_class_owner.as_ref()else{return Ok(())};
   let Some(HostValue::Obj(dest))=self.handles.resolve(parent)else{return Ok(())};
@@ -193,23 +195,24 @@ impl HybridHost<'_>{
   if stamp.is_none(){return Ok(());}drop(stamp);
   let kind=auth.fields.get(&(*nominal,field.0)).ok_or_else(||invalid("foreign shared class field"))?;
   use super::super::class_lease::FieldKind;
+  let explicit_rc=matches!(kind,FieldKind::OptionRc);
   match kind{
    FieldKind::Scalar=>{if matches!(value,BcValue::Ref(_)){return Err(invalid("reference in shared scalar field"));}return Ok(());},
    FieldKind::OptionRc=>{if !matches!(value,BcValue::Ref(h) if matches!(self.handles.resolve(h),Some(HostValue::LocalRcOption(_)))){return Err(invalid("wrong shared optional Rc field carrier"));}},
    FieldKind::Child(ty)=>{let BcValue::Ref(h)=value else{return Err(invalid("wrong shared class field carrier"));};let cell=self.handles.exact_shared_cell(h,TypeHandle(*ty),namespace)?;self.complete_shared_cell(&cell,namespace)?;},
   }
   let BcValue::Ref(h)=value else{return Ok(())};let Some(initial)=self.handles.resolve(h)else{if h==0{return Ok(())}return Err(invalid("stale class field value"));};
-  let mut todo=vec![initial.clone()];let mut visited=BTreeSet::new();let mut work=0usize;
-  while let Some(v)=todo.pop(){work=work.checked_add(1).ok_or_else(||invalid("strong graph work overflow"))?;if work>MAX_GRAPH_NODES{return Err(invalid("bounded strong graph exceeded"));}
+  let mut todo=vec![(initial.clone(),explicit_rc)];let mut visited=BTreeSet::new();let mut work=0usize;
+  while let Some((v,through_rc))=todo.pop(){work=work.checked_add(1).ok_or_else(||invalid("strong graph work overflow"))?;if work>MAX_GRAPH_NODES{return Err(invalid("bounded strong graph exceeded"));}
    match v{
-    HostValue::Obj(cell)=>{if Rc::ptr_eq(&cell,dest){return Err(invalid("strong class cycle requires Weak"));}let key=(0u8,Rc::as_ptr(&cell)as usize);if !visited.insert(key){continue;}
+    HostValue::Obj(cell)=>{if Rc::ptr_eq(&cell,dest)&&!through_rc{return Err(invalid("direct class child cycle requires an explicit Rc edge"));}let key=(0u8,Rc::as_ptr(&cell)as usize,through_rc);if !visited.insert(key){continue;}
      if !cell.wbc_nominal.as_ref().is_some_and(|(n,id)|Arc::ptr_eq(n,namespace)&&auth.nominals.contains(id)){return Err(invalid("unproved strong class edge"));}
      self.complete_shared_cell(&cell,namespace)?;
      let fields=cell.try_borrow().map_err(|_|invalid("borrowed strong graph"))?;if fields.fields.len()>16{return Err(invalid("bounded class fields"));}
-     todo.extend(fields.fields.iter().map(|(_,v)|v.clone()));
+     todo.extend(fields.fields.iter().map(|(_,v)|(v.clone(),through_rc)));
     },
-    HostValue::Rc(wrapper)=>{if visited.insert((1,Rc::as_ptr(&wrapper)as usize)){todo.push(wrapper.try_borrow().map_err(|_|invalid("borrowed strong Rc graph"))?.clone());}},
-    HostValue::LocalRcOption(LocalRcOption::Local(wrapper))=>todo.push(HostValue::Rc(wrapper)),
+    HostValue::Rc(wrapper)=>{if visited.insert((1,Rc::as_ptr(&wrapper)as usize,true)){todo.push((wrapper.try_borrow().map_err(|_|invalid("borrowed strong Rc graph"))?.clone(),true));}},
+    HostValue::LocalRcOption(LocalRcOption::Local(wrapper))=>todo.push((HostValue::Rc(wrapper),true)),
     HostValue::LocalRcOption(LocalRcOption::None|LocalRcOption::Shared(_))|HostValue::Void|HostValue::Bool(_)|HostValue::Int(_)|HostValue::UInt(_)|HostValue::Float(_)|HostValue::WeakRc(_)|HostValue::WeakArc(_)=>{},
     _=>return Err(invalid("unproved strong class field carrier")),
    }

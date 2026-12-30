@@ -190,3 +190,64 @@ fn positional_filter_selects_cases_only() {
     assert_eq!(cases.len(), 1);
     assert_eq!(cases[0]["name"], "keep_me");
 }
+
+#[test]
+fn strict_rejects_zero_executed_cases_without_losing_report() {
+    let suite = Suite::new("strict-empty");
+    suite.write("Empty.test.wang", "fn helper() {}\n");
+    suite.write("Skip.test.wang", "@Skip @Test fn deferred() { Assert(false); }\n");
+    suite.write("Pass.test.wang", "@Test fn active() { Assert(true); }\n");
+    for (file, filter, skipped) in [
+        ("Empty.test.wang", None, 0),
+        ("Skip.test.wang", None, 1),
+        ("Pass.test.wang", Some("not_a_test"), 0),
+    ] {
+        let mut args = vec![file, "--strict", "--result-json", "-j", "2"];
+        if let Some(filter) = filter { args.push(filter); }
+        let doc = suite.result(&args, false);
+        assert_eq!(doc["counts"]["passed"], 0);
+        assert_eq!(doc["counts"]["failed"], 0);
+        assert_eq!(doc["counts"]["skipped"], skipped);
+        assert_eq!(doc["diagnostics"][0]["message"], "strict VM test run has no executed cases");
+    }
+    let doc = suite.result(&[".", "--strict", "--result-json", "-j", "2"], true);
+    assert_eq!(doc["counts"]["passed"], 1);
+    assert_eq!(doc["counts"]["skipped"], 1);
+}
+
+#[test]
+fn structured_vm_honors_native_sleep_policy() {
+    let suite = Suite::new("sleep");
+    suite.write("Sleep.test.wang", "@Test fn wait() { const start = Time.NowUs(); Time.SleepMs(30); Assert(Time.NowUs() - start >= 15000); }\n");
+    let doc = suite.result(&["Sleep.test.wang", "--strict", "--result-json"], true);
+    assert_eq!(doc["counts"]["passed"], 1);
+}
+
+#[test]
+fn structured_parallel_files_restore_cwd_and_preserve_order() {
+    let suite = Suite::new("cwd");
+    fs::create_dir(suite.0.join("child")).unwrap();
+    suite.write("A.test.wang", r#"
+@Test fn alpha_change() {
+    const result = Sys.OsSetCwd("child");
+    Assert(Json.AsBool(Json.Get(result, "ok")));
+    Assert(Json.AsString(Json.Get(Sys.OsCwd(), "value")).EndsWith("child"));
+}
+@Test fn beta_restored() {
+    Assert(!Json.AsString(Json.Get(Sys.OsCwd(), "value")).EndsWith("child"));
+}
+"#);
+    suite.write("B.test.wang", r#"
+@Test fn check_root() {
+    Assert(!Json.AsString(Json.Get(Sys.OsCwd(), "value")).EndsWith("child"));
+}
+"#);
+    for jobs in ["0", "1", "2", "999"] {
+        let doc = suite.result(&[".", "--strict", "--result-json", "-j", jobs], true);
+        assert_eq!(doc["counts"]["passed"], 3);
+        assert_eq!(doc["files"][0]["file"], "A.test.wang");
+        assert_eq!(doc["files"][1]["file"], "B.test.wang");
+        assert_eq!(doc["files"][0]["cases"][0]["name"], "alpha_change");
+        assert_eq!(doc["files"][0]["cases"][1]["name"], "beta_restored");
+    }
+}

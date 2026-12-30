@@ -20,11 +20,9 @@ use std::time::{Duration, Instant};
 use crate::wbc_test::Prepared;
 
 
-use wang_core::host::BufferHost;
 use wang_core::manifest::Project;
 use wang_core::testing::{self, SelectedTestFile};
-use wang_core::value::Value as WangValue;
-use wang_core::{Diagnostic, Vm};
+use wang_core::Diagnostic;
 
 const FORMAT: &str = "wang-tests-result/1";
 
@@ -86,9 +84,11 @@ pub fn run(
     filter: Option<&str>,
     group: Option<&str>,
     profile: Option<&str>,
+    strict: bool,
+    jobs: usize,
     compact: bool,
 ) {
-    let outcome = collect(root, filter, group, profile, None);
+    let outcome = collect(root, filter, group, profile, strict, jobs, None);
     let failed = match &outcome {
         Ok(doc) => doc["ok"] != json!(true),
         Err(_) => true,
@@ -104,7 +104,7 @@ pub fn run_wbc(
     root: &Path, filter: Option<&str>, group: Option<&str>, profile: Option<&str>,
     strict: bool, jobs: usize, timeout: Duration, json_output: bool, verbose: bool, quiet: bool,
 ) {
-    let outcome = collect(root, filter, group, profile, Some((strict, jobs, timeout)));
+    let outcome = collect(root, filter, group, profile, strict, jobs, Some((strict, timeout)));
     let failed = outcome.as_ref().map_or(true, |doc| doc["ok"] != json!(true));
     let doc = outcome.unwrap_or_else(|diags| failure_document(&diags, true));
     if json_output {
@@ -142,7 +142,9 @@ fn collect(
     filter: Option<&str>,
     group: Option<&str>,
     profile: Option<&str>,
-    wbc: Option<(bool, usize, Duration)>,
+    strict: bool,
+    jobs: usize,
+    wbc: Option<(bool, Duration)>,
 ) -> Result<Value, Vec<Diagnostic>> {
     let selected = testing::preflight_test_files(root, None)
         .map_err(|error| plain(error.into_message()))?;
@@ -152,18 +154,19 @@ fn collect(
     let mut totals = Totals { files: selected.len(), ..Totals::default() };
     let mut any_failed = false;
 
-    let reports = if let Some((strict, jobs, timeout)) = wbc {
+    // File-level parallelism, with bounded worker-local parse caches. Each
+    // worker returns its report to the caller, which preserves file order.
+    let jobs = jobs.clamp(1, 8);
+    let reports = if jobs == 1 || selected.len() <= 1 {
+        let mut syntax = testing::test_syntax_worker_cache(selected.len(), 1);
+        selected.iter().map(|entry| run_file(entry, filter, profile, wbc, &mut syntax)).collect()
+    } else {
         let paths: Vec<_> = selected.iter().map(|entry| entry.path.clone()).collect();
         let entries: std::collections::BTreeMap<_, _> = selected.iter().map(|entry| (entry.path.clone(), entry)).collect();
-        let jobs = jobs.clamp(1, 8);
         testing::parallel_files_with_state(&paths, jobs,
             || testing::test_syntax_worker_cache(paths.len(), jobs), |syntax, path| {
-                run_file(entries[path], filter, profile, Some((strict, timeout)), syntax)
+                run_file(entries[path], filter, profile, wbc, syntax)
         }).map_err(plain)?.into_iter().map(|(_, row)| row).collect::<Vec<_>>()
-    } else {
-        // Preserve the established sequential JSON execution path.
-        let mut syntax = testing::test_syntax_worker_cache(selected.len(), 1);
-        selected.iter().map(|entry| run_file(entry, filter, profile, None, &mut syntax)).collect()
     };
     for (row, failed) in reports {
         any_failed |= failed;
@@ -176,9 +179,11 @@ fn collect(
     }
 
     let mut diagnostics = Vec::new();
-    if wbc.is_some_and(|(strict, _, _)| strict) && totals.passed + totals.failed == 0 {
+    if strict && totals.passed + totals.failed == 0 {
         any_failed = true;
-        diagnostics = crate::inspect::query_diagnostics(&plain("strict WBC test run has no executed cases"));
+        diagnostics = crate::inspect::query_diagnostics(&plain(if wbc.is_some() {
+            "strict WBC test run has no executed cases"
+        } else { "strict VM test run has no executed cases" }));
     }
     Ok(json!({
         "format": FORMAT,
@@ -201,6 +206,19 @@ fn run_file(
     wbc: Option<(bool, Duration)>,
     syntax: &mut wang_core::loader::ParseCache,
 ) -> (FileRow, bool) {
+    // Relative project paths must be resolved while no test can change
+    // the process CWD. Release the read lock before executing a test.
+    let cwd_guard = match testing::lock_test_cwd_read() {
+        Ok(guard) => guard,
+        Err(message) => {
+            return (FileRow {
+                file: entry.file.clone(), group: entry.group.clone(),
+                status: "build-error", counts: CaseCounts::default(),
+                cases: Vec::new(), excluded: Vec::new(),
+                diagnostics: crate::inspect::query_diagnostics(&plain(message)),
+            }, true);
+        }
+    };
     let project = match Project::discover(&entry.path) {
         Ok(project) => project,
         Err(message) => {
@@ -247,6 +265,8 @@ fn run_file(
         }
     };
 
+    drop(cwd_guard);
+    let changes_cwd = testing::test_program_changes_cwd(&build.program);
     let mut excluded = Vec::new();
     let cases = match testing::discover_cases(&build.program, filter, |name, module, reason| {
         excluded.push(ExcludedRow {
@@ -283,7 +303,7 @@ fn run_file(
         .map(|_| Prepared::build(&mut build, &cases));
     for case in cases {
         let row = if case.skip_reason.is_some() || prepared.is_none() {
-            run_case(&build.program, build.allowed_modules.as_ref(), &case)
+            run_case(&build.program, build.allowed_modules.as_ref(), &case, changes_cwd)
         } else {
             let started = Instant::now();
             let (status, output, diagnostic) = match prepared.as_ref().unwrap() {
@@ -333,6 +353,7 @@ fn run_case(
     program: &std::sync::Arc<wang_core::checker::CheckedProject>,
     allowed: Option<&std::collections::BTreeSet<String>>,
     case: &testing::TestCase,
+    changes_cwd: bool,
 ) -> CaseRow {
     if let Some(reason) = case.skip_reason {
         return CaseRow {
@@ -347,31 +368,16 @@ fn run_case(
         };
     }
 
-    let started = Instant::now();
-    let mut vm = Vm::new(BufferHost::new());
-    if let Some(allowed) = allowed {
-        vm.set_allowed_modules(Some(allowed));
-    }
-    let (passed, diagnostics) = match vm.load(program.clone(), false) {
-        Ok(()) => match vm.run_function(case.module, &case.name, Vec::<WangValue>::new()) {
-            Ok(_) => (true, Vec::new()),
-            Err(diags) => (false, crate::inspect::query_diagnostics(&diags)),
-        },
-        Err(diags) => (false, crate::inspect::query_diagnostics(&diags)),
-    };
-    let elapsed_ms = started.elapsed().as_millis();
-    let host = vm.host();
-    let output = format!("{}{}", host.out, host.err);
-
+    let execution = testing::execute_vm_test_case(program, allowed, case, changes_cwd);
     CaseRow {
         name: case.name.clone(),
         module: case.module,
         platform: case.platform.clone(),
-        status: if passed { "pass" } else { "fail" },
-        elapsed_ms,
+        status: if execution.diagnostics.is_none() { "pass" } else { "fail" },
+        elapsed_ms: execution.elapsed_ms,
         skip_reason: None,
-        output,
-        diagnostics,
+        output: execution.output,
+        diagnostics: execution.diagnostics.map(|diags| crate::inspect::query_diagnostics(&diags)).unwrap_or_default(),
     }
 }
 

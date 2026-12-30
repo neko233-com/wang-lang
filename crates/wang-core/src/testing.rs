@@ -47,6 +47,51 @@ impl Drop for RestoreCwd {
     }
 }
 
+/// The process CWD lock used by every ordinary VM test loader.
+#[doc(hidden)]
+pub fn lock_test_cwd_read() -> Result<std::sync::RwLockReadGuard<'static, ()>, String> {
+    CWD.read().map_err(|_| "test directory lock poisoned".into())
+}
+
+#[doc(hidden)]
+pub fn test_program_changes_cwd(program: &crate::checker::CheckedProject) -> bool {
+    program.resolutions.iter()
+        .any(|r| matches!(r, crate::checker::Res::Builtin { name } if name == "Sys.OsSetCwd"))
+}
+
+/// Shared text/JSON VM case execution: each case owns its VM, uses the same
+/// native sleep policy, and restores process CWD before another loader runs.
+#[doc(hidden)]
+pub struct VmTestExecution {
+    pub elapsed_ms: u128,
+    pub output: String,
+    pub diagnostics: Option<Vec<crate::Diagnostic>>,
+}
+
+#[doc(hidden)]
+pub fn execute_vm_test_case(
+    program: &Arc<crate::checker::CheckedProject>,
+    allowed: Option<&BTreeSet<String>>,
+    case: &TestCase,
+    changes_cwd: bool,
+) -> VmTestExecution {
+    let _write = changes_cwd.then(|| CWD.write().unwrap());
+    let _read = (!changes_cwd).then(|| CWD.read().unwrap());
+    let _restore = changes_cwd.then(|| RestoreCwd(std::env::current_dir().unwrap()));
+    let started = Instant::now();
+    let mut vm = Vm::new(TestHost::default());
+    if let Some(allowed) = allowed { vm.set_allowed_modules(Some(allowed)); }
+    let diagnostics = match vm.load(program.clone(), false) {
+        Ok(()) => vm.run_function(case.module, &case.name, Vec::<Value>::new()).err(),
+        Err(diags) => Some(diags),
+    };
+    let elapsed_ms = started.elapsed().as_millis();
+    let host = &mut vm.host().0;
+    let mut output = host.take_out();
+    output.push_str(&host.err);
+    VmTestExecution { elapsed_ms, output, diagnostics }
+}
+
 /// One candidate included in VM test totals, whether runnable or skipped.
 pub struct TestCase {
     pub name: String,
@@ -591,7 +636,7 @@ fn run_one_file(
     syntax: Option<&mut crate::loader::ParseCache>,
 ) -> Result<(FileStats, String), String> {
     let program = {
-        let _read = CWD.read().map_err(|_| "test directory lock poisoned")?;
+        let _read = lock_test_cwd_read()?;
         match syntax {
             Some(cache) => build_test_cached(path, options.profile, cache)?,
             None => build_test(path, options.profile)?,
@@ -616,10 +661,7 @@ fn run_checked_file(
 ) -> Result<(FileStats, String), String> {
     use std::fmt::Write;
     let mut report = String::new();
-    let changes_cwd = program
-        .resolutions
-        .iter()
-        .any(|r| matches!(r, crate::checker::Res::Builtin { name } if name == "Sys.OsSetCwd"));
+    let changes_cwd = test_program_changes_cwd(&program);
 
     let label = |name: &str| match prefix {
         Some(prefix) => format!("{prefix}::{name}"),
@@ -670,30 +712,14 @@ fn run_checked_file(
                 });
                 continue;
             }
-            let _write = changes_cwd.then(|| CWD.write().unwrap());
-            let _read = (!changes_cwd).then(|| CWD.read().unwrap());
-            let _restore = changes_cwd.then(|| RestoreCwd(std::env::current_dir().unwrap()));
-            let started = Instant::now();
-            let mut vm = Vm::new(TestHost::default());
-            if let Some(allowed) = allowed.as_ref() { vm.set_allowed_modules(Some(allowed)); }
-            let (passed, error) = match vm.load(program.clone(), false) {
-                Ok(()) => match vm.run_function(case.module, &case.name, Vec::<Value>::new()) {
-                    Ok(_) => (true, String::new()),
-                    Err(diags) => (false, render_diagnostics(&diags)),
-                },
-                Err(diags) => (false, render_diagnostics(&diags)),
-            };
-            let elapsed_ms = started.elapsed().as_millis();
-            let host = &mut vm.host().0;
-            let mut output = host.take_out();
-            output.push_str(&host.err);
+            let execution = execute_vm_test_case(&program, allowed.as_ref(), &case, changes_cwd);
             results.lock().unwrap().push(TestResult {
                 name: case.name,
-                passed,
+                passed: execution.diagnostics.is_none(),
                 skipped: false,
-                elapsed_ms,
-                output,
-                error,
+                elapsed_ms: execution.elapsed_ms,
+                output: execution.output,
+                error: execution.diagnostics.map(|diags| render_diagnostics(&diags)).unwrap_or_default(),
             });
         };
         if jobs == 1 {
