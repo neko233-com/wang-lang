@@ -211,6 +211,7 @@ fn builtin_family(id: u32) -> Option<&'static str> {
         894..=904 => "tls-raw",
         905..=906 => "ownership",
         907..=909 => "unsigned-sequence",
+        910 => "checked Channel string field",
         806..=808 => "checked collection erasure",
         809 => "checked Channel field",
         wang_core::hybrid::bytecode::BUILTIN_CRYPTO_SECURE_RANDOM_BYTES => "crypto-secure-random",
@@ -1211,14 +1212,14 @@ mod tests {
             (824,851,"packed lexical owner"),(852,859,"font-stock-native-only"),
             (860,863,"crypto-sha256-stream"),(864,864,"fs"),(865,865,"net/close"),
             (866,869,"lexical resource"),(870,877,"task-list"),(878,883,"net/tcp"),
-            (884,890,"task/cancel"),(891,893,"scalar-sum-owner"),(894,904,"tls-raw"),(905,906,"ownership"),(907,909,"unsigned-sequence"),
+            (884,890,"task/cancel"),(891,893,"scalar-sum-owner"),(894,904,"tls-raw"),(905,906,"ownership"),(907,909,"unsigned-sequence"),(910,910,"checked Channel string field"),
         ] {
             for id in first..=last {
                 assert!(builtin_sig(id).is_some(),"WBC verifier missing builtin {id}");
                 assert_eq!(builtin_family(id),Some(family),"WBC builtin family {id}");
             }
         }
-        for id in [910, 1024, u32::MAX] {
+        for id in [911, 1024, u32::MAX] {
             assert_eq!(builtin_sig(id), None, "unexpected WBC builtin {id}");
             assert_eq!(builtin_family(id), None, "unknown builtin {id} must be rejected");
         }

@@ -89,7 +89,9 @@ pub(crate) fn plan(image:&WangImage,program:Option<&WbcProgram>,code:&CodeUnit)-
             method.abi.params.first()!=Some(&AbiType::Ref)||method.params.len()!=method.abi.params.len()||
             !encoded(&method.ret,method.abi.ret)||
             !method.params.iter().zip(&method.abi.params).all(|(ty,abi)|*ty!=TypeRef::Void&&encoded(ty,*abi))||
-            std::iter::once(&method.ret).chain(&method.params).any(|ty|matches!(ty,TypeRef::Ref(handle) if handle.0!=0&&!types.contains_key(handle)))||
+            matches!(&method.ret,TypeRef::Ref(handle) if handle.0!=0&&!types.contains_key(handle))||
+            method.params.iter().any(|ty|matches!(ty,TypeRef::Ref(handle) if handle.0!=0&&!types.contains_key(handle))
+                &&!(owner.kind==TypeKind::Class&&owner.interfaces.is_empty()&&super::channel_field::is_string_param(ty)))||
             (strict&&method.flags.0&!(MethodFlags::VIRTUAL|MethodFlags::VERIFIED_VIRTUAL)!=0){
             return Err(bad("virtual method owner/receiver or encoded signature mismatch"));
         }

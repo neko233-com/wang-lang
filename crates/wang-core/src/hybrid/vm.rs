@@ -370,7 +370,8 @@ pub struct LoadedSymbols {
     natives: HashMap<MethodHandle, MethodSig>,
     fields: HashMap<FieldHandle, RegType>,
     field_names: HashMap<FieldHandle, (TypeHandle, String)>,
-    channel_i64_fields:HashSet<FieldHandle>,
+    channel_fields:HashMap<FieldHandle,super::channel_field::Kind>,
+    channel_param_guards:HashMap<usize,Vec<usize>>,
     method_names: HashMap<MethodHandle, String>,
     local_methods: HashSet<MethodHandle>,
     method_outcomes: HashMap<MethodHandle, TaskOutcomeKind>,
@@ -474,14 +475,22 @@ impl LoadedSymbols {
         }
         let mut fields = HashMap::new();
         let mut field_names = HashMap::new();
-        let mut channel_i64_fields=HashSet::new();
+        let mut channel_fields=HashMap::new();
+        let mut channel_param_guards:HashMap<usize,Vec<usize>>=HashMap::new();
+        for method in &image.methods{
+            if let Some(code)=method.code{
+                for (slot,ty) in method.params.iter().enumerate(){
+                    if super::channel_field::is_string_param(ty){channel_param_guards.entry(code.method as usize).or_default().push(slot);}
+                }
+            }
+        }
         let mut fid = 0u32;
         for t in &image.types {
             for f in &t.fields {
                 let h = FieldHandle(fid);
                 fields.insert(h, type_ref_to_reg(&f.ty));
                 field_names.insert(h, (t.id, f.name.clone()));
-                if super::channel_field::is_field(&f.ty){channel_i64_fields.insert(h);}
+                if let Some(kind)=super::channel_field::field_kind(&f.ty){channel_fields.insert(h,kind);}
                 fid += 1;
             }
         }
@@ -504,7 +513,8 @@ impl LoadedSymbols {
             natives,
             fields,
             field_names,
-            channel_i64_fields,
+            channel_fields,
+            channel_param_guards,
             method_names,
             local_methods,
             method_outcomes,
@@ -1290,7 +1300,7 @@ pub struct WbcFieldChannel{raw:u64,pin:Pin}
 
 struct WbcChannel {
     waiters:super::channel_wait::ChannelWaiters,
-    field_namespace:Option<Arc<()>>,
+    field_identity:Option<(Arc<()>,super::channel_field::Kind)>,
     state: Mutex<WbcChannelState>,
     not_empty: Condvar,
     not_full: Condvar,
@@ -1341,12 +1351,12 @@ pub(super) fn release_channel(id: u64) {
     drop(removed);
 }
 
-fn create_wbc_channel(capacity: usize) -> Result<u64,VmError> {create_wbc_channel_with_namespace(capacity,None)}
-fn create_wbc_channel_with_namespace(capacity:usize,field_namespace:Option<Arc<()>>)->Result<u64,VmError>{
+fn create_wbc_channel(capacity: usize) -> Result<u64,VmError> {create_wbc_channel_with_identity(capacity,None)}
+fn create_wbc_channel_with_identity(capacity:usize,field_identity:Option<(Arc<()>,super::channel_field::Kind)>)->Result<u64,VmError>{
     let id = resource::next_id(&WBC_CHANNEL_NEXT)
         .ok_or_else(||VmError::Native("WBC Channel ID space exhausted".into()))?;
     let channel = Arc::new(WbcChannel {
-        field_namespace,
+        field_identity,
         waiters:Default::default(),
         state: Mutex::new(WbcChannelState {
             capacity,
@@ -1379,16 +1389,16 @@ fn wbc_channel_lookup(value: BcValue) -> Result<Arc<WbcChannel>, VmError> {
         .ok_or_else(|| VmError::Native("unknown channel handle".into()))
 }
 
-fn field_channel_error()->VmError{VmError::Native("E_CHANNEL_FIELD_IDENTITY: expected live exact Channel<int64> field resource in the pinned image".into())}
+fn field_channel_error()->VmError{VmError::Native("E_CHANNEL_FIELD_IDENTITY: expected live exact typed Channel field resource in the pinned image".into())}
 fn check_field_channel_namespace(channel:&WbcChannel,symbols:Option<&LoadedSymbols>)->Result<(),VmError>{
-    if let Some(namespace)=channel.field_namespace.as_ref(){
+    if let Some((namespace,_))=channel.field_identity.as_ref(){
         if symbols.is_none_or(|s|!Arc::ptr_eq(namespace,&s.nominal_namespace)){return Err(field_channel_error());}
     }
     Ok(())
 }
-fn exact_field_channel(value:BcValue,symbols:&LoadedSymbols)->Result<Pin,VmError>{
+fn exact_field_channel(value:BcValue,symbols:&LoadedSymbols,kind:super::channel_field::Kind)->Result<Pin,VmError>{
     let channel=wbc_channel_lookup(value).map_err(|_|field_channel_error())?;
-    if channel.field_namespace.as_ref().is_none_or(|ns|!Arc::ptr_eq(ns,&symbols.nominal_namespace)){return Err(field_channel_error());}
+    if channel.field_identity.as_ref().is_none_or(|(ns,actual)|*actual!=kind||!Arc::ptr_eq(ns,&symbols.nominal_namespace)){return Err(field_channel_error());}
     resource::borrow(value).ok_or_else(field_channel_error)
 }
 fn exact_channel_owner<'a>(handles:&'a HostHandleTable,symbols:&LoadedSymbols,object:u64,owner:TypeHandle)->Result<&'a Rc<crate::value::ObjectCell>,VmError>{
@@ -1471,6 +1481,10 @@ fn wbc_channel_send(
     value: WbcChannelValue,
     try_only: bool,
 ) -> Result<bool, VmError> {
+    if channel.field_identity.as_ref().is_some_and(|(_,kind)|match kind{
+        super::channel_field::Kind::I64=>!matches!(&value,WbcChannelValue::I64(_)),
+        super::channel_field::Kind::String=>!matches!(&value,WbcChannelValue::Str(_)),
+    }){return Err(field_channel_error());}
     let mut state = channel.state.lock().expect("channel poisoned");
     loop {
         if state.closed {
@@ -2532,6 +2546,25 @@ impl LoadedLib {
         args: &[BcValue],
         host: &mut dyn VmHost,
     ) -> Result<BcValue, VmModuleError> {
+        // Generic public hosts can override trait hooks; they cannot enforce a
+        // typed image's transitive parameter contract. Never enter such an image
+        // through this API, even via an unguarded caller.
+        if !self.symbols.channel_param_guards.is_empty(){return Err(VmModuleError::Run(field_channel_error()));}
+        self.call_method_inner(handle,args,host)
+    }
+
+    // Only actual HybridHost instances built by the registry or its owned HTTP
+    // service path may enter typed parameter images. Namespace clones retain
+    // the identity and immutable guard map of the exact loaded image.
+    fn call_method_concrete(&self,handle:MethodHandle,args:&[BcValue],host:&mut HybridHost<'_>)->Result<BcValue,VmModuleError>{
+        if !self.symbols.channel_param_guards.is_empty() && host.symbols.is_none_or(|symbols|
+            !Arc::ptr_eq(&symbols.nominal_namespace,&self.symbols.nominal_namespace)
+            || symbols.channel_param_guards!=self.symbols.channel_param_guards)
+        {return Err(VmModuleError::Run(field_channel_error()));}
+        self.call_method_inner(handle,args,host)
+    }
+
+    fn call_method_inner(&self,handle:MethodHandle,args:&[BcValue],host:&mut dyn VmHost)->Result<BcValue,VmModuleError>{
         let method = self
             .image
             .method_by_handle(handle)
@@ -3567,7 +3600,7 @@ fn serve_http_wbc(host: &mut HybridHost<'_>, args: &[BcValue]) -> Result<BcValue
                 String::from_utf8_lossy(&body)
             );
             let req_handle = host.handles.intern_string(&request);
-            let response = match lib.call_method(handle, &[BcValue::Ref(req_handle)], host) {
+            let response = match lib.call_method_concrete(handle, &[BcValue::Ref(req_handle)], host) {
                 Ok(value) => match bc_to_host(value, &host.handles) {
                     HostValue::Str(text) => text.to_string(),
                     other => other.display(),
@@ -3864,10 +3897,21 @@ impl HybridHost<'_> {
 }
 
 impl VmHost for HybridHost<'_> {
+    fn validate_channel_field_params(&self,method:usize,args:&[BcValue])->Result<(),VmError>{
+        let Some(symbols)=self.symbols else{return Ok(());};
+        if let Some(slots)=symbols.channel_param_guards.get(&method){
+            if super::bytecode::in_coroutine_worker(){return Err(field_channel_error());}
+            for slot in slots{
+                exact_field_channel(*args.get(*slot).ok_or_else(field_channel_error)?,symbols,super::channel_field::Kind::String)?;
+            }
+        }
+        Ok(())
+    }
     fn cooperative_channel_receive_i64(&mut self,args:&[BcValue],can_park:bool)->Result<super::bytecode::ChannelReceive,VmError>{
         use super::bytecode::ChannelReceive;
         let [value @ BcValue::Ref(raw)]=args else{return Err(VmError::Native("expected exact Channel receiver".into()));};
         let channel=wbc_channel_lookup(*value)?;check_field_channel_namespace(&channel,self.symbols)?;
+        if channel.field_identity.as_ref().is_some_and(|(_,kind)|*kind!=super::channel_field::Kind::I64){return Err(field_channel_error());}
         let id=super::bytecode::wbc_current_task_id().ok_or_else(||VmError::Native("E_WBC_COROUTINE_CHANNEL: missing worker identity".into()))?;
         let mut state=channel.state.lock().expect("channel poisoned");
         if super::bytecode::wbc_current_task_cancelled(){return Err(VmError::Native("operation cancelled".into()));}
@@ -4385,12 +4429,12 @@ impl VmHost for HybridHost<'_> {
             .and_then(|s| s.field_name(field))
             .ok_or_else(|| VmError::Native(format!("unknown field handle {}", field.0)))?
             .clone();
-        if let Some(symbols)=self.symbols.filter(|s|s.channel_i64_fields.contains(&field)){
+        if let Some((symbols,kind))=self.symbols.and_then(|s|s.channel_fields.get(&field).copied().map(|kind|(s,kind))){
             let (raw,pin)={
                 let cell=exact_channel_owner(self.handles,symbols,object,field_owner)?;
                 let borrowed=cell.try_borrow().map_err(|_|field_channel_error())?;
                 let Some(HostValue::WbcFieldChannel(channel))=borrowed.get(&name)else{return Err(field_channel_error())};
-                let raw=channel.raw;exact_field_channel(BcValue::Ref(raw),symbols)?;
+                let raw=channel.raw;exact_field_channel(BcValue::Ref(raw),symbols,kind)?;
                 (raw,channel.pin.clone())
             };
             if self.handles.owner_depth==0{self.handles.process_roots.insert(raw,pin);}else{resource::handoff(Some(pin));}
@@ -4492,8 +4536,8 @@ impl VmHost for HybridHost<'_> {
             .and_then(|s| s.field_name(field))
             .ok_or_else(|| VmError::Native(format!("unknown field handle {}", field.0)))?
             .clone();
-        if let Some(symbols)=self.symbols.filter(|s|s.channel_i64_fields.contains(&field)){
-            let pin=exact_field_channel(value,symbols)?;
+        if let Some((symbols,kind))=self.symbols.and_then(|s|s.channel_fields.get(&field).copied().map(|kind|(s,kind))){
+            let pin=exact_field_channel(value,symbols,kind)?;
             let BcValue::Ref(raw)=value else{return Err(field_channel_error())};
             let cell=exact_channel_owner(self.handles,symbols,object,field_owner)?;
             let mut borrowed=cell.try_borrow_mut().map_err(|_|field_channel_error())?;
@@ -4747,10 +4791,11 @@ impl VmHost for HybridHost<'_> {
         }else{for &value in args{self.reject_using_escape(value)?;}}
         if self.handles.has_nested_sum_values{for value in args{self.reject_nested_sum_escape(*value)?;}}
         use super::bytecode::{BUILTIN_TYPED_COLLECTION_NEW,BUILTIN_TYPED_COLLECTION_ERASE,BUILTIN_TYPED_COLLECTION_RESTORE};
-        if builtin==super::bytecode::BUILTIN_CHANNEL_CREATE_FIELD_I64{
+        if matches!(builtin,super::bytecode::BUILTIN_CHANNEL_CREATE_FIELD_I64|super::bytecode::BUILTIN_CHANNEL_CREATE_FIELD_STRING){
             let [BcValue::I32(capacity)]=args else{return Err(field_channel_error())};
-            let symbols=self.symbols.filter(|s|!s.channel_i64_fields.is_empty()).ok_or_else(field_channel_error)?;
-            let raw=create_wbc_channel_with_namespace((*capacity).max(1)as usize,Some(symbols.nominal_namespace.clone()))?;
+            let kind=if builtin==super::bytecode::BUILTIN_CHANNEL_CREATE_FIELD_I64{super::channel_field::Kind::I64}else{super::channel_field::Kind::String};
+            let symbols=self.symbols.filter(|s|s.channel_fields.values().any(|actual|*actual==kind)).ok_or_else(field_channel_error)?;
+            let raw=create_wbc_channel_with_identity((*capacity).max(1)as usize,Some((symbols.nominal_namespace.clone(),kind)))?;
             if self.handles.owner_depth==0{if let Some(pin)=resource::claim(BcValue::Ref(raw)){self.handles.process_roots.insert(raw,pin);}}
             return Ok(BcValue::Ref(raw));
         }
@@ -5682,9 +5727,18 @@ impl VmHost for HybridHost<'_> {
                     let value = args.first().copied().unwrap_or(BcValue::Ref(0));
                     let channel=wbc_channel_lookup(value)?;
                     check_field_channel_namespace(&channel,self.symbols)?;
-                    if channel.field_namespace.is_some(){
-                        if !matches!(id,BUILTIN_CHANNEL_SEND_I64|BUILTIN_CHANNEL_TRY_SEND_I64|BUILTIN_CHANNEL_RECEIVE_I64|BUILTIN_CHANNEL_RECEIVE_OR_I64|BUILTIN_CHANNEL_TRY_RECEIVE_OPTION_I64|BUILTIN_CHANNEL_CAPACITY|BUILTIN_CHANNEL_CLOSED|BUILTIN_CHANNEL_LENGTH|BUILTIN_CHANNEL_CLOSE){return Err(field_channel_error());}
-                        if matches!(id,BUILTIN_CHANNEL_SEND_I64|BUILTIN_CHANNEL_TRY_SEND_I64|BUILTIN_CHANNEL_RECEIVE_OR_I64)&&!matches!(args.get(1),Some(BcValue::I64(_))){return Err(field_channel_error());}
+                    if let Some((_,kind))=channel.field_identity.as_ref(){
+                        match kind{
+                            super::channel_field::Kind::I64=>{
+                                if !matches!(id,BUILTIN_CHANNEL_SEND_I64|BUILTIN_CHANNEL_TRY_SEND_I64|BUILTIN_CHANNEL_RECEIVE_I64|BUILTIN_CHANNEL_RECEIVE_OR_I64|BUILTIN_CHANNEL_TRY_RECEIVE_OPTION_I64|BUILTIN_CHANNEL_CAPACITY|BUILTIN_CHANNEL_CLOSED|BUILTIN_CHANNEL_LENGTH|BUILTIN_CHANNEL_CLOSE){return Err(field_channel_error());}
+                                if matches!(id,BUILTIN_CHANNEL_SEND_I64|BUILTIN_CHANNEL_TRY_SEND_I64|BUILTIN_CHANNEL_RECEIVE_OR_I64)&&!matches!(args.get(1),Some(BcValue::I64(_))){return Err(field_channel_error());}
+                            }
+                            super::channel_field::Kind::String=>{
+                                if !matches!(id,BUILTIN_CHANNEL_SEND_REF|BUILTIN_CHANNEL_TRY_SEND_REF|BUILTIN_CHANNEL_RECEIVE_REF|BUILTIN_CHANNEL_RECEIVE_OR_REF|BUILTIN_CHANNEL_CAPACITY|BUILTIN_CHANNEL_CLOSED|BUILTIN_CHANNEL_LENGTH|BUILTIN_CHANNEL_CLOSE){return Err(field_channel_error());}
+                                if matches!(id,BUILTIN_CHANNEL_SEND_REF|BUILTIN_CHANNEL_TRY_SEND_REF|BUILTIN_CHANNEL_RECEIVE_OR_REF)&&!matches!(args.get(1),Some(BcValue::Ref(h)) if matches!(handles.resolve(*h),Some(HostValue::Str(_)))){return Err(field_channel_error());}
+                                if super::bytecode::in_coroutine_worker(){return Err(field_channel_error());}
+                            }
+                        }
                     }
                     Ok(channel)
                 };
@@ -6039,6 +6093,7 @@ impl VmHost for HybridHost<'_> {
                 let left = wbc_channel_lookup(args.first().copied().unwrap_or(BcValue::Ref(0)))?;
                 let right = wbc_channel_lookup(args.get(1).copied().unwrap_or(BcValue::Ref(0)))?;
                 check_field_channel_namespace(&left,self.symbols)?;check_field_channel_namespace(&right,self.symbols)?;
+                if [&left,&right].iter().any(|channel|channel.field_identity.as_ref().is_some_and(|(_,kind)|*kind==super::channel_field::Kind::String)){return Err(field_channel_error());}
                 let index = wbc_channel_select(&left, &right)?;
                 Ok(BcValue::I32(index))
             }
@@ -9419,7 +9474,7 @@ impl HybridRegistry {
             .with_lib(&lib)
             .with_host_args(self.host_args.clone())
             .with_net(Some(self.net.clone()));
-            lib.call_method(init, &[], &mut host)?;
+            lib.call_method_concrete(init, &[], &mut host)?;
             random = host.random;
         }
         // Capture only the verified pure initializer's initial reference
@@ -9648,7 +9703,7 @@ impl HybridRegistry {
             .with_reload_slot(Some(self.reload_slot.clone()))
             .with_host_args(self.host_args.clone())
             .with_net(Some(self.net.clone()));
-            let result = lib.call_method(handle, args, &mut host);
+            let result = lib.call_method_concrete(handle, args, &mut host);
             self.random = host.random;
             result
         };
@@ -11192,6 +11247,61 @@ pub fn read() -> int { return active.Get(); }
             assert_eq!(host.call_builtin(BUILTIN_CHANNEL_LENGTH,&[same]).unwrap(),BcValue::I32(0));
             host.call_builtin(BUILTIN_CHANNEL_SEND_I64,&[same,BcValue::I64(37)]).unwrap();
             assert_eq!(host.call_builtin(BUILTIN_CHANNEL_RECEIVE_I64,&[same]).unwrap(),BcValue::I64(37));
+        }
+        assert!(handles.remove(obj));drop(handles.process_roots.remove(&raw_id));assert!(resource::borrow(raw).is_none());
+    }
+
+    #[test]
+    fn exact_string_channel_field_rejects_wrong_owner_payload_and_foreign_or_stale_pin(){
+        use crate::driver::build_sources;use crate::hybrid::{build::build_lib2_project,bytecode::*};
+        let source="class Text{Reply:Channel<string>;}class Peer{Reply:Channel<string>;}class Numeric{Reply:Channel<int64>;}pub fn Probe()->int64{return 7;}fn main(){}";
+        let checked=build_sources("Main.wang",&[("Main.wang".into(),source.into())]).unwrap();
+        let (image,_,report)=build_lib2_project(checked,"string-field-guard").unwrap();
+        assert!(report.aot_only.iter().all(|r|r.key.ends_with("::main")),"{:?}",report.aot_only);
+        let symbols=LoadedSymbols::from_image(&image.image);let foreign=LoadedSymbols::from_image(&image.image);
+        let owner=image.image.types.iter().find(|t|t.name=="Text").unwrap().id;
+        let peer=image.image.types.iter().find(|t|t.name=="Peer").unwrap().id;
+        let field=*symbols.field_names.iter().find(|(_,pair)|pair.0==owner&&pair.1=="Reply").unwrap().0;
+        let mut handles=HostHandleTable::new();
+        let (obj,other,raw,wrong_kind,legacy,stale,text,bytes)={let mut host=HybridHost::new(&mut handles,None,Some(&symbols));
+            let obj=host.new_object(owner).unwrap();let other=host.new_object(peer).unwrap();
+            let raw=host.call_builtin(BUILTIN_CHANNEL_CREATE_FIELD_STRING,&[BcValue::I32(1)]).unwrap();
+            let wrong_kind=host.call_builtin(BUILTIN_CHANNEL_CREATE_FIELD_I64,&[BcValue::I32(1)]).unwrap();
+            let legacy=host.call_builtin(BUILTIN_CHANNEL_CREATE,&[BcValue::I32(1)]).unwrap();
+            let stale=host.call_builtin(BUILTIN_CHANNEL_CREATE_FIELD_STRING,&[BcValue::I32(1)]).unwrap();
+            let text=BcValue::Ref(host.handles.insert(HostValue::str("reply"),TypeHandle(0)));
+            let bytes=BcValue::Ref(host.handles.insert(HostValue::bytes(vec![1]),TypeHandle(0)));
+            host.set_field(obj,field,raw).unwrap();(obj,other,raw,wrong_kind,legacy,stale,text,bytes)};
+        let foreign_raw=HybridHost::new(&mut handles,None,Some(&foreign)).call_builtin(BUILTIN_CHANNEL_CREATE_FIELD_STRING,&[BcValue::I32(1)]).unwrap();
+        let BcValue::Ref(stale_id)=stale else{panic!()};drop(handles.process_roots.remove(&stale_id));
+        let BcValue::Ref(raw_id)=raw else{panic!()};drop(handles.process_roots.remove(&raw_id));
+        assert!(resource::borrow(stale).is_none());assert!(resource::borrow(raw).is_some());
+        {
+            let mut host=HybridHost::new(&mut handles,None,Some(&symbols));
+            for wrong in [wrong_kind,legacy,foreign_raw,stale,text,bytes,BcValue::Ref(0)]{
+                assert!(host.set_field(obj,field,wrong).is_err());
+            }
+            assert!(host.set_field(other,field,raw).is_err());assert!(host.get_field(other,field).is_err());
+            let same=host.get_field(obj,field).unwrap();assert_eq!(same,raw);
+            for wrong in [bytes,wrong_kind,BcValue::Ref(0),BcValue::I64(7)]{
+                assert!(host.call_builtin(BUILTIN_CHANNEL_SEND_REF,&[same,wrong]).is_err());
+                assert!(host.call_builtin(BUILTIN_CHANNEL_TRY_SEND_REF,&[same,wrong]).is_err());
+            }
+            assert!(wbc_channel_send(&wbc_channel_lookup(same).unwrap(),WbcChannelValue::Bytes(vec![1]),true).is_err());
+            assert_eq!(host.call_builtin(BUILTIN_CHANNEL_LENGTH,&[same]).unwrap(),BcValue::I32(0));
+            host.call_builtin(BUILTIN_CHANNEL_SEND_REF,&[same,text]).unwrap();
+            assert_eq!(host.call_builtin(BUILTIN_CHANNEL_TRY_SEND_REF,&[same,text]).unwrap(),BcValue::I64(0));
+            assert!(host.call_builtin(BUILTIN_CHANNEL_RECEIVE_I64,&[same]).is_err());
+            assert!(host.call_builtin(BUILTIN_CHANNEL_SELECT,&[same,wrong_kind]).is_err());
+            assert!(host.cooperative_channel_receive_i64(&[same],true).is_err());
+            assert!(host.call_builtin(BUILTIN_CHANNEL_RECEIVE_OR_REF,&[same,bytes]).is_err());
+            assert_eq!(host.call_builtin(BUILTIN_CHANNEL_LENGTH,&[same]).unwrap(),BcValue::I32(1));
+            let BcValue::Ref(got)=host.call_builtin(BUILTIN_CHANNEL_RECEIVE_REF,&[same]).unwrap()else{panic!()};
+            assert!(matches!(host.handles.resolve(got),Some(HostValue::Str(s)) if s.as_ref()=="reply"));
+            assert_eq!(host.call_builtin(BUILTIN_CHANNEL_RECEIVE_OR_REF,&[same,text]).unwrap(),text);
+            host.call_builtin(BUILTIN_CHANNEL_CLOSE,&[same]).unwrap();
+            assert_eq!(host.call_builtin(BUILTIN_CHANNEL_TRY_SEND_REF,&[same,text]).unwrap(),BcValue::I64(0));
+            assert!(host.call_builtin(BUILTIN_CHANNEL_RECEIVE_REF,&[same]).is_err());
         }
         assert!(handles.remove(obj));drop(handles.process_roots.remove(&raw_id));assert!(resource::borrow(raw).is_none());
     }

@@ -576,6 +576,7 @@ pub struct CheckedProject {
     pub(crate) source_class_moves: crate::ir::SourceClassMoves,
     pub(crate) strict_ownership_report:std::sync::OnceLock<crate::ownership::StrictOwnershipReport>,
     pub(crate) wbc_shared_class_candidates:std::sync::OnceLock<Result<HashSet<String>,String>>,
+    pub(crate) wbc_string_channel_field_flow:std::sync::OnceLock<crate::hybrid::channel_field::StringFieldFlow>,
     // Sparse exact pre-coercion collection origins at actual Any boundaries.
     pub(crate) collection_erasure_sites: HashMap<ExprId,Type>,
     pub(crate) wbc_collection_erasure_sites: HashMap<ExprId,Type>,
@@ -2885,6 +2886,7 @@ impl Checker {
             source_class_moves: Default::default(),
             strict_ownership_report:std::sync::OnceLock::new(),
             wbc_shared_class_candidates:std::sync::OnceLock::new(),
+            wbc_string_channel_field_flow:std::sync::OnceLock::new(),
             collection_erasure_sites: std::mem::take(&mut self.collection_erasure_sites),
             wbc_collection_erasure_sites: std::mem::take(&mut self.wbc_collection_erasure_sites),
             collection_restore_sites: std::mem::take(&mut self.collection_restore_sites),

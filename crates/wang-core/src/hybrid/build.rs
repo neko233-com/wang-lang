@@ -240,8 +240,11 @@ fn signature_of_kind(
         refs.push(TypeRef::Ref(handle));
         abi_params.push(AbiType::Ref);
     }
-    for (_, ty) in &f.params {
-        let (r, a) = lane(ty)?;
+    for (slot,(_, ty)) in f.params.iter().enumerate() {
+        let (r,a)=if super::channel_field::source_kind(ty)==Some(super::channel_field::Kind::String)
+            &&super::channel_field::string_flow(project).parameters.contains(&(f.key.clone(),slot)){
+            (TypeRef::Ref(super::channel_field::PARAM_STRING_CHANNEL),AbiType::Ref)
+        }else{lane(ty)?};
         refs.push(r);
         abi_params.push(a);
     }
@@ -801,6 +804,8 @@ fn build_lib2_with_test_roots(
     selection: Option<&selected_test::DirectClosure>,
 ) -> Result<(Lib2Image, Vec<u8>, BuildReport), String> {
     let project = build.program.as_ref();
+    if project.structs.values().any(|d|super::channel_field::eligible_class(d)&&d.fields.iter().any(|(_,ty,_)|super::channel_field::source_kind(ty)==Some(super::channel_field::Kind::String)))
+        &&super::channel_field::string_flow(project).global_unproved{return Err("E_WBC_INCOMPLETE: unproved String Channel global field initializer".into());}
     project.wbc_shared_class_candidates.get_or_init(||crate::ir::shared_class_owner::candidates(project)).as_ref().map_err(Clone::clone)?;
     let checked_paths=consumed.is_some();
     if let Some(namespace)=consumed {
@@ -926,8 +931,8 @@ fn build_lib2_with_test_roots(
         let embed_fields=def.type_params.is_empty()&&def.generic_instance.is_none()
             &&!def.annotations.iter().any(|anno|matches!(anno.name.as_str(),"WangSchema"|"WangRecord"));
         for (fname, ty, _) in &def.fields {
-            let t = if super::channel_field::eligible_class(def)&&super::channel_field::i64_channel(ty){
-                TypeRef::Ref(super::channel_field::FIELD_I64_CHANNEL)
+            let t = if let Some(kind)=super::channel_field::source_kind(ty).filter(|_|super::channel_field::eligible_class(def)){
+                TypeRef::Ref(kind.sentinel())
             }else{field_type_ref(ty,&type_handles)};
             let input = field_layout(&t);
             let align = input.align.max(1);

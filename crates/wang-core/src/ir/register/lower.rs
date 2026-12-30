@@ -1521,6 +1521,8 @@ impl Lower<'_> {
                 let kind = Kind::of(&store.ty)?;
                 match store.value_plan() {
                     StoreValue::Set(rhs) => {
+                        if self.wbc_annotations&&crate::hybrid::channel_field::source_kind(&store.ty)==Some(crate::hybrid::channel_field::Kind::String)
+                            &&(!self.project.structs.get(&owner).is_some_and(crate::hybrid::channel_field::eligible_class)||!crate::hybrid::channel_field::string_flow(self.project).stores.contains(&rhs.id)){return None;}
                         let input = self.expr(rhs)?;
                         if !kind_same(self.kinds[input.index()], kind) {
                             return None;
@@ -3758,8 +3760,10 @@ impl Lower<'_> {
                 else{self.emit(Op::NewObj {dst,key:key.clone().into_boxed_str(),span:expr.span,leased})?;}
                 for (fname, _, _) in &def.fields {
                     let (_, value) = fields.iter().find(|(n, _)| n == fname)?;
-                    let input = self.expr(value)?;
                     let field_ty = def.field_type(fname)?;
+                    if self.wbc_annotations&&crate::hybrid::channel_field::source_kind(field_ty)==Some(crate::hybrid::channel_field::Kind::String)
+                        &&(!crate::hybrid::channel_field::eligible_class(def)||!crate::hybrid::channel_field::string_flow(project).stores.contains(&value.id)){return None;}
+                    let input = self.expr(value)?;
                     if self.kinds[input.index()] != Kind::of(field_ty)? {
                         return None;
                     }
@@ -6182,7 +6186,8 @@ impl Lower<'_> {
                     return self.emit_builtin_result(
                         dst,
                         kind,
-                        if self.wbc_annotations&&crate::hybrid::channel_field::i64_channel(ty)&&crate::hybrid::channel_field::project_has_fields(project){crate::hybrid::bytecode::BUILTIN_CHANNEL_CREATE_FIELD_I64}else{BUILTIN_CHANNEL_CREATE},
+                        if self.wbc_annotations&&crate::hybrid::channel_field::source_kind(ty)==Some(crate::hybrid::channel_field::Kind::String)&&crate::hybrid::channel_field::string_flow(project).constructors.contains(&expr.id){crate::hybrid::bytecode::BUILTIN_CHANNEL_CREATE_FIELD_STRING}
+                        else if self.wbc_annotations&&crate::hybrid::channel_field::source_field_kind(project,ty)==Some(crate::hybrid::channel_field::Kind::I64){crate::hybrid::bytecode::BUILTIN_CHANNEL_CREATE_FIELD_I64}else{BUILTIN_CHANNEL_CREATE},
                         vec![capacity],
                         Kind::Ref,
                         expr.span,
@@ -6192,7 +6197,7 @@ impl Lower<'_> {
                     if !call_args.is_empty() {
                         return None;
                     }
-                    if self.wbc_annotations&&crate::hybrid::channel_field::i64_channel(ty)&&crate::hybrid::channel_field::project_has_fields(project){
+                    if self.wbc_annotations&&crate::hybrid::channel_field::source_field_kind(project,ty)==Some(crate::hybrid::channel_field::Kind::I64){
                         let capacity=self.reg(Kind::Integer(Integer::Signed(IntTy::I32)))?;
                         self.emit(Op::Const(capacity,1_000_000))?;
                         return self.emit_builtin_result(dst,kind,crate::hybrid::bytecode::BUILTIN_CHANNEL_CREATE_FIELD_I64,vec![capacity],Kind::Ref,expr.span);

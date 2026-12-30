@@ -929,6 +929,7 @@ pub const BUILTIN_OWNER_DEMOTE_TEMP:u32=906;
 pub const BUILTIN_U64_SEQ_NEW:u32=907;
 pub const BUILTIN_U64_SEQ_PUSH:u32=908;
 pub const BUILTIN_U64_SEQ_GET:u32=909;
+pub const BUILTIN_CHANNEL_CREATE_FIELD_STRING:u32=910;
 const _:()=assert!(BUILTIN_NET_TLS_RAW_CLIENT_CONFIG==BUILTIN_SCALAR_SUM_END_TEMPS+1);
 pub(crate) fn raw_tls_builtin(name:&str)->Option<(u32,bool)>{
     Some(match name{
@@ -1250,7 +1251,7 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_FS_EXISTS | BUILTIN_FS_REMOVE | BUILTIN_FS_CREATE_DIR_ALL => {
             BuiltinSig { params: R1, ret: I64 }
         }
-        BUILTIN_CHANNEL_CREATE|BUILTIN_CHANNEL_CREATE_FIELD_I64 => BuiltinSig { params: &[I32], ret: R },
+        BUILTIN_CHANNEL_CREATE|BUILTIN_CHANNEL_CREATE_FIELD_I64|BUILTIN_CHANNEL_CREATE_FIELD_STRING => BuiltinSig { params: &[I32], ret: R },
         BUILTIN_CHANNEL_UNLIMITED => BuiltinSig { params: R0, ret: R },
         BUILTIN_CHANNEL_SEND_REF => BuiltinSig { params: R2, ret: I64 },
         BUILTIN_CHANNEL_SEND_I32 => BuiltinSig { params: &[R, I32], ret: I64 },
@@ -2021,6 +2022,7 @@ pub trait VmHost {
     }
     fn call_native(&mut self, method: MethodHandle, args: &[Value]) -> Result<Value, VmError>;
     fn make_delegate(&mut self,_method:MethodHandle)->Result<u64,VmError>{Err(VmError::Native("E_DELEGATE_TARGET: host does not support typed delegates".into()))}
+    fn validate_channel_field_params(&self,_method:usize,_args:&[Value])->Result<(),VmError>{Ok(())}
     fn validate_private_nominal_args(&self,_method:usize,_args:&[Value])->Result<(),VmError>{Ok(())}
     fn prepare_private_wide_args(&mut self,_method:usize,_args:&[Value])->Result<Option<Vec<Value>>,VmError>{Ok(None)}
     fn finish_private_wide_result(&mut self,_method:usize,value:Value)->Result<Value,VmError>{Ok(value)}
@@ -5353,6 +5355,7 @@ fn run_method_state(
     method_codes: &HashMap<MethodHandle, u32>,
     depth: &mut usize,
 ) -> Result<Value, VmError> {
+    if resumed.is_none(){host.validate_channel_field_params(method_index,args)?;}
     *depth += 1;
     if *depth > MAX_CALL_DEPTH {
         *depth -= 1;
