@@ -1,10 +1,10 @@
-import binary;
+import Binary;
 
 class EvaluationOrder {
     trace: int32;
 }
 
-fn next(state: EvaluationOrder, id: int32, value: int32x4) -> int32x4 {
+fn next(var state: EvaluationOrder, id: int32, value: int32x4) -> int32x4 {
     state.trace = state.trace * 10 + id;
     return value;
 }
@@ -21,19 +21,15 @@ fn tile_columns(columns: int32x4, width: int32) -> int32x4 {
     return Simd.ClampInt32(columns, Simd.Int32x4(0, 0, 0, 0), Simd.Int32x4(last, last, last, last));
 }
 
-fn copy_alpha(dst: bytes, at: int32, src: bytes, x: int32) {
-    Assert(binary.copy_rows(dst, at, 1, src, x, 1, 1, 1));
-}
-
 fn sample_alpha_row() {
     const tile = Crypto.HexDecodeBytes("0102030405060708");
     const result = Crypto.HexDecodeBytes("aa00000000000000bb");
     const sample_x: [int32] = [-2147483648, -2, 3, 2147483647, -1, 4, 8];
     const first = tile_columns(Simd.Int32x4(sample_x[0], sample_x[1], sample_x[2], sample_x[3]), tile.Len());
-    copy_alpha(result, 1, tile, Simd.Lane(first, 0));
-    copy_alpha(result, 2, tile, Simd.Lane(first, 1));
-    copy_alpha(result, 3, tile, Simd.Lane(first, 2));
-    copy_alpha(result, 4, tile, Simd.Lane(first, 3));
+    Assert(Binary.copy_rows(result, 1, 1, tile, Simd.Lane(first, 0), 1, 1, 1));
+    Assert(Binary.copy_rows(result, 2, 1, tile, Simd.Lane(first, 1), 1, 1, 1));
+    Assert(Binary.copy_rows(result, 3, 1, tile, Simd.Lane(first, 2), 1, 1, 1));
+    Assert(Binary.copy_rows(result, 4, 1, tile, Simd.Lane(first, 3), 1, 1, 1));
 
     // The remainder reads exactly three scalar coordinates. Do not fetch a
     // fourth lane or ask binary.copy_rows to repair an out-of-range window.
@@ -42,7 +38,7 @@ fn sample_alpha_row() {
         var x = sample_x[i];
         if (x < 0) { x = 0; }
         if (x >= tile.Len()) { x = tile.Len() - 1; }
-        copy_alpha(result, 1 + i, tile, x);
+        Assert(Binary.copy_rows(result, 1 + i, 1, tile, x, 1, 1, 1));
         i += 1;
     }
     AssertEq(Crypto.HexEncode(tile), "0102030405060708");

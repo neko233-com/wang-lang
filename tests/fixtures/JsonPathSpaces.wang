@@ -1,28 +1,27 @@
-import os;
+import OperatingSystem;
 
 // Model the players array in a room checkpoint; no clock, file or network.
 fn checkpoint() {
     const room = Json.Parse(r#"{"players":[{"id":"save"},null,{"id":"二号🙂"}]}"#);
-    const alias = room;
     const before = room.Get("players");
     const second = "players[\u{3000}+01\u{00A0}]";
     const fourth = "players[\u{202F}3\u{2009}]";
     Assert(Json.Has(room, second));
     Assert(!room.Has(fourth));
     Io.Println(room.Get(second).TypeName() + ":" + Json.Type(Json.Get(room, fourth)));
-    Json.Set(alias, second + ".id", Json.FromString("new"));
+    Json.Set(room, second + ".id", Json.FromString("new"));
     room.Set("players[\u{0085}4\u{205F}].id", Json.FromString("reserve"));
-    Assert(alias.Has(fourth));
+    Assert(room.Has(fourth));
     Io.Println(Json.Stringify(room));
-    alias.Remove(second);
+    room.Remove(second);
     Io.Println(Json.Get(room, second + ".id").AsString());
     Json.Remove(room, "players[\u{1680}2\u{2007}]");
-    Io.Println(alias.Stringify());
+    Io.Println(room.Stringify());
     Io.Println(before.Stringify());
 }
 
 fn main() {
-    const args = os.args();
+    const args = OperatingSystem.args();
     if (args.Len() == 0) {
         checkpoint();
         return;

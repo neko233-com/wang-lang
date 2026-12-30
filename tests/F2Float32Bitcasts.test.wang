@@ -1,4 +1,4 @@
-import soa;
+import Soa;
 
 fn exact_roundtrip(bits: uint32) {
     const value = Math.Float32FromBits(bits);
@@ -26,7 +26,7 @@ fn ieee_binary32_numeric_edges_are_exact() {
 
 @Test
 fn numeric_nan_is_canonical_but_raw_payloads_survive() {
-    const column = soa.float32_column(2);
+    const column = Soa.float32_column(2);
     column.set_bits(0, 2139099700);
     column.set_bits(1, 4290847557);
     const a = Math.Float32FromBits(column.get_bits(0));
@@ -43,12 +43,12 @@ class F2BitcastCounter {
     calls: int32;
 }
 
-fn make_value(counter: F2BitcastCounter) -> float32 {
+fn make_value(var counter: F2BitcastCounter) -> float32 {
     counter.calls += 1;
     return 1.5;
 }
 
-fn make_word(counter: F2BitcastCounter) -> uint32 {
+fn make_word(var counter: F2BitcastCounter) -> uint32 {
     counter.calls += 1;
     return 1069547520;
 }
@@ -56,7 +56,7 @@ fn make_word(counter: F2BitcastCounter) -> uint32 {
 @Test
 fn numeric_bitcasts_evaluate_once_and_use_the_packed_column() {
     const counter = new F2BitcastCounter { calls: 0 };
-    const data = soa.float32_column(2);
+    const data = Soa.float32_column(2);
     data.set_bits(0, Math.Float32ToBits(make_value(counter)));
     AssertEq(counter.calls, 1);
     data.set_bits(1, make_word(counter));

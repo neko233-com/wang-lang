@@ -1,31 +1,34 @@
-import csvbytes;
+import CsvBytes;
 
-fn apply(chunk: csvbytes.Chunk, order: List<string>, labels: Map<string, string>) {
-    Assert(chunk.ok);
-    AssertEq(chunk.stage, "");
-    AssertEq(chunk.code, "");
-    AssertEq(chunk.byte_at, -1);
-    var i: int32 = 0;
-    while (i < chunk.batch.rows.Len()) {
-        const row = chunk.batch.rows.Get(i).fields;
-        i += 1;
-        AssertEq(row.Len(), 2);
-        const key = row.Get(0);
-        if (key == "key") {
-            AssertEq(order.Len(), 0);
-            AssertEq(row.Get(1), "zh");
-        } else {
-            Assert(!labels.Has(key));
-            labels.Set(key, row.Get(1));
-            order.Push(key);
+class Catalog {
+    order: List<string>;
+    labels: Map<string, string>;
+    pub fn Apply(chunk: CsvBytes.Chunk) {
+        Assert(chunk.ok);
+        AssertEq(chunk.stage, "");
+        AssertEq(chunk.code, "");
+        AssertEq(chunk.byte_at, -1);
+        var i: int32 = 0;
+        while (i < chunk.batch.rows.Len()) {
+            const row = chunk.batch.rows.Get(i).fields;
+            i += 1;
+            AssertEq(row.Len(), 2);
+            const key = row.Get(0);
+            if (key == "key") {
+                AssertEq(self.order.Len(), 0);
+                AssertEq(row.Get(1), "zh");
+            } else {
+                Assert(!self.labels.Has(key));
+                self.labels.Set(key, row.Get(1));
+                self.order.Push(key);
+            }
         }
     }
 }
 
 fn main() {
-    const reader = csvbytes.reader(",", 2, 32, 4);
-    const order: List<string> = List.New();
-    const labels: Map<string, string> = Map.New();
+    const reader = CsvBytes.reader(",", 2, 32, 4);
+    const catalog = new Catalog { order: List.New(), labels: Map.New() };
 
     // Each independent owner has two sentinel bytes on either side.
     // The valid payload splits BOM, a four-byte scalar, CRLF and a quote pair.
@@ -37,7 +40,7 @@ fn main() {
     const sixth = Crypto.HexDecodeBytes("a57e322ce7bb93e7ae9755bb");
     const initial = reader.feed_window(first, 2, 1, 21);
     AssertEq(initial.batch.rows.Len(), 0);
-    apply(initial, order, labels);
+    catalog.Apply(initial);
 
     const held = reader.feed_window(second, 2, 21, 20);
     Assert(!held.ok);
@@ -50,23 +53,23 @@ fn main() {
     AssertEq(outside.code, "invalid_window");
     AssertEq(outside.batch.rows.Len(), 0);
 
-    apply(reader.feed_window(second, 2, 21, 21), order, labels);
-    AssertEq(order.Len(), 0);
-    apply(reader.feed_window(third, 2, 4, 21), order, labels);
-    AssertEq(labels.Get("0007"), "龙🧾");
-    apply(reader.feed_window(fourth, 2, 15, 21), order, labels);
-    AssertEq(order.Len(), 1);
-    apply(reader.feed_window(fifth, 2, 10, 21), order, labels);
-    AssertEq(labels.Get("0008"), "引号 \"A\"");
-    apply(reader.feed_window(sixth, 2, 8, 21), order, labels);
-    AssertEq(order.Len(), 2);
+    catalog.Apply(reader.feed_window(second, 2, 21, 21));
+    AssertEq(catalog.order.Len(), 0);
+    catalog.Apply(reader.feed_window(third, 2, 4, 21));
+    AssertEq(catalog.labels.Get("0007"), "龙🧾");
+    catalog.Apply(reader.feed_window(fourth, 2, 15, 21));
+    AssertEq(catalog.order.Len(), 1);
+    catalog.Apply(reader.feed_window(fifth, 2, 10, 21));
+    AssertEq(catalog.labels.Get("0008"), "引号 \"A\"");
+    catalog.Apply(reader.feed_window(sixth, 2, 8, 21));
+    AssertEq(catalog.order.Len(), 2);
 
-    apply(reader.finish(), order, labels);
-    AssertEq(order.Len(), 3);
-    AssertEq(order.Get(0), "0007");
-    AssertEq(order.Get(1), "0008");
-    AssertEq(order.Get(2), "0012");
-    AssertEq(labels.Get("0012"), "结算");
+    catalog.Apply(reader.finish());
+    AssertEq(catalog.order.Len(), 3);
+    AssertEq(catalog.order.Get(0), "0007");
+    AssertEq(catalog.order.Get(1), "0008");
+    AssertEq(catalog.order.Get(2), "0012");
+    AssertEq(catalog.labels.Get("0012"), "结算");
     AssertEq(reader.finish().batch.rows.Len(), 0);
     const after = reader.feed_window(sixth, sixth.Len(), 0, 21);
     Assert(!after.ok);
@@ -77,9 +80,9 @@ fn main() {
     AssertEq(Crypto.HexEncode(second), "a57ebbbf6b65792c7a680d0a303030372c22e9be99f09f55bb");
 
     var i: int32 = 0;
-    while (i < order.Len()) {
-        const key = order.Get(i);
-        Io.Println(key + "=" + labels.Get(key));
+    while (i < catalog.order.Len()) {
+        const key = catalog.order.Get(i);
+        Io.Println(key + "=" + catalog.labels.Get(key));
         i += 1;
     }
 }

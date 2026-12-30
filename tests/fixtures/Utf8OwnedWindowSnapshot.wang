@@ -1,10 +1,10 @@
-import utf8;
+import Utf8;
 
 var order: int32 = 0;
 
-fn picked(data: bytes) -> bytes {
+fn picked() -> bytes {
     order = order * 10 + 1;
-    return data;
+    return Crypto.HexDecodeBytes("ff41f09f8db5efbbbf005afe");
 }
 
 fn bound(step: int32, index: int32) -> int32 {
@@ -13,13 +13,15 @@ fn bound(step: int32, index: int32) -> int32 {
 }
 
 fn main() {
+    const ordered = Bytes.SnapshotUtf8Window(picked(), bound(2, 6), bound(3, 11));
     const data = Crypto.HexDecodeBytes("ff41f09f8db5efbbbf005afe");
-    const saved = Bytes.SnapshotUtf8Window(picked(data), bound(2, 6), bound(3, 11));
+    const saved = Bytes.SnapshotUtf8Window(data, 6, 11);
+    AssertEq(saved, ordered);
     Io.Println(order);
     Io.Println(Crypto.HexEncode(saved.AsBytes()));
     Io.Println(Bytes.SnapshotUtf8Window(data, 12, 12).Len());
 
-    const d = utf8.decoder();
+    const d = Utf8.decoder();
     const first = d.feed_window(data, 1, 4, 4);
     Io.Println(Crypto.HexEncode(first.text.AsBytes()));
     data[2] = 0;

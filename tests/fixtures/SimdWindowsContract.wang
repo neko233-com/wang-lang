@@ -1,6 +1,6 @@
-import os;
-import soa;
-import soa_float;
+import OperatingSystem;
+import Soa;
+import SoaFloat;
 
 var trace:int32 = 0;
 var failed_data:bytes = b"abcdefghijklmnop";
@@ -22,7 +22,7 @@ fn integer_sum(a:int32x4)->int64 {
     return Simd.SumWideInt32(a);
 }
 
-fn write_full(data:bytes, start:int32, words:int32x4) {
+fn write_full(var data:bytes, start:int32, words:int32x4) {
     Simd.Store(data, start, words);
 }
 
@@ -129,15 +129,15 @@ fn memory_cases() {
 
 fn ordered_dot() {
     // (2^24 + 1) rounds to 2^24 before subtracting 2^24, then +0,+1.
-    const left = soa.float32_column(5);
-    const right = soa.float32_column(5);
+    const left = Soa.float32_column(5);
+    const right = Soa.float32_column(5);
     left.set_bits(0, 0x4b800000);
     left.set_bits(1, 0x3f800000);
     left.set_bits(2, 0xcb800000);
     left.set_bits(3, 0);
     left.set_bits(4, 0x3f800000);
     for i in 0..5 { right.set_bits(i as int32, 0x3f800000); }
-    const score = soa_float.dot_bits(left, 0, right, 0, 5);
+    const score = SoaFloat.dot_bits(left, 0, right, 0, 5);
     const word:uint32 = match (score) {
         Result.Ok(bits) => bits,
         Result.Error(code) => code as uint32,
@@ -146,11 +146,11 @@ fn ordered_dot() {
 }
 
 fn main() {
-    const args = os.args();
+    const args = OperatingSystem.args();
     if (args.Len() != 0) {
         const mode = args.Get(0);
         if (mode == "full-window") {
-            write_full(failed_data, 1, Simd.Int32x4(0, 0, 0, 0));
+            Simd.Store(failed_data, 1, Simd.Int32x4(0, 0, 0, 0));
         } else if (mode == "tail-window") {
             Simd.StoreFloat32Tail(failed_data, 5, 3, Simd.Float32x4(1.0, 2.0, 3.0, 4.0));
         } else if (mode == "ordered-nan") {
