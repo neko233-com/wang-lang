@@ -3,7 +3,7 @@
 //
 //   wang run examples/ParForManual.wang
 
-import os;
+import OperatingSystem;
 
 fn chunk_worker(lo: int64, hi: int64, ch: Channel<int>) {
     var acc: int64 = 0;
@@ -21,18 +21,18 @@ fn main() {
     var chunk: int64 = n / w;
 
     // serial baseline
-    var s0: int64 = os.now_ms();
+    var s0: int64 = OperatingSystem.now_ms();
     var serial: int64 = 0;
     var i: int64 = 0;
     while (i < n) {
         serial += i;
         i += 1;
     }
-    var serial_ms: int64 = os.now_ms() - s0;
+    var serial_ms: int64 = OperatingSystem.now_ms() - s0;
 
     // parallel chunk split
     const ch: Channel<int> = Channel.Create(8);
-    var p0: int64 = os.now_ms();
+    var p0: int64 = OperatingSystem.now_ms();
     var k: int64 = 0;
     while (k < w) {
         const t: Task = Task.Launch(chunk_worker, k * chunk, (k + 1) * chunk, ch);
@@ -44,7 +44,7 @@ fn main() {
         total += ch.Receive();
         k += 1;
     }
-    var parallel_ms: int64 = os.now_ms() - p0;
+    var parallel_ms: int64 = OperatingSystem.now_ms() - p0;
 
     Io.Println("serial={serial} parallel={total} match={serial == total}");
     Io.Println("serial_ms={serial_ms} parallel_ms={parallel_ms} workers={w}");

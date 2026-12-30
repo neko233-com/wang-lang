@@ -1,73 +1,73 @@
-import io;
-import fs;
-import os;
+import IoStreams;
+import FileSystem;
+import OperatingSystem;
 
 @Test
 fn open_write_read_close_roundtrips() {
-    const dir = fs.temp_dir("io-rw");
-    const path = fs.join(dir, "a.txt");
-    const h = io.open(path, "w");
-    io.write(h, "hello ");
-    io.write(h, "wang");
-    io.close(h);
+    const dir = FileSystem.temp_dir("io-rw");
+    const path = FileSystem.join(dir, "a.txt");
+    const h = IoStreams.open(path, "w");
+    IoStreams.write(h, "hello ");
+    IoStreams.write(h, "wang");
+    IoStreams.close(h);
 
-    AssertEq(io.read_all(path), "hello wang");
+    AssertEq(IoStreams.read_all(path), "hello wang");
 
-    const r = io.open(path, "r");
-    const chunk = io.read(r, 32);
-    io.close(r);
+    const r = IoStreams.open(path, "r");
+    const chunk = IoStreams.read(r, 32);
+    IoStreams.close(r);
     AssertEq(chunk, "hello wang");
 }
 
 @Test
 fn seek_walks_from_set_cur_end() {
-    const dir = fs.temp_dir("io-seek");
-    const path = fs.join(dir, "seek.bin");
-    const w = io.open(path, "w");
-    io.write(w, "0123456789");
-    io.close(w);
+    const dir = FileSystem.temp_dir("io-seek");
+    const path = FileSystem.join(dir, "seek.bin");
+    const w = IoStreams.open(path, "w");
+    IoStreams.write(w, "0123456789");
+    IoStreams.close(w);
 
-    const r = io.open(path, "r");
+    const r = IoStreams.open(path, "r");
     // whence 0 = start
-    AssertEq(io.seek(r, 5, 0), 5);
-    AssertEq(io.read(r, 5), "56789");
+    AssertEq(IoStreams.seek(r, 5, 0), 5);
+    AssertEq(IoStreams.read(r, 5), "56789");
     // whence 1 = current: at EOF, step back 3
-    AssertEq(io.seek(r, -3, 1), 7);
-    AssertEq(io.read(r, 3), "789");
+    AssertEq(IoStreams.seek(r, -3, 1), 7);
+    AssertEq(IoStreams.read(r, 3), "789");
     // whence 2 = end: back up 3 from EOF
-    AssertEq(io.seek(r, -3, 2), 7);
-    AssertEq(io.read(r, 3), "789");
-    io.close(r);
+    AssertEq(IoStreams.seek(r, -3, 2), 7);
+    AssertEq(IoStreams.read(r, 3), "789");
+    IoStreams.close(r);
 }
 
 @Test
 fn writev_gathers_segments_into_one_write() {
-    const dir = fs.temp_dir("io-writev");
-    const path = fs.join(dir, "gather.bin");
-    const w = io.open(path, "w");
+    const dir = FileSystem.temp_dir("io-writev");
+    const path = FileSystem.join(dir, "gather.bin");
+    const w = IoStreams.open(path, "w");
     const buffers: List<string> = List.New();
     buffers.Push("0123");
     buffers.Push("4567");
     buffers.Push("89ab");
     buffers.Push("cdef");
-    const written = io.writev(w, buffers);
-    io.close(w);
+    const written = IoStreams.writev(w, buffers);
+    IoStreams.close(w);
     AssertEq(written, 16);
-    AssertEq(io.read_all(path), "0123456789abcdef");
+    AssertEq(IoStreams.read_all(path), "0123456789abcdef");
 }
 
 @Test
 fn readv_fills_each_capacity_slot() {
-    const dir = fs.temp_dir("io-readv");
-    const path = fs.join(dir, "scatter.bin");
-    fs.write_text(path, "0123456789abcdef");
-    const r = io.open(path, "r");
+    const dir = FileSystem.temp_dir("io-readv");
+    const path = FileSystem.join(dir, "scatter.bin");
+    FileSystem.write_text(path, "0123456789abcdef");
+    const r = IoStreams.open(path, "r");
     const caps: List<int64> = List.New();
     caps.Push(4);
     caps.Push(4);
     caps.Push(8);
-    const parts = io.readv(r, caps);
-    io.close(r);
+    const parts = IoStreams.readv(r, caps);
+    IoStreams.close(r);
     AssertEq(parts.Len(), 3);
     AssertEq(parts.Get(0), "0123");
     AssertEq(parts.Get(1), "4567");
@@ -76,42 +76,42 @@ fn readv_fills_each_capacity_slot() {
 
 @Test
 fn async_wrappers_are_synchronous_roundtrip() {
-    const dir = fs.temp_dir("io-async");
-    const path = fs.join(dir, "async.txt");
-    io.async_write(path, "sync-eval body");
-    AssertEq(io.async_read(path), "sync-eval body");
-    io.async_write_all(path, "second");
-    AssertEq(io.async_read_all(path), "second");
+    const dir = FileSystem.temp_dir("io-async");
+    const path = FileSystem.join(dir, "async.txt");
+    IoStreams.async_write(path, "sync-eval body");
+    AssertEq(IoStreams.async_read(path), "sync-eval body");
+    IoStreams.async_write_all(path, "second");
+    AssertEq(IoStreams.async_read_all(path), "second");
 }
 
 @Test
 fn watch_poll_detects_size_and_mtime_change() {
-    const dir = fs.temp_dir("io-watch");
-    const path = fs.join(dir, "watched.txt");
-    fs.write_text(path, "v1");
-    const prev = io.watch_snapshot(path);
+    const dir = FileSystem.temp_dir("io-watch");
+    const path = FileSystem.join(dir, "watched.txt");
+    FileSystem.write_text(path, "v1");
+    const prev = IoStreams.watch_snapshot(path);
 
-    fs.write_text(path, "v2 longer body");
-    const polled = io.watch_poll(path, prev);
+    FileSystem.write_text(path, "v2 longer body");
+    const polled = IoStreams.watch_poll(path, prev);
     Assert(Json.AsBool(Json.Get(polled, "changed")));
 
-    const again = io.watch_poll(path, Json.Get(polled, "current"));
+    const again = IoStreams.watch_poll(path, Json.Get(polled, "current"));
     Assert(!Json.AsBool(Json.Get(again, "changed")));
 }
 
 @Test
 fn caller_driven_poll_loop_detects_mutation() {
-    const dir = fs.temp_dir("io-watch-loop");
-    const path = fs.join(dir, "loop.txt");
-    fs.write_text(path, "v1");
-    var prev = io.watch_snapshot(path);
+    const dir = FileSystem.temp_dir("io-watch-loop");
+    const path = FileSystem.join(dir, "loop.txt");
+    FileSystem.write_text(path, "v1");
+    var prev = IoStreams.watch_snapshot(path);
     // Round 1: unchanged.
-    const r1 = io.watch_poll(path, prev);
+    const r1 = IoStreams.watch_poll(path, prev);
     Assert(!Json.AsBool(Json.Get(r1, "changed")));
     prev = Json.Get(r1, "current");
     // Mutate between rounds, then poll again.
-    fs.write_text(path, "v2 longer body");
-    const r2 = io.watch_poll(path, prev);
+    FileSystem.write_text(path, "v2 longer body");
+    const r2 = IoStreams.watch_poll(path, prev);
     Assert(Json.AsBool(Json.Get(r2, "changed")));
 }
 
@@ -126,7 +126,7 @@ fn traversal_escape_still_rejected_through_sys_envelope() {
 @Test
 fn absolute_path_escape_still_rejected() {
     var outside: string = "";
-    if (os.platform() == "windows") {
+    if (OperatingSystem.platform() == "windows") {
         outside = "C:/Windows";
     } else {
         outside = "/etc";
@@ -138,154 +138,154 @@ fn absolute_path_escape_still_rejected() {
 
 @Test
 fn missing_file_opens_as_not_found() {
-    const dir = fs.temp_dir("io-missing");
-    const missing = Sys.FsOpenReader(fs.join(dir, "nope.txt"));
+    const dir = FileSystem.temp_dir("io-missing");
+    const missing = Sys.FsOpenReader(FileSystem.join(dir, "nope.txt"));
     Assert(!Json.AsBool(Json.Get(missing, "ok")));
     AssertEq(Json.AsString(Json.Get(missing, "kind")), "NotFound");
 }
 
 @Test
 fn append_mode_and_invalid_whence_envelope() {
-    const dir = fs.temp_dir("io-append");
-    const path = fs.join(dir, "append.txt");
-    const w = io.open(path, "a");
-    AssertEq(io.write(w, "first"), 5);
-    AssertEq(io.write(w, "second"), 6);
-    io.close(w);
-    AssertEq(io.read_all(path), "firstsecond");
+    const dir = FileSystem.temp_dir("io-append");
+    const path = FileSystem.join(dir, "append.txt");
+    const w = IoStreams.open(path, "a");
+    AssertEq(IoStreams.write(w, "first"), 5);
+    AssertEq(IoStreams.write(w, "second"), 6);
+    IoStreams.close(w);
+    AssertEq(IoStreams.read_all(path), "firstsecond");
 
-    const r = io.open(path, "r");
+    const r = IoStreams.open(path, "r");
     const bad = Sys.FsSeek(r.handle, 0, 9);
     Assert(!Json.AsBool(Json.Get(bad, "ok")));
     AssertEq(Json.AsString(Json.Get(bad, "kind")), "InvalidPath");
-    io.close(r);
+    IoStreams.close(r);
 }
 
 @Test
 fn async_wrappers_share_sync_semantics_and_watch_uses_stat_envelope() {
-    const dir = fs.temp_dir("io-naming");
-    const path = fs.join(dir, "sync-eval.txt");
-    io.async_write(path, "alpha");
-    AssertEq(io.read_all(path), "alpha");
-    io.write_all(path, "beta");
-    AssertEq(io.async_read(path), "beta");
-    AssertEq(io.async_read_all(path), io.read_all(path));
-    io.async_write_all(path, "");
-    AssertEq(io.async_read(path), "");
+    const dir = FileSystem.temp_dir("io-naming");
+    const path = FileSystem.join(dir, "sync-eval.txt");
+    IoStreams.async_write(path, "alpha");
+    AssertEq(IoStreams.read_all(path), "alpha");
+    IoStreams.write_all(path, "beta");
+    AssertEq(IoStreams.async_read(path), "beta");
+    AssertEq(IoStreams.async_read_all(path), IoStreams.read_all(path));
+    IoStreams.async_write_all(path, "");
+    AssertEq(IoStreams.async_read(path), "");
 
-    const snapshot = io.watch_snapshot(path);
+    const snapshot = IoStreams.watch_snapshot(path);
     AssertEq(Json.AsI64(Json.Get(snapshot, "size")), 0);
-    const missing = fs.join(dir, "absent.txt");
+    const missing = FileSystem.join(dir, "absent.txt");
     const stat = Sys.FsStat(missing, false);
     Assert(!Json.AsBool(Json.Get(stat, "ok")));
     AssertEq(Json.AsString(Json.Get(stat, "kind")), "NotFound");
 }
 
 fn clean_watch_fixture(dir: string) {
-    const had_delete = fs.caps().Contains("delete");
-    if (!had_delete) { fs.grant("delete"); }
-    fs.remove_all(dir);
-    if (!had_delete) { fs.revoke("delete"); }
+    const had_delete = FileSystem.caps().Contains("delete");
+    if (!had_delete) { FileSystem.grant("delete"); }
+    FileSystem.remove_all(dir);
+    if (!had_delete) { FileSystem.revoke("delete"); }
 }
 
 @Test
 fn WatchResultDistinguishesMissingCreateModifyDeleteAndKind() {
-    const dir = fs.temp_dir("watch-lifecycle");
-    const path = fs.join(dir, "watched");
-    const absent = io.watch_snapshot_result(path);
+    const dir = FileSystem.temp_dir("watch-lifecycle");
+    const path = FileSystem.join(dir, "watched");
+    const absent = IoStreams.watch_snapshot_result(path);
     Assert(absent.ok);
     Assert(!absent.exists);
     AssertEq(Json.Type(absent.metadata), "null");
-    AssertEq(io.watch_poll_result(absent).event, "unchanged");
+    AssertEq(IoStreams.watch_poll_result(absent).event, "unchanged");
 
-    fs.write_text(path, "one");
-    const created = io.watch_poll_result(absent);
+    FileSystem.write_text(path, "one");
+    const created = IoStreams.watch_poll_result(absent);
     Assert(created.ok);
     Assert(created.changed);
     AssertEq(created.event, "created");
     Assert(!absent.exists);
     Assert(Json.AsBool(Json.Get(created.current.metadata, "is_file")));
 
-    fs.write_text(path, "longer after creation");
-    const modified = io.watch_poll_result(created.current);
+    FileSystem.write_text(path, "longer after creation");
+    const modified = IoStreams.watch_poll_result(created.current);
     Assert(modified.ok);
     AssertEq(modified.event, "modified");
-    AssertEq(io.watch_poll_result(modified.current).event, "unchanged");
+    AssertEq(IoStreams.watch_poll_result(modified.current).event, "unchanged");
     AssertEq(Json.AsI64(Json.Get(created.current.metadata, "size")), 3);
 
-    const had_delete = fs.caps().Contains("delete");
-    if (!had_delete) { fs.grant("delete"); }
-    fs.remove(path);
-    const deleted = io.watch_poll_result(modified.current);
+    const had_delete = FileSystem.caps().Contains("delete");
+    if (!had_delete) { FileSystem.grant("delete"); }
+    FileSystem.remove(path);
+    const deleted = IoStreams.watch_poll_result(modified.current);
     Assert(deleted.ok);
     AssertEq(deleted.event, "deleted");
     Assert(!deleted.current.exists);
     Assert(modified.current.exists);
-    AssertEq(io.watch_poll_result(deleted.current).event, "unchanged");
+    AssertEq(IoStreams.watch_poll_result(deleted.current).event, "unchanged");
 
-    fs.mkdir(path);
-    const changed_kind = io.watch_poll_result(modified.current);
+    FileSystem.mkdir(path);
+    const changed_kind = IoStreams.watch_poll_result(modified.current);
     Assert(changed_kind.ok);
     AssertEq(changed_kind.event, "type_changed");
     Assert(Json.AsBool(Json.Get(changed_kind.current.metadata, "is_dir")));
-    fs.remove_all(dir);
-    if (!had_delete) { fs.revoke("delete"); }
+    FileSystem.remove_all(dir);
+    if (!had_delete) { FileSystem.revoke("delete"); }
 }
 
 @Test
 fn WatchResultRefusesInvalidBaselinesAndReadDenialWithoutAdvancing() {
-    const dir = fs.temp_dir("watch-error");
-    const path = fs.join(dir, "watched");
-    fs.write_text(path, "baseline");
-    const previous = io.watch_snapshot_result(path);
+    const dir = FileSystem.temp_dir("watch-error");
+    const path = FileSystem.join(dir, "watched");
+    FileSystem.write_text(path, "baseline");
+    const previous = IoStreams.watch_snapshot_result(path);
     Assert(previous.ok);
-    fs.revoke("read");
-    const denied = io.watch_poll_result(previous);
-    fs.grant("read");
+    FileSystem.revoke("read");
+    const denied = IoStreams.watch_poll_result(previous);
+    FileSystem.grant("read");
     Assert(!denied.ok);
     Assert(!denied.changed);
     AssertEq(denied.kind, "PermissionDenied");
     AssertEq(denied.event, "");
     Assert(previous.exists);
-    AssertEq(io.watch_poll_result(previous).event, "unchanged");
-    AssertEq(io.watch_poll_result(denied.current).kind, "InvalidSnapshot");
-    const escaped = io.watch_snapshot_result("../outside");
+    AssertEq(IoStreams.watch_poll_result(previous).event, "unchanged");
+    AssertEq(IoStreams.watch_poll_result(denied.current).kind, "InvalidSnapshot");
+    const escaped = IoStreams.watch_snapshot_result("../outside");
     Assert(!escaped.ok);
     AssertEq(escaped.kind, "SandboxViolation");
-    AssertEq(io.watch_poll_result(escaped).kind, "InvalidSnapshot");
-    const other_root = io.watch_snapshot_result(path);
+    AssertEq(IoStreams.watch_poll_result(escaped).kind, "InvalidSnapshot");
+    const other_root = IoStreams.watch_snapshot_result(path);
     other_root.root = "different-root";
-    AssertEq(io.watch_poll_result(other_root).kind, "InvalidSnapshot");
-    const malformed = io.watch_snapshot_result(path);
+    AssertEq(IoStreams.watch_poll_result(other_root).kind, "InvalidSnapshot");
+    const malformed = IoStreams.watch_snapshot_result(path);
     malformed.metadata = Json.Object();
-    AssertEq(io.watch_poll_result(malformed).kind, "InvalidSnapshot");
-    const wide = io.watch_snapshot_result(path);
+    AssertEq(IoStreams.watch_poll_result(malformed).kind, "InvalidSnapshot");
+    const wide = IoStreams.watch_snapshot_result(path);
     Json.Set(wide.metadata, "size", Json.Parse("18446744073709551615"));
-    const wide_result = io.watch_poll_result(wide);
+    const wide_result = IoStreams.watch_poll_result(wide);
     Assert((wide_result.ok && wide_result.event == "modified") || wide_result.kind == "InvalidSnapshot");
     clean_watch_fixture(dir);
 }
 
 @Test
 fn WatchResultUsesNonfollowingMetadataAndLegacyKindComparison() {
-    const dir = fs.temp_dir("watch-link");
-    const path = fs.join(dir, "watched");
-    fs.write_text(path, "data");
-    const prior = io.watch_snapshot(path);
+    const dir = FileSystem.temp_dir("watch-link");
+    const path = FileSystem.join(dir, "watched");
+    FileSystem.write_text(path, "data");
+    const prior = IoStreams.watch_snapshot(path);
     Json.Set(prior, "is_file", Json.FromBool(false));
-    Assert(Json.AsBool(Json.Get(io.watch_poll(path, prior), "changed")));
-    if (os.platform() != "windows") {
-        const link = fs.join(dir, "dangling");
-        const absent = io.watch_snapshot_result(link);
+    Assert(Json.AsBool(Json.Get(IoStreams.watch_poll(path, prior), "changed")));
+    if (OperatingSystem.platform() != "windows") {
+        const link = FileSystem.join(dir, "dangling");
+        const absent = IoStreams.watch_snapshot_result(link);
         Assert(absent.ok);
         Assert(!absent.exists);
-        Assert(Json.AsBool(Json.Get(fs.symlink_result("missing-referent", link), "ok")));
-        const linked = io.watch_poll_result(absent);
+        Assert(Json.AsBool(Json.Get(FileSystem.symlink_result("missing-referent", link), "ok")));
+        const linked = IoStreams.watch_poll_result(absent);
         Assert(linked.ok);
         AssertEq(linked.event, "created");
         Assert(linked.current.exists);
         Assert(Json.AsBool(Json.Get(linked.current.metadata, "is_symlink")));
-        Assert(!io.watch_snapshot_result(fs.join(dir, "missing-referent")).exists);
+        Assert(!IoStreams.watch_snapshot_result(FileSystem.join(dir, "missing-referent")).exists);
     }
     clean_watch_fixture(dir);
 }

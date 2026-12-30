@@ -3,7 +3,7 @@
 //
 //   wang run examples/OwnershipArc.wang
 
-import os;
+import OperatingSystem;
 
 fn arc_worker(a: Arc<int>, rounds: int64, ch: Channel<int>) {
     var i: int64 = 0;
@@ -20,7 +20,7 @@ fn main() {
     const a: Arc<int> = Arc.New(1);
     const ch: Channel<int> = Channel.Create(8);
 
-    const t0: int64 = os.now_ms();
+    const t0: int64 = OperatingSystem.now_ms();
     var k: int64 = 0;
     while (k < workers) {
         const t: Task = Task.Launch(arc_worker, a, rounds, ch);
@@ -31,7 +31,7 @@ fn main() {
         ch.Receive();
         k += 1;
     }
-    const ms: int64 = os.now_ms() - t0;
+    const ms: int64 = OperatingSystem.now_ms() - t0;
 
     Io.Println("arc bench workers={workers} rounds={rounds} clones={workers * rounds} main_count={a.StrongCount()} elapsed_ms={ms}");
 }

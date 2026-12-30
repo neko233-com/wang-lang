@@ -1,11 +1,11 @@
 // Combine two independently processed chunks without retaining the suffix.
-import checksum;
+import Checksum;
 
 fn main() {
-    const first = checksum.new_crc32c();
+    const first = Checksum.new_crc32c();
     first.write(b"1234");
     const suffix = b"56789";
-    const second = checksum.crc32c(suffix);
+    const second = Checksum.crc32c(suffix);
     const combined = first.combine(second, suffix.Len());
     if (combined < 0) { Panic("invalid part metadata"); }
     Io.Println(combined);

@@ -1,8 +1,8 @@
-import timer;
+import Timer;
 
 @Test
 fn once_cancel_move_and_capacity() {
-    const s = timer.schedule(100, 2);
+    const s = Timer.schedule(100, 2);
     AssertEq(s.wait_ms(), -1);
     AssertEq(s.next_due_ms(), -1);
     Assert(s.after("alice", 50));
@@ -31,7 +31,7 @@ fn once_cancel_move_and_capacity() {
 
 @Test
 fn periodic_phase_coalescing_and_bounded_drain() {
-    const s = timer.schedule(0, 4);
+    const s = Timer.schedule(0, 4);
     Assert(s.every("save", 5, 10));
     Assert(s.at("timeout", 5));
     Assert(s.at("report", 45));
@@ -63,7 +63,7 @@ fn periodic_phase_coalescing_and_bounded_drain() {
 
 @Test
 fn invalid_inputs_never_mutate_the_schedule() {
-    const s = timer.schedule(12, 2);
+    const s = Timer.schedule(12, 2);
     Assert(!s.at(" ", 0));
     Assert(!s.after("bad", -1));
     Assert(!s.at("bad", -1));
@@ -86,7 +86,7 @@ fn invalid_inputs_never_mutate_the_schedule() {
 @Test
 fn max_time_does_not_wrap_or_loop() {
     const high: int64 = 9223372036854775807;
-    const s = timer.schedule(0, 2);
+    const s = Timer.schedule(0, 2);
     Assert(s.every("pulse", 0, 1));
     Assert(s.every("slow", 0, high));
     const early = s.advance(high - 1, 10);
@@ -100,7 +100,7 @@ fn max_time_does_not_wrap_or_loop() {
     Assert(!s.every("bad", 1, 1));
     Assert(s.after("now", 0));
     AssertEq(s.advance(high, 1).events.Get(0).next_ms, -1);
-    const from_zero = timer.schedule(0, 1);
+    const from_zero = Timer.schedule(0, 1);
     Assert(from_zero.every("ticks", 0, 1));
     const final_event = from_zero.advance(high, 1).events.Get(0);
     AssertEq(final_event.skipped, high);
@@ -110,7 +110,7 @@ fn max_time_does_not_wrap_or_loop() {
 
 @Test
 fn move_cancel_reuse_and_clear_preserve_clock() {
-    const s = timer.schedule(0, 1);
+    const s = Timer.schedule(0, 1);
     Assert(s.every("heartbeat", 0, 7));
     Assert(s.move_to("heartbeat", 5));
     AssertEq(s.advance(12, 1).events.Get(0).next_ms, 19);
@@ -127,7 +127,7 @@ fn move_cancel_reuse_and_clear_preserve_clock() {
 
 @Test
 fn polling_keeps_heap_order_and_rechecks_after_dispatch() {
-    const s = timer.schedule(0, 3);
+    const s = Timer.schedule(0, 3);
     const high: int64 = 9223372036854775807;
     Assert(!s.advance(0, 1).more);
     Assert(s.at("later", high));
@@ -164,7 +164,7 @@ fn polling_keeps_heap_order_and_rechecks_after_dispatch() {
 
 @Test
 fn TimerSnapshotRestorePreservesPhaseAndTieOrder() {
-    const s = timer.schedule(100, 5);
+    const s = Timer.schedule(100, 5);
     Assert(s.at("a", 120));
     Assert(s.every("b", 20, 7));
     Assert(s.at("c", 119));
@@ -188,7 +188,7 @@ fn TimerSnapshotRestorePreservesPhaseAndTieOrder() {
     detached.entries.Get(0).due_ms = 1;
     AssertEq(s.next_due_ms(), 120);
     const saved = s.snapshot(3);
-    const restored = timer.schedule(1, 1);
+    const restored = Timer.schedule(1, 1);
     Assert(restored.at("unrelated", 2));
     const result = restored.restore(saved, 8, 4);
     Assert(result.ok);
@@ -213,7 +213,7 @@ fn TimerSnapshotRestorePreservesPhaseAndTieOrder() {
     AssertEq(original.events.Get(2).key, "b");
 }
 
-fn RejectRestoreWithoutMutating(s: timer.Schedule, saved: timer.Snapshot, max_capacity: int32, max_items: int32, code: string, at: int32) {
+fn RejectRestoreWithoutMutating(s: Timer.Schedule, saved: Timer.Snapshot, max_capacity: int32, max_items: int32, code: string, at: int32) {
     const result = s.restore(saved, max_capacity, max_items);
     Assert(!result.ok);
     AssertEq(result.code, code);
@@ -226,10 +226,10 @@ fn RejectRestoreWithoutMutating(s: timer.Schedule, saved: timer.Snapshot, max_ca
 
 @Test
 fn TimerRestoreRejectsInvalidAndOverBudgetDataAtomically() {
-    const source = timer.schedule(100, 4);
+    const source = Timer.schedule(100, 4);
     Assert(source.at("a", 200));
     Assert(source.every("b", 1, 7));
-    const receiver = timer.schedule(7, 1);
+    const receiver = Timer.schedule(7, 1);
     Assert(receiver.at("keep", 9));
     RejectRestoreWithoutMutating(receiver, source.snapshot(2), 0, 2, "invalid_limit", -1);
     RejectRestoreWithoutMutating(receiver, source.snapshot(2), 3, 2, "capacity_limit", -1);
@@ -254,13 +254,13 @@ fn TimerRestoreRejectsInvalidAndOverBudgetDataAtomically() {
     RejectRestoreWithoutMutating(receiver, duplicate, 4, 2, "duplicate_key", 1);
     RejectRestoreWithoutMutating(receiver, source.snapshot(0), 4, 2, "invalid_snapshot", -1);
     const high: int64 = 9223372036854775807;
-    const nearing_end = timer.schedule(high - 1, 1);
+    const nearing_end = Timer.schedule(high - 1, 1);
     Assert(nearing_end.every("periodic", 1, 1));
     Assert(receiver.restore(nearing_end.snapshot(1), 1, 1).ok);
     const final_events = receiver.advance(high, 1);
     AssertEq(final_events.events.Get(0).next_ms, -1);
     AssertEq(receiver.len(), 0);
-    const empty = timer.schedule(8, 2);
+    const empty = Timer.schedule(8, 2);
     const empty_state = empty.snapshot(0);
     Assert(receiver.restore(empty_state, 2, 0).ok);
     AssertEq(receiver.now_ms(), 8);
@@ -269,7 +269,7 @@ fn TimerRestoreRejectsInvalidAndOverBudgetDataAtomically() {
 
 @Test
 fn TimerSnapshotDoesNotSilentlyLoseInvalidPeriodIndex() {
-    const inconsistent = timer.schedule(0, 2);
+    const inconsistent = Timer.schedule(0, 2);
     Assert(inconsistent.at("one", 1));
     inconsistent.periods.Set("orphan", 2);
     const failed = inconsistent.snapshot(2);

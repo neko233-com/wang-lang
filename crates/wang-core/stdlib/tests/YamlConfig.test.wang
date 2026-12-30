@@ -1,8 +1,8 @@
-import yamlconfig;
+import YamlConfig;
 
 @Test
 fn service_configuration() {
-    const cfg = yamlconfig.parse(r##"---
+    const cfg = YamlConfig.parse(r##"---
 services:
   - name: '业务 #1'
     port: 8080
@@ -26,7 +26,7 @@ enabled: true
 
 @Test
 fn empty_values_and_scalars() {
-    const cfg = yamlconfig.parse("a:\r\nb: '03'\r\nc: -2.5e2\r\nd: ~\r\ne:\r\n");
+    const cfg = YamlConfig.parse("a:\r\nb: '03'\r\nc: -2.5e2\r\nd: ~\r\ne:\r\n");
     Assert(Json.Has(cfg, "a"));
     AssertEq(Json.Type(Json.Get(cfg, "a")), "null");
     AssertEq(Json.AsString(Json.Get(cfg, "b")), "03");
@@ -34,16 +34,16 @@ fn empty_values_and_scalars() {
     AssertEq(Json.Type(Json.Get(cfg, "d")), "null");
     Assert(Json.Has(cfg, "e"));
     AssertEq(Json.Type(Json.Get(cfg, "e")), "null");
-    AssertEq(Json.Type(yamlconfig.parse("# empty\n")), "null");
-    AssertEq(Json.AsString(yamlconfig.parse("\"#\"")), "#");
-    AssertEq(Json.AsI64(yamlconfig.parse("+42")), 42);
+    AssertEq(Json.Type(YamlConfig.parse("# empty\n")), "null");
+    AssertEq(Json.AsString(YamlConfig.parse("\"#\"")), "#");
+    AssertEq(Json.AsI64(YamlConfig.parse("+42")), 42);
 }
 
 @Test
 fn nested_sequences_and_literal_keys() {
-    const matrix = yamlconfig.parse("- - 1\n  - 2\n- - 3\n  - 4");
+    const matrix = YamlConfig.parse("- - 1\n  - 2\n- - 3\n  - 4");
     AssertEq(Json.AsI64(Json.Get(matrix, "[1][0]")), 3);
-    const data = yamlconfig.parse("'key: name': \"x # y\" # ignored\nx.y: false");
+    const data = YamlConfig.parse("'key: name': \"x # y\" # ignored\nx.y: false");
     AssertEq(Json.AsString(Json.Get(data, "key: name")), "x # y");
     Assert(Json.Keys(data).Contains("x.y"));
 }
@@ -53,7 +53,7 @@ fn exact_text(value: json, expected: string) {
     AssertEq(Json.AsString(value), expected);
 }
 
-fn refused(result: yamlconfig.NumberTextResult, code: string, line: int32) {
+fn refused(result: YamlConfig.NumberTextResult, code: string, line: int32) {
     Assert(!result.ok);
     AssertEq(result.code, code);
     AssertEq(result.line, line);
@@ -62,23 +62,23 @@ fn refused(result: yamlconfig.NumberTextResult, code: string, line: int32) {
 
 @Test
 fn number_text_preserves_root_spelling_without_changing_parse() {
-    AssertEq(Json.Type(yamlconfig.parse("+42")), "int");
-    AssertEq(Json.AsI64(yamlconfig.parse("+42")), 42);
-    AssertEq(Json.Type(yamlconfig.parse("4.20")), "float");
-    const root = yamlconfig.parse_number_text("+42", 3, 3);
+    AssertEq(Json.Type(YamlConfig.parse("+42")), "int");
+    AssertEq(Json.AsI64(YamlConfig.parse("+42")), 42);
+    AssertEq(Json.Type(YamlConfig.parse("4.20")), "float");
+    const root = YamlConfig.parse_number_text("+42", 3, 3);
     Assert(root.ok);
     AssertEq(root.code, "");
     AssertEq(root.line, 0);
     exact_text(root.value, "+42");
-    exact_text(yamlconfig.parse_number_text("4.20", 4, 4).value, "4.20");
-    exact_text(yamlconfig.parse_number_text("-0", 2, 2).value, "-0");
-    AssertEq(Json.Type(yamlconfig.parse("+42")), "int");
+    exact_text(YamlConfig.parse_number_text("4.20", 4, 4).value, "4.20");
+    exact_text(YamlConfig.parse_number_text("-0", 2, 2).value, "-0");
+    AssertEq(Json.Type(YamlConfig.parse("+42")), "int");
 }
 
 @Test
 fn number_text_survives_a_json_roundtrip_without_numeric_conversion() {
     const source = "orders:\n  - price: 4.20 # keep cents\n    quantity: 18446744073709551616\n    factors:\n      - -2.50E+03\n      - +7.00e-02";
-    const parsed = yamlconfig.parse_number_text(source, source.Len(), 40);
+    const parsed = YamlConfig.parse_number_text(source, source.Len(), 40);
     Assert(parsed.ok);
     const doc = Json.Parse(Json.Stringify(parsed.value));
     exact_text(Json.Get(doc, "orders[0].price"), "4.20");
@@ -90,7 +90,7 @@ fn number_text_survives_a_json_roundtrip_without_numeric_conversion() {
 @Test
 fn number_text_keeps_non_numeric_values_and_literal_keys() {
     const source = "a.b: false\nflags:\n  - true\n  - ~\n  - '03'\n  - \"4.20\"\n  - v1.2\n  - []\n  - \{\}\nempty:";
-    const parsed = yamlconfig.parse_number_text(source, source.Len(), 16);
+    const parsed = YamlConfig.parse_number_text(source, source.Len(), 16);
     Assert(parsed.ok);
     Assert(Json.Keys(parsed.value).Contains("a.b"));
     Assert(Json.AsBool(Json.Get(parsed.value, "flags[0]")));
@@ -107,11 +107,11 @@ fn number_text_keeps_non_numeric_values_and_literal_keys() {
 @Test
 fn number_text_checks_the_raw_document_before_lines() {
     const source = "茶: 🍵\r\nx: 1";
-    refused(yamlconfig.parse_number_text(source, -1, 0), "invalid_limit", 0);
-    refused(yamlconfig.parse_number_text(source, 0, -1), "invalid_limit", 0);
-    refused(yamlconfig.parse_number_text(source, 9, 3), "document_too_long", 0);
-    refused(yamlconfig.parse_number_text(source, 10, 3), "line_too_long", 1);
-    const retry = yamlconfig.parse_number_text(source, 10, 4);
+    refused(YamlConfig.parse_number_text(source, -1, 0), "invalid_limit", 0);
+    refused(YamlConfig.parse_number_text(source, 0, -1), "invalid_limit", 0);
+    refused(YamlConfig.parse_number_text(source, 9, 3), "document_too_long", 0);
+    refused(YamlConfig.parse_number_text(source, 10, 3), "line_too_long", 1);
+    const retry = YamlConfig.parse_number_text(source, 10, 4);
     Assert(retry.ok);
     exact_text(Json.Get(retry.value, "茶"), "🍵");
     exact_text(Json.Get(retry.value, "x"), "1");
@@ -120,36 +120,36 @@ fn number_text_checks_the_raw_document_before_lines() {
 @Test
 fn number_text_reports_first_raw_line_including_indent_and_comments() {
     const source = "a:\r\n  x: 1\r# 🧾\n  y: 20\n  z: 300";
-    refused(yamlconfig.parse_number_text(source, source.Len(), 5), "line_too_long", 2);
-    refused(yamlconfig.parse_number_text(source, source.Len(), 6), "line_too_long", 4);
-    refused(yamlconfig.parse_number_text(source, source.Len(), 7), "line_too_long", 5);
-    const retry = yamlconfig.parse_number_text(source, source.Len(), 8);
+    refused(YamlConfig.parse_number_text(source, source.Len(), 5), "line_too_long", 2);
+    refused(YamlConfig.parse_number_text(source, source.Len(), 6), "line_too_long", 4);
+    refused(YamlConfig.parse_number_text(source, source.Len(), 7), "line_too_long", 5);
+    const retry = YamlConfig.parse_number_text(source, source.Len(), 8);
     Assert(retry.ok);
     exact_text(Json.Get(retry.value, "a.z"), "300");
-    refused(yamlconfig.parse_number_text("1 # 🍵", 5, 4), "line_too_long", 1);
-    exact_text(yamlconfig.parse_number_text("1 # 🍵", 5, 5).value, "1");
+    refused(YamlConfig.parse_number_text("1 # 🍵", 5, 4), "line_too_long", 1);
+    exact_text(YamlConfig.parse_number_text("1 # 🍵", 5, 5).value, "1");
 }
 
 @Test
 fn number_text_distinguishes_empty_success_from_refusal() {
-    const empty = yamlconfig.parse_number_text("", 0, 0);
+    const empty = YamlConfig.parse_number_text("", 0, 0);
     Assert(empty.ok);
     AssertEq(Json.Type(empty.value), "null");
-    const lines = yamlconfig.parse_number_text("\r\n\n\r", 4, 0);
+    const lines = YamlConfig.parse_number_text("\r\n\n\r", 4, 0);
     Assert(lines.ok);
     AssertEq(Json.Type(lines.value), "null");
-    refused(yamlconfig.parse_number_text("0", 1, 0), "line_too_long", 1);
-    refused(yamlconfig.parse_number_text("\r\n", 1, 0), "document_too_long", 0);
+    refused(YamlConfig.parse_number_text("0", 1, 0), "line_too_long", 1);
+    refused(YamlConfig.parse_number_text("\r\n", 1, 0), "document_too_long", 0);
 }
 
 @Test
 fn initial_bom_is_not_part_of_an_asset_key() {
     const raw = "\u{feff}atlas: hero.png\r\nscale: 1.00";
-    const cfg = yamlconfig.parse(raw);
+    const cfg = YamlConfig.parse(raw);
     exact_text(Json.Get(cfg, "atlas"), "hero.png");
     Assert(!Json.Has(cfg, "\u{feff}atlas"));
     AssertEq(Json.Type(Json.Get(cfg, "scale")), "float");
-    const exact = yamlconfig.parse_number_text(raw, raw.Len(), 16);
+    const exact = YamlConfig.parse_number_text(raw, raw.Len(), 16);
     Assert(exact.ok);
     exact_text(Json.Get(exact.value, "atlas"), "hero.png");
     Assert(!Json.Has(exact.value, "\u{feff}atlas"));
@@ -158,47 +158,47 @@ fn initial_bom_is_not_part_of_an_asset_key() {
 
 @Test
 fn initial_bom_precedes_first_line_syntax() {
-    const cfg = yamlconfig.parse("\u{feff}---\r\nframes:\r\n  - 图集.png\r\n...");
+    const cfg = YamlConfig.parse("\u{feff}---\r\nframes:\r\n  - 图集.png\r\n...");
     exact_text(Json.Get(cfg, "frames[0]"), "图集.png");
-    const list = yamlconfig.parse("\u{feff}- x\n- y");
+    const list = YamlConfig.parse("\u{feff}- x\n- y");
     exact_text(Json.Get(list, "[0]"), "x");
     exact_text(Json.Get(list, "[1]"), "y");
-    Assert(Json.AsBool(yamlconfig.parse("\u{feff}true")));
-    AssertEq(Json.Type(yamlconfig.parse("\u{feff}")), "null");
-    AssertEq(Json.Type(yamlconfig.parse("\u{feff}# only a comment")), "null");
+    Assert(Json.AsBool(YamlConfig.parse("\u{feff}true")));
+    AssertEq(Json.Type(YamlConfig.parse("\u{feff}")), "null");
+    AssertEq(Json.Type(YamlConfig.parse("\u{feff}# only a comment")), "null");
 }
 
 @Test
 fn only_the_first_document_scalar_can_be_a_bom() {
-    const cfg = yamlconfig.parse("'\u{feff}atlas': '\u{feff}hero.png'\n\u{feff}next: p\u{feff}q");
+    const cfg = YamlConfig.parse("'\u{feff}atlas': '\u{feff}hero.png'\n\u{feff}next: p\u{feff}q");
     exact_text(Json.Get(cfg, "\u{feff}atlas"), "\u{feff}hero.png");
     exact_text(Json.Get(cfg, "\u{feff}next"), "p\u{feff}q");
-    const escaped = yamlconfig.parse("\"\\uFEFFatlas\": hero.png");
+    const escaped = YamlConfig.parse("\"\\uFEFFatlas\": hero.png");
     exact_text(Json.Get(escaped, "\u{feff}atlas"), "hero.png");
-    exact_text(yamlconfig.parse("\"\u{feff}hero\""), "\u{feff}hero");
-    exact_text(yamlconfig.parse("\u{feff}\u{feff}hero"), "\u{feff}hero");
-    exact_text(yamlconfig.parse("\r\n\u{feff}hero"), "\u{feff}hero");
+    exact_text(YamlConfig.parse("\"\u{feff}hero\""), "\u{feff}hero");
+    exact_text(YamlConfig.parse("\u{feff}\u{feff}hero"), "\u{feff}hero");
+    exact_text(YamlConfig.parse("\r\n\u{feff}hero"), "\u{feff}hero");
 }
 
 @Test
 fn initial_bom_counts_toward_raw_budgets() {
     const raw = "\u{feff}+1.00";
-    refused(yamlconfig.parse_number_text(raw, 5, 5), "document_too_long", 0);
-    refused(yamlconfig.parse_number_text(raw, 6, 5), "line_too_long", 1);
-    const result = yamlconfig.parse_number_text(raw, 6, 6);
+    refused(YamlConfig.parse_number_text(raw, 5, 5), "document_too_long", 0);
+    refused(YamlConfig.parse_number_text(raw, 6, 5), "line_too_long", 1);
+    const result = YamlConfig.parse_number_text(raw, 6, 6);
     Assert(result.ok);
     exact_text(result.value, "+1.00");
-    refused(yamlconfig.parse_number_text("\u{feff}\r\n123", 6, 2), "line_too_long", 2);
-    const empty = yamlconfig.parse_number_text("\u{feff}", 1, 1);
+    refused(YamlConfig.parse_number_text("\u{feff}\r\n123", 6, 2), "line_too_long", 2);
+    const empty = YamlConfig.parse_number_text("\u{feff}", 1, 1);
     Assert(empty.ok);
     AssertEq(Json.Type(empty.value), "null");
 }
 
 @Test
 fn layout_preserves_plain_unicode_edges_and_comment_boundaries() {
-    exact_text(yamlconfig.parse("\u{3000}茶🙂\u{3000} \t# title"), "\u{3000}茶🙂\u{3000}");
-    exact_text(yamlconfig.parse("\u{00a0}"), "\u{00a0}");
-    const cfg = yamlconfig.parse("label:\t \u{00a0}A\u{2009}\t # note\nname: x\u{00a0}#y\nquoted: ' \u{3000} '\t");
+    exact_text(YamlConfig.parse("\u{3000}茶🙂\u{3000} \t# title"), "\u{3000}茶🙂\u{3000}");
+    exact_text(YamlConfig.parse("\u{00a0}"), "\u{00a0}");
+    const cfg = YamlConfig.parse("label:\t \u{00a0}A\u{2009}\t # note\nname: x\u{00a0}#y\nquoted: ' \u{3000} '\t");
     exact_text(Json.Get(cfg, "label"), "\u{00a0}A\u{2009}");
     exact_text(Json.Get(cfg, "name"), "x\u{00a0}#y");
     exact_text(Json.Get(cfg, "quoted"), " \u{3000} ");
@@ -207,13 +207,13 @@ fn layout_preserves_plain_unicode_edges_and_comment_boundaries() {
 @Test
 fn types_require_the_whole_plain_scalar() {
     const text = "enabled: true\u{00a0}\nprice: \u{3000}4.20\nempty: null\u{2009}\ncount:\t12\t\nflag: true\t";
-    const cfg = yamlconfig.parse(text);
+    const cfg = YamlConfig.parse(text);
     exact_text(Json.Get(cfg, "enabled"), "true\u{00a0}");
     exact_text(Json.Get(cfg, "price"), "\u{3000}4.20");
     exact_text(Json.Get(cfg, "empty"), "null\u{2009}");
     AssertEq(Json.AsI64(Json.Get(cfg, "count")), 12);
     Assert(Json.AsBool(Json.Get(cfg, "flag")));
-    const exact = yamlconfig.parse_number_text(text, text.Len(), 32);
+    const exact = YamlConfig.parse_number_text(text, text.Len(), 32);
     Assert(exact.ok);
     exact_text(Json.Get(exact.value, "enabled"), "true\u{00a0}");
     exact_text(Json.Get(exact.value, "price"), "\u{3000}4.20");
@@ -224,13 +224,13 @@ fn types_require_the_whole_plain_scalar() {
 
 @Test
 fn literal_key_edges_are_distinct_and_do_not_shift_columns() {
-    const data = yamlconfig.parse("\u{feff}k: a\nk\u{00a0} \t: b\n\u{3000}k: c");
+    const data = YamlConfig.parse("\u{feff}k: a\nk\u{00a0} \t: b\n\u{3000}k: c");
     AssertEq(Json.Len(data), 3);
     exact_text(Json.Get(data, "k"), "a");
     exact_text(Json.Get(data, "k\u{00a0}"), "b");
     exact_text(Json.Get(data, "\u{3000}k"), "c");
     const seq = "- \u{3000}标题: 茶\u{00a0}  # label\n  标题: 4.20\n- \u{00a0}🙂\u{3000}";
-    const parsed = yamlconfig.parse_number_text(seq, seq.Len(), 32);
+    const parsed = YamlConfig.parse_number_text(seq, seq.Len(), 32);
     Assert(parsed.ok);
     exact_text(Json.Get(parsed.value, "[0].\u{3000}标题"), "茶\u{00a0}");
     exact_text(Json.Get(parsed.value, "[0].标题"), "4.20");
@@ -240,9 +240,9 @@ fn literal_key_edges_are_distinct_and_do_not_shift_columns() {
 @Test
 fn raw_unicode_space_budget_precedes_layout_and_retries() {
     const text = "a: 1\r\nb:\t🙂\u{00a0} #";
-    refused(yamlconfig.parse_number_text(text, 12, 6), "document_too_long", 0);
-    refused(yamlconfig.parse_number_text(text, 13, 6), "line_too_long", 2);
-    const parsed = yamlconfig.parse_number_text(text, 13, 7);
+    refused(YamlConfig.parse_number_text(text, 12, 6), "document_too_long", 0);
+    refused(YamlConfig.parse_number_text(text, 13, 6), "line_too_long", 2);
+    const parsed = YamlConfig.parse_number_text(text, 13, 7);
     Assert(parsed.ok);
     exact_text(Json.Get(parsed.value, "a"), "1");
     exact_text(Json.Get(parsed.value, "b"), "🙂\u{00a0}");
@@ -250,12 +250,12 @@ fn raw_unicode_space_budget_precedes_layout_and_retries() {
 
 @Test
 fn quoted_flow_indicators_and_empty_collections_stay_distinct() {
-    const cfg = yamlconfig.parse("a: ']'\nb: ','\nempty: []\nobject: \{\}");
+    const cfg = YamlConfig.parse("a: ']'\nb: ','\nempty: []\nobject: \{\}");
     exact_text(Json.Get(cfg, "a"), "]");
     exact_text(Json.Get(cfg, "b"), ",");
     AssertEq(Json.Type(Json.Get(cfg, "empty")), "array");
     AssertEq(Json.Type(Json.Get(cfg, "object")), "object");
-    const exact = yamlconfig.parse_number_text("a: ']'\nb: ','", 13, 6);
+    const exact = YamlConfig.parse_number_text("a: ']'\nb: ','", 13, 6);
     Assert(exact.ok);
     exact_text(Json.Get(exact.value, "a"), "]");
     exact_text(Json.Get(exact.value, "b"), ",");
@@ -264,21 +264,21 @@ fn quoted_flow_indicators_and_empty_collections_stay_distinct() {
 @Test
 fn YamlCheckedStructurePreservesNumberTextAndIndependentKeys() {
     const text = "a:\n  x: +42\nb:\n  x: 18446744073709551615\nlist:\n  - x: 1.00\n  - x: -0";
-    const result = yamlconfig.try_parse_number_text(text, text.Len(), 40, 4, 9);
+    const result = YamlConfig.try_parse_number_text(text, text.Len(), 40, 4, 9);
     Assert(result.ok);
     exact_text(Json.Get(result.value, "a.x"), "+42");
     exact_text(Json.Get(result.value, "b.x"), "18446744073709551615");
     exact_text(Json.Get(result.value, "list[0].x"), "1.00");
     exact_text(Json.Get(result.value, "list[1].x"), "-0");
-    Assert(yamlconfig.try_parse_number_text("", 0, 0, 0, 0).ok);
-    Assert(yamlconfig.try_parse_number_text("null", 4, 4, 0, 1).ok);
-    const escaped = yamlconfig.try_parse_number_text(r##"key: "\uD83C\uDF75""##, 32, 32, 1, 1);
+    Assert(YamlConfig.try_parse_number_text("", 0, 0, 0, 0).ok);
+    Assert(YamlConfig.try_parse_number_text("null", 4, 4, 0, 1).ok);
+    const escaped = YamlConfig.try_parse_number_text(r##"key: "\uD83C\uDF75""##, 32, 32, 1, 1);
     Assert(escaped.ok);
     exact_text(Json.Get(escaped.value, "key"), "🍵");
 }
 
 fn checked_refusal(text: string, code: string, line: int32) {
-    refused(yamlconfig.try_parse_number_text(text, text.Len(), 128, 8, 100), code, line);
+    refused(YamlConfig.try_parse_number_text(text, text.Len(), 128, 8, 100), code, line);
 }
 
 @Test
@@ -310,25 +310,25 @@ fn YamlCheckedStructureRefusesDuplicatesSyntaxAndUnsupportedFeatures() {
 
 @Test
 fn YamlCheckedStructureEnforcesIndependentBudgets() {
-    refused(yamlconfig.try_parse_number_text("a: 1", 4, 4, -1, 1), "invalid_limit", 0);
-    refused(yamlconfig.try_parse_number_text("a: 1", 4, 4, 65, 1), "invalid_limit", 0);
-    refused(yamlconfig.try_parse_number_text("a: 1", 4, 4, 1, 65537), "invalid_limit", 0);
-    refused(yamlconfig.try_parse_number_text("a: 1", 3, 4, 1, 1), "document_too_long", 0);
-    refused(yamlconfig.try_parse_number_text("a: 1", 4, 3, 1, 1), "line_too_long", 1);
-    refused(yamlconfig.try_parse_number_text("a: 1", 4, 4, 0, 1), "depth_limit", 1);
-    refused(yamlconfig.try_parse_number_text("[]", 2, 2, 0, 1), "depth_limit", 1);
-    refused(yamlconfig.try_parse_number_text("a: []", 5, 5, 1, 1), "depth_limit", 1);
-    refused(yamlconfig.try_parse_number_text("a:\n  b: 2", 12, 10, 1, 2), "depth_limit", 2);
-    Assert(yamlconfig.try_parse_number_text("a:\n  b: 2", 12, 10, 2, 2).ok);
-    refused(yamlconfig.try_parse_number_text("a:\n  b: 2", 12, 10, 2, 1), "item_limit", 2);
-    refused(yamlconfig.try_parse_number_text("1", 1, 1, 0, 0), "item_limit", 1);
-    Assert(yamlconfig.try_parse_number_text("- - 1", 5, 5, 2, 2).ok);
-    refused(yamlconfig.try_parse_number_text("- - 1", 5, 5, 1, 2), "depth_limit", 1);
+    refused(YamlConfig.try_parse_number_text("a: 1", 4, 4, -1, 1), "invalid_limit", 0);
+    refused(YamlConfig.try_parse_number_text("a: 1", 4, 4, 65, 1), "invalid_limit", 0);
+    refused(YamlConfig.try_parse_number_text("a: 1", 4, 4, 1, 65537), "invalid_limit", 0);
+    refused(YamlConfig.try_parse_number_text("a: 1", 3, 4, 1, 1), "document_too_long", 0);
+    refused(YamlConfig.try_parse_number_text("a: 1", 4, 3, 1, 1), "line_too_long", 1);
+    refused(YamlConfig.try_parse_number_text("a: 1", 4, 4, 0, 1), "depth_limit", 1);
+    refused(YamlConfig.try_parse_number_text("[]", 2, 2, 0, 1), "depth_limit", 1);
+    refused(YamlConfig.try_parse_number_text("a: []", 5, 5, 1, 1), "depth_limit", 1);
+    refused(YamlConfig.try_parse_number_text("a:\n  b: 2", 12, 10, 1, 2), "depth_limit", 2);
+    Assert(YamlConfig.try_parse_number_text("a:\n  b: 2", 12, 10, 2, 2).ok);
+    refused(YamlConfig.try_parse_number_text("a:\n  b: 2", 12, 10, 2, 1), "item_limit", 2);
+    refused(YamlConfig.try_parse_number_text("1", 1, 1, 0, 0), "item_limit", 1);
+    Assert(YamlConfig.try_parse_number_text("- - 1", 5, 5, 2, 2).ok);
+    refused(YamlConfig.try_parse_number_text("- - 1", 5, 5, 1, 2), "depth_limit", 1);
 }
 
 @Test
 fn YamlCheckedQuoteAdmissionMatchesExistingJsonDecoder() {
-    const escaped = yamlconfig.try_parse_number_text(r##"x: "\b\f\n\r\t\/\\\"\u0000\uD83D\uDE00""##, 80, 80, 1, 1);
+    const escaped = YamlConfig.try_parse_number_text(r##"x: "\b\f\n\r\t\/\\\"\u0000\uD83D\uDE00""##, 80, 80, 1, 1);
     Assert(escaped.ok);
     const value = Json.AsString(Json.Get(escaped.value, "x"));
     AssertEq(value, Json.AsString(Json.Parse(r##""\b\f\n\r\t\/\\\"\u0000\uD83D\uDE00""##)));

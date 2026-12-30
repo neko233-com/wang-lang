@@ -1,7 +1,7 @@
-import binary;
+import Binary;
 
 fn store_scalar(data: bytes, row: int32, value: float32) {
-    binary.write_le(data, row * 4, 4, Math.Float32ToBits(value) as int64);
+    Binary.write_le(data, row * 4, 4, Math.Float32ToBits(value) as int64);
 }
 
 // Consume the full block in lane order and only then the requested tail.
@@ -12,7 +12,7 @@ fn sum_prefix(data: bytes, count: int32) -> float32 {
     sum = sum + Simd.LaneFloat32(block, 2);
     sum = sum + Simd.LaneFloat32(block, 3);
     for row in 4..count {
-        const word = binary.read_le(data, row * 4, 4) as uint32;
+        const word = Binary.read_le(data, row * 4, 4) as uint32;
         sum = sum + Math.Float32FromBits(word);
     }
     return sum;

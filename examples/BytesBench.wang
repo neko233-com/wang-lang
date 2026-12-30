@@ -2,7 +2,7 @@
 //   wang run examples/BytesBench.wang
 // Numbers are interpreter-only: the native AOT backend does not lower
 // byte[]/memview yet (explicitly reported unsupported, no interpreter fallback).
-import fs;
+import FileSystem;
 
 fn main() {
     const size = 8388608; // 8 MiB
@@ -15,13 +15,13 @@ fn main() {
     }
     const fill_ms = Time.NowMs() - t0;
 
-    const dir = fs.temp_dir("bytes-bench");
+    const dir = FileSystem.temp_dir("bytes-bench");
 
     // ---- byte[] path: raw write + raw read back ----
-    const pathBuf = fs.join(dir, "payload.bin");
+    const pathBuf = FileSystem.join(dir, "payload.bin");
     const t1 = Time.NowMs();
-    fs.write_byte_buf(pathBuf, b);
-    const back: bytes = fs.read_byte_buf(pathBuf);
+    FileSystem.write_byte_buf(pathBuf, b);
+    const back: bytes = FileSystem.read_byte_buf(pathBuf);
     const bytes_ms = Time.NowMs() - t1;
     const blen = b.Len();
     const backlen = back.Len();
@@ -30,9 +30,9 @@ fn main() {
     const text: string = b.AsString();
     const t2 = Time.NowMs();
     const hex: string = Crypto.HexEncode(text);
-    const pathHex = fs.join(dir, "payload.hex");
-    fs.write_bytes(pathHex, hex);
-    const hexBack: string = fs.read_bytes(pathHex);
+    const pathHex = FileSystem.join(dir, "payload.hex");
+    FileSystem.write_bytes(pathHex, hex);
+    const hexBack: string = FileSystem.read_bytes(pathHex);
     const hex_ms = Time.NowMs() - t2;
     const hexlen = hex.Len();
     const hexbacklen = hexBack.Len();

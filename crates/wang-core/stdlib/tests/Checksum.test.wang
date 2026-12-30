@@ -1,20 +1,20 @@
-import checksum;
+import Checksum;
 
 @Test
 fn known_answers() {
     const empty = Bytes.New(0);
-    AssertEq(checksum.crc32(empty), 0);
-    AssertEq(checksum.crc32c(empty), 0);
-    AssertEq(checksum.adler32(empty), 1);
-    AssertEq(checksum.crc32(b"123456789"), 3421780262);
-    AssertEq(checksum.crc32c(b"123456789"), 3808858755);
-    AssertEq(checksum.adler32(b"123456789"), 152961502);
-    AssertEq(checksum.crc32(b"abc"), 891568578);
-    AssertEq(checksum.crc32c(b"abc"), 910901175);
-    AssertEq(checksum.adler32(b"abc"), 38600999);
+    AssertEq(Checksum.crc32(empty), 0);
+    AssertEq(Checksum.crc32c(empty), 0);
+    AssertEq(Checksum.adler32(empty), 1);
+    AssertEq(Checksum.crc32(b"123456789"), 3421780262);
+    AssertEq(Checksum.crc32c(b"123456789"), 3808858755);
+    AssertEq(Checksum.adler32(b"123456789"), 152961502);
+    AssertEq(Checksum.crc32(b"abc"), 891568578);
+    AssertEq(Checksum.crc32c(b"abc"), 910901175);
+    AssertEq(Checksum.adler32(b"abc"), 38600999);
 }
 
-fn all_crc_cuts(left: checksum.Crc32, right: checksum.Crc32, expected: int64) {
+fn all_crc_cuts(left: Checksum.Crc32, right: Checksum.Crc32, expected: int64) {
     const data = b"x123456789y";
     var i: int32 = 0;
     while (i <= 9) {
@@ -42,15 +42,15 @@ fn all_crc_cuts(left: checksum.Crc32, right: checksum.Crc32, expected: int64) {
 
 @Test
 fn crc_combine_and_windows() {
-    all_crc_cuts(checksum.new_crc32(), checksum.new_crc32(), 3421780262);
-    all_crc_cuts(checksum.new_crc32c(), checksum.new_crc32c(), 3808858755);
+    all_crc_cuts(Checksum.new_crc32(), Checksum.new_crc32(), 3421780262);
+    all_crc_cuts(Checksum.new_crc32c(), Checksum.new_crc32c(), 3808858755);
 }
 
 @Test
 fn adler_combine_and_windows() {
     const data = b"x123456789y";
-    const left = checksum.new_adler32();
-    const right = checksum.new_adler32();
+    const left = Checksum.new_adler32();
+    const right = Checksum.new_adler32();
     var i: int32 = 0;
     while (i <= 9) {
         left.reset();
@@ -80,7 +80,7 @@ fn adler_combine_and_windows() {
 @Test
 fn repeated_high_bytes_and_nul() {
     const data = Bytes.New(257);
-    const left = checksum.new_adler32();
+    const left = Checksum.new_adler32();
     var i: int32 = 0;
     while (i < data.Len()) {
         data[i] = 255;
@@ -88,19 +88,19 @@ fn repeated_high_bytes_and_nul() {
     }
     left.write(data);
     AssertEq(left.sum() % 65536, 15);
-    const c = checksum.new_crc32c();
+    const c = Checksum.new_crc32c();
     c.write(Bytes.New(32));
     AssertEq(c.sum(), 2324772522);
     c.reset();
     const mixed = Crypto.HexDecodeBytes("ff0080fe0000ff");
-    const same = checksum.crc32c(mixed);
+    const same = Checksum.crc32c(mixed);
     c.write(mixed.Slice(0, 1));
     c.write(mixed.Slice(1, mixed.Len()));
     AssertEq(c.sum(), same);
 }
 
 // Independent values for bytes 00..ff, not a one-shot round-trip oracle.
-fn all_octets(state: checksum.Crc32, prefix: int64, suffix: int64, whole: int64, reverse: int64) {
+fn all_octets(state: Checksum.Crc32, prefix: int64, suffix: int64, whole: int64, reverse: int64) {
     const data = Bytes.New(258);
     for i in 0..256 {
         data[i + 1] = i;
@@ -121,14 +121,14 @@ fn all_octets(state: checksum.Crc32, prefix: int64, suffix: int64, whole: int64,
 
 @Test
 fn crc_uses_all_octets_and_tracks_split_state() {
-    all_octets(checksum.new_crc32(), 3737420202, 1462566279, 688229491, 3661340938);
-    all_octets(checksum.new_crc32c(), 1815198988, 759087493, 2621708363, 728818567);
+    all_octets(Checksum.new_crc32(), 3737420202, 1462566279, 688229491, 3661340938);
+    all_octets(Checksum.new_crc32c(), 1815198988, 759087493, 2621708363, 728818567);
 }
 
 @Test
 fn crc_combines_maximum_length_without_materializing_suffix() {
-    const ieee = checksum.new_crc32();
-    const castagnoli = checksum.new_crc32c();
+    const ieee = Checksum.new_crc32();
+    const castagnoli = Checksum.new_crc32c();
     const data = Bytes.New(256);
     for i in 0..256 {
         data[i] = i;

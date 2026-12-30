@@ -1,4 +1,4 @@
-import sync;
+import Sync;
 
 fn ok(reply: json) -> bool {
     return Json.AsBool(Json.Get(reply, "ok"));
@@ -152,8 +152,8 @@ fn acquire_observes_concurrent_release_before_join() {
 
 @Test
 fn public_wrappers_keep_default_and_explicit_orders() {
-    const a = sync.atomic_i64(11);
-    const flag = sync.atomic_bool(false);
+    const a = Sync.atomic_i64(11);
+    const flag = Sync.atomic_bool(false);
     a.store(17, "release");
     AssertEq(a.load("acquire"), 17);
     AssertEq(a.add(2, "acq_rel"), 17);

@@ -2,7 +2,7 @@
 //   wang run examples/SyncFull.wang
 // Full target: 8 x 1,000,000 x 20 = 160,000,000 ops (release only; see docs/sync.md §5.1).
 
-import os;
+import OperatingSystem;
 
 fn i64v(r: json) -> int64 { return Json.AsI64(Json.Get(r, "value")); }
 fn boolv(r: json) -> bool { return Json.AsBool(Json.Get(r, "value")); }
@@ -28,7 +28,7 @@ fn main() {
 
     var k: int64 = 0;
     var mismatches: int64 = 0;
-    var t0: int64 = os.now_ms();
+    var t0: int64 = OperatingSystem.now_ms();
     var rep: int64 = 0;
     while (rep < REPEAT) {
         const atom: int64 = i64v(Sys.SyncAtomI64New(0));
@@ -48,7 +48,7 @@ fn main() {
         }
         rep += 1;
     }
-    var cas_ms: int64 = os.now_ms() - t0;
+    var cas_ms: int64 = OperatingSystem.now_ms() - t0;
     var cas_ops: int64 = WORKERS * ROUNDS_PER_WORKER * REPEAT;
     var ops_per_s: int64 = 0;
     if (cas_ms > 0) {

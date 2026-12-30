@@ -1,9 +1,9 @@
 // Replay one spawn after a checkpoint. Each accepted 30-bit ticket
 // selects x, y and a tile variant (10 bits each).
-import minstd;
+import MinStd;
 
-fn spawn(state: int32) -> minstd.Draw {
-    const draw = minstd.draw_below(state, 1073741824, 16);
+fn spawn(state: int32) -> MinStd.Draw {
+    const draw = MinStd.draw_below(state, 1073741824, 16);
     if (draw.index < 0) { Panic("spawn budget exhausted"); }
     return draw;
 }
@@ -15,12 +15,12 @@ fn main() {
 
     // Reconstruct the checkpoint from the seed and the number of raw steps,
     // not the number of spawns: this first ticket required three attempts.
-    const checkpoint = minstd.advance(seed as int64, first.consumed as int64);
+    const checkpoint = MinStd.advance(seed as int64, first.consumed as int64);
     AssertEq(checkpoint, first.state as int64);
     // Roll back from the latest checkpoint using only the two raw counts.
     // Replaying from there must reconstruct both complete spawn events.
-    const before_second = minstd.rewind(second.state as int64, second.consumed as int64);
-    const before_first = minstd.rewind(before_second, first.consumed as int64);
+    const before_second = MinStd.rewind(second.state as int64, second.consumed as int64);
+    const before_first = MinStd.rewind(before_second, first.consumed as int64);
     AssertEq(before_second, checkpoint);
     AssertEq(before_first, seed as int64);
     const replayed = spawn(before_first as int32);

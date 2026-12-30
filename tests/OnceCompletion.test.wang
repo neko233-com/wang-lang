@@ -1,13 +1,13 @@
-import sync;
+import Sync;
 
-fn reconstruct(state: int64, completion: int64) -> sync.Once {
-    return new sync.Once { state_handle: state, completion_handle: completion };
+fn reconstruct(state: int64, completion: int64) -> Sync.Once {
+    return new Sync.Once { state_handle: state, completion_handle: completion };
 }
 
 @Test
 fn CompletionLifecycle() {
-    const once = sync.once();
-    const other = sync.once();
+    const once = Sync.once();
+    const other = Sync.once();
     Assert(once.status() == "Pending");
     Assert(once.wait(0) == "Timeout");
     Assert(once.wait(-1) == "InvalidTimeout");
@@ -67,8 +67,8 @@ fn observer(state: int64, completion: int64, value: int64, results: Channel<int6
 
 @Test
 fn ContentionAndVisibility() {
-    const once = sync.once();
-    const gate = sync.barrier(3);
+    const once = Sync.once();
+    const gate = Sync.barrier(3);
     const results: Channel<int64> = Channel.Create(3);
     const a = Task.Launch(contenders, once.state_handle, once.completion_handle, gate.handle, results);
     const b = Task.Launch(contenders, once.state_handle, once.completion_handle, gate.handle, results);
@@ -86,8 +86,8 @@ fn ContentionAndVisibility() {
     AssertEq(wins, 1);
     Assert(once.wait(0) == "Completed");
 
-    const delayed = sync.once();
-    const published = sync.atomic_i64(0);
+    const delayed = Sync.once();
+    const published = Sync.atomic_i64(0);
     const observations: Channel<int64> = Channel.Create(2);
     const token = delayed.begin();
     const first = Task.Launch(observer, delayed.state_handle, delayed.completion_handle, published.handle, observations);
@@ -109,7 +109,7 @@ fn failed_observer(state: int64, completion: int64, results: Channel<int64>) {
 
 @Test
 fn TerminalFailureWakesObservers() {
-    const once = sync.once();
+    const once = Sync.once();
     const token = once.begin();
     const results: Channel<int64> = Channel.Create(2);
     const first = Task.Launch(failed_observer, once.state_handle, once.completion_handle, results);
@@ -126,7 +126,7 @@ fn TerminalFailureWakesObservers() {
 
 @Test
 fn ExplicitClaimOnly() {
-    const claim = sync.once_claim();
+    const claim = Sync.once_claim();
     Assert(!claim.is_claimed());
     Assert(claim.try_claim());
     Assert(claim.is_claimed());

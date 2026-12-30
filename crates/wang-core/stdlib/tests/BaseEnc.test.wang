@@ -1,6 +1,6 @@
-import baseenc;
+import BaseEnc;
 
-fn vector(codec: baseenc.Codec, data: bytes, spelling: string) {
+fn vector(codec: BaseEnc.Codec, data: bytes, spelling: string) {
     AssertEq(codec.encoded_len(data.Len()), spelling.Len());
     AssertEq(codec.encode(data), spelling);
     const decoded = codec.decode_limited(spelling, data.Len());
@@ -17,7 +17,7 @@ fn vector(codec: baseenc.Codec, data: bytes, spelling: string) {
 
 @Test
 fn canonical_spellings() {
-    const b64 = baseenc.base64(true);
+    const b64 = BaseEnc.base64(true);
     vector(b64, Bytes.New(0), "");
     vector(b64, b"f", "Zg==");
     vector(b64, b"fo", "Zm8=");
@@ -25,7 +25,7 @@ fn canonical_spellings() {
     vector(b64, b"foob", "Zm9vYg==");
     vector(b64, b"fooba", "Zm9vYmE=");
     vector(b64, b"foobar", "Zm9vYmFy");
-    const b32 = baseenc.base32(true);
+    const b32 = BaseEnc.base32(true);
     vector(b32, Bytes.New(0), "");
     vector(b32, b"f", "MY======");
     vector(b32, b"fo", "MZXQ====");
@@ -33,15 +33,15 @@ fn canonical_spellings() {
     vector(b32, b"foob", "MZXW6YQ=");
     vector(b32, b"fooba", "MZXW6YTB");
     vector(b32, b"foobar", "MZXW6YTBOI======");
-    const hex = baseenc.base32hex(true);
+    const hex = BaseEnc.base32hex(true);
     vector(hex, b"f", "CO======");
     vector(hex, b"fo", "CPNG====");
     vector(hex, b"foo", "CPNMU===");
     vector(hex, b"foob", "CPNMUOG=");
     vector(hex, b"fooba", "CPNMUOJ1");
     vector(hex, b"foobar", "CPNMUOJ1E8======");
-    vector(baseenc.base32(false), b"foobar", "MZXW6YTBOI");
-    vector(baseenc.base32hex(false), b"foobar", "CPNMUOJ1E8");
+    vector(BaseEnc.base32(false), b"foobar", "MZXW6YTBOI");
+    vector(BaseEnc.base32hex(false), b"foobar", "CPNMUOJ1E8");
 }
 
 @Test
@@ -49,25 +49,25 @@ fn binary_link_alphabets() {
     const slot = Bytes.New(2);
     slot[0] = 251;
     slot[1] = 255;
-    vector(baseenc.base64(true), slot, "+/8=");
-    vector(baseenc.base64(false), slot, "+/8");
-    vector(baseenc.base64url(true), slot, "-_8=");
-    vector(baseenc.base64url(false), slot, "-_8");
-    vector(baseenc.base32(true), slot, "7P7Q====");
-    vector(baseenc.base64(false), Bytes.New(3), "AAAA");
+    vector(BaseEnc.base64(true), slot, "+/8=");
+    vector(BaseEnc.base64(false), slot, "+/8");
+    vector(BaseEnc.base64url(true), slot, "-_8=");
+    vector(BaseEnc.base64url(false), slot, "-_8");
+    vector(BaseEnc.base32(true), slot, "7P7Q====");
+    vector(BaseEnc.base64(false), Bytes.New(3), "AAAA");
     const input = Bytes.New(256);
     var i: int32 = 0;
     while (i < input.Len()) {
         input[i] = i;
         i += 1;
     }
-    const link = baseenc.base64url(false);
-    const label = baseenc.base32hex(true);
+    const link = BaseEnc.base64url(false);
+    const label = BaseEnc.base32hex(true);
     vector(link, input, link.encode(input));
     vector(label, input, label.encode(input));
 }
 
-fn failure(result: baseenc.Decoded, code: string, at: int32) {
+fn failure(result: BaseEnc.Decoded, code: string, at: int32) {
     Assert(!result.ok);
     AssertEq(result.code, code);
     AssertEq(result.at, at);
@@ -76,9 +76,9 @@ fn failure(result: baseenc.Decoded, code: string, at: int32) {
 
 @Test
 fn reject_malformed_and_alternate_spellings() {
-    const std = baseenc.base64(true);
+    const std = BaseEnc.base64(true);
     failure(std.decode("-_8="), "invalid_character", 0);
-    failure(baseenc.base64url(true).decode("+/8="), "invalid_character", 0);
+    failure(BaseEnc.base64url(true).decode("+/8="), "invalid_character", 0);
     failure(std.decode("Zm9v Zg=="), "invalid_character", 4);
     failure(std.decode("Zm9v\r\n"), "invalid_character", 4);
     failure(std.decode("Zm9vé"), "invalid_character", 4);
@@ -88,10 +88,10 @@ fn reject_malformed_and_alternate_spellings() {
     failure(std.decode("Zg==="), "invalid_padding", 4);
     failure(std.decode("===="), "invalid_padding", 0);
     failure(std.decode("A==="), "invalid_length", 1);
-    failure(baseenc.base64(false).decode("Zg=="), "invalid_padding", 2);
+    failure(BaseEnc.base64(false).decode("Zg=="), "invalid_padding", 2);
     failure(std.decode("Zh=="), "non_canonical", 1);
     failure(std.decode("Zm9="), "non_canonical", 2);
-    const raw = baseenc.base32(false);
+    const raw = BaseEnc.base32(false);
     failure(raw.decode("my"), "invalid_character", 0);
     failure(raw.decode("M0"), "invalid_character", 1);
     failure(raw.decode("M"), "invalid_length", 1);
@@ -101,13 +101,13 @@ fn reject_malformed_and_alternate_spellings() {
     failure(raw.decode("MZXR"), "non_canonical", 3);
     failure(raw.decode("MZXW7"), "non_canonical", 4);
     failure(raw.decode("MZXW6YR"), "non_canonical", 6);
-    failure(baseenc.base32hex(true).decode("ZW======"), "invalid_character", 0);
-    failure(baseenc.base32(true).decode("MY====="), "invalid_padding", 7);
+    failure(BaseEnc.base32hex(true).decode("ZW======"), "invalid_character", 0);
+    failure(BaseEnc.base32(true).decode("MY====="), "invalid_padding", 7);
 }
 
 @Test
 fn bounded_windows_and_absolute_offsets() {
-    const codec = baseenc.base64(true);
+    const codec = BaseEnc.base64(true);
     const input = b"!foo?";
     const encoded = codec.encode_window(input, 1, 3);
     Assert(encoded.ok);
@@ -136,21 +136,21 @@ fn bounded_windows_and_absolute_offsets() {
 
 @Test
 fn encoded_lengths_use_wide_intermediates() {
-    const std = baseenc.base64(true);
+    const std = BaseEnc.base64(true);
     AssertEq(std.encoded_len(-1), -1);
     AssertEq(std.encoded_len(1610612733), 2147483644);
     AssertEq(std.encoded_len(1610612734), -1);
-    AssertEq(baseenc.base64url(false).encoded_len(1610612735), 2147483647);
-    AssertEq(baseenc.base64url(false).encoded_len(1610612736), -1);
-    AssertEq(baseenc.base32(true).encoded_len(1342177275), 2147483640);
-    AssertEq(baseenc.base32(true).encoded_len(1342177276), -1);
-    AssertEq(baseenc.base32hex(false).encoded_len(1342177279), 2147483647);
-    AssertEq(baseenc.base32hex(false).encoded_len(2147483647), -1);
+    AssertEq(BaseEnc.base64url(false).encoded_len(1610612735), 2147483647);
+    AssertEq(BaseEnc.base64url(false).encoded_len(1610612736), -1);
+    AssertEq(BaseEnc.base32(true).encoded_len(1342177275), 2147483640);
+    AssertEq(BaseEnc.base32(true).encoded_len(1342177276), -1);
+    AssertEq(BaseEnc.base32hex(false).encoded_len(1342177279), 2147483647);
+    AssertEq(BaseEnc.base32hex(false).encoded_len(2147483647), -1);
 }
 
 @Test
 fn streamed_outputs_own_independent_buffers() {
-    const decoder = baseenc.base64(true).decoder(12, 7);
+    const decoder = BaseEnc.base64(true).decoder(12, 7);
     const wire = Bytes.FromString("Zm9vYmFyIQ==");
     const first = decoder.push(wire, 0, 4);
     const second = decoder.push(wire, 4, 8);
@@ -165,7 +165,7 @@ fn streamed_outputs_own_independent_buffers() {
     failure(decoder.push(wire, 0, 0), "finished", 12);
 }
 
-fn stream_vector(codec: baseenc.Codec, wire: bytes, plain: bytes) {
+fn stream_vector(codec: BaseEnc.Codec, wire: bytes, plain: bytes) {
     var split: int32 = 0;
     while (split <= wire.Len()) {
         const d = codec.decoder(wire.Len(), plain.Len());
@@ -193,18 +193,18 @@ fn stream_vector(codec: baseenc.Codec, wire: bytes, plain: bytes) {
 
 @Test
 fn decode_incremental_base_vectors_and_reused_windows() {
-    stream_vector(baseenc.base64(true), b"Zm9vYmFyIQ==", b"foobar!");
-    stream_vector(baseenc.base32(true), b"MZXW6YTBMZXW6YTBOI======", b"foobafoobar");
-    stream_vector(baseenc.base64(true), b"Zm9vYmE=", b"fooba");
+    stream_vector(BaseEnc.base64(true), b"Zm9vYmFyIQ==", b"foobar!");
+    stream_vector(BaseEnc.base32(true), b"MZXW6YTBMZXW6YTBOI======", b"foobafoobar");
+    stream_vector(BaseEnc.base64(true), b"Zm9vYmE=", b"fooba");
     const binary = Bytes.New(2);
     binary[0] = 251;
     binary[1] = 255;
-    stream_vector(baseenc.base64url(false), b"-_8", binary);
-    stream_vector(baseenc.base32(true), b"MZXW6YTBOI======", b"foobar");
-    stream_vector(baseenc.base32hex(false), b"CPNMUOJ1E8", b"foobar");
-    stream_vector(baseenc.base64(false), b"AAAA", Bytes.New(3));
-    stream_vector(baseenc.base32(true), b"", b"");
-    const d = baseenc.base64(true).decoder(8, 5);
+    stream_vector(BaseEnc.base64url(false), b"-_8", binary);
+    stream_vector(BaseEnc.base32(true), b"MZXW6YTBOI======", b"foobar");
+    stream_vector(BaseEnc.base32hex(false), b"CPNMUOJ1E8", b"foobar");
+    stream_vector(BaseEnc.base64(false), b"AAAA", Bytes.New(3));
+    stream_vector(BaseEnc.base32(true), b"", b"");
+    const d = BaseEnc.base64(true).decoder(8, 5);
     const stage = Bytes.FromString("!Zm?");
     const first = d.push(stage, 1, 2);
     Assert(first.ok);
@@ -230,26 +230,26 @@ fn decode_incremental_base_vectors_and_reused_windows() {
 
 @Test
 fn decode_incremental_base_limits_and_failed_feed_are_atomic() {
-    const wire = baseenc.base64(true).decoder(7, 5);
+    const wire = BaseEnc.base64(true).decoder(7, 5);
     AssertEq(wire.push(b"Zm9v", 0, 4).data.AsString(), "foo");
     failure(wire.push(b"YmE=", 0, 4), "wire_limit_exceeded", 7);
     AssertEq(wire.input_count(), 4);
     AssertEq(wire.output_count(), 3);
     failure(wire.finish(), "wire_limit_exceeded", 7);
-    const out = baseenc.base64(false).decoder(12, 4);
+    const out = BaseEnc.base64(false).decoder(12, 4);
     AssertEq(out.push(b"Zm9v", 0, 4).data.AsString(), "foo");
     failure(out.push(b"?YmFy!", 1, 4), "decoded_limit_exceeded", 6);
     AssertEq(out.input_count(), 4);
     AssertEq(out.output_count(), 3);
     failure(out.push(b"Yg", 0, 2), "decoded_limit_exceeded", 6);
-    const rollback = baseenc.base64(false).decoder(8, 6);
+    const rollback = BaseEnc.base64(false).decoder(8, 6);
     failure(rollback.push(b"Zm9v!", 0, 5), "invalid_character", 4);
     AssertEq(rollback.input_count(), 0);
     AssertEq(rollback.output_count(), 0);
     failure(rollback.finish(), "invalid_character", 4);
-    failure(baseenc.base32(true).decoder(-1, 0).finish(), "invalid_limit", -1);
-    failure(baseenc.base32(true).decoder(0, -1).push(b"", 0, 0), "invalid_limit", -1);
-    const zero = baseenc.base32(false).decoder(1, 0);
+    failure(BaseEnc.base32(true).decoder(-1, 0).finish(), "invalid_limit", -1);
+    failure(BaseEnc.base32(true).decoder(0, -1).push(b"", 0, 0), "invalid_limit", -1);
+    const zero = BaseEnc.base32(false).decoder(1, 0);
     const one = zero.push(b"M", 0, 1);
     Assert(one.ok);
     AssertEq(zero.output_count(), 0);
@@ -258,7 +258,7 @@ fn decode_incremental_base_limits_and_failed_feed_are_atomic() {
 
 @Test
 fn decode_incremental_base_terminal_wire_is_strict() {
-    const noncanon = baseenc.base64(true).decoder(8, 4);
+    const noncanon = BaseEnc.base64(true).decoder(8, 4);
     AssertEq(noncanon.push(b"Zm9v", 0, 4).data.AsString(), "foo");
     const pending = noncanon.push(b"Zh==", 0, 4);
     Assert(pending.ok);
@@ -266,23 +266,23 @@ fn decode_incremental_base_terminal_wire_is_strict() {
     failure(noncanon.finish(), "non_canonical", 5);
     failure(noncanon.finish(), "non_canonical", 5);
     AssertEq(noncanon.output_count(), 3);
-    const missing = baseenc.base32(true).decoder(20, 10);
+    const missing = BaseEnc.base32(true).decoder(20, 10);
     Assert(missing.push(b"MY===", 0, 5).ok);
     Assert(missing.push(b"==", 0, 2).ok);
     failure(missing.finish(), "invalid_padding", 7);
-    const excess = baseenc.base32(true).decoder(20, 10);
+    const excess = BaseEnc.base32(true).decoder(20, 10);
     Assert(excess.push(b"MY======", 0, 8).ok);
     failure(excess.push(b"=", 0, 1), "invalid_padding", 8);
     AssertEq(excess.input_count(), 8);
-    const after = baseenc.base64(true).decoder(20, 10);
+    const after = BaseEnc.base64(true).decoder(20, 10);
     Assert(after.push(b"Zg=", 0, 3).ok);
     failure(after.push(b"=A", 0, 2), "invalid_padding", 4);
     AssertEq(after.input_count(), 3);
-    const wrong = baseenc.base64url(false).decoder(20, 10);
+    const wrong = BaseEnc.base64url(false).decoder(20, 10);
     failure(wrong.push(b"+/8", 0, 3), "invalid_character", 0);
 }
 
-fn encode_stream_vector(codec: baseenc.Codec, raw: bytes, expected: string) {
+fn encode_stream_vector(codec: BaseEnc.Codec, raw: bytes, expected: string) {
     var at: int32 = 0;
     while (at <= raw.Len()) {
         const enc = codec.encoder(raw.Len(), expected.Len());
@@ -302,26 +302,26 @@ fn encode_stream_vector(codec: baseenc.Codec, raw: bytes, expected: string) {
 
 @Test
 fn encode_incremental_matches_known_quantums_for_all_alphabets() {
-    encode_stream_vector(baseenc.base64(true), b"foobar!", "Zm9vYmFyIQ==");
-    encode_stream_vector(baseenc.base32(true), b"foobafoobar", "MZXW6YTBMZXW6YTBOI======");
-    encode_stream_vector(baseenc.base64(true), b"fooba", "Zm9vYmE=");
-    encode_stream_vector(baseenc.base64(false), b"fooba", "Zm9vYmE");
-    encode_stream_vector(baseenc.base32(true), b"foobar", "MZXW6YTBOI======");
-    encode_stream_vector(baseenc.base32(false), b"foobar", "MZXW6YTBOI");
-    encode_stream_vector(baseenc.base32hex(true), b"foobar", "CPNMUOJ1E8======");
-    encode_stream_vector(baseenc.base32hex(false), b"foobar", "CPNMUOJ1E8");
+    encode_stream_vector(BaseEnc.base64(true), b"foobar!", "Zm9vYmFyIQ==");
+    encode_stream_vector(BaseEnc.base32(true), b"foobafoobar", "MZXW6YTBMZXW6YTBOI======");
+    encode_stream_vector(BaseEnc.base64(true), b"fooba", "Zm9vYmE=");
+    encode_stream_vector(BaseEnc.base64(false), b"fooba", "Zm9vYmE");
+    encode_stream_vector(BaseEnc.base32(true), b"foobar", "MZXW6YTBOI======");
+    encode_stream_vector(BaseEnc.base32(false), b"foobar", "MZXW6YTBOI");
+    encode_stream_vector(BaseEnc.base32hex(true), b"foobar", "CPNMUOJ1E8======");
+    encode_stream_vector(BaseEnc.base32hex(false), b"foobar", "CPNMUOJ1E8");
     const binary = Bytes.New(2);
     binary[0] = 251;
     binary[1] = 255;
-    encode_stream_vector(baseenc.base64url(true), binary, "-_8=");
-    encode_stream_vector(baseenc.base64url(false), binary, "-_8");
-    encode_stream_vector(baseenc.base32(true), Bytes.New(0), "");
+    encode_stream_vector(BaseEnc.base64url(true), binary, "-_8=");
+    encode_stream_vector(BaseEnc.base64url(false), binary, "-_8");
+    encode_stream_vector(BaseEnc.base32(true), Bytes.New(0), "");
 }
 
 @Test
 fn encode_incremental_carry_does_not_retain_a_reused_window() {
     const input = Bytes.FromString("!foo?");
-    const enc = baseenc.base64(true).encoder(3, 4);
+    const enc = BaseEnc.base64(true).encoder(3, 4);
     const first = enc.push(input, 1, 1);
     Assert(first.ok);
     AssertEq(first.text, "");
@@ -342,7 +342,7 @@ fn encode_incremental_carry_does_not_retain_a_reused_window() {
 
 @Test
 fn encode_incremental_limits_reserve_the_tail_before_reading_input() {
-    const raw = baseenc.base64(true).encoder(4, 8);
+    const raw = BaseEnc.base64(true).encoder(4, 8);
     AssertEq(raw.push(b"foo", 0, 3).text, "Zm9v");
     const src = raw.push(b"ba", 0, 2);
     Assert(!src.ok);
@@ -352,7 +352,7 @@ fn encode_incremental_limits_reserve_the_tail_before_reading_input() {
     AssertEq(raw.output_count(), 4);
     AssertEq(raw.finish().code, "input_limit_exceeded");
 
-    const wire = baseenc.base64(true).encoder(10, 7);
+    const wire = BaseEnc.base64(true).encoder(10, 7);
     AssertEq(wire.push(b"foo", 0, 3).text, "Zm9v");
     const tail = wire.push(b"b", 0, 1);
     Assert(!tail.ok);
@@ -363,14 +363,14 @@ fn encode_incremental_limits_reserve_the_tail_before_reading_input() {
     AssertEq(wire.push(b"", 0, 0).code, "wire_limit_exceeded");
     AssertEq(wire.finish().code, "wire_limit_exceeded");
 
-    const exact = baseenc.base64(false).encoder(1, 2);
+    const exact = BaseEnc.base64(false).encoder(1, 2);
     Assert(exact.push(b"f", 0, 1).ok);
     AssertEq(exact.output_count(), 0);
     AssertEq(exact.finish().text, "Zg");
     AssertEq(exact.output_count(), 2);
     AssertEq(exact.finish().text, "");
-    AssertEq(baseenc.base32(true).encoder(-1, 0).finish().code, "invalid_limit");
-    AssertEq(baseenc.base32(true).encoder(0, -1).push(b"", 0, 0).code, "invalid_limit");
+    AssertEq(BaseEnc.base32(true).encoder(-1, 0).finish().code, "invalid_limit");
+    AssertEq(BaseEnc.base32(true).encoder(0, -1).push(b"", 0, 0).code, "invalid_limit");
 }
 
 fn main() {
@@ -397,11 +397,11 @@ fn hex_window_octets() {
         raw[i + 1] = i;
         i += 1;
     }
-    const wire = baseenc.hex_encode_window(raw, 1, 256, 512);
+    const wire = BaseEnc.hex_encode_window(raw, 1, 256, 512);
     Assert(wire.ok);
     AssertEq(wire.text.Len(), 512);
-    AssertEq(baseenc.hex_encode_window(raw, 254, 3, 6).text, "fdfeff");
-    const decoded = baseenc.hex_decode_window(wire.text.AsBytes(), 0, 512, 256);
+    AssertEq(BaseEnc.hex_encode_window(raw, 254, 3, 6).text, "fdfeff");
+    const decoded = BaseEnc.hex_decode_window(wire.text.AsBytes(), 0, 512, 256);
     Assert(decoded.ok);
     AssertEq(decoded.data.Len(), 256);
     i = 0;
@@ -410,35 +410,35 @@ fn hex_window_octets() {
         i += 1;
     }
     const packet = b"!00aBFf?";
-    const item = baseenc.hex_decode_window(packet, 1, 6, 3);
+    const item = BaseEnc.hex_decode_window(packet, 1, 6, 3);
     Assert(item.ok);
     AssertEq(item.at, -1);
     packet[1] = 49;
     AssertEq(item.data[0], 0);
     AssertEq(item.data[1], 171);
     AssertEq(item.data[2], 255);
-    Assert(baseenc.hex_encode_window(packet, 8, 0, 0).ok);
-    Assert(baseenc.hex_decode_window(packet, 8, 0, 0).ok);
+    Assert(BaseEnc.hex_encode_window(packet, 8, 0, 0).ok);
+    Assert(BaseEnc.hex_decode_window(packet, 8, 0, 0).ok);
 }
 
 @Test
 fn hex_window_refusals() {
     const packet = b"!af0 ?";
-    const bad = baseenc.hex_decode_window(packet, 1, 4, 2);
+    const bad = BaseEnc.hex_decode_window(packet, 1, 4, 2);
     Assert(!bad.ok);
     AssertEq(bad.code, "invalid_character");
     AssertEq(bad.at, 4);
     AssertEq(bad.data.Len(), 0);
-    const odd = baseenc.hex_decode_window(packet, 1, 3, 2);
+    const odd = BaseEnc.hex_decode_window(packet, 1, 3, 2);
     AssertEq(odd.code, "invalid_length");
     AssertEq(odd.at, 4);
-    AssertEq(baseenc.hex_decode_window(packet, 1, 4, 1).code, "limit_exceeded");
-    AssertEq(baseenc.hex_decode_window(packet, 0, 0, -1).code, "invalid_limit");
-    AssertEq(baseenc.hex_decode_window(packet, 1, 2147483647, 2).code, "invalid_window");
-    AssertEq(baseenc.hex_encode_window(packet, 1, 2147483647, 2).code, "invalid_window");
-    AssertEq(baseenc.hex_encode_window(packet, -1, 1, 2).code, "invalid_window");
-    AssertEq(baseenc.hex_encode_window(packet, 0, 0, -1).code, "invalid_limit");
-    const short = baseenc.hex_encode_window(packet, 1, 2, 3);
+    AssertEq(BaseEnc.hex_decode_window(packet, 1, 4, 1).code, "limit_exceeded");
+    AssertEq(BaseEnc.hex_decode_window(packet, 0, 0, -1).code, "invalid_limit");
+    AssertEq(BaseEnc.hex_decode_window(packet, 1, 2147483647, 2).code, "invalid_window");
+    AssertEq(BaseEnc.hex_encode_window(packet, 1, 2147483647, 2).code, "invalid_window");
+    AssertEq(BaseEnc.hex_encode_window(packet, -1, 1, 2).code, "invalid_window");
+    AssertEq(BaseEnc.hex_encode_window(packet, 0, 0, -1).code, "invalid_limit");
+    const short = BaseEnc.hex_encode_window(packet, 1, 2, 3);
     AssertEq(short.code, "limit_exceeded");
     AssertEq(short.text, "");
 }

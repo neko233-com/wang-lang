@@ -1,36 +1,36 @@
-import fs;
-import os;
+import FileSystem;
+import OperatingSystem;
 
 @Test
 fn read_write_roundtrip() {
-    const dir = fs.temp_dir("rw");
-    const path = fs.join(dir, "a.txt");
-    fs.write_text(path, "hello wang");
-    AssertEq(fs.read_text(path), "hello wang");
+    const dir = FileSystem.temp_dir("rw");
+    const path = FileSystem.join(dir, "a.txt");
+    FileSystem.write_text(path, "hello wang");
+    AssertEq(FileSystem.read_text(path), "hello wang");
 
     const hex = Crypto.HexEncode("wang");
-    fs.write_bytes(fs.join(dir, "b.bin"), hex);
-    AssertEq(fs.read_bytes(fs.join(dir, "b.bin")), hex);
+    FileSystem.write_bytes(FileSystem.join(dir, "b.bin"), hex);
+    AssertEq(FileSystem.read_bytes(FileSystem.join(dir, "b.bin")), hex);
 }
 
 @Test
 fn append_text_accumulates() {
-    const dir = fs.temp_dir("append");
-    const path = fs.join(dir, "log.txt");
-    fs.write_text(path, "one");
-    fs.append_text(path, "two");
-    AssertEq(fs.read_text(path), "onetwo");
+    const dir = FileSystem.temp_dir("append");
+    const path = FileSystem.join(dir, "log.txt");
+    FileSystem.write_text(path, "one");
+    FileSystem.append_text(path, "two");
+    AssertEq(FileSystem.read_text(path), "onetwo");
 }
 
 @Test
 fn atomic_write_leaves_target_complete() {
-    const dir = fs.temp_dir("atomic");
-    const path = fs.join(dir, "target.txt");
-    fs.write_text(path, "v1");
-    fs.write_text_atomic(path, "v2");
-    AssertEq(fs.read_text(path), "v2");
+    const dir = FileSystem.temp_dir("atomic");
+    const path = FileSystem.join(dir, "target.txt");
+    FileSystem.write_text(path, "v1");
+    FileSystem.write_text_atomic(path, "v2");
+    AssertEq(FileSystem.read_text(path), "v2");
     // No leftover temporary file beside the target.
-    const entries = fs.walk(dir);
+    const entries = FileSystem.walk(dir);
     var i: int64 = 0;
     while (i < entries.Len()) {
         const name: string = entries.Get(i as int32);
@@ -41,7 +41,7 @@ fn atomic_write_leaves_target_complete() {
 
 @Test
 fn traversal_dot_dot_is_rejected() {
-    const result = fs.read_text_result("../secret");
+    const result = FileSystem.read_text_result("../secret");
     Assert(!Json.AsBool(Json.Get(result, "ok")));
     AssertEq(Json.AsString(Json.Get(result, "kind")), "SandboxViolation");
 }
@@ -49,47 +49,47 @@ fn traversal_dot_dot_is_rejected() {
 @Test
 fn absolute_path_escape_is_rejected() {
     var outside: string = "";
-    if (os.platform() == "windows") {
+    if (OperatingSystem.platform() == "windows") {
         outside = "C:/Windows";
     } else {
         outside = "/etc";
     }
-    const result = fs.read_text_result(outside);
+    const result = FileSystem.read_text_result(outside);
     Assert(!Json.AsBool(Json.Get(result, "ok")));
     AssertEq(Json.AsString(Json.Get(result, "kind")), "SandboxViolation");
 }
 
 @Test
 fn symlink_escape_is_rejected() {
-    const dir = fs.temp_dir("symlink");
-    const link = fs.join(dir, "escape.link");
-    const made = fs.symlink_result("..", link);
+    const dir = FileSystem.temp_dir("symlink");
+    const link = FileSystem.join(dir, "escape.link");
+    const made = FileSystem.symlink_result("..", link);
     if (Json.AsBool(Json.Get(made, "ok"))) {
-        const meta = fs.lstat(link);
+        const meta = FileSystem.lstat(link);
         Assert(Json.AsBool(Json.Get(meta, "is_symlink")));
-        const result = fs.read_text_result(link);
+        const result = FileSystem.read_text_result(link);
         Assert(!Json.AsBool(Json.Get(result, "ok")));
         AssertEq(Json.AsString(Json.Get(result, "kind")), "SandboxViolation");
-        fs.grant("delete");
-        fs.remove_all(link);
-        Assert(fs.exists(dir));
-        fs.revoke("delete");
+        FileSystem.grant("delete");
+        FileSystem.remove_all(link);
+        Assert(FileSystem.exists(dir));
+        FileSystem.revoke("delete");
     }
-    fs.grant("delete");
-    fs.remove(dir);
-    fs.revoke("delete");
+    FileSystem.grant("delete");
+    FileSystem.remove(dir);
+    FileSystem.revoke("delete");
 }
 
 @Test
 fn unauthorized_delete_is_rejected_by_default() {
     // `delete` starts revoked; removal must be denied and leave the file in place.
-    const dir = fs.temp_dir("cap");
-    const path = fs.join(dir, "kept.txt");
-    fs.write_text(path, "keep me");
+    const dir = FileSystem.temp_dir("cap");
+    const path = FileSystem.join(dir, "kept.txt");
+    FileSystem.write_text(path, "keep me");
     const remove_result = sys_remove(path);
     Assert(!Json.AsBool(Json.Get(remove_result, "ok")));
     AssertEq(Json.AsString(Json.Get(remove_result, "kind")), "PermissionDenied");
-    Assert(fs.exists(path));
+    Assert(FileSystem.exists(path));
 }
 
 fn sys_remove(path: string) -> json {
@@ -98,15 +98,15 @@ fn sys_remove(path: string) -> json {
 
 @Test
 fn streaming_eight_megabytes_roundtrips() {
-    const dir = fs.temp_dir("stream");
-    const path = fs.join(dir, "big.bin");
+    const dir = FileSystem.temp_dir("stream");
+    const path = FileSystem.join(dir, "big.bin");
     // Construct one 64 KiB block by doubling, not by 524,288 string appends.
     var piece = "0123456789abcdef";
     while (piece.Len() < 65536) {
         piece = piece + piece;
     }
     AssertEq(piece.Len(), 65536);
-    const writer = fs.open_writer(path);
+    const writer = FileSystem.open_writer(path);
     var chunk: int64 = 0;
     while (chunk < 128) {
         writer.write_chunk(piece);
@@ -114,10 +114,10 @@ fn streaming_eight_megabytes_roundtrips() {
     }
     writer.close();
 
-    const meta = fs.stat(path, false);
+    const meta = FileSystem.stat(path, false);
     AssertEq(Json.AsI64(Json.Get(meta, "size")), 8388608);
 
-    const reader = fs.open_reader(path);
+    const reader = FileSystem.open_reader(path);
     var total: int64 = 0;
     var chunks: int64 = 0;
     var data: string = reader.read_chunk(65536);
@@ -131,37 +131,37 @@ fn streaming_eight_megabytes_roundtrips() {
     AssertEq(total, 8388608);
     AssertEq(chunks, 128);
 
-    const limits = fs.open_reader(path);
+    const limits = FileSystem.open_reader(path);
     AssertEq(limits.read_chunk(-1), "0");
     AssertEq(limits.read_chunk(0), "1");
     AssertEq(limits.read_chunk(1048577).Len(), 1048576);
     AssertEq(limits.read_chunk(1), "2");
     limits.close();
-    fs.grant("delete");
-    fs.remove(path);
-    fs.remove(dir);
-    fs.revoke("delete");
+    FileSystem.grant("delete");
+    FileSystem.remove(path);
+    FileSystem.remove(dir);
+    FileSystem.revoke("delete");
 }
 
 @Test
 fn rename_overwrites_existing_target() {
-    const dir = fs.temp_dir("rename");
-    const from = fs.join(dir, "a.txt");
-    const to = fs.join(dir, "b.txt");
-    fs.write_text(from, "from");
-    fs.write_text(to, "to");
-    fs.rename(from, to);
-    Assert(!fs.exists(from));
-    AssertEq(fs.read_text(to), "from");
+    const dir = FileSystem.temp_dir("rename");
+    const from = FileSystem.join(dir, "a.txt");
+    const to = FileSystem.join(dir, "b.txt");
+    FileSystem.write_text(from, "from");
+    FileSystem.write_text(to, "to");
+    FileSystem.rename(from, to);
+    Assert(!FileSystem.exists(from));
+    AssertEq(FileSystem.read_text(to), "from");
 }
 
 @Test
 fn walk_lists_sorted_relative_paths() {
-    const dir = fs.temp_dir("walk");
-    fs.mkdir_all(fs.join(dir, "sub"));
-    fs.write_text(fs.join(dir, "a.txt"), "a");
-    fs.write_text(fs.join(fs.join(dir, "sub"), "b.txt"), "b");
-    const entries = fs.walk(dir);
+    const dir = FileSystem.temp_dir("walk");
+    FileSystem.mkdir_all(FileSystem.join(dir, "sub"));
+    FileSystem.write_text(FileSystem.join(dir, "a.txt"), "a");
+    FileSystem.write_text(FileSystem.join(FileSystem.join(dir, "sub"), "b.txt"), "b");
+    const entries = FileSystem.walk(dir);
     AssertEq(entries.Len(), 3);
     AssertEq(entries.Get(0), "a.txt");
     AssertEq(entries.Get(1), "sub");
@@ -170,16 +170,16 @@ fn walk_lists_sorted_relative_paths() {
 
 @Test
 fn error_kinds_are_classified() {
-    const dir = fs.temp_dir("errors");
-    const missing = fs.join(dir, "missing.txt");
-    const not_found = fs.read_text_result(missing);
+    const dir = FileSystem.temp_dir("errors");
+    const missing = FileSystem.join(dir, "missing.txt");
+    const not_found = FileSystem.read_text_result(missing);
     AssertEq(Json.AsString(Json.Get(not_found, "kind")), "NotFound");
 
-    fs.mkdir(fs.join(dir, "dup"));
-    const dup = sys_mkdir(fs.join(dir, "dup"));
+    FileSystem.mkdir(FileSystem.join(dir, "dup"));
+    const dup = sys_mkdir(FileSystem.join(dir, "dup"));
     AssertEq(Json.AsString(Json.Get(dup, "kind")), "AlreadyExists");
 
-    const bad_hex = sys_write_bytes(fs.join(dir, "x.bin"), "zz");
+    const bad_hex = sys_write_bytes(FileSystem.join(dir, "x.bin"), "zz");
     AssertEq(Json.AsString(Json.Get(bad_hex, "kind")), "InvalidPath");
 }
 
@@ -193,61 +193,61 @@ fn sys_write_bytes(path: string, hex: string) -> json {
 
 @Test
 fn path_helpers_normalize_and_join() {
-    const normalized = fs.normalize("a/./b/../c");
-    AssertEq(normalized, fs.join("a", "c"));
-    const joined = fs.join("dir", "file.txt");
+    const normalized = FileSystem.normalize("a/./b/../c");
+    AssertEq(normalized, FileSystem.join("a", "c"));
+    const joined = FileSystem.join("dir", "file.txt");
     Assert(joined.Contains("file.txt"));
-    if (os.platform() == "windows") {
-        Assert(fs.is_absolute("C:/Windows"));
+    if (OperatingSystem.platform() == "windows") {
+        Assert(FileSystem.is_absolute("C:/Windows"));
     } else {
-        Assert(fs.is_absolute("/etc"));
+        Assert(FileSystem.is_absolute("/etc"));
     }
-    Assert(!fs.is_absolute("relative/path"));
+    Assert(!FileSystem.is_absolute("relative/path"));
 }
 
 @Test
 fn case_sensitivity_matches_platform() {
-    const dir = fs.temp_dir("case");
-    const path = fs.join(dir, "Case.txt");
-    fs.write_text(path, "x");
-    const lower = fs.join(dir, "case.txt");
-    const aliases = fs.exists(lower);
-    if (os.platform() == "windows") {
+    const dir = FileSystem.temp_dir("case");
+    const path = FileSystem.join(dir, "Case.txt");
+    FileSystem.write_text(path, "x");
+    const lower = FileSystem.join(dir, "case.txt");
+    const aliases = FileSystem.exists(lower);
+    if (OperatingSystem.platform() == "windows") {
         Assert(aliases);
-    } else if (os.platform() == "linux") {
+    } else if (OperatingSystem.platform() == "linux") {
         Assert(!aliases);
     }
     // macOS volumes can use either mode. Verify lookup against actual I/O.
-    fs.write_text(lower, "y");
-    AssertEq(fs.read_text(lower), "y");
+    FileSystem.write_text(lower, "y");
+    AssertEq(FileSystem.read_text(lower), "y");
     if (aliases) {
-        AssertEq(fs.read_text(path), "y");
+        AssertEq(FileSystem.read_text(path), "y");
     } else {
-        AssertEq(fs.read_text(path), "x");
+        AssertEq(FileSystem.read_text(path), "x");
     }
-    fs.grant("delete");
-    fs.remove_all(dir);
-    fs.revoke("delete");
+    FileSystem.grant("delete");
+    FileSystem.remove_all(dir);
+    FileSystem.revoke("delete");
 }
 
 @Test
 fn terminal_parent_removes_separator() {
-    AssertEq(fs.normalize("first/second/.."), fs.normalize("first"));
-    AssertEq(fs.join("first/second", ".."), fs.normalize("first"));
+    AssertEq(FileSystem.normalize("first/second/.."), FileSystem.normalize("first"));
+    AssertEq(FileSystem.join("first/second", ".."), FileSystem.normalize("first"));
 }
 
 @Test
 fn repeated_parent_stops_at_sandbox_root() {
-    AssertEq(fs.join("first/second", "../.."), fs.normalize("."));
-    AssertEq(fs.normalize("first/second/../../."), fs.normalize("."));
+    AssertEq(FileSystem.join("first/second", "../.."), FileSystem.normalize("."));
+    AssertEq(FileSystem.normalize("first/second/../../."), FileSystem.normalize("."));
 }
 
 @Test
 fn absolute_suffix_replaces_join_prefix() {
-    const target = fs.normalize("folder");
-    AssertEq(fs.join("ignored", target), target);
-    AssertEq(fs.join(target, ""), target);
-    AssertEq(fs.join("", ""), fs.normalize("."));
+    const target = FileSystem.normalize("folder");
+    AssertEq(FileSystem.join("ignored", target), target);
+    AssertEq(FileSystem.join(target, ""), target);
+    AssertEq(FileSystem.join("", ""), FileSystem.normalize("."));
 }
 
 @Test
@@ -266,9 +266,9 @@ fn normalize_rejects_blank_input() {
 
 @Test
 fn exclusive_lock_rejects_second_holder_until_unlock() {
-    const dir = fs.temp_dir("lock");
-    const path = fs.join(dir, "owner.lock");
-    const first = fs.lock_exclusive(path);
+    const dir = FileSystem.temp_dir("lock");
+    const path = FileSystem.join(dir, "owner.lock");
+    const first = FileSystem.lock_exclusive(path);
     Assert(first > 0);
 
     const denied = Sys.FsLockExclusive(path);
@@ -276,73 +276,73 @@ fn exclusive_lock_rejects_second_holder_until_unlock() {
     AssertEq(Json.AsString(Json.Get(denied, "kind")), "AlreadyExists");
     AssertEq(Json.AsString(Json.Get(denied, "path")), path);
 
-    fs.unlock(first);
-    const second = fs.lock_exclusive(path);
+    FileSystem.unlock(first);
+    const second = FileSystem.lock_exclusive(path);
     Assert(second > 0);
     Assert(second != first);
-    fs.unlock(second);
+    FileSystem.unlock(second);
 
-    fs.grant("delete");
-    fs.remove_all(dir);
-    fs.revoke("delete");
+    FileSystem.grant("delete");
+    FileSystem.remove_all(dir);
+    FileSystem.revoke("delete");
 }
 
 @Test
 fn exclusive_lock_requires_write_capability() {
-    const dir = fs.temp_dir("lock-cap");
-    const path = fs.join(dir, "cap.lock");
-    fs.revoke("write");
+    const dir = FileSystem.temp_dir("lock-cap");
+    const path = FileSystem.join(dir, "cap.lock");
+    FileSystem.revoke("write");
     const denied = Sys.FsLockExclusive(path);
-    fs.grant("write");
+    FileSystem.grant("write");
     Assert(!Json.AsBool(Json.Get(denied, "ok")));
     AssertEq(Json.AsString(Json.Get(denied, "kind")), "PermissionDenied");
 
-    fs.grant("delete");
-    fs.remove_all(dir);
-    fs.revoke("delete");
+    FileSystem.grant("delete");
+    FileSystem.remove_all(dir);
+    FileSystem.revoke("delete");
 }
 
 @Test
 fn stat_snapshot_exposes_size_and_modified_for_watchers() {
-    const dir = fs.temp_dir("watch-stat");
-    const path = fs.join(dir, "watched.txt");
-    fs.write_text(path, "v1");
-    const before = fs.stat(path, false);
+    const dir = FileSystem.temp_dir("watch-stat");
+    const path = FileSystem.join(dir, "watched.txt");
+    FileSystem.write_text(path, "v1");
+    const before = FileSystem.stat(path, false);
     AssertEq(Json.AsI64(Json.Get(before, "size")), 2);
     Assert(Json.Has(before, "modified"));
     Assert(Json.AsBool(Json.Get(before, "is_file")));
 
-    fs.write_text(path, "v2 longer body");
-    const after = fs.stat(path, false);
+    FileSystem.write_text(path, "v2 longer body");
+    const after = FileSystem.stat(path, false);
     AssertEq(Json.AsI64(Json.Get(after, "size")), 14);
     Assert(Json.AsI64(Json.Get(after, "modified")) >= Json.AsI64(Json.Get(before, "modified")));
 
-    fs.grant("delete");
-    fs.remove_all(dir);
-    fs.revoke("delete");
+    FileSystem.grant("delete");
+    FileSystem.remove_all(dir);
+    FileSystem.revoke("delete");
 }
 
 @Test
 fn capabilities_and_recoverable_results_classify_missing_paths() {
-    const caps = fs.caps();
+    const caps = FileSystem.caps();
     Assert(caps.Contains("read"));
     Assert(caps.Contains("write"));
     Assert(caps.Contains("traverse"));
     Assert(!caps.Contains("delete"));
 
-    const dir = fs.temp_dir("recoverable");
-    const missing = fs.join(dir, "absent.txt");
-    const absent = fs.try_exists(missing);
+    const dir = FileSystem.temp_dir("recoverable");
+    const missing = FileSystem.join(dir, "absent.txt");
+    const absent = FileSystem.try_exists(missing);
     Assert(Result.IsOk(absent));
     AssertEq(Result.UnwrapOr(absent, true), false);
-    const bad_write = fs.try_write_text(fs.join(missing, "child.txt"), "x");
+    const bad_write = FileSystem.try_write_text(FileSystem.join(missing, "child.txt"), "x");
     Assert(!Result.IsOk(bad_write));
     AssertEq(Result.UnwrapOr(bad_write, false), false);
-    const record = fs.try_read_text(missing);
+    const record = FileSystem.try_read_text(missing);
     Assert(!record.ok);
     AssertEq(record.kind, "NotFound");
     AssertEq(record.data, "");
-    const text = fs.read_text_try(missing);
+    const text = FileSystem.read_text_try(missing);
     Assert(!Result.IsOk(text));
     AssertEq(Result.UnwrapOr(text, "x"), "x");
 }

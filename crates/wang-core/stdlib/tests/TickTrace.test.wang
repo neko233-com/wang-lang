@@ -1,4 +1,4 @@
-import ticktrace;
+import TickTrace;
 
 // Small direct control for the same outcomes asserted by
 // tests/fixtures/TileArenaInputReplay.wang. No replay/IO dependency.
@@ -13,27 +13,27 @@ fn ticktrace_catalog_first_difference_and_bounded_prefix() {
     const short: List<int64> = List.New();
     short.Push(head.Get(0));
 
-    const same = ticktrace.first_difference(head, head, 2);
+    const same = TickTrace.first_difference(head, head, 2);
     AssertEq(same.code, "");
     AssertEq(same.frame, 0);
     Assert(!same.has_expected && !same.has_actual);
-    const capped = ticktrace.first_difference(head, changed, 1);
+    const capped = TickTrace.first_difference(head, changed, 1);
     AssertEq(capped.code, "frame_limit");
     AssertEq(capped.frame, 0);
     Assert(!capped.has_expected && !capped.has_actual);
-    const first = ticktrace.first_difference(head, changed, 2);
+    const first = TickTrace.first_difference(head, changed, 2);
     AssertEq(first.code, "different_state");
     AssertEq(first.frame, 1);
     Assert(first.has_expected && first.has_actual);
     AssertEq(first.expected, head.Get(0));
     AssertEq(first.actual, changed.Get(0));
 
-    const absent_actual = ticktrace.first_difference(head, short, 2);
+    const absent_actual = TickTrace.first_difference(head, short, 2);
     AssertEq(absent_actual.code, "missing_actual");
     AssertEq(absent_actual.frame, 2);
     Assert(absent_actual.has_expected && !absent_actual.has_actual);
     AssertEq(absent_actual.expected, head.Get(1));
-    const absent_expected = ticktrace.first_difference(short, head, 2);
+    const absent_expected = TickTrace.first_difference(short, head, 2);
     AssertEq(absent_expected.code, "missing_expected");
     AssertEq(absent_expected.frame, 2);
     Assert(!absent_expected.has_expected && absent_expected.has_actual);

@@ -1,23 +1,23 @@
 // Pure policy only. This file deliberately does not invoke optional native
 // TLS operations; the separate Linux x64 fixtures prove the native lane.
-import tlsraw;
+import TlsRaw;
 @Test
 fn RawTlsCanonicalEndpointPolicy() {
-    for address in ["127.0.0.1:3306","192.0.2.1:5432","255.255.255.255:65535","0.0.0.0:1"] { Assert(tlsraw.ValidEndpoint(address)); }
-    for address in ["localhost:3306","127.0.0.1:0","127.0.0.1:65536","127.00.0.1:1","127.0.0.1:01","127.0.0:1","127.0.0.256:1","127.0.0.1:1:2","[::1]:1"," 127.0.0.1:1","127.0.0.1:+1",""] { Assert(!tlsraw.ValidEndpoint(address)); }
+    for address in ["127.0.0.1:3306","192.0.2.1:5432","255.255.255.255:65535","0.0.0.0:1"] { Assert(TlsRaw.ValidEndpoint(address)); }
+    for address in ["localhost:3306","127.0.0.1:0","127.0.0.1:65536","127.00.0.1:1","127.0.0.1:01","127.0.0:1","127.0.0.256:1","127.0.0.1:1:2","[::1]:1"," 127.0.0.1:1","127.0.0.1:+1",""] { Assert(!TlsRaw.ValidEndpoint(address)); }
 }
 @Test
 fn RawTlsExplicitTrustedCertificateNamePolicy() {
-    for name in ["localhost","127.0.0.1","db.example.test","db-1.example.test"] { Assert(tlsraw.ValidName(name)); }
-    for name in ["","*.example.test","db.example.test:443","db example.test","https://db.example.test","数据库"] { Assert(!tlsraw.ValidName(name)); }
+    for name in ["localhost","127.0.0.1","db.example.test","db-1.example.test"] { Assert(TlsRaw.ValidName(name)); }
+    for name in ["","*.example.test","db.example.test:443","db example.test","https://db.example.test","数据库"] { Assert(!TlsRaw.ValidName(name)); }
 }
 
 @Test
 fn RawTlsDeadlineCannotExtendAdmissionOrSecureBound() {
-    Assert(tlsraw.ValidDeadline(100,101,101)); Assert(tlsraw.ValidDeadline(100,60000100,60000100));
-    Assert(!tlsraw.ValidDeadline(100,60000101,60000101)); Assert(!tlsraw.ValidDeadline(100,200,199));
-    Assert(!tlsraw.ValidDeadline(100,100,200)); Assert(!tlsraw.ValidDeadline(-1,100,200));
-    Assert(tlsraw.ValidDeadline(9223372036854775806,9223372036854775807,9223372036854775807));
-    Assert(!tlsraw.ValidDeadline(0,9223372036854775807,9223372036854775807));
-    Assert(!tlsraw.ValidEndpoint("0000000000000000000000:1"));
+    Assert(TlsRaw.ValidDeadline(100,101,101)); Assert(TlsRaw.ValidDeadline(100,60000100,60000100));
+    Assert(!TlsRaw.ValidDeadline(100,60000101,60000101)); Assert(!TlsRaw.ValidDeadline(100,200,199));
+    Assert(!TlsRaw.ValidDeadline(100,100,200)); Assert(!TlsRaw.ValidDeadline(-1,100,200));
+    Assert(TlsRaw.ValidDeadline(9223372036854775806,9223372036854775807,9223372036854775807));
+    Assert(!TlsRaw.ValidDeadline(0,9223372036854775807,9223372036854775807));
+    Assert(!TlsRaw.ValidEndpoint("0000000000000000000000:1"));
 }

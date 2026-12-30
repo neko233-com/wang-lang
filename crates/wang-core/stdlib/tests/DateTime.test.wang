@@ -1,8 +1,8 @@
-import datetime;
+import DateTime;
 
 @Test
 fn epoch_is_unix_utc() {
-    const value = datetime.from_epoch_ms(0);
+    const value = DateTime.from_epoch_ms(0);
     AssertEq(value.year(), 1970);
     AssertEq(value.month(), 1);
     AssertEq(value.day(), 1);
@@ -13,16 +13,16 @@ fn epoch_is_unix_utc() {
 
 @Test
 fn leap_year_and_month_lengths() {
-    Assert(datetime.is_leap_year(2024));
-    Assert(!datetime.is_leap_year(2100));
-    AssertEq(datetime.days_in_month(2024, 2), 29);
-    AssertEq(datetime.days_in_month(2023, 2), 28);
-    AssertEq(datetime.days_in_month(2024, 4), 30);
+    Assert(DateTime.is_leap_year(2024));
+    Assert(!DateTime.is_leap_year(2100));
+    AssertEq(DateTime.days_in_month(2024, 2), 29);
+    AssertEq(DateTime.days_in_month(2023, 2), 28);
+    AssertEq(DateTime.days_in_month(2024, 4), 30);
 }
 
 @Test
 fn calendar_arithmetic_crosses_month() {
-    const value = datetime.of(2024, 2, 29, 12, 34, 56);
+    const value = DateTime.of(2024, 2, 29, 12, 34, 56);
     AssertEq(value.to_epoch_ms(), 1709210096000);
     AssertEq(value.plus_days(1).format("yyyy-MM-dd"), "2024-03-01");
     AssertEq(value.day_of_year(), 60);
@@ -31,7 +31,7 @@ fn calendar_arithmetic_crosses_month() {
 
 @Test
 fn replacing_calendar_date_keeps_milliseconds_and_fixed_offset() {
-    const east = datetime.parse_iso("1970-01-02T05:29:59.999+05:30");
+    const east = DateTime.parse_iso("1970-01-02T05:29:59.999+05:30");
     const original = east.with_date(1970, 1, 2);
     const previous = east.with_date(1970, 1, 1);
     AssertEq(original.to_epoch_ms(), 86399999);
@@ -41,19 +41,19 @@ fn replacing_calendar_date_keeps_milliseconds_and_fixed_offset() {
     AssertEq(east.day(), 2);
     AssertEq(east.millisecond(), 999);
 
-    const west = datetime.parse_iso("1970-01-01T18:59:59.042-05:00").with_date(1969, 12, 31);
+    const west = DateTime.parse_iso("1970-01-01T18:59:59.042-05:00").with_date(1969, 12, 31);
     AssertEq(west.to_epoch_ms(), -958);
     AssertEq(west.offset(), -300);
     AssertEq(west.millisecond(), 42);
 
-    const leap = datetime.parse_iso("2024-02-28T12:34:56.789+08:00").with_date(2024, 2, 29);
+    const leap = DateTime.parse_iso("2024-02-28T12:34:56.789+08:00").with_date(2024, 2, 29);
     AssertEq(leap.to_epoch_ms(), 1709181296789);
-    AssertEq(datetime.of_at(1970, 1, 1, 5, 30, 0, 330).to_epoch_ms(), 0);
+    AssertEq(DateTime.of_at(1970, 1, 1, 5, 30, 0, 330).to_epoch_ms(), 0);
 }
 
 @Test
 fn parse_round_trip() {
-    const value = datetime.parse("2024-02-29 12:34:56", "yyyy-MM-dd HH:mm:ss");
+    const value = DateTime.parse("2024-02-29 12:34:56", "yyyy-MM-dd HH:mm:ss");
     AssertEq(value.to_epoch_ms(), 1709210096000);
     AssertEq(value.format("yyyy/MM/dd HH:mm"), "2024/02/29 12:34");
     AssertEq(value.format("EEE, dd MMM yyyy"), "Thu, 29 Feb 2024");
@@ -61,7 +61,7 @@ fn parse_round_trip() {
 
 @Test
 fn iso_with_offset() {
-    const value = datetime.parse_iso("2024-02-29T12:34:56.789+08:00");
+    const value = DateTime.parse_iso("2024-02-29T12:34:56.789+08:00");
     AssertEq(value.to_epoch_ms(), 1709181296789);
     AssertEq(value.format("yyyy-MM-dd'T'HH:mm:ss.SSS"), "2024-02-29T12:34:56.789");
     AssertEq(value.to_utc().format("HH:mm:ss"), "04:34:56");
@@ -70,171 +70,171 @@ fn iso_with_offset() {
 
 @Test
 fn twelve_hour_clock_and_negative_offset() {
-    const morning = datetime.parse("2024-01-01 12:05:00 AM", "yyyy-MM-dd hh:mm:ss a");
+    const morning = DateTime.parse("2024-01-01 12:05:00 AM", "yyyy-MM-dd hh:mm:ss a");
     AssertEq(morning.hour(), 0);
-    const evening = datetime.parse("2024-01-01 12:05:00 PM", "yyyy-MM-dd hh:mm:ss a");
+    const evening = DateTime.parse("2024-01-01 12:05:00 PM", "yyyy-MM-dd hh:mm:ss a");
     AssertEq(evening.hour(), 12);
-    const west = datetime.parse_iso("2024-01-01T00:00:00-05:00");
+    const west = DateTime.parse_iso("2024-01-01T00:00:00-05:00");
     AssertEq(west.to_epoch_ms(), 1704085200000);
 }
 
 @Test
 fn duration_between_instants() {
-    const start = datetime.from_epoch_ms(0);
+    const start = DateTime.from_epoch_ms(0);
     const end = start.plus_hours(2).plus_minutes(3).plus_seconds(4).plus_millis(5);
-    const duration = datetime.duration_between(start, end);
+    const duration = DateTime.duration_between(start, end);
     AssertEq(duration.to_hours(), 2);
     AssertEq(duration.format(), "02:03:04.005");
 }
 
 @Test
 fn iso_calendar_boundaries_and_trim() {
-    AssertEq(datetime.parse_iso(" \t1970-01-01\r\n").to_epoch_ms(), 0);
-    AssertEq(datetime.parse_iso("0000-02-29").to_date_string(), "0000-02-29");
-    AssertEq(datetime.parse_iso("1900-02-28").plus_days(1).to_date_string(), "1900-03-01");
-    AssertEq(datetime.parse_iso("2000-02-29").to_epoch_ms(), 951782400000);
-    AssertEq(datetime.parse_iso("2100-02-28").plus_days(1).to_date_string(), "2100-03-01");
-    AssertEq(datetime.parse_iso("9999-12-31T23:59:59.999Z").to_epoch_ms(), 253402300799999);
+    AssertEq(DateTime.parse_iso(" \t1970-01-01\r\n").to_epoch_ms(), 0);
+    AssertEq(DateTime.parse_iso("0000-02-29").to_date_string(), "0000-02-29");
+    AssertEq(DateTime.parse_iso("1900-02-28").plus_days(1).to_date_string(), "1900-03-01");
+    AssertEq(DateTime.parse_iso("2000-02-29").to_epoch_ms(), 951782400000);
+    AssertEq(DateTime.parse_iso("2100-02-28").plus_days(1).to_date_string(), "2100-03-01");
+    AssertEq(DateTime.parse_iso("9999-12-31T23:59:59.999Z").to_epoch_ms(), 253402300799999);
 }
 
 @Test
 fn iso_fraction_right_pads_without_rounding_or_rollover() {
-    AssertEq(datetime.parse_iso("1970-01-01 00:00:00").to_epoch_ms(), 0);
-    AssertEq(datetime.parse_iso("1970-01-01T00:00:00.1Z").to_epoch_ms(), 100);
-    AssertEq(datetime.parse_iso("1970-01-01T00:00:00.01").to_epoch_ms(), 10);
-    AssertEq(datetime.parse_iso("1970-01-01T00:00:00.001Z").to_epoch_ms(), 1);
-    AssertEq(datetime.parse_iso("1970-01-01T00:00:00.000999Z").to_epoch_ms(), 0);
-    AssertEq(datetime.parse_iso("1969-12-31T23:59:59.9999999999999999999999999999Z").to_epoch_ms(), -1);
+    AssertEq(DateTime.parse_iso("1970-01-01 00:00:00").to_epoch_ms(), 0);
+    AssertEq(DateTime.parse_iso("1970-01-01T00:00:00.1Z").to_epoch_ms(), 100);
+    AssertEq(DateTime.parse_iso("1970-01-01T00:00:00.01").to_epoch_ms(), 10);
+    AssertEq(DateTime.parse_iso("1970-01-01T00:00:00.001Z").to_epoch_ms(), 1);
+    AssertEq(DateTime.parse_iso("1970-01-01T00:00:00.000999Z").to_epoch_ms(), 0);
+    AssertEq(DateTime.parse_iso("1969-12-31T23:59:59.9999999999999999999999999999Z").to_epoch_ms(), -1);
 }
 
 @Test
 fn iso_explicit_offset_widths_and_signed_midnight() {
-    const east = datetime.parse_iso("1970-01-01T05:30:00.98765+0530");
+    const east = DateTime.parse_iso("1970-01-01T05:30:00.98765+0530");
     AssertEq(east.to_epoch_ms(), 987);
     AssertEq(east.offset(), 330);
-    AssertEq(datetime.parse_iso("1970-01-01T08:00:00+08").to_epoch_ms(), 0);
-    AssertEq(datetime.parse_iso("1969-12-31 19:00:00-05").to_epoch_ms(), 0);
-    AssertEq(datetime.parse_iso("1969-12-31T20:30:00-03:30").to_epoch_ms(), 0);
-    AssertEq(datetime.parse_iso("1970-01-01T00:00:00-00:01").to_epoch_ms(), 60000);
-    AssertEq(datetime.parse_iso("1970-01-01T00:00:00-0000").offset(), 0);
-    AssertEq(datetime.parse_iso("1970-01-01T00:00:00+23:59").to_epoch_ms(), -86340000);
-    AssertEq(datetime.parse_iso("1970-01-01T00:00:00-2359").to_epoch_ms(), 86340000);
+    AssertEq(DateTime.parse_iso("1970-01-01T08:00:00+08").to_epoch_ms(), 0);
+    AssertEq(DateTime.parse_iso("1969-12-31 19:00:00-05").to_epoch_ms(), 0);
+    AssertEq(DateTime.parse_iso("1969-12-31T20:30:00-03:30").to_epoch_ms(), 0);
+    AssertEq(DateTime.parse_iso("1970-01-01T00:00:00-00:01").to_epoch_ms(), 60000);
+    AssertEq(DateTime.parse_iso("1970-01-01T00:00:00-0000").offset(), 0);
+    AssertEq(DateTime.parse_iso("1970-01-01T00:00:00+23:59").to_epoch_ms(), -86340000);
+    AssertEq(DateTime.parse_iso("1970-01-01T00:00:00-2359").to_epoch_ms(), 86340000);
 }
 
 @Test
 fn pattern_long_and_short_names() {
-    const value = datetime.of(2024, 9, 1, 0, 0, 0);
+    const value = DateTime.of(2024, 9, 1, 0, 0, 0);
     const pattern = "yyyy'年'MMMM dd EEEE";
     AssertEq(value.format(pattern), "2024年September 01 Sunday");
-    AssertEq(datetime.parse(value.format(pattern), pattern).to_epoch_ms(), 1725148800000);
-    AssertEq(datetime.parse("Sun, 01 Sep 2024", "EEE, dd MMM yyyy").to_epoch_ms(), 1725148800000);
-    AssertEq(datetime.parse("2024年September", "yyyy'年'MMMM").month(), 9);
+    AssertEq(DateTime.parse(value.format(pattern), pattern).to_epoch_ms(), 1725148800000);
+    AssertEq(DateTime.parse("Sun, 01 Sep 2024", "EEE, dd MMM yyyy").to_epoch_ms(), 1725148800000);
+    AssertEq(DateTime.parse("2024年September", "yyyy'年'MMMM").month(), 9);
 }
 
 @Test
 fn pattern_weekdays_are_labels() {
     const date = "2024-09-01";
-    AssertEq(datetime.parse("Monday " + date, "EEEE yyyy-MM-dd").to_date_string(), date);
-    AssertEq(datetime.parse("1 " + date, "E yyyy-MM-dd").day_of_week(), 7);
-    AssertEq(datetime.parse("7 " + date, "E yyyy-MM-dd").format("E EEE EEEE"), "7 Sun Sunday");
+    AssertEq(DateTime.parse("Monday " + date, "EEEE yyyy-MM-dd").to_date_string(), date);
+    AssertEq(DateTime.parse("1 " + date, "E yyyy-MM-dd").day_of_week(), 7);
+    AssertEq(DateTime.parse("7 " + date, "E yyyy-MM-dd").format("E EEE EEEE"), "7 Sun Sunday");
 }
 
 @Test
 fn pattern_literal_scalars_preserve_following_fields() {
     const pattern = "yyyy年MMMM'🙂e\u{301}\u{0}Z'dd";
     const text = "2024年September🙂e\u{301}\u{0}Z01";
-    const value = datetime.parse_at(text, pattern, 330);
+    const value = DateTime.parse_at(text, pattern, 330);
     AssertEq(value.to_epoch_ms(), 1725129000000);
     AssertEq(value.offset(), 330);
     AssertEq(value.format(pattern), text);
-    AssertEq(datetime.parse("2024\u{0}", "yyyy'\u{0}'").year(), 2024);
+    AssertEq(DateTime.parse("2024\u{0}", "yyyy'\u{0}'").year(), 2024);
 }
 
 @Test
 fn pattern_explicit_space_or_outer_trim() {
-    AssertEq(datetime.parse("\t\u{3000}2024 September\u{a0}", "yyyy MMMM").month(), 9);
-    AssertEq(datetime.parse("\t2024 September\u{3000}", "\tyyyy MMMM'\u{3000}'").month(), 9);
-    AssertEq(datetime.parse("2024 ", "yyyy' '").year(), 2024);
-    AssertEq(datetime.parse("2024", "yyyy''").year(), 2024);
+    AssertEq(DateTime.parse("\t\u{3000}2024 September\u{a0}", "yyyy MMMM").month(), 9);
+    AssertEq(DateTime.parse("\t2024 September\u{3000}", "\tyyyy MMMM'\u{3000}'").month(), 9);
+    AssertEq(DateTime.parse("2024 ", "yyyy' '").year(), 2024);
+    AssertEq(DateTime.parse("2024", "yyyy''").year(), 2024);
 }
 
 @Test
 fn pattern_name_before_clock_and_offset() {
     const text = "Thursday, February 29 2024 12:34:56 +08:00";
     const pattern = "EEEE, MMMM dd yyyy HH:mm:ss ZZ";
-    const value = datetime.parse_at(text, pattern, -240);
+    const value = DateTime.parse_at(text, pattern, -240);
     AssertEq(value.offset(), 480);
     AssertEq(value.to_epoch_ms(), 1709181296000);
     AssertEq(value.format(pattern), text);
-    AssertEq(datetime.parse("Feb29Thu2024", "MMMddEEEyyyy").to_epoch_ms(), 1709164800000);
+    AssertEq(DateTime.parse("Feb29Thu2024", "MMMddEEEyyyy").to_epoch_ms(), 1709164800000);
 }
 
 @Test
 fn pattern_single_fraction_reads_tenths() {
-    AssertEq(datetime.parse("0", "S").to_epoch_ms(), 0);
-    AssertEq(datetime.parse("1", "S").to_epoch_ms(), 100);
-    AssertEq(datetime.parse("9", "S").to_epoch_ms(), 900);
-    AssertEq(datetime.parse("09", "SS").to_epoch_ms(), 90);
-    AssertEq(datetime.parse("009", "SSS").to_epoch_ms(), 9);
+    AssertEq(DateTime.parse("0", "S").to_epoch_ms(), 0);
+    AssertEq(DateTime.parse("1", "S").to_epoch_ms(), 100);
+    AssertEq(DateTime.parse("9", "S").to_epoch_ms(), 900);
+    AssertEq(DateTime.parse("09", "SS").to_epoch_ms(), 90);
+    AssertEq(DateTime.parse("009", "SSS").to_epoch_ms(), 9);
 }
 
 @Test
 fn pattern_fraction_leaves_the_adjacent_digit() {
     const pattern = "HH:mm:ss.S'7'";
-    const value = datetime.parse_at("05:30:00.97", pattern, 330);
+    const value = DateTime.parse_at("05:30:00.97", pattern, 330);
     AssertEq(value.to_epoch_ms(), 900);
     AssertEq(value.offset(), 330);
     AssertEq(value.format(pattern), "05:30:00.97");
-    AssertEq(datetime.parse("S1", "'S'S").to_epoch_ms(), 100);
+    AssertEq(DateTime.parse("S1", "'S'S").to_epoch_ms(), 100);
 }
 
 @Test
 fn pattern_fraction_floors_before_the_epoch() {
-    const value = datetime.from_epoch_ms(-1);
+    const value = DateTime.from_epoch_ms(-1);
     const pattern = "yyyy-MM-dd HH:mm:ss.S";
     AssertEq(value.format(pattern), "1969-12-31 23:59:59.9");
-    AssertEq(datetime.parse(value.format(pattern), pattern).to_epoch_ms(), -100);
-    AssertEq(datetime.parse(value.format(pattern + "S"), pattern + "S").to_epoch_ms(), -10);
-    AssertEq(datetime.parse(value.format(pattern + "SS"), pattern + "SS").to_epoch_ms(), -1);
+    AssertEq(DateTime.parse(value.format(pattern), pattern).to_epoch_ms(), -100);
+    AssertEq(DateTime.parse(value.format(pattern + "S"), pattern + "S").to_epoch_ms(), -10);
+    AssertEq(DateTime.parse(value.format(pattern + "SS"), pattern + "SS").to_epoch_ms(), -1);
 }
 
 @Test
 fn DateTimeStrictRfc3339KeepsExactMillisecondsAndKnownOffsets() {
-    const epoch = datetime.try_parse_rfc3339("1970-01-01T00:00:00Z");
+    const epoch = DateTime.try_parse_rfc3339("1970-01-01T00:00:00Z");
     Assert(epoch.ok && epoch.epoch_ms == 0 && epoch.offset_minutes == 0);
-    const east = datetime.try_parse_rfc3339("1970-01-01T05:30:00.987+05:30");
+    const east = DateTime.try_parse_rfc3339("1970-01-01T05:30:00.987+05:30");
     Assert(east.ok && east.epoch_ms == 987 && east.offset_minutes == 330);
-    const west = datetime.try_parse_rfc3339("1969-12-31T18:29:59.9-05:30");
+    const west = DateTime.try_parse_rfc3339("1969-12-31T18:29:59.9-05:30");
     Assert(west.ok && west.epoch_ms == -100 && west.offset_minutes == -330);
-    AssertEq(datetime.try_parse_rfc3339("1970-01-01T00:00:00.01+00:00").epoch_ms, 10);
-    const leap = datetime.try_parse_rfc3339("2024-02-29T23:59:59.999Z");
-    Assert(leap.ok && leap.epoch_ms == datetime.parse_iso("2024-02-29T23:59:59.999Z").to_epoch_ms());
-    Assert(datetime.try_parse_rfc3339("0000-02-29T00:00:00Z").ok);
-    Assert(datetime.try_parse_rfc3339("9999-12-31T23:59:59.999-23:59").ok);
+    AssertEq(DateTime.try_parse_rfc3339("1970-01-01T00:00:00.01+00:00").epoch_ms, 10);
+    const leap = DateTime.try_parse_rfc3339("2024-02-29T23:59:59.999Z");
+    Assert(leap.ok && leap.epoch_ms == DateTime.parse_iso("2024-02-29T23:59:59.999Z").to_epoch_ms());
+    Assert(DateTime.try_parse_rfc3339("0000-02-29T00:00:00Z").ok);
+    Assert(DateTime.try_parse_rfc3339("9999-12-31T23:59:59.999-23:59").ok);
 }
 
 @Test
 fn DateTimeStrictRfc3339RejectsAmbiguityAndNeverSilentlyTruncates() {
-    AssertEq(datetime.try_parse_rfc3339("2023-02-29T00:00:00Z").code, "invalid_date");
-    AssertEq(datetime.try_parse_rfc3339("2024-04-31T00:00:00Z").code, "invalid_date");
-    AssertEq(datetime.try_parse_rfc3339("2024-01-01 00:00:00Z").code, "invalid_separator");
-    AssertEq(datetime.try_parse_rfc3339("2024-01-01T24:00:00Z").code, "invalid_time");
-    AssertEq(datetime.try_parse_rfc3339("2024-01-01T00:00:60Z").code, "invalid_time");
-    AssertEq(datetime.try_parse_rfc3339("2024-01-01T00:00:00.Z").code, "invalid_fraction");
-    AssertEq(datetime.try_parse_rfc3339("2024-01-01T00:00:00.1234Z").code, "fraction_precision");
-    AssertEq(datetime.try_parse_rfc3339("2024-01-01T00:00:00-00:00").code, "unknown_offset");
-    AssertEq(datetime.try_parse_rfc3339("2024-01-01T00:00:00+24:00").code, "invalid_offset");
-    AssertEq(datetime.try_parse_rfc3339("2024-01-01T00:00:00+0530").code, "invalid_offset");
-    AssertEq(datetime.try_parse_rfc3339("2024-01-01T00:00:00z").code, "invalid_offset");
-    AssertEq(datetime.try_parse_rfc3339("2024-01-01T00:00:00").code, "input_length");
+    AssertEq(DateTime.try_parse_rfc3339("2023-02-29T00:00:00Z").code, "invalid_date");
+    AssertEq(DateTime.try_parse_rfc3339("2024-04-31T00:00:00Z").code, "invalid_date");
+    AssertEq(DateTime.try_parse_rfc3339("2024-01-01 00:00:00Z").code, "invalid_separator");
+    AssertEq(DateTime.try_parse_rfc3339("2024-01-01T24:00:00Z").code, "invalid_time");
+    AssertEq(DateTime.try_parse_rfc3339("2024-01-01T00:00:60Z").code, "invalid_time");
+    AssertEq(DateTime.try_parse_rfc3339("2024-01-01T00:00:00.Z").code, "invalid_fraction");
+    AssertEq(DateTime.try_parse_rfc3339("2024-01-01T00:00:00.1234Z").code, "fraction_precision");
+    AssertEq(DateTime.try_parse_rfc3339("2024-01-01T00:00:00-00:00").code, "unknown_offset");
+    AssertEq(DateTime.try_parse_rfc3339("2024-01-01T00:00:00+24:00").code, "invalid_offset");
+    AssertEq(DateTime.try_parse_rfc3339("2024-01-01T00:00:00+0530").code, "invalid_offset");
+    AssertEq(DateTime.try_parse_rfc3339("2024-01-01T00:00:00z").code, "invalid_offset");
+    AssertEq(DateTime.try_parse_rfc3339("2024-01-01T00:00:00").code, "input_length");
     const wire = "1970-01-01T05:30:00.987+05:30";
     var cut: int32 = 0;
     while (cut < wire.Len()) {
-        Assert(!datetime.try_parse_rfc3339(wire.Substr(0, cut)).ok);
+        Assert(!DateTime.try_parse_rfc3339(wire.Substr(0, cut)).ok);
         cut += 1;
     }
-    Assert(!datetime.try_parse_rfc3339("1970-01-01T00:00:00🧾").ok);
-    const bad = datetime.try_parse_rfc3339("1970-01-01T00:00:00-00:00");
+    Assert(!DateTime.try_parse_rfc3339("1970-01-01T00:00:00🧾").ok);
+    const bad = DateTime.try_parse_rfc3339("1970-01-01T00:00:00-00:00");
     Assert(!bad.ok && bad.epoch_ms == 0 && bad.offset_minutes == 0);
-    AssertEq(datetime.parse_iso("1970-01-01 05:30:00.98765+0530").to_epoch_ms(), 987);
+    AssertEq(DateTime.parse_iso("1970-01-01 05:30:00.98765+0530").to_epoch_ms(), 987);
 }

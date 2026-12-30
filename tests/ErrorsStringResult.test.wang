@@ -1,6 +1,6 @@
 // P0 errors: owned string/bytes Result payloads, Result.Try early return,
 // match bindings, combinators and Fs recoverable text read, VM + native 双端.
-import fs;
+import FileSystem;
 
 fn ok_text() -> Result<string, int32> {
     return Result.Ok("hello");
@@ -96,23 +96,23 @@ fn byte_buffer_result_payload_round_trips() {
 
 @Test
 fn fs_read_text_try_returns_owned_result_without_trap() {
-    const root = fs.temp_dir("errors-string-result");
+    const root = FileSystem.temp_dir("errors-string-result");
     const file = root + "/note.txt";
-    const written = fs.try_write_text(file, "payload");
+    const written = FileSystem.try_write_text(file, "payload");
     Assert(Result.IsOk(written));
 
-    const present = fs.read_text_try(file);
+    const present = FileSystem.read_text_try(file);
     Assert(Result.IsOk(present));
     AssertEq(Result.UnwrapOr(present, "missing"), "payload");
 
-    const missing = fs.try_read_text_result(root + "/absent.txt");
+    const missing = FileSystem.try_read_text_result(root + "/absent.txt");
     Assert(Result.IsErr(missing));
     AssertEq(Result.ErrorOr(missing, 0), 1);
 
-    fs.grant("delete");
-    fs.remove(file);
-    fs.remove(root);
-    fs.revoke("delete");
+    FileSystem.grant("delete");
+    FileSystem.remove(file);
+    FileSystem.remove(root);
+    FileSystem.revoke("delete");
 }
 
 fn main() {

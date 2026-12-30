@@ -1,31 +1,31 @@
 // Stock updates: a variable-length frame with an unsigned item number
 // followed by a signed ZigZag stock adjustment. No file or socket required.
-import binary;
-import framing;
+import Binary;
+import Framing;
 
 // Two 64-bit fields need at most 20 bytes and a one-byte length.
 fn append_update(packet: bytes, start: int32, item: uint64, change: int64) -> int32 {
     if (start < 0 || start > packet.Len() - 21) { Panic("missing packet capacity"); }
-    const n = binary.put_uvarint(packet, start, item);
-    const m = binary.put_varint(packet, start + n, change);
+    const n = Binary.put_uvarint(packet, start, item);
+    const m = Binary.put_varint(packet, start + n, change);
     // Reserve space in place: the length replaces the first source byte
     // only after the encoded fields have moved one byte to the right.
-    const written = framing.put_frame_varint_window(packet, start, packet, start, n + m);
+    const written = Framing.put_frame_varint_window(packet, start, packet, start, n + m);
     if (written == 0) { Panic("cannot frame stock update"); }
     return start + written;
 }
 
-fn consume(reader: framing.Decoder, chunk: bytes, start: int32, stop: int32) {
+fn consume(reader: Framing.Decoder, chunk: bytes, start: int32, stop: int32) {
     var pos = start;
     while (pos < stop) {
         const part = reader.next_window(chunk, pos, stop - pos);
         if (!part.ok) { Panic(part.code); }
         pos = part.next;
         if (!part.ready) { continue; }
-        const item = binary.read_uvarint(part.payload, 0);
+        const item = Binary.read_uvarint(part.payload, 0);
         if (!item.ok) { Panic(item.code); }
         if ((item.value as int64) < 0) { Panic("item number outside inventory range"); }
-        const delta = binary.read_varint(part.payload, item.size);
+        const delta = Binary.read_varint(part.payload, item.size);
         if (!delta.ok) { Panic(delta.code); }
         if (item.size + delta.size != part.payload.Len()) { Panic("unexpected fields"); }
         Io.Println("item=" + ToString(item.value as int64) + " change=" + ToString(delta.value));
@@ -36,7 +36,7 @@ fn main() {
     const packet = Bytes.New(42);
     const first_end = append_update(packet, 0, 300, -150);
     const used = append_update(packet, first_end, 42, 64);
-    const reader = framing.decoder("varint", 20);
+    const reader = Framing.decoder("varint", 20);
     // Only the first two bytes have arrived; the rest of the first frame
     // and the full second frame arrive together. Ignore unused capacity.
     consume(reader, packet, 0, 2);

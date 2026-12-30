@@ -1,37 +1,37 @@
-import fs;
+import FileSystem;
 
 @Test
 fn walk_orders_siblings_before_joining_components() {
-    const root = fs.temp_dir("inventory-order");
-    fs.mkdir(fs.join(root, "b"));
-    fs.write_text(fs.join(root, "b/two"), "b2");
-    fs.write_text(fs.join(root, "b/one"), "b1");
-    fs.write_text(fs.join(root, "a.txt"), "sibling");
-    fs.write_text(fs.join(root, "a-copy"), "neighbor");
-    fs.mkdir(fs.join(root, "a"));
-    fs.mkdir(fs.join(root, "a/child"));
-    fs.write_text(fs.join(root, "a/next"), "next");
-    fs.write_text(fs.join(root, "a/child/2"), "second");
-    fs.write_text(fs.join(root, "a/child/1"), "first");
-    const prior = fs.walk(root);
+    const root = FileSystem.temp_dir("inventory-order");
+    FileSystem.mkdir(FileSystem.join(root, "b"));
+    FileSystem.write_text(FileSystem.join(root, "b/two"), "b2");
+    FileSystem.write_text(FileSystem.join(root, "b/one"), "b1");
+    FileSystem.write_text(FileSystem.join(root, "a.txt"), "sibling");
+    FileSystem.write_text(FileSystem.join(root, "a-copy"), "neighbor");
+    FileSystem.mkdir(FileSystem.join(root, "a"));
+    FileSystem.mkdir(FileSystem.join(root, "a/child"));
+    FileSystem.write_text(FileSystem.join(root, "a/next"), "next");
+    FileSystem.write_text(FileSystem.join(root, "a/child/2"), "second");
+    FileSystem.write_text(FileSystem.join(root, "a/child/1"), "first");
+    const prior = FileSystem.walk(root);
     AssertEq(prior.Join(","), "a,a/child,a/child/1,a/child/2,a/next,a-copy,a.txt,b,b/one,b/two");
-    AssertEq(fs.walk(fs.join(root, "b")).Join(","), "one,two");
+    AssertEq(FileSystem.walk(FileSystem.join(root, "b")).Join(","), "one,two");
     AssertEq(prior.Get(4), "a/next");
 }
 
 @Test
 fn walk_retains_a_leaf_below_twenty_six_directories() {
-    const root = fs.temp_dir("inventory-depth");
+    const root = FileSystem.temp_dir("inventory-depth");
     var current = root;
     var child = "";
     for i in 0..26 {
-        current = fs.join(current, "d");
-        fs.mkdir(current);
+        current = FileSystem.join(current, "d");
+        FileSystem.mkdir(current);
         child += "d/";
     }
-    AssertEq(fs.walk(current).Len(), 0);
-    fs.write_text(fs.join(current, "last.bin"), "final");
-    const names = fs.walk(root);
+    AssertEq(FileSystem.walk(current).Len(), 0);
+    FileSystem.write_text(FileSystem.join(current, "last.bin"), "final");
+    const names = FileSystem.walk(root);
     AssertEq(names.Len(), 27);
     AssertEq(names.Get(0), "d");
     AssertEq(names.Get(26), child + "last.bin");
@@ -39,14 +39,14 @@ fn walk_retains_a_leaf_below_twenty_six_directories() {
 
 @Test
 fn walk_empty_is_distinct_from_missing() {
-    const root = fs.temp_dir("inventory-empty");
-    AssertEq(fs.walk(root).Len(), 0);
-    const missing = fs.join(root, "missing");
+    const root = FileSystem.temp_dir("inventory-empty");
+    AssertEq(FileSystem.walk(root).Len(), 0);
+    const missing = FileSystem.join(root, "missing");
     const result = Sys.FsWalk(missing);
     Assert(!Json.AsBool(Json.Get(result, "ok")));
     AssertEq(Json.AsString(Json.Get(result, "kind")), "NotFound");
     AssertEq(Json.AsString(Json.Get(result, "path")), missing);
     Assert(Json.AsString(Json.Get(result, "message")) != "");
     AssertEq(Json.Type(Json.Get(result, "value")), "null");
-    AssertEq(fs.walk(root).Len(), 0);
+    AssertEq(FileSystem.walk(root).Len(), 0);
 }

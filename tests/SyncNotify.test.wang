@@ -1,4 +1,4 @@
-import sync;
+import Sync;
 
 fn acquired(r: json) -> bool {
     return Json.AsBool(Json.Get(r, "value"));
@@ -60,7 +60,7 @@ fn notifications_are_not_saved_and_handles_are_typed() {
 fn atomic_i64_preserves_all_bits() {
     const high: int64 = 9223372036854775807;
     const low: int64 = -9223372036854775807 - 1;
-    const a = sync.atomic_i64(high);
+    const a = Sync.atomic_i64(high);
     AssertEq(a.add(1, "seq_cst"), high);
     AssertEq(a.load("seq_cst"), low);
     AssertEq(a.sub(1, "seq_cst"), low);

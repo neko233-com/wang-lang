@@ -2,22 +2,22 @@
 // (16 bytes) and replies with one i64 little-endian sum (8 bytes). Run:
 //   wang run examples/ServerRpc.wang
 
-import server;
+import Server;
 
 fn main() {
-    const srv = server.bind("127.0.0.1:0");
-    server.start(srv, "add");
-    const addr = server.addr(srv);
+    const srv = Server.bind("127.0.0.1:0");
+    Server.start(srv, "add");
+    const addr = Server.addr(srv);
     Io.Println("listen={addr}");
 
-    const client = server.rpc_client(addr);
-    const params: bytes = server.pack_i64(40, 2);
+    const client = Server.rpc_client(addr);
+    const params: bytes = Server.pack_i64(40, 2);
     const reply = client.call(params);
-    const sum = server.unpack_i64(reply);
+    const sum = Server.unpack_i64(reply);
 
     Io.Println("40 + 2 = {sum}");
 
     client.close();
-    const drain_us = server.shutdown(srv, 1000);
+    const drain_us = Server.shutdown(srv, 1000);
     Io.Println("shutdown drain={drain_us} us");
 }

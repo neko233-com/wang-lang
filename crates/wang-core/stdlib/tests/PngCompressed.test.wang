@@ -1,16 +1,16 @@
-import png;
-import png_compressed;
+import Png;
+import PngCompressed;
 
 @Test
 fn decode_png_zlib_fixed_split_preserves_all_filters_and_alpha() {
     // .NET ZLibStream SmallestSize: four repeats of a five-row 2px
     // scan. IDAT deliberately splits the zlib header and Adler trailer.
     const src = Crypto.HexDecodeBytes("89504e470d0a1a0a0000000d4948445200000002000000140806000000a739eca200000001494441547876e684e60000000949444154da63f8c5f88c8155eba7e1d75c0000002f49444154c47f469688939c37569aff64fa7d79e2f71b6f44ff32376ebef17fb9da9bff2c3e51bf184f06f8fe67181c8a01f0c6c8dde0f700000002494441545ed5ae7aeb3b0000000049454e44ae426082");
-    const old = png.decode_rgba8(src, 0, src.Len(), src.Len(), 160);
+    const old = Png.decode_rgba8(src, 0, src.Len(), src.Len(), 160);
     // The original stored decoder rejects this small compressed input
     // at its raw-size lower bound, before inspecting the DEFLATE type.
     AssertEq(old.code, "invalid_scanline_length");
-    const result = png_compressed.decode_rgba8(src, 0, src.Len(), src.Len(), 160, 100000);
+    const result = PngCompressed.decode_rgba8(src, 0, src.Len(), src.Len(), 160, 100000);
     Assert(result.ok);
     AssertEq(result.width, 2);
     AssertEq(result.height, 20);
@@ -21,7 +21,7 @@ fn decode_png_zlib_fixed_split_preserves_all_filters_and_alpha() {
         i += 1;
     }
     const work = (src.Len() as int64) * 8 + 1024 + 180 + 160 * 3;
-    const refused = png_compressed.decode_rgba8(src, 0, src.Len(), src.Len(), 160, work);
+    const refused = PngCompressed.decode_rgba8(src, 0, src.Len(), src.Len(), 160, work);
     AssertEq(refused.code, "work_limit");
     AssertEq(refused.data.Len(), 0);
 }
@@ -31,7 +31,7 @@ fn decode_png_zlib_dynamic_external_exact_pixels() {
     // .NET ZLibStream SmallestSize produces a dynamic block on this
     // independently authored 16x64 RGBA8 ramp.
     const src = Crypto.HexDecodeBytes("89504e470d0a1a0a0000000d4948445200000010000000400806000000137df7960000018a4944415478daedd2a1ae85301084e181421728a92baa86d435982a3c1e8fc7e3516bf0783cafb9392457df37e8f8f9d5077c33503c40cb8816137a9e51ca821a2b1ade6064478103159f20b9d0e106f8819217fa7b530143150f4432528789c03329594863a59637ea65a71207d57c52231719dc54f04395bc445fc09630b6e6c136325a83c9163cdb4a164b586dc79b85ec56e1b09a4fdbca657bdcb6e4c7d6f2dae60b3805e3340fae95d1f5985cc9b3ab65710d5667787385ecaec2e1884fd7c9e580db297e9c96d7b55fc057309e78f09d8c1e98bce2d96b597c8bd5f7bcf952765fe3f00d9fdec8e50bdcbee2c793bcbefb02a186090d0fc1c8180a4ca1e239902ca1c31ac05b50b2078d23b47c865eae50e20e353fa19137982f10354c6c7988bd8cb1c4146b9e63234b345863c15bac648f8423767c46c81515eea8f989adbcb1ff02896052c743828c49614a9ae7d4ca927aaca9e42dd5b2a70647327ca642ae54e14ec44feae44df85b76901d6407d94176901d6407d94176901d6407d94176901dfce3e007f8b0a0668260aafb0000000049454e44ae426082");
-    const result = png_compressed.decode_rgba8(src, 0, src.Len(), src.Len(), 4096, 100000);
+    const result = PngCompressed.decode_rgba8(src, 0, src.Len(), src.Len(), 4096, 100000);
     Assert(result.ok);
     AssertEq(result.width, 16);
     AssertEq(result.height, 64);
@@ -53,7 +53,7 @@ fn decode_png_zlib_dynamic_external_exact_pixels() {
 
 fn png_zlib_refused(wire: string, code: string) {
     const src = Crypto.HexDecodeBytes(wire);
-    const result = png_compressed.decode_rgba8(src, 0, src.Len(), src.Len(), 4096, 100000);
+    const result = PngCompressed.decode_rgba8(src, 0, src.Len(), src.Len(), 4096, 100000);
     Assert(!result.ok);
     AssertEq(result.code, code);
     AssertEq(result.width, 0);

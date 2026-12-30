@@ -1,6 +1,6 @@
 // The scanner record holds a version, a two-byte shelf id and a status.
 // Reuse the exact id for a URL path segment and a printed inventory label.
-import baseenc;
+import BaseEnc;
 
 fn main() {
     const record = Bytes.New(4);
@@ -8,7 +8,7 @@ fn main() {
     record[1] = 251;
     record[2] = 255;
     record[3] = 0;
-    const url = baseenc.base64url(false);
+    const url = BaseEnc.base64url(false);
     // The scanner can deliver each shelf byte separately. Never feed the
     // version or status bytes just to form a contiguous encoding quantum.
     const encoder = url.encoder(2, 3);
@@ -20,5 +20,5 @@ fn main() {
     const shelf = url.decode_limited(segment, 2);
     if (!shelf.ok || shelf.data.Len() != 2) { Panic("invalid shelf id"); }
     Io.Println(segment);
-    Io.Println(baseenc.base32(true).encode(shelf.data));
+    Io.Println(BaseEnc.base32(true).encode(shelf.data));
 }

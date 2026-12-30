@@ -1,10 +1,10 @@
-import jsonwire;
-import fs;
+import JsonWire;
+import FileSystem;
 
 @Test
 fn JsonWireReadsRealStructuredLogRecordsWithBoundedFileRead() {
-    const dir = fs.temp_dir("json-log-lines");
-    const path = fs.join(dir, "events.log");
+    const dir = FileSystem.temp_dir("json-log-lines");
+    const path = FileSystem.join(dir, "events.log");
     Log.SetClock(1765372800000);
     Log.Configure(path, "info", 4096, 1);
     Log.SetAppender("file");
@@ -14,9 +14,9 @@ fn JsonWireReadsRealStructuredLogRecordsWithBoundedFileRead() {
     Log.InfoFields("created", Json.Parse(r##"{"id":42,"name":"Neko"}"##));
     Log.Event("warn", "deleted", Json.Parse(r##"{"id":42}"##));
     Log.Flush();
-    const file = fs.read_byte_buf_limited(path, 4096);
+    const file = FileSystem.read_byte_buf_limited(path, 4096);
     Assert(file.ok);
-    const scan = jsonwire.scan_log_lines_window(file.data, 0, file.data.Len(), 4096, 1024, 2, 8, 128, 16);
+    const scan = JsonWire.scan_log_lines_window(file.data, 0, file.data.Len(), 4096, 1024, 2, 8, 128, 16);
     Assert(scan.ok);
     AssertEq(scan.records.Len(), 2);
     const first = scan.records.Get(0);
@@ -29,8 +29,8 @@ fn JsonWireReadsRealStructuredLogRecordsWithBoundedFileRead() {
     AssertEq(Json.AsString(Json.Get(second_record, "level")), "WARN");
     Log.SetAppender("console");
     Log.SetClock(-1);
-    const had_delete = fs.caps().Contains("delete");
-    if (!had_delete) { fs.grant("delete"); }
-    fs.remove_all(dir);
-    if (!had_delete) { fs.revoke("delete"); }
+    const had_delete = FileSystem.caps().Contains("delete");
+    if (!had_delete) { FileSystem.grant("delete"); }
+    FileSystem.remove_all(dir);
+    if (!had_delete) { FileSystem.revoke("delete"); }
 }

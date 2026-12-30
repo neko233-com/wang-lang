@@ -1,10 +1,10 @@
-import os;
-import fs;
+import OperatingSystem;
+import FileSystem;
 @Version("1")
 fn main(){
-    const args=os.args();AssertEq(args.Len(),3);
-    if(args.Get(2)=="grant"){fs.grant("delete");}
-    const result=fs.rename_new_atomic_result(args.Get(0),args.Get(1));
+    const args=OperatingSystem.args();AssertEq(args.Len(),3);
+    if(args.Get(2)=="grant"){FileSystem.grant("delete");}
+    const result=FileSystem.rename_new_atomic_result(args.Get(0),args.Get(1));
     if(Json.AsBool(Json.Get(result,"ok"))){Io.Println("renamed");}
     else{Io.Println(Json.AsString(Json.Get(result,"kind")));}
 }

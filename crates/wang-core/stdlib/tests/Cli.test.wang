@@ -1,37 +1,37 @@
-import cli;
+import Cli;
 
 @Test
 fn ansi_width_ignores_escape_codes() {
-    AssertEq(cli.visible_len(cli.red("error")), 5);
-    AssertEq(cli.strip_ansi(cli.bold(cli.green("ok"))), "ok");
-    AssertEq(cli.visible_len("你好"), 2);
+    AssertEq(Cli.visible_len(Cli.red("error")), 5);
+    AssertEq(Cli.strip_ansi(Cli.bold(Cli.green("ok"))), "ok");
+    AssertEq(Cli.visible_len("你好"), 2);
 }
 
 @Test
 fn table_renders_columns() {
-    const table = cli.table(["name", "score"], true);
+    const table = Cli.table(["name", "score"], true);
     table.add_row(["Neko", "100"]);
     table.add_row(["Mika", "98"]);
     const text = table.render();
     Assert(text.Contains("Neko"));
     Assert(text.Contains("score"));
-    AssertEq(cli.visible_len(cli.pad_right("a", 4)), 4);
+    AssertEq(Cli.visible_len(Cli.pad_right("a", 4)), 4);
 }
 
 @Test
 fn progress_and_spinner() {
-    const bar = cli.progress(10, 20, "build");
+    const bar = Cli.progress(10, 20, "build");
     bar.advance(3);
     AssertEq(bar.percent(), 30);
     Assert(bar.render().Contains("30%"));
-    const spinner = cli.spinner("loading");
+    const spinner = Cli.spinner("loading");
     AssertEq(spinner.tick(), "⠋ loading");
     AssertEq(spinner.tick(), "⠙ loading");
 }
 
 @Test
 fn progress_rewind_saturates_and_can_retry() {
-    const bar = cli.progress(10, 5, "work");
+    const bar = Cli.progress(10, 5, "work");
     bar.advance(-1);
     AssertEq(bar.percent(), 0);
     bar.advance(3);
@@ -39,16 +39,16 @@ fn progress_rewind_saturates_and_can_retry() {
     bar.advance(-2);
     AssertEq(bar.percent(), 10);
     bar.advance(-10);
-    AssertEq(cli.strip_ansi(bar.render()), "work [░░░░░] 0%");
+    AssertEq(Cli.strip_ansi(bar.render()), "work [░░░░░] 0%");
     bar.advance(10);
-    AssertEq(cli.strip_ansi(bar.render()), "work [█████] 100%");
+    AssertEq(Cli.strip_ansi(bar.render()), "work [█████] 100%");
 }
 
 @Test
 fn progress_extreme_deltas_do_not_wrap() {
     const high: int64 = 9223372036854775807;
     const low: int64 = -9223372036854775807 - 1;
-    const bar = cli.progress(10, 4, "load");
+    const bar = Cli.progress(10, 4, "load");
     bar.advance(2);
     bar.advance(high);
     AssertEq(bar.percent(), 100);
@@ -60,78 +60,78 @@ fn progress_extreme_deltas_do_not_wrap() {
     AssertEq(bar.percent(), 0);
     bar.advance(low);
     bar.advance(5);
-    AssertEq(cli.strip_ansi(bar.render()), "load [██░░] 50%");
+    AssertEq(Cli.strip_ansi(bar.render()), "load [██░░] 50%");
 }
 
 @Test
 fn progress_adjacent_counts_straddle_the_exact_half() {
     const high: int64 = 9223372036854775807;
-    const bar = cli.progress(high, 10, "copy");
+    const bar = Cli.progress(high, 10, "copy");
     bar.advance(4611686018427387903);
     AssertEq(bar.percent(), 49);
-    AssertEq(cli.strip_ansi(bar.render()), "copy [████░░░░░░] 49%");
+    AssertEq(Cli.strip_ansi(bar.render()), "copy [████░░░░░░] 49%");
     bar.advance(1);
-    AssertEq(cli.strip_ansi(bar.render()), "copy [█████░░░░░] 50%");
+    AssertEq(Cli.strip_ansi(bar.render()), "copy [█████░░░░░] 50%");
     bar.advance(4611686018427387902);
-    AssertEq(cli.strip_ansi(bar.render()), "copy [█████████░] 99%");
+    AssertEq(Cli.strip_ansi(bar.render()), "copy [█████████░] 99%");
     bar.advance(1);
-    AssertEq(cli.strip_ansi(bar.render()), "copy [██████████] 100%");
+    AssertEq(Cli.strip_ansi(bar.render()), "copy [██████████] 100%");
 }
 
 @Test
 fn progress_large_product_does_not_scale_a_rounded_percent() {
-    const bar = cli.progress(9000000000000000000, 257, "scan");
+    const bar = Cli.progress(9000000000000000000, 257, "scan");
     bar.advance(3000000000000000000);
-    const expected = cli.repeat("█", 85) + cli.repeat("░", 172);
-    AssertEq(bar.render(), "scan [" + cli.cyan(expected) + "] 33%");
+    const expected = Cli.repeat("█", 85) + Cli.repeat("░", 172);
+    AssertEq(bar.render(), "scan [" + Cli.cyan(expected) + "] 33%");
     bar.advance(3000000000000000000);
-    const more = cli.repeat("█", 171) + cli.repeat("░", 86);
-    AssertEq(bar.render(), "scan [" + cli.cyan(more) + "] 66%");
+    const more = Cli.repeat("█", 171) + Cli.repeat("░", 86);
+    AssertEq(bar.render(), "scan [" + Cli.cyan(more) + "] 66%");
 }
 
 @Test
 fn progress_zero_and_negative_totals_stay_empty() {
-    const zero = cli.progress(0, 3, "zero");
+    const zero = Cli.progress(0, 3, "zero");
     zero.advance(9223372036854775807);
     zero.advance(-9223372036854775807 - 1);
     AssertEq(zero.current, 0);
-    AssertEq(cli.strip_ansi(zero.render()), "zero [░░░] 0%");
-    const negative = cli.progress(-1, 3, "negative");
+    AssertEq(Cli.strip_ansi(zero.render()), "zero [░░░] 0%");
+    const negative = Cli.progress(-1, 3, "negative");
     negative.advance(1);
     AssertEq(negative.current, 0);
-    AssertEq(cli.strip_ansi(negative.render()), "negative [░░░] 0%");
+    AssertEq(Cli.strip_ansi(negative.render()), "negative [░░░] 0%");
 }
 
 @Test
 fn progress_zero_width_preserves_exact_percent() {
-    const bar = cli.progress(9000000000000000000, 0, "count");
+    const bar = Cli.progress(9000000000000000000, 0, "count");
     bar.advance(8999999999999999999);
-    AssertEq(cli.strip_ansi(bar.render()), "count [] 99%");
+    AssertEq(Cli.strip_ansi(bar.render()), "count [] 99%");
     bar.advance(1);
-    AssertEq(cli.strip_ansi(bar.render()), "count [] 100%");
+    AssertEq(Cli.strip_ansi(bar.render()), "count [] 100%");
 }
 
 @Test
 fn cursor_commands_do_not_consume_labels() {
-    const value = cli.clear_screen() + cli.hide_cursor() + "OK" + cli.show_cursor();
-    AssertEq(cli.strip_ansi(value), "OK");
-    AssertEq(cli.visible_len(value), 2);
-    AssertEq(cli.strip_ansi(cli.move_to(3, 12) + "茶" + cli.home()), "茶");
-    AssertEq(cli.strip_ansi(cli.hide_cursor() + cli.show_cursor()), "");
+    const value = Cli.clear_screen() + Cli.hide_cursor() + "OK" + Cli.show_cursor();
+    AssertEq(Cli.strip_ansi(value), "OK");
+    AssertEq(Cli.visible_len(value), 2);
+    AssertEq(Cli.strip_ansi(Cli.move_to(3, 12) + "茶" + Cli.home()), "茶");
+    AssertEq(Cli.strip_ansi(Cli.hide_cursor() + Cli.show_cursor()), "");
 }
 
 @Test
 fn links_keep_visible_labels_and_original_styling() {
     const label = "图🙂e\u{0301}";
-    const styled = cli.bold(cli.rgb_fg(label, 9, 11, 244));
+    const styled = Cli.bold(Cli.rgb_fg(label, 9, 11, 244));
     const address = "https://example.test/图;m?query=HJK";
-    const link = cli.hyperlink(styled, address);
+    const link = Cli.hyperlink(styled, address);
     const original = link.AsBytes();
-    AssertEq(cli.strip_ansi("[" + link + "]"), "[" + label + "]");
-    AssertEq(cli.visible_len(link), 4);
+    AssertEq(Cli.strip_ansi("[" + link + "]"), "[" + label + "]");
+    AssertEq(Cli.visible_len(link), 4);
     AssertEq(link.AsBytes(), original);
-    AssertEq(cli.strip_ansi(cli.underline(link) + cli.hyperlink("", address)), label);
-    AssertEq(cli.strip_ansi(cli.hyperlink("A", "") + cli.hyperlink("B", address)), "AB");
+    AssertEq(Cli.strip_ansi(Cli.underline(link) + Cli.hyperlink("", address)), label);
+    AssertEq(Cli.strip_ansi(Cli.hyperlink("A", "") + Cli.hyperlink("B", address)), "AB");
 }
 
 @Test
@@ -139,79 +139,79 @@ fn unknown_or_incomplete_controls_stay_literal() {
     const e = "\u{001b}";
     const csi = e + "[31";
     const osc = e + "]8;;https://example.test/";
-    AssertEq(cli.strip_ansi("A" + e), "A" + e);
-    AssertEq(cli.strip_ansi(csi), csi);
-    AssertEq(cli.strip_ansi(osc + "图"), osc + "图");
-    AssertEq(cli.strip_ansi(osc + e), osc + e);
-    AssertEq(cli.strip_ansi(osc + "\n" + e + "\\"), osc + "\n" + e + "\\");
-    AssertEq(cli.strip_ansi(e + "[?25xmessage"), e + "[?25xmessage");
-    AssertEq(cli.strip_ansi(e + "[1XHello"), e + "[1XHello");
-    AssertEq(cli.strip_ansi(osc + cli.red("OK")), osc + "OK");
-    AssertEq(cli.strip_ansi(csi + cli.bold("A")), csi + "A");
-    AssertEq(cli.strip_ansi(e + "[2Kdone"), "done");
+    AssertEq(Cli.strip_ansi("A" + e), "A" + e);
+    AssertEq(Cli.strip_ansi(csi), csi);
+    AssertEq(Cli.strip_ansi(osc + "图"), osc + "图");
+    AssertEq(Cli.strip_ansi(osc + e), osc + e);
+    AssertEq(Cli.strip_ansi(osc + "\n" + e + "\\"), osc + "\n" + e + "\\");
+    AssertEq(Cli.strip_ansi(e + "[?25xmessage"), e + "[?25xmessage");
+    AssertEq(Cli.strip_ansi(e + "[1XHello"), e + "[1XHello");
+    AssertEq(Cli.strip_ansi(osc + Cli.red("OK")), osc + "OK");
+    AssertEq(Cli.strip_ansi(csi + Cli.bold("A")), csi + "A");
+    AssertEq(Cli.strip_ansi(e + "[2Kdone"), "done");
 }
 
 @Test
 fn padding_uses_one_scalar_gap_and_preserves_controls() {
-    const link = cli.hyperlink("🙂", "https://example.test/");
-    const styled = cli.hide_cursor() + link + cli.show_cursor();
-    AssertEq(cli.pad_right(styled, 4), styled + "   ");
-    AssertEq(cli.pad_left(styled, 4), "   " + styled);
-    AssertEq(cli.center(styled, 4), " " + styled + "  ");
-    AssertEq(cli.center(styled, 1), styled);
+    const link = Cli.hyperlink("🙂", "https://example.test/");
+    const styled = Cli.hide_cursor() + link + Cli.show_cursor();
+    AssertEq(Cli.pad_right(styled, 4), styled + "   ");
+    AssertEq(Cli.pad_left(styled, 4), "   " + styled);
+    AssertEq(Cli.center(styled, 4), " " + styled + "  ");
+    AssertEq(Cli.center(styled, 1), styled);
     const low: int64 = -9223372036854775807 - 1;
-    AssertEq(cli.pad_right(styled, low), styled);
-    AssertEq(cli.pad_left(styled, low), styled);
-    AssertEq(cli.center(styled, low), styled);
-    AssertEq(cli.pad_right("\u{001b}[", 3), "\u{001b}[ ");
-    AssertEq(cli.strip_ansi(cli.pad_left(cli.hide_cursor(), 3)), "   ");
-    AssertEq(cli.visible_len(cli.center(styled, 257)), 257);
+    AssertEq(Cli.pad_right(styled, low), styled);
+    AssertEq(Cli.pad_left(styled, low), styled);
+    AssertEq(Cli.center(styled, low), styled);
+    AssertEq(Cli.pad_right("\u{001b}[", 3), "\u{001b}[ ");
+    AssertEq(Cli.strip_ansi(Cli.pad_left(Cli.hide_cursor(), 3)), "   ");
+    AssertEq(Cli.visible_len(Cli.center(styled, 257)), 257);
 }
 
 @Test
 fn table_aligns_cursor_and_link_cells() {
-    const table = cli.table(["A", "B"], true);
-    const name = cli.hide_cursor() + cli.hyperlink(cli.cyan("茶"), "https://example.test/a") + cli.show_cursor();
+    const table = Cli.table(["A", "B"], true);
+    const name = Cli.hide_cursor() + Cli.hyperlink(Cli.cyan("茶"), "https://example.test/a") + Cli.show_cursor();
     table.add_row([name, "1"]);
     table.add_row(["abc", "2"]);
     const line = "+-----+---+";
     const expected = line + "\n| A   | B |\n" + line + "\n| 茶   | 1 |\n| abc | 2 |\n" + line;
-    AssertEq(cli.strip_ansi(table.render()), expected);
-    AssertEq(cli.strip_ansi(table.render()), expected);
+    AssertEq(Cli.strip_ansi(table.render()), expected);
+    AssertEq(Cli.strip_ansi(table.render()), expected);
 }
 
 @Test
 fn table_distinguishes_embedded_separators_and_snapshots() {
-    const table = cli.table(["K", "S"], false);
+    const table = Cli.table(["K", "S"], false);
     var cells: [string] = ["A\u{001f}B", "95"];
     table.add_row(cells);
     cells[0] = "A";
     cells[1] = "B\u{001f}95";
     table.add_row(cells);
     const text = "| K   | S    |\n| A\u{001f}B | 95   |\n| A   | B\u{001f}95 |\n";
-    Assert(cli.strip_ansi(table.render()) == text);
-    Assert(cli.strip_ansi(table.render()) == text);
+    Assert(Cli.strip_ansi(table.render()) == text);
+    Assert(Cli.strip_ansi(table.render()) == text);
 }
 
 @Test
 fn table_preserves_literal_escape_codes_and_widths() {
-    const table = cli.table(["x", "y"], true);
+    const table = Cli.table(["x", "y"], true);
     const left = "\u{001e}0\u{001e}1";
-    const right = cli.cyan("🙂\u{001f}\u{001e}\u{0}Z");
+    const right = Cli.cyan("🙂\u{001f}\u{001e}\u{0}Z");
     table.add_row([left, right]);
     const line = "+------+-------+";
-    const head = "| " + cli.bold("x") + "    | " + cli.bold("y") + "     |";
+    const head = "| " + Cli.bold("x") + "    | " + Cli.bold("y") + "     |";
     const body = "| " + left + " | " + right + " |";
     Assert(table.render() == line + "\n" + head + "\n" + line + "\n" + body + "\n" + line);
 }
 
 @Test
 fn table_clear_resets_widths_and_keeps_header_arity() {
-    const table = cli.table(["x", "y"], false);
+    const table = Cli.table(["x", "y"], false);
     table.add_row(["A\u{001f}B", "\u{001e}1"]);
     table.clear();
     table.add_row(["x"]);
     table.add_row(["", "π", "ignored"]);
     table.add_row(["z", ""]);
-    AssertEq(cli.strip_ansi(table.render()), "| x | y |\n| x |   |\n|   | π |\n| z |   |\n");
+    AssertEq(Cli.strip_ansi(table.render()), "| x | y |\n| x |   |\n|   | π |\n| z |   |\n");
 }

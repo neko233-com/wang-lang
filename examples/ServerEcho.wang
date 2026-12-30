@@ -4,15 +4,15 @@
 //
 // The server answers `echo`: the reply payload equals the request payload.
 
-import server;
+import Server;
 
 fn main() {
-    const srv = server.bind("127.0.0.1:0");
-    server.start(srv, "echo");
-    const addr = server.addr(srv);
+    const srv = Server.bind("127.0.0.1:0");
+    Server.start(srv, "echo");
+    const addr = Server.addr(srv);
     Io.Println("listen={addr}");
 
-    const client = server.rpc_client(addr);
+    const client = Server.rpc_client(addr);
     const payload: bytes = b"hello-wang";
     const reply = client.call(payload);
 
@@ -27,6 +27,6 @@ fn main() {
     Io.Println("sent={sent} reply={n} match={match}");
 
     client.close();
-    const drain_us = server.shutdown(srv, 1000);
+    const drain_us = Server.shutdown(srv, 1000);
     Io.Println("shutdown drain={drain_us} us");
 }

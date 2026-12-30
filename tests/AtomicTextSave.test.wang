@@ -1,44 +1,44 @@
-import fs;
+import FileSystem;
 
 @Test
 fn atomic_text_makes_missing_parents_and_replaces() {
-    const dir = fs.temp_dir("save-new");
-    const parent = fs.join(dir, "chapters/slot 1");
-    const target = fs.join(parent, "state.txt");
-    fs.write_text_atomic(target, "first checkpoint");
-    AssertEq(fs.read_text(target), "first checkpoint");
-    fs.write_text_atomic(target, "v2");
-    AssertEq(fs.read_text(target), "v2");
-    AssertEq(fs.walk(parent).Len(), 1);
+    const dir = FileSystem.temp_dir("save-new");
+    const parent = FileSystem.join(dir, "chapters/slot 1");
+    const target = FileSystem.join(parent, "state.txt");
+    FileSystem.write_text_atomic(target, "first checkpoint");
+    AssertEq(FileSystem.read_text(target), "first checkpoint");
+    FileSystem.write_text_atomic(target, "v2");
+    AssertEq(FileSystem.read_text(target), "v2");
+    AssertEq(FileSystem.walk(parent).Len(), 1);
 }
 
 @Test
 fn atomic_text_empty_and_nul_do_not_touch_a_neighbor() {
-    const dir = fs.temp_dir("save-next");
-    const target = fs.join(dir, "player.txt");
+    const dir = FileSystem.temp_dir("save-next");
+    const target = FileSystem.join(dir, "player.txt");
     const neighbor = target + ".tmp-00";
-    fs.write_text(target, "old contents");
-    fs.write_text(neighbor, "occupied");
-    fs.write_text_atomic(target, "");
-    AssertEq(fs.read_text(target), "");
-    fs.write_text_atomic(target, "a\0茶🙂");
-    AssertEq(fs.read_bytes(target), "6100e88cb6f09f9982");
-    AssertEq(fs.read_text(neighbor), "occupied");
-    AssertEq(fs.walk(dir).Len(), 2);
+    FileSystem.write_text(target, "old contents");
+    FileSystem.write_text(neighbor, "occupied");
+    FileSystem.write_text_atomic(target, "");
+    AssertEq(FileSystem.read_text(target), "");
+    FileSystem.write_text_atomic(target, "a\0茶🙂");
+    AssertEq(FileSystem.read_bytes(target), "6100e88cb6f09f9982");
+    AssertEq(FileSystem.read_text(neighbor), "occupied");
+    AssertEq(FileSystem.walk(dir).Len(), 2);
 }
 
 @Test
 fn atomic_text_cannot_replace_a_nonempty_directory() {
-    const dir = fs.temp_dir("save-reject");
-    const target = fs.join(dir, "slot");
-    const state = fs.join(target, "current");
-    fs.mkdir(target);
-    fs.write_text(state, "preserved");
+    const dir = FileSystem.temp_dir("save-reject");
+    const target = FileSystem.join(dir, "slot");
+    const state = FileSystem.join(target, "current");
+    FileSystem.mkdir(target);
+    FileSystem.write_text(state, "preserved");
     const result = Sys.FsWriteTextAtomic(target, "not a directory");
     Assert(!Json.AsBool(Json.Get(result, "ok")));
     Assert(Json.AsString(Json.Get(result, "kind")) != "");
     Assert(Json.AsString(Json.Get(result, "message")) != "");
     AssertEq(Json.AsString(Json.Get(result, "path")), target);
-    AssertEq(fs.read_text(state), "preserved");
-    AssertEq(fs.walk(dir).Len(), 2);
+    AssertEq(FileSystem.read_text(state), "preserved");
+    AssertEq(FileSystem.walk(dir).Len(), 2);
 }

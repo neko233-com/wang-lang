@@ -1,6 +1,6 @@
-import framing;
+import Framing;
 
-fn drain(reader: framing.Decoder, chunk: bytes) -> List<string> {
+fn drain(reader: Framing.Decoder, chunk: bytes) -> List<string> {
     const seen: List<string> = List.New();
     var pos: int32 = 0;
     while (pos < chunk.Len()) {
@@ -22,7 +22,7 @@ fn every_cut(format: string, hex: string) {
     const data = Crypto.HexDecodeBytes(hex);
     var i: int32 = 0;
     while (i <= data.Len()) {
-        const reader = framing.decoder(format, 3);
+        const reader = Framing.decoder(format, 3);
         const seen: List<string> = List.New();
         seen.AddRange(drain(reader, data.Slice(0, i)));
         const empty = reader.next(Bytes.New(0), 0);
@@ -46,13 +46,13 @@ fn framing_all_header_and_payload_splits() {
 @Test
 fn framing_known_bytes_and_storage() {
     const raw = Crypto.HexDecodeBytes("00ff");
-    const le = framing.frame_le(raw);
+    const le = Framing.frame_le(raw);
     AssertEq(Crypto.HexEncode(le), "0200000000ff");
-    AssertEq(Crypto.HexEncode(framing.frame_be(raw)), "0000000200ff");
-    AssertEq(Crypto.HexEncode(framing.frame_varint(raw)), "0200ff");
+    AssertEq(Crypto.HexEncode(Framing.frame_be(raw)), "0000000200ff");
+    AssertEq(Crypto.HexEncode(Framing.frame_varint(raw)), "0200ff");
     raw[1] = 4;
     AssertEq(le[5], 255);
-    const d = framing.decoder("le", 2);
+    const d = Framing.decoder("le", 2);
     const first = d.next(le, 0);
     Assert(first.ready);
     first.payload[0] = 1;
@@ -79,11 +79,11 @@ fn framing_multibyte_header_one_byte_chunks() {
     const data = Bytes.New(128);
     data[0] = 42;
     data[127] = 255;
-    const packet = framing.frame_varint(data);
+    const packet = Framing.frame_varint(data);
     AssertEq(packet.Len(), 130);
     AssertEq(packet[0], 128);
     AssertEq(packet[1], 1);
-    const d = framing.decoder("varint", 128);
+    const d = Framing.decoder("varint", 128);
     var i: int32 = 0;
     while (i < packet.Len()) {
         const result = d.next(packet.Slice(i, i + 1), 0);
@@ -106,28 +106,28 @@ fn framing_writes_three_formats_into_one_buffer() {
     packet[0] = 170;
     packet[21] = 221;
     var pos: int32 = 1;
-    pos += framing.put_frame_le(packet, pos, data);
+    pos += Framing.put_frame_le(packet, pos, data);
     AssertEq(pos, 7);
-    pos += framing.put_frame_be(packet, pos, data);
+    pos += Framing.put_frame_be(packet, pos, data);
     AssertEq(pos, 13);
-    pos += framing.put_frame_varint(packet, pos, data);
+    pos += Framing.put_frame_varint(packet, pos, data);
     AssertEq(pos, 16);
-    pos += framing.put_frame_le(packet, pos, b"");
+    pos += Framing.put_frame_le(packet, pos, b"");
     AssertEq(pos, 20);
-    pos += framing.put_frame_varint(packet, pos, b"");
+    pos += Framing.put_frame_varint(packet, pos, b"");
     AssertEq(pos, 21);
     AssertEq(Crypto.HexEncode(packet), "aa0200000000ff0000000200ff0200ff0000000000dd");
-    const le = framing.decoder("le", 2).next(packet, 1);
-    const be = framing.decoder("be", 2).next(packet, le.next);
-    const v = framing.decoder("varint", 2).next(packet, be.next);
+    const le = Framing.decoder("le", 2).next(packet, 1);
+    const be = Framing.decoder("be", 2).next(packet, le.next);
+    const v = Framing.decoder("varint", 2).next(packet, be.next);
     Assert(le.ok && le.ready && be.ok && be.ready && v.ok && v.ready);
     AssertEq(le.payload, data);
     AssertEq(be.payload, data);
     AssertEq(v.payload, data);
     AssertEq(v.next, 16);
-    AssertEq(packet.Slice(1, 7), framing.frame_le(data));
-    AssertEq(packet.Slice(7, 13), framing.frame_be(data));
-    AssertEq(packet.Slice(13, 16), framing.frame_varint(data));
+    AssertEq(packet.Slice(1, 7), Framing.frame_le(data));
+    AssertEq(packet.Slice(7, 13), Framing.frame_be(data));
+    AssertEq(packet.Slice(13, 16), Framing.frame_varint(data));
     data[1] = 1;
     AssertEq(packet[6], 255);
     AssertEq(packet[12], 255);
@@ -137,16 +137,16 @@ fn framing_writes_three_formats_into_one_buffer() {
 @Test
 fn framing_failed_puts_preserve_the_whole_buffer() {
     const packet = Crypto.HexDecodeBytes("1122334455667788");
-    AssertEq(framing.put_frame_le(packet, -1, b""), 0);
-    AssertEq(framing.put_frame_be(packet, 9, b""), 0);
-    AssertEq(framing.put_frame_varint(packet, 8, b""), 0);
-    AssertEq(framing.put_frame_le(packet, 4, b"x"), 0);
-    AssertEq(framing.put_frame_be(packet, 4, b"x"), 0);
-    AssertEq(framing.put_frame_varint(packet, 7, b"x"), 0);
-    AssertEq(framing.put_frame_varint(packet, 2147483647, b"x"), 0);
-    AssertEq(framing.put_frame_le(packet, 0, packet), 0);
+    AssertEq(Framing.put_frame_le(packet, -1, b""), 0);
+    AssertEq(Framing.put_frame_be(packet, 9, b""), 0);
+    AssertEq(Framing.put_frame_varint(packet, 8, b""), 0);
+    AssertEq(Framing.put_frame_le(packet, 4, b"x"), 0);
+    AssertEq(Framing.put_frame_be(packet, 4, b"x"), 0);
+    AssertEq(Framing.put_frame_varint(packet, 7, b"x"), 0);
+    AssertEq(Framing.put_frame_varint(packet, 2147483647, b"x"), 0);
+    AssertEq(Framing.put_frame_le(packet, 0, packet), 0);
     AssertEq(Crypto.HexEncode(packet), "1122334455667788");
-    AssertEq(framing.put_frame_be(packet, 4, b""), 4);
+    AssertEq(Framing.put_frame_be(packet, 4, b""), 4);
     AssertEq(Crypto.HexEncode(packet), "1122334400000000");
 }
 
@@ -160,25 +160,25 @@ fn framing_put_varint_grows_at_the_prefix_boundary() {
     const packet = Bytes.New(260);
     packet[0] = 66;
     packet[259] = 55;
-    AssertEq(framing.put_frame_varint(packet, 1, short), 128);
-    AssertEq(framing.put_frame_varint(packet, 129, long), 130);
+    AssertEq(Framing.put_frame_varint(packet, 1, short), 128);
+    AssertEq(Framing.put_frame_varint(packet, 129, long), 130);
     AssertEq(packet[1], 127);
     AssertEq(packet[129], 128);
     AssertEq(packet[130], 1);
-    AssertEq(packet.Slice(1, 129), framing.frame_varint(short));
-    AssertEq(packet.Slice(129, 259), framing.frame_varint(long));
+    AssertEq(packet.Slice(1, 129), Framing.frame_varint(short));
+    AssertEq(packet.Slice(129, 259), Framing.frame_varint(long));
     AssertEq(packet[0], 66);
     AssertEq(packet[259], 55);
     const too_short = Bytes.New(129);
     too_short[0] = 9;
-    AssertEq(framing.put_frame_varint(too_short, 0, long), 0);
+    AssertEq(Framing.put_frame_varint(too_short, 0, long), 0);
     AssertEq(too_short[0], 9);
     AssertEq(too_short[1], 0);
     AssertEq(too_short[128], 0);
 }
 
 fn fails(format: string, hex: string, consumed: int32, code: string) {
-    const d = framing.decoder(format, 1024);
+    const d = Framing.decoder(format, 1024);
     const bad = d.next(Crypto.HexDecodeBytes(hex), 0);
     Assert(!bad.ok && !bad.ready);
     AssertEq(bad.code, code);
@@ -198,29 +198,29 @@ fn framing_rejects_before_allocation() {
     fails("varint", "8108", 2, "too_large");
     fails("le", "0104000001", 4, "too_large");
     fails("be", "ffffffff", 4, "too_large");
-    const d = framing.decoder("le", 0);
+    const d = Framing.decoder("le", 0);
     Assert(d.next(Bytes.New(4), 0).ready);
-    AssertEq(d.next(framing.frame_le(b"x"), 0).code, "too_large");
+    AssertEq(d.next(Framing.frame_le(b"x"), 0).code, "too_large");
 }
 
 @Test
 fn framing_finish_distinguishes_incomplete_states() {
-    const prefix = framing.decoder("varint", 10);
+    const prefix = Framing.decoder("varint", 10);
     Assert(prefix.next(Crypto.HexDecodeBytes("80"), 0).ok);
     AssertEq(prefix.finish(), "truncated_header");
     AssertEq(prefix.next(b"x", 0).code, "truncated_header");
-    const fixed = framing.decoder("be", 5);
+    const fixed = Framing.decoder("be", 5);
     Assert(fixed.next(Bytes.New(3), 0).ok);
     AssertEq(fixed.finish(), "truncated_header");
-    const body = framing.decoder("le", 10);
+    const body = Framing.decoder("le", 10);
     Assert(body.next(Crypto.HexDecodeBytes("020000000a"), 0).ok);
     AssertEq(body.finish(), "truncated_payload");
     AssertEq(body.finish(), "truncated_payload");
-    const no_body = framing.decoder("varint", 10);
+    const no_body = Framing.decoder("varint", 10);
     Assert(!no_body.next(Crypto.HexDecodeBytes("01"), 0).ready);
     AssertEq(no_body.finish(), "truncated_payload");
-    AssertEq(framing.decoder("le", 10).next(b"x", -1).code, "invalid_offset");
-    AssertEq(framing.decoder("le", 10).next(b"x", 2).code, "invalid_offset");
+    AssertEq(Framing.decoder("le", 10).next(b"x", -1).code, "invalid_offset");
+    AssertEq(Framing.decoder("le", 10).next(b"x", 2).code, "invalid_offset");
 }
 
 @Test
@@ -229,12 +229,12 @@ fn source_windows_use_only_selected_bytes() {
     const packet = Bytes.New(26);
     packet[0] = 66;
     packet[25] = 77;
-    AssertEq(framing.put_frame_le_window(packet, 1, src, 1, 2), 6);
-    AssertEq(framing.put_frame_be_window(packet, 7, src, 1, 2), 6);
-    AssertEq(framing.put_frame_varint_window(packet, 13, src, 1, 2), 3);
-    AssertEq(framing.put_frame_le_window(packet, 16, src, 4, 0), 4);
-    AssertEq(framing.put_frame_be_window(packet, 20, src, 4, 0), 4);
-    AssertEq(framing.put_frame_varint_window(packet, 24, src, 4, 0), 1);
+    AssertEq(Framing.put_frame_le_window(packet, 1, src, 1, 2), 6);
+    AssertEq(Framing.put_frame_be_window(packet, 7, src, 1, 2), 6);
+    AssertEq(Framing.put_frame_varint_window(packet, 13, src, 1, 2), 3);
+    AssertEq(Framing.put_frame_le_window(packet, 16, src, 4, 0), 4);
+    AssertEq(Framing.put_frame_be_window(packet, 20, src, 4, 0), 4);
+    AssertEq(Framing.put_frame_varint_window(packet, 24, src, 4, 0), 1);
     AssertEq(Crypto.HexEncode(packet), "420200000000ff0000000200ff0200ff0000000000000000004d");
     AssertEq(Crypto.HexEncode(src), "aa00ffbb");
 }
@@ -242,10 +242,10 @@ fn source_windows_use_only_selected_bytes() {
 @Test
 fn in_place_header_and_payload_overlap_original_source() {
     const right = Crypto.HexDecodeBytes("aa010203040506070800000000bb");
-    AssertEq(framing.put_frame_le_window(right, 1, right, 1, 8), 12);
+    AssertEq(Framing.put_frame_le_window(right, 1, right, 1, 8), 12);
     AssertEq(Crypto.HexEncode(right), "aa080000000102030405060708bb");
     const left = Crypto.HexDecodeBytes("aa000000000102030405060708bb");
-    AssertEq(framing.put_frame_be_window(left, 0, left, 5, 8), 12);
+    AssertEq(Framing.put_frame_be_window(left, 0, left, 5, 8), 12);
     AssertEq(Crypto.HexEncode(left), "00000008010203040506070808bb");
     const data = Bytes.New(132);
     data[0] = 99;
@@ -256,7 +256,7 @@ fn in_place_header_and_payload_overlap_original_source() {
         i += 1;
     }
     const before = data.Slice(1, 129);
-    AssertEq(framing.put_frame_varint_window(data, 1, data, 1, 128), 130);
+    AssertEq(Framing.put_frame_varint_window(data, 1, data, 1, 128), 130);
     AssertEq(data[0], 99);
     AssertEq(data[1], 128);
     AssertEq(data[2], 1);
@@ -268,25 +268,25 @@ fn in_place_header_and_payload_overlap_original_source() {
 fn rejected_frame_windows_do_not_write_a_prefix_or_move_bytes() {
     const data = Crypto.HexDecodeBytes("010203040506070809");
     const min: int32 = -2147483647 - 1;
-    AssertEq(framing.put_frame_le_window(data, 0, data, 10, 0), 0);
-    AssertEq(framing.put_frame_le_window(data, 0, data, -1, 1), 0);
-    AssertEq(framing.put_frame_be_window(data, 0, data, 8, 2), 0);
-    AssertEq(framing.put_frame_varint_window(data, 0, data, 1, min), 0);
-    AssertEq(framing.put_frame_varint_window(data, 0, data, 0, 2147483647), 0);
-    AssertEq(framing.put_frame_le_window(data, min, data, 1, 1), 0);
-    AssertEq(framing.put_frame_be_window(data, 2147483647, data, 2, 4), 0);
-    AssertEq(framing.put_frame_be_window(data, 1, data, 2, 5), 0);
-    AssertEq(framing.put_frame_varint_window(data, 1, data, 0, 8), 0);
+    AssertEq(Framing.put_frame_le_window(data, 0, data, 10, 0), 0);
+    AssertEq(Framing.put_frame_le_window(data, 0, data, -1, 1), 0);
+    AssertEq(Framing.put_frame_be_window(data, 0, data, 8, 2), 0);
+    AssertEq(Framing.put_frame_varint_window(data, 0, data, 1, min), 0);
+    AssertEq(Framing.put_frame_varint_window(data, 0, data, 0, 2147483647), 0);
+    AssertEq(Framing.put_frame_le_window(data, min, data, 1, 1), 0);
+    AssertEq(Framing.put_frame_be_window(data, 2147483647, data, 2, 4), 0);
+    AssertEq(Framing.put_frame_be_window(data, 1, data, 2, 5), 0);
+    AssertEq(Framing.put_frame_varint_window(data, 1, data, 0, 8), 0);
     AssertEq(Crypto.HexEncode(data), "010203040506070809");
     const short = Bytes.New(129);
     short[0] = 45;
     short[128] = 91;
     const before = short.Slice(0, short.Len());
-    AssertEq(framing.put_frame_varint_window(short, 0, short, 0, 128), 0);
+    AssertEq(Framing.put_frame_varint_window(short, 0, short, 0, 128), 0);
     AssertEq(short, before);
 }
 
-fn drain_window(reader: framing.Decoder, chunk: bytes, start: int32, stop: int32) -> List<string> {
+fn drain_window(reader: Framing.Decoder, chunk: bytes, start: int32, stop: int32) -> List<string> {
     const seen: List<string> = List.New();
     var pos = start;
     while (pos < stop) {
@@ -308,7 +308,7 @@ fn window_cuts(format: string, stream: bytes, expected: string) {
     const stop = stream.Len() - 1;
     var cut: int32 = 1;
     while (cut <= stop) {
-        const reader = framing.decoder(format, 128);
+        const reader = Framing.decoder(format, 128);
         const seen: List<string> = List.New();
         seen.AddRange(drain_window(reader, stream, 1, cut));
         const empty = reader.next_window(stream, cut, 0);
@@ -335,7 +335,7 @@ fn decode_valid_ranges_at_every_cut_not_capacity() {
     window_cuts("varint", full, Crypto.HexEncode(full.Slice(3, 131)) + "|");
 }
 
-fn rejected_window(reader: framing.Decoder, data: bytes, offset: int32, count: int32) {
+fn rejected_window(reader: Framing.Decoder, data: bytes, offset: int32, count: int32) {
     const bad = reader.next_window(data, offset, count);
     Assert(!bad.ok && !bad.ready);
     AssertEq(bad.next, offset);
@@ -345,7 +345,7 @@ fn rejected_window(reader: framing.Decoder, data: bytes, offset: int32, count: i
 
 @Test
 fn range_errors_are_retryable_across_partial_header_and_body() {
-    const reader = framing.decoder("be", 4);
+    const reader = Framing.decoder("be", 4);
     const chunk = Crypto.HexDecodeBytes("ff000000044158595a");
     rejected_window(reader, chunk, -1, 1);
     rejected_window(reader, chunk, 2, -1);
@@ -372,7 +372,7 @@ fn range_errors_are_retryable_across_partial_header_and_body() {
 
 @Test
 fn window_results_are_independent_and_wire_errors_stay_terminal() {
-    const d = framing.decoder("varint", 2);
+    const d = Framing.decoder("varint", 2);
     const buf = Crypto.HexDecodeBytes("ff024142008000");
     const first = d.next_window(buf, 1, 6);
     Assert(first.ready);
@@ -388,15 +388,15 @@ fn window_results_are_independent_and_wire_errors_stay_terminal() {
     AssertEq(bad.next, 7);
     AssertEq(d.next_window(buf, -1, -1).code, "non_canonical");
     AssertEq(d.finish(), "non_canonical");
-    const limit = framing.decoder("le", 1);
+    const limit = Framing.decoder("le", 1);
     const large = limit.next_window(Crypto.HexDecodeBytes("aa02000000bb"), 1, 5);
     AssertEq(large.code, "too_large");
     AssertEq(large.next, 5);
     AssertEq(limit.next(b"", 0).code, "too_large");
-    const old = framing.decoder("varint", 2);
+    const old = Framing.decoder("varint", 2);
     AssertEq(old.next(buf, -1).code, "invalid_offset");
     AssertEq(old.next_window(buf, 1, 3).code, "invalid_offset");
-    const truncated = framing.decoder("varint", 2);
+    const truncated = Framing.decoder("varint", 2);
     Assert(!truncated.next_window(buf, 1, 2).ready);
     AssertEq(truncated.finish(), "truncated_payload");
 }

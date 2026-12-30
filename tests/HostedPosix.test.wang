@@ -1,11 +1,11 @@
-import os;
-import fs;
+import OperatingSystem;
+import FileSystem;
 
 @Platform("linux")
 @Test
 fn exec_preserves_argv_and_reads_both_streams() {
-    const root = fs.temp_dir("child cwd");
-    const echo = os.exec("printf", ["<%s>", "", "a b", "中文", "$HOME"], root);
+    const root = FileSystem.temp_dir("child cwd");
+    const echo = OperatingSystem.exec("printf", ["<%s>", "", "a b", "中文", "$HOME"], root);
     AssertEq(Json.AsI64(Json.Get(echo, "code")), 0);
     AssertEq(Json.AsString(Json.Get(echo, "stdout")), "<><a b><中文><$HOME>");
     const file = root + "/child data";
@@ -13,32 +13,32 @@ fn exec_preserves_argv_and_reads_both_streams() {
     while (data.Len() < 131072) {
         data = data + data;
     }
-    fs.write_text(file, data);
-    const child = os.exec("cat", ["child data", "absent-file"], root);
+    FileSystem.write_text(file, data);
+    const child = OperatingSystem.exec("cat", ["child data", "absent-file"], root);
     AssertEq(Json.AsI64(Json.Get(child, "code")), 1);
     AssertEq(Json.AsString(Json.Get(child, "stdout")).Len(), 131072);
     Assert(Json.AsString(Json.Get(child, "stderr")).Len() > 0);
-    fs.grant("delete");
-    fs.remove_all(root);
-    fs.revoke("delete");
+    FileSystem.grant("delete");
+    FileSystem.remove_all(root);
+    FileSystem.revoke("delete");
 }
 
 @Platform("linux")
 @Test
 fn symlink_ancestor_cannot_redirect_reads() {
-    const root = fs.temp_dir("posix-link");
-    fs.write_text(root + "/data", "inner");
-    const made = fs.symlink_result(".", root + "/alias");
+    const root = FileSystem.temp_dir("posix-link");
+    FileSystem.write_text(root + "/data", "inner");
+    const made = FileSystem.symlink_result(".", root + "/alias");
     Assert(Json.AsBool(Json.Get(made, "ok")));
-    const r = fs.read_text_result(root + "/alias/data");
+    const r = FileSystem.read_text_result(root + "/alias/data");
     AssertEq(Json.AsString(Json.Get(r, "kind")), "SandboxViolation");
     const write = Sys.FsWriteText(root + "/alias/new", "blocked");
     AssertEq(Json.AsString(Json.Get(write, "kind")), "SandboxViolation");
-    Assert(!fs.exists(root + "/new"));
-    AssertEq(fs.walk(root).Len(), 2);
+    Assert(!FileSystem.exists(root + "/new"));
+    AssertEq(FileSystem.walk(root).Len(), 2);
     const bad = Sys.FsTempDir("multi/segment");
     AssertEq(Json.AsString(Json.Get(bad, "kind")), "InvalidPath");
-    fs.grant("delete");
-    fs.remove_all(root);
-    fs.revoke("delete");
+    FileSystem.grant("delete");
+    FileSystem.remove_all(root);
+    FileSystem.revoke("delete");
 }

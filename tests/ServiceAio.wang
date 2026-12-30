@@ -1,4 +1,4 @@
-import fs;
+import FileSystem;
 
 fn complete(ticket: json) -> json {
     const poll = Json.Parse(r#"{"op":"poll","waitMs":3000}"#);
@@ -10,7 +10,7 @@ fn complete(ticket: json) -> json {
 }
 
 fn main() {
-    const dir = fs.temp_dir("aio");
+    const dir = FileSystem.temp_dir("aio");
     const put = Json.Parse(r#"{"op":"write","path":"payload","base64":"YWJjZA"}"#);
     Json.Set(put, "root", Json.FromString(dir));
     const saved = complete(Sys.Aio(put));
@@ -45,7 +45,7 @@ fn main() {
     Net.Close(stream);
     Net.Close(peer);
     Net.Close(listener);
-    fs.grant("delete");
-    fs.remove_all(dir);
-    fs.revoke("delete");
+    FileSystem.grant("delete");
+    FileSystem.remove_all(dir);
+    FileSystem.revoke("delete");
 }

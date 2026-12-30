@@ -1,5 +1,5 @@
-import sync;
-import os;
+import Sync;
+import OperatingSystem;
 
 // Helpers to unwrap the sys.* JSON envelope in tests.
 fn i64v(r: json) -> int64 {
@@ -14,7 +14,7 @@ fn boolv(r: json) -> bool {
 
 @Test
 fn atomic_i64_store_load_add_sub_cas() {
-    const a = sync.atomic_i64(0);
+    const a = Sync.atomic_i64(0);
     a.store(5, "seq_cst");
     AssertEq(a.load("seq_cst"), 5);
 
@@ -30,7 +30,7 @@ fn atomic_i64_store_load_add_sub_cas() {
 
 @Test
 fn atomic_bool_cas() {
-    const b = sync.atomic_bool(false);
+    const b = Sync.atomic_bool(false);
     Assert(b.load("seq_cst") == false);
     b.store(true, "seq_cst");
     Assert(b.load("seq_cst") == true);
@@ -73,7 +73,7 @@ fn mutex_counter_matches_single_threaded() {
 
 @Test
 fn once_runs_body_only_first_time() {
-    const once = sync.once();
+    const once = Sync.once();
     const lease = once.begin();
     Assert(lease > 0);
     Assert(!once.is_completed());
@@ -86,7 +86,7 @@ fn once_runs_body_only_first_time() {
 
 @Test
 fn semaphore_bounds_acquisition() {
-    const sem = sync.semaphore(2);
+    const sem = Sync.semaphore(2);
     Assert(sem.acquire(500) == true);
     Assert(sem.acquire(500) == true);
     // Third permit is unavailable: must time out instead of hanging.
@@ -222,9 +222,9 @@ fn relock_times_out_instead_of_hanging() {
     const mh: int64 = i64v(Sys.SyncMutexNew());
     Sys.SyncMutexLock(mh, 1000);
     // Re-entering the same mutex on the same thread must time out bounded.
-    const start: int64 = os.now_ms();
+    const start: int64 = OperatingSystem.now_ms();
     const relocked: bool = boolv(Sys.SyncMutexLock(mh, 200));
-    const elapsed: int64 = os.now_ms() - start;
+    const elapsed: int64 = OperatingSystem.now_ms() - start;
     Assert(relocked == false);
     Assert(elapsed >= 0);
     Sys.SyncMutexUnlock(mh);

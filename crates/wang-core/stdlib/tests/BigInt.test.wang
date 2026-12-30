@@ -1,56 +1,56 @@
-import bigint;
+import BigInt;
 
 @Test
 fn grammar_and_canonical_zero() {
-    Assert(bigint.is_valid("+00042"));
-    Assert(!bigint.is_valid(""));
-    Assert(!bigint.is_valid("-"));
-    Assert(!bigint.is_valid("+"));
-    Assert(!bigint.is_valid(" 1"));
-    Assert(!bigint.is_valid("1_000"));
-    Assert(!bigint.is_valid("2.0"));
-    Assert(!bigint.is_valid("１２"));
-    Assert(!bigint.is_valid("1e3"));
-    AssertEq(bigint.normalize("-00000000000000000000"), "0");
-    AssertEq(bigint.normalize("+00000000000000000009"), "9");
-    AssertEq(bigint.neg("-0"), "0");
-    AssertEq(bigint.abs("-9223372036854775808"), "9223372036854775808");
-    AssertEq(bigint.sign("-7"), -1);
-    AssertEq(bigint.sign("-00"), 0);
-    AssertEq(bigint.sign("0000123"), 1);
+    Assert(BigInt.is_valid("+00042"));
+    Assert(!BigInt.is_valid(""));
+    Assert(!BigInt.is_valid("-"));
+    Assert(!BigInt.is_valid("+"));
+    Assert(!BigInt.is_valid(" 1"));
+    Assert(!BigInt.is_valid("1_000"));
+    Assert(!BigInt.is_valid("2.0"));
+    Assert(!BigInt.is_valid("１２"));
+    Assert(!BigInt.is_valid("1e3"));
+    AssertEq(BigInt.normalize("-00000000000000000000"), "0");
+    AssertEq(BigInt.normalize("+00000000000000000009"), "9");
+    AssertEq(BigInt.neg("-0"), "0");
+    AssertEq(BigInt.abs("-9223372036854775808"), "9223372036854775808");
+    AssertEq(BigInt.sign("-7"), -1);
+    AssertEq(BigInt.sign("-00"), 0);
+    AssertEq(BigInt.sign("0000123"), 1);
 }
 
 @Test
 fn ordering_and_signed_carry() {
-    AssertEq(bigint.compare("-1000000000", "-999999999"), -1);
-    AssertEq(bigint.compare("+99", "00099"), 0);
-    AssertEq(bigint.compare("-0", "-1"), 1);
-    AssertEq(bigint.add("999999999999999999999999999", "1"), "1000000000000000000000000000");
-    AssertEq(bigint.sub("1000000000000000000", "1"), "999999999999999999");
-    AssertEq(bigint.add("-1", "-999999999"), "-1000000000");
-    AssertEq(bigint.add("-123", "123"), "0");
-    AssertEq(bigint.sub("-987", "-999"), "12");
-    AssertEq(bigint.sub("7", "10"), "-3");
-    AssertEq(bigint.add("-0003", "5"), "2");
-    AssertEq(bigint.sub("0", "-0"), "0");
+    AssertEq(BigInt.compare("-1000000000", "-999999999"), -1);
+    AssertEq(BigInt.compare("+99", "00099"), 0);
+    AssertEq(BigInt.compare("-0", "-1"), 1);
+    AssertEq(BigInt.add("999999999999999999999999999", "1"), "1000000000000000000000000000");
+    AssertEq(BigInt.sub("1000000000000000000", "1"), "999999999999999999");
+    AssertEq(BigInt.add("-1", "-999999999"), "-1000000000");
+    AssertEq(BigInt.add("-123", "123"), "0");
+    AssertEq(BigInt.sub("-987", "-999"), "12");
+    AssertEq(BigInt.sub("7", "10"), "-3");
+    AssertEq(BigInt.add("-0003", "5"), "2");
+    AssertEq(BigInt.sub("0", "-0"), "0");
 }
 
 @Test
 fn products_and_exponents() {
-    AssertEq(bigint.mul("0", "-9999999999999999999"), "0");
-    AssertEq(bigint.mul("-999999999999999999", "999999999999999999"), "-999999999999999998000000000000000001");
-    AssertEq(bigint.pow("2", 128), "340282366920938463463374607431768211456");
-    AssertEq(bigint.pow("-2", 63), "-9223372036854775808");
-    AssertEq(bigint.pow("0", 0), "1");
-    AssertEq(bigint.pow("-1", 9223372036854775807), "-1");
+    AssertEq(BigInt.mul("0", "-9999999999999999999"), "0");
+    AssertEq(BigInt.mul("-999999999999999999", "999999999999999999"), "-999999999999999998000000000000000001");
+    AssertEq(BigInt.pow("2", 128), "340282366920938463463374607431768211456");
+    AssertEq(BigInt.pow("-2", 63), "-9223372036854775808");
+    AssertEq(BigInt.pow("0", 0), "1");
+    AssertEq(BigInt.pow("-1", 9223372036854775807), "-1");
 }
 
 fn check_division(a: string, b: string, q: string, r: string) {
-    const result = bigint.div_rem(a, b);
+    const result = BigInt.div_rem(a, b);
     AssertEq(result.quotient, q);
     AssertEq(result.remainder, r);
-    AssertEq(bigint.add(bigint.mul(q, b), r), bigint.normalize(a));
-    Assert(bigint.compare(bigint.abs(r), bigint.abs(b)) < 0);
+    AssertEq(BigInt.add(BigInt.mul(q, b), r), BigInt.normalize(a));
+    Assert(BigInt.compare(BigInt.abs(r), BigInt.abs(b)) < 0);
 }
 
 @Test
@@ -63,87 +63,87 @@ fn long_division_and_signs() {
     check_division("1000000000000000000", "1000000000", "1000000000", "0");
     check_division("-1000000000000000000000000000000000000", "1000000000000000001", "-999999999999999999", "-1");
     check_division("340282366920938463463374607431768211455", "18446744073709551615", "18446744073709551617", "0");
-    AssertEq(bigint.div("1000000000000000001", "3"), "333333333333333333");
-    AssertEq(bigint.rem("-1000000000000000001", "3"), "-2");
-    AssertEq(bigint.modulo("-17", "-5"), "3");
-    AssertEq(bigint.modulo("-20", "5"), "0");
+    AssertEq(BigInt.div("1000000000000000001", "3"), "333333333333333333");
+    AssertEq(BigInt.rem("-1000000000000000001", "3"), "-2");
+    AssertEq(BigInt.modulo("-17", "-5"), "3");
+    AssertEq(BigInt.modulo("-20", "5"), "0");
 }
 
 @Test
 fn common_factors() {
-    AssertEq(bigint.gcd("-48", "18"), "6");
-    AssertEq(bigint.lcm("-48", "18"), "144");
-    AssertEq(bigint.gcd("0", "0"), "0");
-    AssertEq(bigint.lcm("0", "-7"), "0");
-    AssertEq(bigint.gcd("-123456789123456789123456789", "0"), "123456789123456789123456789");
-    AssertEq(bigint.gcd("12000000000000000000", "18000000000000000000"), "6000000000000000000");
-    AssertEq(bigint.lcm("12000000000000000000", "18000000000000000000"), "36000000000000000000");
+    AssertEq(BigInt.gcd("-48", "18"), "6");
+    AssertEq(BigInt.lcm("-48", "18"), "144");
+    AssertEq(BigInt.gcd("0", "0"), "0");
+    AssertEq(BigInt.lcm("0", "-7"), "0");
+    AssertEq(BigInt.gcd("-123456789123456789123456789", "0"), "123456789123456789123456789");
+    AssertEq(BigInt.gcd("12000000000000000000", "18000000000000000000"), "6000000000000000000");
+    AssertEq(BigInt.lcm("12000000000000000000", "18000000000000000000"), "36000000000000000000");
 }
 
 @Test
 fn radix_round_trip() {
-    AssertEq(bigint.from_base("-0000", 2), "0");
-    AssertEq(bigint.from_base("+FfFfFfFfFfFfFfFf", 16), "18446744073709551615");
-    AssertEq(bigint.from_base("Zz", 36), "1295");
-    AssertEq(bigint.to_base("-1295", 36), "-zz");
-    AssertEq(bigint.to_base("-42", 2), "-101010");
+    AssertEq(BigInt.from_base("-0000", 2), "0");
+    AssertEq(BigInt.from_base("+FfFfFfFfFfFfFfFf", 16), "18446744073709551615");
+    AssertEq(BigInt.from_base("Zz", 36), "1295");
+    AssertEq(BigInt.to_base("-1295", 36), "-zz");
+    AssertEq(BigInt.to_base("-42", 2), "-101010");
     const original = "-340282366920938463463374607431768211456";
     var base: int32 = 2;
     while (base <= 36) {
-        const text = bigint.to_base(original, base);
-        AssertEq(bigint.from_base(text, base), original);
+        const text = BigInt.to_base(original, base);
+        AssertEq(BigInt.from_base(text, base), original);
         base += 1;
     }
 }
 
 @Test
 fn BigIntBoundedMultiplicationValidatesRawAndLimbBudgets() {
-    const small = bigint.try_multiply_limited("-0009", "3", 5, 4);
+    const small = BigInt.try_multiply_limited("-0009", "3", 5, 4);
     Assert(small.ok);
     AssertEq(small.value, "-27");
     AssertEq(small.code, "");
-    const large = bigint.try_multiply_limited("-999999999999999999", "999999999999999999", 19, 9);
+    const large = BigInt.try_multiply_limited("-999999999999999999", "999999999999999999", 19, 9);
     Assert(large.ok);
     AssertEq(large.value, "-999999999999999998000000000000000001");
-    const rejected = bigint.try_multiply_limited("999999999999999999", "999999999999999999", 18, 8);
+    const rejected = BigInt.try_multiply_limited("999999999999999999", "999999999999999999", 18, 8);
     Assert(!rejected.ok);
     AssertEq(rejected.code, "work_limit");
     AssertEq(rejected.value, "");
-    AssertEq(bigint.try_multiply_limited("000001", "0", 5, 9).code, "input_limit");
-    AssertEq(bigint.try_multiply_limited("１", "2", 1, 9).code, "input_limit");
-    AssertEq(bigint.try_multiply_limited("１", "2", 3, 9).code, "invalid_operand");
-    AssertEq(bigint.try_multiply_limited("1_0", "2", 3, 9).code, "invalid_operand");
-    AssertEq(bigint.try_multiply_limited("2", "3", 0, 4).code, "invalid_limit");
-    AssertEq(bigint.try_multiply_limited("2", "3", 16385, 4).code, "invalid_limit");
-    AssertEq(bigint.try_multiply_limited("2", "3", 1, 10000001).code, "invalid_limit");
-    AssertEq(bigint.try_multiply_limited("-00", "0", 3, 1).value, "0");
+    AssertEq(BigInt.try_multiply_limited("000001", "0", 5, 9).code, "input_limit");
+    AssertEq(BigInt.try_multiply_limited("１", "2", 1, 9).code, "input_limit");
+    AssertEq(BigInt.try_multiply_limited("１", "2", 3, 9).code, "invalid_operand");
+    AssertEq(BigInt.try_multiply_limited("1_0", "2", 3, 9).code, "invalid_operand");
+    AssertEq(BigInt.try_multiply_limited("2", "3", 0, 4).code, "invalid_limit");
+    AssertEq(BigInt.try_multiply_limited("2", "3", 16385, 4).code, "invalid_limit");
+    AssertEq(BigInt.try_multiply_limited("2", "3", 1, 10000001).code, "invalid_limit");
+    AssertEq(BigInt.try_multiply_limited("-00", "0", 3, 1).value, "0");
 }
 
 @Test
 fn BigIntBoundedDivisionPreservesTruncationAndRejectsWithoutPartialOutput() {
-    const small = bigint.try_div_rem_limited("-17", "5", 3, 6);
+    const small = BigInt.try_div_rem_limited("-17", "5", 3, 6);
     Assert(small.ok);
     AssertEq(small.quotient, "-3");
     AssertEq(small.remainder, "-2");
-    AssertEq(bigint.try_div_rem_limited("-17", "5", 3, 5).code, "work_limit");
-    const long = bigint.try_div_rem_limited("-1000000000000000000", "1000000000", 20, 1158);
+    AssertEq(BigInt.try_div_rem_limited("-17", "5", 3, 5).code, "work_limit");
+    const long = BigInt.try_div_rem_limited("-1000000000000000000", "1000000000", 20, 1158);
     Assert(long.ok);
     AssertEq(long.quotient, "-1000000000");
     AssertEq(long.remainder, "0");
-    const fail = bigint.try_div_rem_limited("-1000000000000000000", "1000000000", 20, 1157);
+    const fail = BigInt.try_div_rem_limited("-1000000000000000000", "1000000000", 20, 1157);
     Assert(!fail.ok);
     AssertEq(fail.code, "work_limit");
     AssertEq(fail.quotient, "");
     AssertEq(fail.remainder, "");
-    AssertEq(bigint.try_div_rem_limited("1", "-000", 4, 6).code, "division_by_zero");
-    AssertEq(bigint.try_div_rem_limited("1", "00000", 4, 6).code, "input_limit");
-    AssertEq(bigint.try_div_rem_limited("-", "1", 4, 6).code, "invalid_operand");
-    AssertEq(bigint.try_div_rem_limited("1", "1", 4, 0).code, "invalid_limit");
-    const zero = bigint.try_div_rem_limited("-0", "-1000000000", 11, 3);
+    AssertEq(BigInt.try_div_rem_limited("1", "-000", 4, 6).code, "division_by_zero");
+    AssertEq(BigInt.try_div_rem_limited("1", "00000", 4, 6).code, "input_limit");
+    AssertEq(BigInt.try_div_rem_limited("-", "1", 4, 6).code, "invalid_operand");
+    AssertEq(BigInt.try_div_rem_limited("1", "1", 4, 0).code, "invalid_limit");
+    const zero = BigInt.try_div_rem_limited("-0", "-1000000000", 11, 3);
     Assert(zero.ok);
     AssertEq(zero.quotient, "0");
     AssertEq(zero.remainder, "0");
-    const positive = bigint.try_div_rem_limited("17", "-5", 3, 6);
+    const positive = BigInt.try_div_rem_limited("17", "-5", 3, 6);
     AssertEq(positive.quotient, "-3");
     AssertEq(positive.remainder, "2");
 }

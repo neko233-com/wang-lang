@@ -1,4 +1,4 @@
-import sync;
+import Sync;
 
 fn succeeded(reply: json) -> bool {
     return Json.AsBool(Json.Get(reply, "ok"));
@@ -27,7 +27,7 @@ fn observe_zero(group: int64, data: int64, results: Channel<int64>) {
 
 @Test
 fn zero_is_a_condition_not_a_notification() {
-    const group = sync.wait_group();
+    const group = Sync.wait_group();
     Assert(group.wait(0));
     group.add(1);
     Assert(!group.wait(0));

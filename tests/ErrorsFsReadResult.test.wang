@@ -2,34 +2,34 @@
 // instead of a trap on a missing/inaccessible path. VM + native(AOT) 双端对拍.
 // 需要失败元数据时使用该记录形态；纯 Result<string, int32> 入口见 ErrorsStringResult。
 
-import fs;
+import FileSystem;
 
 @Test
 fn read_text_record_serves_present_file_and_missing_path_without_trap() {
-    const root = fs.temp_dir("errors-fs-read-result");
+    const root = FileSystem.temp_dir("errors-fs-read-result");
     const file = root + "/note.txt";
 
-    const written = fs.try_write_text(file, "hello");
+    const written = FileSystem.try_write_text(file, "hello");
     Assert(Result.IsOk(written));
     AssertEq(Result.UnwrapOr(written, false), true);
 
-    const present = fs.read_text_record(file);
+    const present = FileSystem.read_text_record(file);
     AssertEq(present.ok, true);
     AssertEq(present.data, "hello");
 
     // `try_read_text` is the public recoverable entry, same record shape.
-    const via_try = fs.try_read_text(file);
+    const via_try = FileSystem.try_read_text(file);
     AssertEq(via_try.ok, true);
     AssertEq(via_try.data, "hello");
 
-    const missing = fs.read_text_record(root + "/does-not-exist.txt");
+    const missing = FileSystem.read_text_record(root + "/does-not-exist.txt");
     AssertEq(missing.ok, false);
     AssertEq(missing.data, "");
 
-    fs.grant("delete");
-    fs.remove(file);
-    fs.remove(root);
-    fs.revoke("delete");
+    FileSystem.grant("delete");
+    FileSystem.remove(file);
+    FileSystem.remove(root);
+    FileSystem.revoke("delete");
 }
 
 fn main() {

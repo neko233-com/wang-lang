@@ -1,8 +1,8 @@
-import soa;
+import Soa;
 
 @Test
 fn checked_column_window_exposes_contiguous_little_endian_bytes() {
-    const table = soa.int32_table(7, 3);
+    const table = Soa.int32_table(7, 3);
     Assert(table.try_fill(0, 0, 7, 11));
     Assert(table.try_fill(1, 0, 7, 17));
     Assert(table.try_fill(2, 0, 7, 23));
@@ -30,12 +30,12 @@ fn checked_column_window_exposes_contiguous_little_endian_bytes() {
 
 @Test
 fn an_empty_window_at_the_end_is_valid() {
-    const table = soa.int32_table(7, 3);
+    const table = Soa.int32_table(7, 3);
     const end = table.column_window(2, 7, 0);
     AssertEq(end.start_byte, 84);
     AssertEq(end.end_byte, 84);
     AssertEq(table.data.View().Sub(end.start_byte, end.end_byte).Len(), 0);
-    const none = soa.int32_table(0, 4);
+    const none = Soa.int32_table(0, 4);
     const zero = none.column_window(3, 0, 0);
     AssertEq(zero.start_byte, 0);
     AssertEq(zero.end_byte, 0);
@@ -43,7 +43,7 @@ fn an_empty_window_at_the_end_is_valid() {
 }
 
 fn local_table_window() -> memview {
-    const table = soa.int32_table(4, 2);
+    const table = Soa.int32_table(4, 2);
     table.set(1, 3, 119);
     const window = table.column_window(1, 3, 1);
     return table.data.View().Sub(window.start_byte, window.end_byte);

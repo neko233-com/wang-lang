@@ -1,18 +1,18 @@
-import decimal;
+import Decimal;
 
 fn checked_amount(raw: string, places: int32, mode: string, expected: string) {
-    const amount = decimal.try_round(raw, places, mode);
+    const amount = Decimal.try_round(raw, places, mode);
     Assert(amount.ok);
     AssertEq(amount.code, "");
     AssertEq(amount.value, expected);
-    AssertEq(decimal.round(raw, places, mode), expected);
+    AssertEq(Decimal.round(raw, places, mode), expected);
     // General division remains an independent operation on valid inputs.
-    AssertEq(decimal.divide(raw, "1", places, mode), expected);
+    AssertEq(Decimal.divide(raw, "1", places, mode), expected);
     Io.Println(amount.value);
 }
 
 fn rejected_amount(raw: string, places: int32, mode: string, expected: string) -> string {
-    const amount = decimal.try_round(raw, places, mode);
+    const amount = Decimal.try_round(raw, places, mode);
     Assert(!amount.ok);
     AssertEq(amount.value, "");
     AssertEq(amount.code, expected);

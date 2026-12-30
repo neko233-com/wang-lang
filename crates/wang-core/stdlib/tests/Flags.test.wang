@@ -1,7 +1,7 @@
-import flags;
+import Flags;
 
-fn options() -> flags.Parser {
-    const p = flags.parser("builder [options] FILE");
+fn options() -> Flags.Parser {
+    const p = Flags.parser("builder [options] FILE");
     p.flag("verbose", "v", "Show details");
     p.flag("quiet", "q", "Less output");
     p.many("define", "D", "KEY=VALUE", "Set property");
@@ -90,7 +90,7 @@ fn parse_real_list_and_isolate_results() {
 
 @Test
 fn stable_help_and_required_order() {
-    const p = flags.parser("fetch");
+    const p = Flags.parser("fetch");
     p.option("source", "s", "URI", "Input");
     p.many("tag", "", "TEXT", "Match");
     p.require("tag");

@@ -1,15 +1,15 @@
-import minstd;
+import MinStd;
 
 @Test
 fn stream_48271_known_answers() {
-    AssertEq(minstd.step(1), 48271);
-    AssertEq(minstd.step(48271), 182605794);
-    AssertEq(minstd.step(2147483646), 2147435376);
-    AssertEq(minstd.advance(1, 10000), 399268537);
-    AssertEq(minstd.advance(233, 0), 233);
-    AssertEq(minstd.advance(233, 2147483646), 233);
-    AssertEq(minstd.advance(1, 9223372036854775807), 1105902161);
-    AssertEq(minstd.advance(2147483646, 9223372036854775807), 1041581486);
+    AssertEq(MinStd.step(1), 48271);
+    AssertEq(MinStd.step(48271), 182605794);
+    AssertEq(MinStd.step(2147483646), 2147435376);
+    AssertEq(MinStd.advance(1, 10000), 399268537);
+    AssertEq(MinStd.advance(233, 0), 233);
+    AssertEq(MinStd.advance(233, 2147483646), 233);
+    AssertEq(MinStd.advance(1, 9223372036854775807), 1105902161);
+    AssertEq(MinStd.advance(2147483646, 9223372036854775807), 1041581486);
 }
 
 @Test
@@ -17,31 +17,31 @@ fn jump_matches_each_repeated_step_and_composes() {
     var current: int64 = 12648430;
     var count: int64 = 0;
     while (count <= 128) {
-        AssertEq(minstd.advance(12648430, count), current);
-        current = minstd.step(current);
+        AssertEq(MinStd.advance(12648430, count), current);
+        current = MinStd.step(current);
         count += 1;
     }
-    const at = minstd.advance(233, 9223372036854775680);
-    AssertEq(minstd.advance(at, 127), 2124649520);
-    AssertEq(minstd.advance(233, 9223372036854775807), 2124649520);
+    const at = MinStd.advance(233, 9223372036854775680);
+    AssertEq(MinStd.advance(at, 127), 2124649520);
+    AssertEq(MinStd.advance(233, 9223372036854775807), 2124649520);
 }
 
 @Test
 fn invalid_raw_state_never_becomes_a_seed() {
-    AssertEq(minstd.step(0), 0);
-    AssertEq(minstd.step(-1), 0);
-    AssertEq(minstd.step(2147483647), 0);
-    AssertEq(minstd.step(9223372036854775807), 0);
-    AssertEq(minstd.advance(-9223372036854775807 - 1, 0), 0);
-    AssertEq(minstd.advance(0, 1), 0);
-    AssertEq(minstd.advance(2147483647, 0), 0);
-    AssertEq(minstd.advance(9223372036854775807, 1), 0);
-    AssertEq(minstd.advance(233, -1), 0);
-    AssertEq(minstd.advance(233, -9223372036854775807 - 1), 0);
+    AssertEq(MinStd.step(0), 0);
+    AssertEq(MinStd.step(-1), 0);
+    AssertEq(MinStd.step(2147483647), 0);
+    AssertEq(MinStd.step(9223372036854775807), 0);
+    AssertEq(MinStd.advance(-9223372036854775807 - 1, 0), 0);
+    AssertEq(MinStd.advance(0, 1), 0);
+    AssertEq(MinStd.advance(2147483647, 0), 0);
+    AssertEq(MinStd.advance(9223372036854775807, 1), 0);
+    AssertEq(MinStd.advance(233, -1), 0);
+    AssertEq(MinStd.advance(233, -9223372036854775807 - 1), 0);
 }
 
 fn rejected(state: int32, bound: int32, budget: int32, code: int32) {
-    const draw = minstd.draw_below(state, bound, budget);
+    const draw = MinStd.draw_below(state, bound, budget);
     AssertEq(draw.index, code);
     AssertEq(draw.state, state);
     AssertEq(draw.consumed, 0);
@@ -63,15 +63,15 @@ fn invalid_requests_do_not_consume_the_checkpoint() {
 
 @Test
 fn complete_buckets_include_singleton_and_full_range() {
-    const one = minstd.draw_below(1, 1, 1);
+    const one = MinStd.draw_below(1, 1, 1);
     AssertEq(one.index, 0);
     AssertEq(one.state, 48271);
     AssertEq(one.consumed, 1);
-    const all = minstd.draw_below(1, 2147483646, 64);
+    const all = MinStd.draw_below(1, 2147483646, 64);
     AssertEq(all.index, 48270);
     AssertEq(all.consumed, 1);
     AssertEq(all.state, one.state);
-    const lanes = minstd.draw_below(233, 12, 1);
+    const lanes = MinStd.draw_below(233, 12, 1);
     AssertEq(lanes.index, 10);
     AssertEq(lanes.state, 11247143);
 }
@@ -80,13 +80,13 @@ fn complete_buckets_include_singleton_and_full_range() {
 fn exhaustion_rolls_back_then_replay_counts_rejections() {
     rejected(2147483646, 1073741824, 1, -2);
     rejected(2147483646, 1073741824, 2, -2);
-    const third = minstd.draw_below(2147483646, 1073741824, 3);
+    const third = MinStd.draw_below(2147483646, 1073741824, 3);
     AssertEq(third.index, 856088760);
     AssertEq(third.state, 856088761);
     AssertEq(third.consumed, 3);
-    const checkpoint = minstd.advance(2147483646, third.consumed as int64);
+    const checkpoint = MinStd.advance(2147483646, third.consumed as int64);
     AssertEq(checkpoint, third.state as int64);
-    const resumed = minstd.draw_below(checkpoint as int32, 1073741824, 1);
+    const resumed = MinStd.draw_below(checkpoint as int32, 1073741824, 1);
     AssertEq(resumed.index, 232763009);
     AssertEq(resumed.state, 232763010);
     AssertEq(resumed.consumed, 1);
@@ -94,15 +94,15 @@ fn exhaustion_rolls_back_then_replay_counts_rejections() {
 
 @Test
 fn reverse_jump_known_answers_cover_zero_period_and_maximum() {
-    AssertEq(minstd.rewind(1, 0), 1);
-    AssertEq(minstd.rewind(2147483646, 0), 2147483646);
-    AssertEq(minstd.rewind(1, 1), 1899818559);
-    AssertEq(minstd.rewind(48271, 1), 1);
-    AssertEq(minstd.rewind(1, 2147483645), 48271);
-    AssertEq(minstd.rewind(1, 2147483646), 1);
-    AssertEq(minstd.rewind(1, 2147483647), 1899818559);
-    AssertEq(minstd.rewind(1, 9223372036854775807), 1501501136);
-    AssertEq(minstd.rewind(2147483646, 9223372036854775807), 645982511);
+    AssertEq(MinStd.rewind(1, 0), 1);
+    AssertEq(MinStd.rewind(2147483646, 0), 2147483646);
+    AssertEq(MinStd.rewind(1, 1), 1899818559);
+    AssertEq(MinStd.rewind(48271, 1), 1);
+    AssertEq(MinStd.rewind(1, 2147483645), 48271);
+    AssertEq(MinStd.rewind(1, 2147483646), 1);
+    AssertEq(MinStd.rewind(1, 2147483647), 1899818559);
+    AssertEq(MinStd.rewind(1, 9223372036854775807), 1501501136);
+    AssertEq(MinStd.rewind(2147483646, 9223372036854775807), 645982511);
 }
 
 @Test
@@ -110,40 +110,40 @@ fn reverse_jump_inverts_steps_and_composes_without_count_overflow() {
     var current: int64 = 12648430;
     var count: int64 = 0;
     while (count <= 128) {
-        AssertEq(minstd.rewind(current, count), 12648430);
-        current = minstd.step(current);
+        AssertEq(MinStd.rewind(current, count), 12648430);
+        current = MinStd.step(current);
         count += 1;
     }
-    const tail = minstd.rewind(233, 9223372036854775680);
-    const start = minstd.rewind(tail, 127);
+    const tail = MinStd.rewind(233, 9223372036854775680);
+    const start = MinStd.rewind(tail, 127);
     AssertEq(start, 1957413874);
-    AssertEq(minstd.rewind(233, 9223372036854775807), start);
-    AssertEq(minstd.advance(start, 9223372036854775807), 233);
-    AssertEq(minstd.rewind(minstd.advance(233, 9223372036854775807), 9223372036854775807), 233);
+    AssertEq(MinStd.rewind(233, 9223372036854775807), start);
+    AssertEq(MinStd.advance(start, 9223372036854775807), 233);
+    AssertEq(MinStd.rewind(MinStd.advance(233, 9223372036854775807), 9223372036854775807), 233);
 }
 
 @Test
 fn rewind_rejects_invalid_inputs_even_at_zero_distance() {
-    AssertEq(minstd.rewind(0, 0), 0);
-    AssertEq(minstd.rewind(-1, 1), 0);
-    AssertEq(minstd.rewind(-9223372036854775807 - 1, 0), 0);
-    AssertEq(minstd.rewind(2147483647, 0), 0);
-    AssertEq(minstd.rewind(9223372036854775807, 1), 0);
-    AssertEq(minstd.rewind(233, -1), 0);
-    AssertEq(minstd.rewind(233, -9223372036854775807 - 1), 0);
+    AssertEq(MinStd.rewind(0, 0), 0);
+    AssertEq(MinStd.rewind(-1, 1), 0);
+    AssertEq(MinStd.rewind(-9223372036854775807 - 1, 0), 0);
+    AssertEq(MinStd.rewind(2147483647, 0), 0);
+    AssertEq(MinStd.rewind(9223372036854775807, 1), 0);
+    AssertEq(MinStd.rewind(233, -1), 0);
+    AssertEq(MinStd.rewind(233, -9223372036854775807 - 1), 0);
 }
 
 @Test
 fn undo_committed_draws_not_event_counts_or_failed_attempts() {
-    const failed = minstd.draw_below(2147483646, 1073741824, 2);
+    const failed = MinStd.draw_below(2147483646, 1073741824, 2);
     AssertEq(failed.index, -2);
-    const seed = minstd.rewind(failed.state as int64, failed.consumed as int64);
+    const seed = MinStd.rewind(failed.state as int64, failed.consumed as int64);
     AssertEq(seed, 2147483646);
-    const first = minstd.draw_below(seed as int32, 1073741824, 3);
-    const second = minstd.draw_below(first.state, 1073741824, 1);
-    const middle = minstd.rewind(second.state as int64, second.consumed as int64);
+    const first = MinStd.draw_below(seed as int32, 1073741824, 3);
+    const second = MinStd.draw_below(first.state, 1073741824, 1);
+    const middle = MinStd.rewind(second.state as int64, second.consumed as int64);
     AssertEq(middle, 856088761);
-    AssertEq(minstd.rewind(middle, 1), 1964877853);
-    AssertEq(minstd.rewind(middle, first.consumed as int64), seed);
-    AssertEq(minstd.rewind(second.state as int64, 4), seed);
+    AssertEq(MinStd.rewind(middle, 1), 1964877853);
+    AssertEq(MinStd.rewind(middle, first.consumed as int64), seed);
+    AssertEq(MinStd.rewind(second.state as int64, 4), seed);
 }

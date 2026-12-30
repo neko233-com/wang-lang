@@ -1,8 +1,8 @@
-import fs;
+import FileSystem;
 
 @Test
 fn structured_events_use_literal_messages_and_sorted_fields() {
-    const dir = fs.temp_dir("structured-log");
+    const dir = FileSystem.temp_dir("structured-log");
     const path = dir + "/events.log";
     Log.Configure(path, "info", 1048576, 2);
     Log.SetLogger("game");
@@ -21,8 +21,8 @@ fn structured_events_use_literal_messages_and_sorted_fields() {
     const joined = r#"INFO  [game] joined {} name="猫" z={"a":1,"y":false}"#;
     const left = r#"{"timestamp":"1970-01-01T00:00:00.000Z","level":"ERROR","logger":"game","message":"left","fields":{"name":"猫","z":{"a":1,"y":false}},"stack":null,"code":null,"span":null}"#;
     const expected = stamp + joined + "\n" + stamp + "WARN  [game] empty\n" + stamp + "INFO  [game] list fields=[1,null]\n" + left + "\n";
-    AssertEq(fs.read_text(path), expected);
-    fs.grant("delete");
-    fs.remove_all(dir);
-    fs.revoke("delete");
+    AssertEq(FileSystem.read_text(path), expected);
+    FileSystem.grant("delete");
+    FileSystem.remove_all(dir);
+    FileSystem.revoke("delete");
 }

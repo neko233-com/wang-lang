@@ -1,5 +1,5 @@
-import fs;
-import io;
+import FileSystem;
+import IoStreams;
 
 // The expected hex strings are independent of all decoding under test.
 fn compare_text(hex: string, base64: string, expected: string) {
@@ -49,31 +49,31 @@ fn refused(result: json, kind: string, path: string) {
 
 @Test
 fn file_text_keeps_bom_and_zero_bytes() {
-    const path = fs.create_temp("text-valid");
-    AssertEq(fs.read_text(path), "");
+    const path = FileSystem.create_temp("text-valid");
+    AssertEq(FileSystem.read_text(path), "");
     const text = "\u{FEFF}\0Ae\u{0301}🍵";
-    fs.write_byte_buf(path, text.AsBytes());
-    AssertEq(fs.read_text(path), text);
-    AssertEq(io.read_all(path), text);
-    AssertEq(fs.read_bytes(path), "efbbbf004165cc81f09f8db5");
+    FileSystem.write_byte_buf(path, text.AsBytes());
+    AssertEq(FileSystem.read_text(path), text);
+    AssertEq(IoStreams.read_all(path), text);
+    AssertEq(FileSystem.read_bytes(path), "efbbbf004165cc81f09f8db5");
 
     // Internal file reads are not user-visible chunk boundaries.
     const across = Bytes.New(4095).AsString() + "🍵\0x";
-    fs.write_byte_buf(path, across.AsBytes());
-    AssertEq(fs.read_text(path), across);
-    AssertEq(fs.read_byte_buf(path), across.AsBytes());
+    FileSystem.write_byte_buf(path, across.AsBytes());
+    AssertEq(FileSystem.read_text(path), across);
+    AssertEq(FileSystem.read_byte_buf(path), across.AsBytes());
 }
 
 @Test
 fn same_file_strict_whole_independent_chunks_and_raw_bytes() {
-    const path = fs.create_temp("text-binary");
+    const path = FileSystem.create_temp("text-binary");
     const hex = "00ffe88cb6f09f8d";
-    fs.write_byte_buf(path, Crypto.HexDecodeBytes(hex));
-    refused(fs.read_text_result(path), "IoError", path);
-    AssertEq(fs.read_bytes(path), hex);
-    AssertEq(Crypto.HexEncode(fs.read_byte_buf(path)), hex);
+    FileSystem.write_byte_buf(path, Crypto.HexDecodeBytes(hex));
+    refused(FileSystem.read_text_result(path), "IoError", path);
+    AssertEq(FileSystem.read_bytes(path), hex);
+    AssertEq(Crypto.HexEncode(FileSystem.read_byte_buf(path)), hex);
 
-    const r = fs.open_reader(path);
+    const r = FileSystem.open_reader(path);
     const zero = r.read_chunk(0);
     const bad = r.read_chunk(1);
     const lead = r.read_chunk(2);
@@ -94,13 +94,13 @@ fn same_file_strict_whole_independent_chunks_and_raw_bytes() {
     Assert(!early && ended);
     AssertEq(empty, "");
 
-    const h = io.open(path, "r");
-    const all = io.read(h, 16);
-    const eof = io.read(h, 16);
-    io.close(h);
+    const h = IoStreams.open(path, "r");
+    const all = IoStreams.read(h, 16);
+    const eof = IoStreams.read(h, 16);
+    IoStreams.close(h);
     AssertEq(all, "\0\u{FFFD}茶\u{FFFD}");
     AssertEq(eof, "");
-    AssertEq(fs.read_bytes(path), hex);
+    AssertEq(FileSystem.read_bytes(path), hex);
 }
 
 // Each malformed spelling is a separate CLI process, never a recoverable call.

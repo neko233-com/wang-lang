@@ -1,14 +1,14 @@
-import os;
-import fs;
+import OperatingSystem;
+import FileSystem;
 
 @Test
 fn env_missing_returns_empty() {
-    AssertEq(os.env("WANG_NO_SUCH_VAR_XYZ"), "");
+    AssertEq(OperatingSystem.env("WANG_NO_SUCH_VAR_XYZ"), "");
 }
 
 @Test
 fn env_all_is_string_pairs_array() {
-    const pairs = os.env_all();
+    const pairs = OperatingSystem.env_all();
     AssertEq(Json.Type(pairs), "array");
     var i = 0;
     while (i < Json.Len(pairs)) {
@@ -30,7 +30,7 @@ fn args_is_string_list() {
     // count must not be asserted; only that os.args() returns a List whose
     // elements are readable strings. Real argv passthrough is proven by the
     // native exe smoke in docs/os.md.
-    const args = os.args();
+    const args = OperatingSystem.args();
     Assert(args.Len() >= 0);
     var i: int64 = 0;
     while (i < args.Len()) {
@@ -42,79 +42,79 @@ fn args_is_string_list() {
 
 @Test
 fn cwd_is_nonempty() {
-    Assert(os.cwd().Len() > 0);
+    Assert(OperatingSystem.cwd().Len() > 0);
 }
 
 @Test
 fn clocks_are_monotonic_and_positive() {
-    Assert(os.now_ms() >= 0);
-    const a = os.monotonic_ms();
-    const b = os.monotonic_ms();
+    Assert(OperatingSystem.now_ms() >= 0);
+    const a = OperatingSystem.monotonic_ms();
+    const b = OperatingSystem.monotonic_ms();
     Assert(b >= a);
 }
 
 @Test
 fn platform_is_known() {
-    const p = os.platform();
+    const p = OperatingSystem.platform();
     Assert(p == "windows" || p == "linux" || p == "macos");
 }
 
 @Test
 fn locale_uses_first_present_variable() {
-    const pairs = os.env_all();
+    const pairs = OperatingSystem.env_all();
     const keys = ["LC_ALL", "LC_MESSAGES", "LANG"];
     for k in 0..3 {
         var i = 0;
         while (i < Json.Len(pairs)) {
             const pair = Json.Get(pairs, "[" + ToString(i) + "]");
             if (Json.AsString(Json.Get(pair, "[0]")) == keys[k]) {
-                Assert(os.locale() == Json.AsString(Json.Get(pair, "[1]")));
+                Assert(OperatingSystem.locale() == Json.AsString(Json.Get(pair, "[1]")));
                 return;
             }
             i += 1;
         }
     }
-    AssertEq(os.locale(), "C");
+    AssertEq(OperatingSystem.locale(), "C");
 }
 
 @Test
 fn set_cwd_roundtrips_inside_sandbox() {
-    const before = os.cwd();
-    const dir = fs.temp_dir("os-cwd");
-    os.set_cwd(dir);
-    AssertEq(os.cwd(), dir);
-    os.set_cwd(before);
-    AssertEq(os.cwd(), before);
+    const before = OperatingSystem.cwd();
+    const dir = FileSystem.temp_dir("os-cwd");
+    OperatingSystem.set_cwd(dir);
+    AssertEq(OperatingSystem.cwd(), dir);
+    OperatingSystem.set_cwd(before);
+    AssertEq(OperatingSystem.cwd(), before);
 }
 
 @Test
 fn stdio_write_does_not_panic() {
-    os.stdio_write("stdout", "");
-    os.stdio_write("stderr", "");
+    OperatingSystem.stdio_write("stdout", "");
+    OperatingSystem.stdio_write("stderr", "");
 }
 
 @Test
 fn args_are_fresh_snapshots() {
-    const args = os.args();
+    const args = OperatingSystem.args();
     const n = args.Len();
     args.Push("local-only");
     AssertEq(args.Len(), n + 1);
-    AssertEq(os.args().Len(), n);
+    AssertEq(OperatingSystem.args().Len(), n);
 }
 
 @Test
 fn cwd_matches_normalized_dot() {
-    const current = os.cwd();
-    Assert(fs.is_absolute(current));
-    AssertEq(fs.normalize("."), fs.normalize(current));
+    const current = OperatingSystem.cwd();
+    Assert(FileSystem.is_absolute(current));
+    AssertEq(FileSystem.normalize("."), FileSystem.normalize(current));
 }
 
 @Test
 fn monotonic_clock_never_rewinds_in_a_burst() {
-    var previous = os.monotonic_ms();
+    var previous = OperatingSystem.monotonic_ms();
     var i = 0;
     while (i < 128) {
-        const next = os.monotonic_ms();
+        const next = OperatingSystem.monotonic_ms();
         Assert(next >= previous);
         previous = next;
         i += 1;

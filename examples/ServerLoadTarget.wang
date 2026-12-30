@@ -1,12 +1,12 @@
 // Long-running echo target for the load harness. Binds a fixed loopback port
 // and serves frames until killed. Run by scripts/server_load.ps1:
 //   wang run examples/ServerLoadTarget.wang
-import server;
+import Server;
 
 fn main() {
-    const srv = server.bind("127.0.0.1:18777");
-    server.start(srv, "echo");
-    const addr = server.addr(srv);
+    const srv = Server.bind("127.0.0.1:18777");
+    Server.start(srv, "echo");
+    const addr = Server.addr(srv);
     Io.Println("listen={addr}");
     while (true) {
         Time.SleepMs(1000);

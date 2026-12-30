@@ -1,14 +1,14 @@
-import cli;
+import Cli;
 
 fn main() {
-    const table = cli.table(["name", "score"], true);
+    const table = Cli.table(["name", "score"], true);
     table.add_row(["Neko", "100"]);
     table.add_row(["Mika", "98"]);
-    Io.Println(cli.strip_ansi(table.render()));
+    Io.Println(Cli.strip_ansi(table.render()));
 
-    const bar = cli.progress(10, 20, "build");
+    const bar = Cli.progress(10, 20, "build");
     bar.advance(3);
-    Io.Println(cli.strip_ansi(bar.render()));
+    Io.Println(Cli.strip_ansi(bar.render()));
 
-    Io.Println(cli.strip_ansi(cli.spinner("loading").tick()));
+    Io.Println(Cli.strip_ansi(Cli.spinner("loading").tick()));
 }

@@ -1,5 +1,5 @@
-import os;
-import soa;
+import OperatingSystem;
+import Soa;
 
 // Every intermediate fits int32. No time, random library or floating point.
 @Deterministic
@@ -60,11 +60,11 @@ fn check4(frame: int32, field: string, start: int32, actual: int32x4, expected: 
 }
 
 fn main() {
-    const phase = replay_phase(os.args());
+    const phase = replay_phase(OperatingSystem.args());
     const initial_ticks = elapsed_ticks(phase);
     // Four contiguous columns: x, y, vx, vy.
-    const layout = soa.int32_layout(8, 4);
-    const p = soa.int32_table(layout.rows, layout.columns);
+    const layout = Soa.int32_layout(8, 4);
+    const p = Soa.int32_table(layout.rows, layout.columns);
     var seed: int32 = 233;
     var row: int32 = 0;
     while (row < p.rows) {

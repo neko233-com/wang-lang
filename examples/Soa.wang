@@ -1,8 +1,8 @@
-import soa;
+import Soa;
 
 // Position, velocity, drawing depth and a separate row index.
 fn main() {
-    const particles = soa.int32_table(5, 4);
+    const particles = Soa.int32_table(5, 4);
     var i: int32 = 0;
     while (i < particles.rows) {
         particles.set(0, i, i);

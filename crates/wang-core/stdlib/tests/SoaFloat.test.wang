@@ -1,12 +1,12 @@
-import soa;
-import soa_float;
+import Soa;
+import SoaFloat;
 
 // Evaluation order is checked with a scalar observation; the receiver is
 // freshly owned, never a borrowed class returned as an escaping alias.
 var evaluation_order:int32 = 0;
-fn receiver_once() -> soa.Float32Column {
+fn receiver_once() -> Soa.Float32Column {
     AssertEq(evaluation_order,0);evaluation_order=1;
-    return soa.float32_column(3);
+    return Soa.float32_column(3);
 }
 fn index_once() -> int32 { AssertEq(evaluation_order,1);evaluation_order=2;return 1; }
 fn value_once() -> float32 { AssertEq(evaluation_order,2);evaluation_order=3;return -12.5; }
@@ -18,7 +18,7 @@ fn store_uses_the_existing_row_and_evaluates_arguments_once() {
     AssertEq(evaluation_order,3);
     // Independently prove the existing owned backing, target row, and
     // neighboring raw bits, without returning the caller's borrowed class.
-    const column=soa.float32_column(3);
+    const column=Soa.float32_column(3);
     const backing=column.data;
     column.set_bits(0,3);
     column.set_bits(2,305419896);
@@ -27,14 +27,14 @@ fn store_uses_the_existing_row_and_evaluates_arguments_once() {
     AssertEq(column.get_bits(0),3 as uint32);
     AssertEq(backing[4],0);AssertEq(backing[5],0);AssertEq(backing[6],72);AssertEq(backing[7],193);
     AssertEq(column.get_bits(2),305419896 as uint32);
-    const expected:float32=-12.5;AssertEq(soa_float.read(column,1),expected);
+    const expected:float32=-12.5;AssertEq(SoaFloat.read(column,1),expected);
 }
 
 @Test
 fn both_zero_signs_subnormal_and_infinity_survive() {
-    const column = soa.float32_column(4);
+    const column = Soa.float32_column(4);
     column.set(0, Math.Float32FromBits(2147483648));
-    soa_float.write(column, 1, 0.0);
+    SoaFloat.write(column, 1, 0.0);
     column.set_bits(2, 1);
     column.set_bits(3, 2139095040);
     AssertEq(column.get_bits(0), 2147483648 as uint32);
@@ -42,14 +42,14 @@ fn both_zero_signs_subnormal_and_infinity_survive() {
     AssertEq(Math.Float32ToBits(column.get(0)), 2147483648 as uint32);
     AssertEq(Math.Float32ToBits(column.get(1)), 0 as uint32);
     column.set(0, column.get(2));
-    column.set(1, soa_float.read(column, 3));
+    column.set(1, SoaFloat.read(column, 3));
     AssertEq(column.get_bits(0), 1 as uint32);
     AssertEq(column.get_bits(1), 2139095040 as uint32);
 }
 
 @Test
 fn only_numeric_writes_canonicalize_nan_in_storage() {
-    const column = soa.float32_column(2);
+    const column = Soa.float32_column(2);
     column.set_bits(0, 4290847557);
     const value: float32 = column.get(0);
     AssertEq(Math.Float32ToBits(value), 2143289344 as uint32);
@@ -60,7 +60,7 @@ fn only_numeric_writes_canonicalize_nan_in_storage() {
 
 @Test
 fn overlapping_dot_uses_pairwise_rows_without_changing_the_column() {
-    const column = soa.float32_column(6);
+    const column = Soa.float32_column(6);
     column.set(0, 1.0);
     column.set(1, 2.0);
     column.set(2, 3.0);
@@ -68,7 +68,7 @@ fn overlapping_dot_uses_pairwise_rows_without_changing_the_column() {
     column.set(4, 5.0);
     column.set(5, 6.0);
     const snapshot = column.data.Slice(0, column.data.Len());
-    const answer = soa_float.dot_bits(column, 0, column, 1, 5);
+    const answer = SoaFloat.dot_bits(column, 0, column, 1, 5);
     const bits: uint32 = match (answer) {
         Result.Ok(word) => word,
         Result.Error(code) => code as uint32,

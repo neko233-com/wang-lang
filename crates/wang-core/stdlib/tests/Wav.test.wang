@@ -1,11 +1,11 @@
-import wav;
-import binary;
+import Wav;
+import Binary;
 
 fn stereo() -> bytes {
     return Crypto.HexDecodeBytes("524946463400000057415645666d7420100000000100020080bb000000ee0200040010006461746110000000010001800080ff7fff7f00000000ffff");
 }
 
-fn failed(info: wav.Info, code: string) {
+fn failed(info: Wav.Info, code: string) {
     Assert(!info.ok);
     AssertEq(info.code, code);
     AssertEq(info.pcm_offset, -1);
@@ -16,10 +16,10 @@ fn failed(info: wav.Info, code: string) {
 }
 
 fn invalid(data: bytes, code: string) {
-    failed(wav.inspect_pcm16(data, 0, data.Len(), 64, 8), code);
+    failed(Wav.inspect_pcm16(data, 0, data.Len(), 64, 8), code);
 }
 
-fn rejected(result: wav.Encoded, code: string) {
+fn rejected(result: Wav.Encoded, code: string) {
     Assert(!result.ok);
     AssertEq(result.code, code);
     AssertEq(result.data.Len(), 0);
@@ -30,10 +30,10 @@ fn checks_pack_offset_extra_chunks_and_budgets_before_retry() {
     // Odd JUNK, PCM with empty extension, four stereo frames, empty note.
     const pack = Crypto.HexDecodeBytes("7f0080524946464a000000574156454a554e4b03000000aa00fe00666d7420120000000100020080bb000000ee02000400100000006461746110000000010001800080ff7fff7f00000000ffff6e6f746500000000ee");
     const before = Crypto.HexEncode(pack);
-    failed(wav.inspect_pcm16(pack, 3, 82, 4, 0), "chunk_limit");
-    failed(wav.inspect_pcm16(pack, 3, 82, 4, 3), "chunk_limit");
-    failed(wav.inspect_pcm16(pack, 3, 82, 3, 4), "frame_limit");
-    const info = wav.inspect_pcm16(pack, 3, 82, 4, 4);
+    failed(Wav.inspect_pcm16(pack, 3, 82, 4, 0), "chunk_limit");
+    failed(Wav.inspect_pcm16(pack, 3, 82, 4, 3), "chunk_limit");
+    failed(Wav.inspect_pcm16(pack, 3, 82, 3, 4), "frame_limit");
+    const info = Wav.inspect_pcm16(pack, 3, 82, 4, 4);
     Assert(info.ok);
     AssertEq(info.code, "");
     AssertEq(info.channels, 2);
@@ -41,72 +41,72 @@ fn checks_pack_offset_extra_chunks_and_budgets_before_retry() {
     AssertEq(info.frames, 4);
     AssertEq(info.pcm_offset, 61);
     AssertEq(info.pcm_bytes, 16);
-    AssertEq(binary.read_signed_le(pack, info.pcm_offset + 4, 2), -32768);
-    AssertEq(binary.read_signed_le(pack, info.pcm_offset + 6, 2), 32767);
+    AssertEq(Binary.read_signed_le(pack, info.pcm_offset + 4, 2), -32768);
+    AssertEq(Binary.read_signed_le(pack, info.pcm_offset + 6, 2), 32767);
     AssertEq(Crypto.HexEncode(pack), before);
 }
 
 @Test
 fn canonical_header_exact_limit_and_independent_pcm_copy() {
     const src = Crypto.HexDecodeBytes("aa010001800080ff7fff7f00000000ffffff");
-    rejected(wav.encode_pcm16(src, 1, 4, 2, 48000, 59), "byte_limit");
-    const out = wav.encode_pcm16(src, 1, 4, 2, 48000, 60);
+    rejected(Wav.encode_pcm16(src, 1, 4, 2, 48000, 59), "byte_limit");
+    const out = Wav.encode_pcm16(src, 1, 4, 2, 48000, 60);
     Assert(out.ok);
     AssertEq(out.code, "");
     AssertEq(out.data, stereo());
     AssertEq(Crypto.HexEncode(src), "aa010001800080ff7fff7f00000000ffffff");
     src[1] = 255;
     AssertEq(out.data[44], 1);
-    const mono = wav.encode_pcm16(Crypto.HexDecodeBytes("ff7f0000"), 0, 2, 1, 48000, 48);
+    const mono = Wav.encode_pcm16(Crypto.HexDecodeBytes("ff7f0000"), 0, 2, 1, 48000, 48);
     AssertEq(Crypto.HexEncode(mono.data), "524946462800000057415645666d7420100000000100010080bb000000770100020010006461746104000000ff7f0000");
 }
 
 @Test
 fn empty_track_accepts_the_end_of_a_valid_window() {
-    const out = wav.encode_pcm16(b"x", 1, 0, 1, 8000, 44);
+    const out = Wav.encode_pcm16(b"x", 1, 0, 1, 8000, 44);
     Assert(out.ok);
     AssertEq(Crypto.HexEncode(out.data), "524946462400000057415645666d74201000000001000100401f0000803e0000020010006461746100000000");
-    const info = wav.inspect_pcm16(out.data, 0, 44, 0, 2);
+    const info = Wav.inspect_pcm16(out.data, 0, 44, 0, 2);
     Assert(info.ok);
     AssertEq(info.frames, 0);
     AssertEq(info.pcm_offset, 44);
     AssertEq(info.pcm_bytes, 0);
-    rejected(wav.encode_pcm16(b"x", 2, 0, 1, 8000, 44), "invalid_window");
-    rejected(wav.encode_pcm16(b"x", 1, 0, 1, 8000, 43), "byte_limit");
+    rejected(Wav.encode_pcm16(b"x", 2, 0, 1, 8000, 44), "invalid_window");
+    rejected(Wav.encode_pcm16(b"x", 1, 0, 1, 8000, 43), "byte_limit");
 }
 
 @Test
 fn riff_window_and_chunk_size_are_not_truncated() {
     const src = stereo();
-    failed(wav.inspect_pcm16(src, 0, 60, -1, 1), "invalid_limit");
-    failed(wav.inspect_pcm16(src, 0, 60, 1, -1), "invalid_limit");
-    failed(wav.inspect_pcm16(src, -1, 60, 4, 2), "invalid_window");
-    failed(wav.inspect_pcm16(src, 0, -1, 4, 2), "invalid_window");
-    failed(wav.inspect_pcm16(src, 2147483647, 1, 4, 2), "invalid_window");
-    failed(wav.inspect_pcm16(src, 1, 2147483647, 4, 2), "invalid_window");
-    failed(wav.inspect_pcm16(src, 0, 59, 4, 2), "invalid_riff");
+    failed(Wav.inspect_pcm16(src, 0, 60, -1, 1), "invalid_limit");
+    failed(Wav.inspect_pcm16(src, 0, 60, 1, -1), "invalid_limit");
+    failed(Wav.inspect_pcm16(src, -1, 60, 4, 2), "invalid_window");
+    failed(Wav.inspect_pcm16(src, 0, -1, 4, 2), "invalid_window");
+    failed(Wav.inspect_pcm16(src, 2147483647, 1, 4, 2), "invalid_window");
+    failed(Wav.inspect_pcm16(src, 1, 2147483647, 4, 2), "invalid_window");
+    failed(Wav.inspect_pcm16(src, 0, 59, 4, 2), "invalid_riff");
     invalid(b"RIFF", "invalid_riff");
     src[8] = 0;
     invalid(src, "invalid_riff");
     src[8] = 87;
-    binary.write_le(src, 40, 4, 4294967295);
+    Binary.write_le(src, 40, 4, 4294967295);
     invalid(src, "truncated_chunk");
-    binary.write_le(src, 4, 4, 4294967295);
+    Binary.write_le(src, 4, 4, 4294967295);
     invalid(src, "invalid_riff");
 }
 
 @Test
 fn checks_padding_and_rejects_even_a_broken_tail() {
     const src = Crypto.HexDecodeBytes("524946462e00000057415645666d7420100000000100020080bb000000ee02000400100064617461000000004a554e4b01000000ff00");
-    Assert(wav.inspect_pcm16(src, 0, 54, 0, 3).ok);
+    Assert(Wav.inspect_pcm16(src, 0, 54, 0, 3).ok);
     src[53] = 1;
     invalid(src, "invalid_padding");
-    binary.write_le(src, 4, 4, 45);
-    failed(wav.inspect_pcm16(src, 0, 53, 0, 3), "invalid_padding");
-    binary.write_le(src, 4, 4, 37);
-    failed(wav.inspect_pcm16(src, 0, 45, 0, 3), "truncated_chunk");
-    binary.write_le(src, 4, 4, 44);
-    failed(wav.inspect_pcm16(src, 0, 52, 0, 3), "truncated_chunk");
+    Binary.write_le(src, 4, 4, 45);
+    failed(Wav.inspect_pcm16(src, 0, 53, 0, 3), "invalid_padding");
+    Binary.write_le(src, 4, 4, 37);
+    failed(Wav.inspect_pcm16(src, 0, 45, 0, 3), "truncated_chunk");
+    Binary.write_le(src, 4, 4, 44);
+    failed(Wav.inspect_pcm16(src, 0, 52, 0, 3), "truncated_chunk");
 }
 
 @Test
@@ -123,11 +123,11 @@ fn required_chunks_are_unique_and_in_order() {
 @Test
 fn unsupported_formats_and_inconsistent_rate_or_alignment() {
     const src = stereo();
-    binary.write_le(src, 20, 2, 65534);
+    Binary.write_le(src, 20, 2, 65534);
     invalid(src, "unsupported_format");
-    binary.write_le(src, 20, 2, 3);
+    Binary.write_le(src, 20, 2, 3);
     invalid(src, "unsupported_format");
-    binary.write_le(src, 20, 2, 1);
+    Binary.write_le(src, 20, 2, 1);
     src[22] = 3;
     invalid(src, "unsupported_format");
     src[22] = 2;
@@ -139,41 +139,41 @@ fn unsupported_formats_and_inconsistent_rate_or_alignment() {
     src[32] = 4;
     src[28] = 1;
     invalid(src, "invalid_alignment");
-    binary.write_le(src, 24, 4, 0);
+    Binary.write_le(src, 24, 4, 0);
     invalid(src, "invalid_rate");
-    binary.write_le(src, 24, 4, 4294967295);
+    Binary.write_le(src, 24, 4, 4294967295);
     invalid(src, "invalid_rate");
 }
 
 @Test
 fn output_bounds_are_checked_before_allocation() {
-    AssertEq(wav.encoded_len_pcm16(0, 1), 44);
-    AssertEq(wav.encoded_len_pcm16(-1, 1), -1);
-    AssertEq(wav.encoded_len_pcm16(0, 3), -1);
-    AssertEq(wav.encoded_len_pcm16(1073741801, 1), 2147483646);
-    AssertEq(wav.encoded_len_pcm16(1073741802, 1), -1);
-    AssertEq(wav.encoded_len_pcm16(536870900, 2), 2147483644);
-    AssertEq(wav.encoded_len_pcm16(536870901, 2), -1);
+    AssertEq(Wav.encoded_len_pcm16(0, 1), 44);
+    AssertEq(Wav.encoded_len_pcm16(-1, 1), -1);
+    AssertEq(Wav.encoded_len_pcm16(0, 3), -1);
+    AssertEq(Wav.encoded_len_pcm16(1073741801, 1), 2147483646);
+    AssertEq(Wav.encoded_len_pcm16(1073741802, 1), -1);
+    AssertEq(Wav.encoded_len_pcm16(536870900, 2), 2147483644);
+    AssertEq(Wav.encoded_len_pcm16(536870901, 2), -1);
     const src = Bytes.New(3);
-    rejected(wav.encode_pcm16(src, 0, 0, 1, 8000, -1), "invalid_limit");
-    rejected(wav.encode_pcm16(src, 0, 1, 3, 8000, 48), "unsupported_format");
-    rejected(wav.encode_pcm16(src, 0, 1, 1, 0, 48), "invalid_rate");
-    rejected(wav.encode_pcm16(src, 0, 1, 2, 1073741824, 48), "invalid_rate");
-    rejected(wav.encode_pcm16(src, 0, -1, 1, 8000, 48), "invalid_frames");
-    rejected(wav.encode_pcm16(src, 0, 2147483647, 1, 8000, 48), "too_large");
-    rejected(wav.encode_pcm16(src, 0, 1, 2, 8000, 48), "invalid_window");
-    rejected(wav.encode_pcm16(src, 2147483647, 0, 1, 8000, 48), "invalid_window");
-    const wide = wav.encode_pcm16(src, 0, 0, 1, 2147483647, 44);
+    rejected(Wav.encode_pcm16(src, 0, 0, 1, 8000, -1), "invalid_limit");
+    rejected(Wav.encode_pcm16(src, 0, 1, 3, 8000, 48), "unsupported_format");
+    rejected(Wav.encode_pcm16(src, 0, 1, 1, 0, 48), "invalid_rate");
+    rejected(Wav.encode_pcm16(src, 0, 1, 2, 1073741824, 48), "invalid_rate");
+    rejected(Wav.encode_pcm16(src, 0, -1, 1, 8000, 48), "invalid_frames");
+    rejected(Wav.encode_pcm16(src, 0, 2147483647, 1, 8000, 48), "too_large");
+    rejected(Wav.encode_pcm16(src, 0, 1, 2, 8000, 48), "invalid_window");
+    rejected(Wav.encode_pcm16(src, 2147483647, 0, 1, 8000, 48), "invalid_window");
+    const wide = Wav.encode_pcm16(src, 0, 0, 1, 2147483647, 44);
     Assert(wide.ok);
-    AssertEq(binary.read_le(wide.data, 28, 4), 4294967294);
-    AssertEq(wav.inspect_pcm16(wide.data, 0, 44, 0, 2).sample_rate, 2147483647);
+    AssertEq(Binary.read_le(wide.data, 28, 4), 4294967294);
+    AssertEq(Wav.inspect_pcm16(wide.data, 0, 44, 0, 2).sample_rate, 2147483647);
 }
 
 fn convert_oracle(input: string, expected: string, cap: int32) {
     const source = Crypto.HexDecodeBytes(input);
     const framed = Bytes.New(source.Len() + 4);
-    binary.copy(framed, 2, source, 0, source.Len());
-    const out = wav.transcode_to_pcm16(framed, 2, source.Len(), source.Len(), 16, 4, cap);
+    Binary.copy(framed, 2, source, 0, source.Len());
+    const out = Wav.transcode_to_pcm16(framed, 2, source.Len(), source.Len(), 16, 4, cap);
     Assert(out.ok);
     AssertEq(Crypto.HexEncode(out.data), expected);
     AssertEq(Crypto.HexEncode(framed.Slice(2, 2 + source.Len())), input);
@@ -192,7 +192,7 @@ fn transcode_integer_pcm_exact_mono_stereo_oracles() {
 
 fn transcode_refusal(input: string, code: string) {
     const source = Crypto.HexDecodeBytes(input);
-    const result = wav.transcode_to_pcm16(source, 0, source.Len(), source.Len(), 16, 4, 64);
+    const result = Wav.transcode_to_pcm16(source, 0, source.Len(), source.Len(), 16, 4, 64);
     Assert(!result.ok);
     AssertEq(result.code, code);
     AssertEq(result.data.Len(), 0);
@@ -201,26 +201,26 @@ fn transcode_refusal(input: string, code: string) {
 @Test
 fn transcode_integer_pcm_refuses_limits_and_malformed_riff() {
     const source = Crypto.HexDecodeBytes("524946463c00000057415645666d7420100000000100020080bb000000650400060018006461746118000000000080ffff7f80ffff80000081ffff7f000080010080feff");
-    AssertEq(wav.inspect_pcm16(source, 0, source.Len(), 16, 4).code, "unsupported_format");
-    AssertEq(wav.transcode_to_pcm16(source, 0, source.Len(), -1, 16, 4, 60).code, "invalid_limit");
-    AssertEq(wav.transcode_to_pcm16(source, 1, source.Len(), source.Len(), 16, 4, 60).code, "invalid_window");
-    AssertEq(wav.transcode_to_pcm16(source, 0, source.Len(), source.Len() - 1, 16, 4, 60).code, "input_byte_limit");
-    AssertEq(wav.transcode_to_pcm16(source, 0, source.Len(), source.Len(), 3, 4, 60).code, "frame_limit");
-    AssertEq(wav.transcode_to_pcm16(source, 0, source.Len(), source.Len(), 16, 1, 60).code, "chunk_limit");
-    AssertEq(wav.transcode_to_pcm16(source, 0, source.Len(), source.Len(), 16, 4, 59).code, "byte_limit");
+    AssertEq(Wav.inspect_pcm16(source, 0, source.Len(), 16, 4).code, "unsupported_format");
+    AssertEq(Wav.transcode_to_pcm16(source, 0, source.Len(), -1, 16, 4, 60).code, "invalid_limit");
+    AssertEq(Wav.transcode_to_pcm16(source, 1, source.Len(), source.Len(), 16, 4, 60).code, "invalid_window");
+    AssertEq(Wav.transcode_to_pcm16(source, 0, source.Len(), source.Len() - 1, 16, 4, 60).code, "input_byte_limit");
+    AssertEq(Wav.transcode_to_pcm16(source, 0, source.Len(), source.Len(), 3, 4, 60).code, "frame_limit");
+    AssertEq(Wav.transcode_to_pcm16(source, 0, source.Len(), source.Len(), 16, 1, 60).code, "chunk_limit");
+    AssertEq(Wav.transcode_to_pcm16(source, 0, source.Len(), source.Len(), 16, 4, 59).code, "byte_limit");
     transcode_refusal("524946462800000057415645666d7420100000000100020080bb00000065040006001800646174610300000000000000", "partial_frame");
     transcode_refusal("524946462600000057415645666d7420100000000100020000000040000000800200080064617461020000000000", "invalid_rate");
     transcode_refusal("524946462d00000057415645666d7420100000000100010080bb000080bb0000010008006461746105000000004080c0ff00000000", "truncated_chunk");
     source[20] = 3;
-    AssertEq(wav.transcode_to_pcm16(source, 0, source.Len(), source.Len(), 16, 4, 60).code, "unsupported_format");
+    AssertEq(Wav.transcode_to_pcm16(source, 0, source.Len(), source.Len(), 16, 4, 60).code, "unsupported_format");
 }
 
 fn downsample_oracle(input: string, rate: int32, expected: string, limit: int32) {
     const source = Crypto.HexDecodeBytes(input);
     const wrapped = Bytes.New(source.Len() + 6);
     wrapped[1] = 99;
-    binary.copy(wrapped, 2, source, 0, source.Len());
-    const rendered = wav.downsample_pcm16(wrapped, 2, source.Len(), rate, source.Len(), 16, 5, 16, limit);
+    Binary.copy(wrapped, 2, source, 0, source.Len());
+    const rendered = Wav.downsample_pcm16(wrapped, 2, source.Len(), rate, source.Len(), 16, 5, 16, limit);
     Assert(rendered.ok);
     AssertEq(Crypto.HexEncode(rendered.data), expected);
     AssertEq(wrapped[1], 99);
@@ -241,11 +241,11 @@ fn downsample_pcm16_box_identity_empty_and_extreme_rate() {
     downsample_oracle("524946463a00000057415645666d7420120000000100010044ac0000885801000200100000004a554e4b010000002600646174610a00000000000900f7ff06000c00", 44100, "524946462e00000057415645666d7420100000000100010044ac00008858010002001000646174610a00000000000900f7ff06000c00", 54);
     downsample_oracle("524946462400000057415645666d7420100000000100020080bb000000ee0200040010006461746100000000", 24000, "524946462400000057415645666d74201000000001000200c05d000000770100040010006461746100000000", 44);
     const pcm = Crypto.HexDecodeBytes("ff7f0080");
-    const source = wav.encode_pcm16(pcm, 0, 2, 1, 2147483647, 48);
+    const source = Wav.encode_pcm16(pcm, 0, 2, 1, 2147483647, 48);
     Assert(source.ok);
-    const out = wav.downsample_pcm16(source.data, 0, 48, 2147483646, 48, 2, 2, 2, 48);
+    const out = Wav.downsample_pcm16(source.data, 0, 48, 2147483646, 48, 2, 2, 2, 48);
     Assert(out.ok);
-    const inspected = wav.inspect_pcm16(out.data, 0, out.data.Len(), 2, 2);
+    const inspected = Wav.inspect_pcm16(out.data, 0, out.data.Len(), 2, 2);
     Assert(inspected.ok);
     AssertEq(inspected.sample_rate, 2147483646);
     AssertEq(out.data.Slice(inspected.pcm_offset, out.data.Len()), pcm);
@@ -255,17 +255,17 @@ fn downsample_pcm16_box_identity_empty_and_extreme_rate() {
 fn downsample_pcm16_box_refuses_budgets_and_invalid_wave() {
     const source = Crypto.HexDecodeBytes("524946463a00000057415645666d7420120000000100010044ac0000885801000200100000004a554e4b010000002600646174610a00000000000900f7ff06000c00");
     const len = source.Len();
-    AssertEq(wav.downsample_pcm16(source, 0, len, 0, len, 5, 3, 4, 52).code, "invalid_rate");
-    AssertEq(wav.downsample_pcm16(source, 0, len, 44101, len, 5, 3, 4, 52).code, "unsupported_upsample");
-    AssertEq(wav.downsample_pcm16(source, 0, len, 29400, len - 1, 5, 3, 4, 52).code, "input_byte_limit");
-    AssertEq(wav.downsample_pcm16(source, 0, len, 29400, len, 4, 3, 4, 52).code, "frame_limit");
-    AssertEq(wav.downsample_pcm16(source, 0, len, 29400, len, 5, 2, 4, 52).code, "chunk_limit");
-    AssertEq(wav.downsample_pcm16(source, 0, len, 29400, len, 5, 3, 3, 52).code, "output_frame_limit");
-    const capped = wav.downsample_pcm16(source, 0, len, 29400, len, 5, 3, 4, 51);
+    AssertEq(Wav.downsample_pcm16(source, 0, len, 0, len, 5, 3, 4, 52).code, "invalid_rate");
+    AssertEq(Wav.downsample_pcm16(source, 0, len, 44101, len, 5, 3, 4, 52).code, "unsupported_upsample");
+    AssertEq(Wav.downsample_pcm16(source, 0, len, 29400, len - 1, 5, 3, 4, 52).code, "input_byte_limit");
+    AssertEq(Wav.downsample_pcm16(source, 0, len, 29400, len, 4, 3, 4, 52).code, "frame_limit");
+    AssertEq(Wav.downsample_pcm16(source, 0, len, 29400, len, 5, 2, 4, 52).code, "chunk_limit");
+    AssertEq(Wav.downsample_pcm16(source, 0, len, 29400, len, 5, 3, 3, 52).code, "output_frame_limit");
+    const capped = Wav.downsample_pcm16(source, 0, len, 29400, len, 5, 3, 4, 51);
     AssertEq(capped.code, "byte_limit");
     AssertEq(capped.data.Len(), 0);
     const malformed = Crypto.HexDecodeBytes("524946463100000057415645666d7420100000000100010044ac00008858010002001000646174610a00000000000900f7ff06000c00000000");
-    const bad = wav.downsample_pcm16(malformed, 0, malformed.Len(), 29400, malformed.Len(), 10, 5, 10, 64);
+    const bad = Wav.downsample_pcm16(malformed, 0, malformed.Len(), 29400, malformed.Len(), 10, 5, 10, 64);
     AssertEq(bad.code, "truncated_chunk");
     AssertEq(bad.data.Len(), 0);
 }
@@ -276,7 +276,7 @@ fn WavPeakBlocksKeepSignedChannelExtremaAndPartialFinalBlock() {
     // 3 stereo frames: (-32768,32767), (32767,-32768), (17,-9).
     const pcm = Crypto.HexDecodeBytes("ff0080ff7fff7f00801100f7ff55");
     const before = Crypto.HexEncode(pcm);
-    const peaks = wav.peak_blocks_pcm16(pcm, 1, 3, 2, 2, 2, 3);
+    const peaks = Wav.peak_blocks_pcm16(pcm, 1, 3, 2, 2, 2, 3);
     Assert(peaks.ok && peaks.channels == 2 && peaks.blocks.Len() == 2);
     const a = peaks.blocks.Get(0);
     AssertEq(a.frame_offset, 0);
@@ -300,29 +300,29 @@ fn WavPeakBlocksKeepSignedChannelExtremaAndPartialFinalBlock() {
 @Test
 fn WavPeakBlocksAdmitWholeWindowAndBoundsWithoutPartialOutput() {
     const mono = Crypto.HexDecodeBytes("ffff0080ff7f000000");
-    const peaks = wav.peak_blocks_pcm16(mono, 0, 4, 1, 3, 2, 4);
+    const peaks = Wav.peak_blocks_pcm16(mono, 0, 4, 1, 3, 2, 4);
     Assert(peaks.ok && peaks.channels == 1 && peaks.blocks.Len() == 2);
     AssertEq(peaks.blocks.Get(0).left_minimum, -32768);
     AssertEq(peaks.blocks.Get(0).left_maximum, 32767);
     AssertEq(peaks.blocks.Get(0).right_minimum, 0);
     AssertEq(peaks.blocks.Get(1).left_minimum, 0);
     AssertEq(peaks.blocks.Get(1).frames, 1);
-    Assert(wav.peak_blocks_pcm16(mono, mono.Len(), 0, 1, 1, 0, 0).ok);
-    const fail = wav.peak_blocks_pcm16(mono, 0, 4, 1, 3, 1, 4);
+    Assert(Wav.peak_blocks_pcm16(mono, mono.Len(), 0, 1, 1, 0, 0).ok);
+    const fail = Wav.peak_blocks_pcm16(mono, 0, 4, 1, 3, 1, 4);
     Assert(!fail.ok && fail.code == "block_limit" && fail.blocks.Len() == 0 && fail.channels == 0);
-    AssertEq(wav.peak_blocks_pcm16(mono, 0, 4, 1, 3, 2, 3).code, "frame_limit");
-    AssertEq(wav.peak_blocks_pcm16(mono, 2, 4, 1, 3, 2, 4).code, "invalid_window");
-    AssertEq(wav.peak_blocks_pcm16(mono, -1, 4, 1, 3, 2, 4).code, "invalid_window");
-    AssertEq(wav.peak_blocks_pcm16(mono, 0, 2147483647, 2, 2147483647, 1, 2147483647).code, "invalid_window");
-    AssertEq(wav.peak_blocks_pcm16(mono, 0, -1, 1, 3, 2, 4).code, "invalid_frames");
-    AssertEq(wav.peak_blocks_pcm16(mono, 0, 4, 3, 3, 2, 4).code, "unsupported_format");
-    AssertEq(wav.peak_blocks_pcm16(mono, 0, 4, 1, 0, 2, 4).code, "invalid_limit");
-    AssertEq(wav.peak_blocks_pcm16(mono, 0, 4, 1, 3, 65537, 4).code, "invalid_limit");
-    const widest = wav.peak_blocks_pcm16(mono, 0, 4, 1, 2147483647, 1, 2147483647);
+    AssertEq(Wav.peak_blocks_pcm16(mono, 0, 4, 1, 3, 2, 3).code, "frame_limit");
+    AssertEq(Wav.peak_blocks_pcm16(mono, 2, 4, 1, 3, 2, 4).code, "invalid_window");
+    AssertEq(Wav.peak_blocks_pcm16(mono, -1, 4, 1, 3, 2, 4).code, "invalid_window");
+    AssertEq(Wav.peak_blocks_pcm16(mono, 0, 2147483647, 2, 2147483647, 1, 2147483647).code, "invalid_window");
+    AssertEq(Wav.peak_blocks_pcm16(mono, 0, -1, 1, 3, 2, 4).code, "invalid_frames");
+    AssertEq(Wav.peak_blocks_pcm16(mono, 0, 4, 3, 3, 2, 4).code, "unsupported_format");
+    AssertEq(Wav.peak_blocks_pcm16(mono, 0, 4, 1, 0, 2, 4).code, "invalid_limit");
+    AssertEq(Wav.peak_blocks_pcm16(mono, 0, 4, 1, 3, 65537, 4).code, "invalid_limit");
+    const widest = Wav.peak_blocks_pcm16(mono, 0, 4, 1, 2147483647, 1, 2147483647);
     Assert(widest.ok && widest.blocks.Len() == 1 && widest.blocks.Get(0).frames == 4);
 }
 
-fn compare_peak_batches(got: List<wav.StreamPeakBlock>, expected: List<wav.PeakBlock>) {
+fn compare_peak_batches(got: List<Wav.StreamPeakBlock>, expected: List<Wav.PeakBlock>) {
     AssertEq(got.Len(), expected.Len());
     var i: int32 = 0;
     while (i < got.Len()) {
@@ -338,8 +338,8 @@ fn compare_peak_batches(got: List<wav.StreamPeakBlock>, expected: List<wav.PeakB
     }
 }
 
-fn copy_peak_block(block: wav.StreamPeakBlock) -> wav.StreamPeakBlock {
-    return new wav.StreamPeakBlock { frame_offset:block.frame_offset, frames:block.frames,
+fn copy_peak_block(block: Wav.StreamPeakBlock) -> Wav.StreamPeakBlock {
+    return new Wav.StreamPeakBlock { frame_offset:block.frame_offset, frames:block.frames,
         left_minimum:block.left_minimum, left_maximum:block.left_maximum,
         right_minimum:block.right_minimum, right_maximum:block.right_maximum };
 }
@@ -347,12 +347,12 @@ fn copy_peak_block(block: wav.StreamPeakBlock) -> wav.StreamPeakBlock {
 @Test
 fn WavPeakAccumulatorIsInvariantToCompleteFrameChunkBoundaries() {
     const pcm = Crypto.HexDecodeBytes("ff0080ff7fff7f00801100f7ff55");
-    const expected = wav.peak_blocks_pcm16(pcm, 1, 3, 2, 2, 2, 3);
+    const expected = Wav.peak_blocks_pcm16(pcm, 1, 3, 2, 2, 2, 3);
     var cut: int32 = 0;
     while (cut <= 3) {
-        const accum = wav.new_peak_accumulator(2, 2, 3, 2);
+        const accum = Wav.new_peak_accumulator(2, 2, 3, 2);
         AssertEq(accum.configuration_error(), "");
-        const out: List<wav.StreamPeakBlock> = List.New();
+        const out: List<Wav.StreamPeakBlock> = List.New();
         const first_batch = accum.feed(pcm, 1, cut, 2, 3);
         Assert(first_batch.ok);
         for block in first_batch.blocks { out.Push(copy_peak_block(block)); }
@@ -378,7 +378,7 @@ fn WavPeakAccumulatorIsInvariantToCompleteFrameChunkBoundaries() {
 @Test
 fn WavPeakAccumulatorRefusedFeedsAreAtomicAndRetryable() {
     const pcm = Crypto.HexDecodeBytes("0100ffff0080");
-    const accum = wav.new_peak_accumulator(1, 2, 3, 1);
+    const accum = Wav.new_peak_accumulator(1, 2, 3, 1);
     Assert(accum.feed(pcm, 0, 1, 0, 1).ok);
     const no_room = accum.feed(pcm, 2, 2, 1, 2);
     Assert(!no_room.ok && no_room.code == "block_limit" && no_room.next_frame == 1 && no_room.blocks.Len() == 0);
@@ -397,15 +397,15 @@ fn WavPeakAccumulatorRefusedFeedsAreAtomicAndRetryable() {
     pcm[0] = 0;
     AssertEq(block.left_maximum, 1);
     Assert(accum.finish(0).ok);
-    const invalid = wav.new_peak_accumulator(1, 0, 3, 3);
+    const invalid = Wav.new_peak_accumulator(1, 0, 3, 3);
     AssertEq(invalid.configuration_error(), "invalid_limit");
     AssertEq(invalid.feed(pcm, 0, 1, 1, 1).code, "invalid_limit");
-    AssertEq(wav.new_peak_accumulator(3, 1, 1, 1).configuration_error(), "unsupported_format");
-    const corrupt = wav.new_peak_accumulator(1, 2, 3, 2);
+    AssertEq(Wav.new_peak_accumulator(3, 1, 1, 1).configuration_error(), "unsupported_format");
+    const corrupt = Wav.new_peak_accumulator(1, 2, 3, 2);
     corrupt.pending = 1;
     AssertEq(corrupt.feed(pcm, 0, 1, 1, 1).code, "invalid_state");
     AssertEq(corrupt.finish(1).code, "invalid_state");
-    const wide = wav.new_peak_accumulator(1, 2147483647, 9223372036854775807, 9223372036854775807);
+    const wide = Wav.new_peak_accumulator(1, 2147483647, 9223372036854775807, 9223372036854775807);
     Assert(wide.feed(pcm, 0, 3, 0, 3).ok);
     Assert(wide.finish(1).ok);
 }

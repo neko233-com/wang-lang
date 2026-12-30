@@ -1,14 +1,14 @@
-import binary;
-import binary_float;
+import Binary;
+import BinaryFloat;
 
 @Test
 fn unaligned_binary64_byte_order_and_finite_value() {
     const data = Crypto.HexDecodeBytes("aa00000000004045c055");
-    AssertEq(binary_float.read_float64_le(data, 1), -42.5);
-    binary_float.write_float64_be(data, 1, -42.5);
+    AssertEq(BinaryFloat.read_float64_le(data, 1), -42.5);
+    BinaryFloat.write_float64_be(data, 1, -42.5);
     AssertEq(Crypto.HexEncode(data), "aac04540000000000055");
-    AssertEq(binary_float.read_float64_be(data, 1), -42.5);
-    binary_float.write_float64_le(data, 1, -42.5);
+    AssertEq(BinaryFloat.read_float64_be(data, 1), -42.5);
+    BinaryFloat.write_float64_le(data, 1, -42.5);
     AssertEq(Crypto.HexEncode(data), "aa00000000004045c055");
 }
 
@@ -16,18 +16,18 @@ fn unaligned_binary64_byte_order_and_finite_value() {
 fn binary64_preserves_signed_zero_infinity_and_subnormal() {
     const negative_zero = Crypto.HexDecodeBytes("aa000000000000008055");
     const converted = Crypto.HexDecodeBytes("aa000000000000000055");
-    binary_float.write_float64_be(converted, 1, binary_float.read_float64_le(negative_zero, 1));
+    BinaryFloat.write_float64_be(converted, 1, BinaryFloat.read_float64_le(negative_zero, 1));
     AssertEq(Crypto.HexEncode(converted), "aa800000000000000055");
-    binary_float.write_float64_le(negative_zero, 1, binary_float.read_float64_be(converted, 1));
+    BinaryFloat.write_float64_le(negative_zero, 1, BinaryFloat.read_float64_be(converted, 1));
     AssertEq(Crypto.HexEncode(negative_zero), "aa000000000000008055");
-    binary_float.write_float64_le(negative_zero, 1, 0.0);
+    BinaryFloat.write_float64_le(negative_zero, 1, 0.0);
     AssertEq(Crypto.HexEncode(negative_zero), "aa000000000000000055");
 
     const subnormal = Crypto.HexDecodeBytes("aa000000000000000155");
-    binary_float.write_float64_le(converted, 1, binary_float.read_float64_be(subnormal, 1));
+    BinaryFloat.write_float64_le(converted, 1, BinaryFloat.read_float64_be(subnormal, 1));
     AssertEq(Crypto.HexEncode(converted), "aa010000000000000055");
     const infinity = Crypto.HexDecodeBytes("aa7ff000000000000055");
-    binary_float.write_float64_le(converted, 1, binary_float.read_float64_be(infinity, 1));
+    BinaryFloat.write_float64_le(converted, 1, BinaryFloat.read_float64_be(infinity, 1));
     AssertEq(Crypto.HexEncode(converted), "aa000000000000f07f55");
 }
 
@@ -35,25 +35,25 @@ fn binary64_preserves_signed_zero_infinity_and_subnormal() {
 fn numeric_nan_is_canonical_but_raw_binary_retains_its_payload() {
     const original = Crypto.HexDecodeBytes("aafff00000000020ab55");
     const data = Crypto.HexDecodeBytes("aa000000000000000055");
-    const exact = binary.read_uint64_be(original, 1);
-    binary.write_uint64_le(data, 1, exact);
+    const exact = Binary.read_uint64_be(original, 1);
+    Binary.write_uint64_le(data, 1, exact);
     AssertEq(Crypto.HexEncode(data), "aaab2000000000f0ff55");
-    AssertEq(binary.read_uint64_le(data, 1), exact);
-    const value = binary_float.read_float64_le(data, 1);
-    binary_float.write_float64_be(data, 1, value);
+    AssertEq(Binary.read_uint64_le(data, 1), exact);
+    const value = BinaryFloat.read_float64_le(data, 1);
+    BinaryFloat.write_float64_be(data, 1, value);
     AssertEq(Crypto.HexEncode(data), "aa7ff800000000000055");
-    binary_float.write_float64_le(data, 1, binary_float.read_float64_be(original, 1));
+    BinaryFloat.write_float64_le(data, 1, BinaryFloat.read_float64_be(original, 1));
     AssertEq(Crypto.HexEncode(data), "aa000000000000f87f55");
     AssertEq(Crypto.HexEncode(original), "aafff00000000020ab55");
 }
 
 fn check_half(word: string, bits: uint32, canonical: string) {
     const src = Crypto.HexDecodeBytes("a5" + word + "5a");
-    const x = binary_float.read_float16_be(src, 1);
+    const x = BinaryFloat.read_float16_be(src, 1);
     AssertEq(Math.Float32ToBits(x), bits);
     const converted = Crypto.HexDecodeBytes("a5ffff5a");
-    binary_float.write_float16_le(converted, 1, x);
-    AssertEq(Math.Float32ToBits(binary_float.read_float16_le(converted, 1)), bits);
+    BinaryFloat.write_float16_le(converted, 1, x);
+    AssertEq(Math.Float32ToBits(BinaryFloat.read_float16_le(converted, 1)), bits);
     const expected = Crypto.HexDecodeBytes(canonical);
     AssertEq(converted[0], 165);
     AssertEq(converted[1], expected[1]);
@@ -82,13 +82,13 @@ fn binary16_quiets_nan_without_changing_raw_payload() {
     check_half("fd35", 2143289344, "7e00");
     check_half("ffff", 2143289344, "7e00");
     const dst = Bytes.New(2);
-    binary_float.write_float16_be(dst, 0, Math.Float32FromBits(4290847557));
+    BinaryFloat.write_float16_be(dst, 0, Math.Float32FromBits(4290847557));
     AssertEq(Crypto.HexEncode(dst), "7e00");
 }
 
 fn check_narrow(bits: uint32, word: string) {
     const dst = Crypto.HexDecodeBytes("a5ffff5a");
-    binary_float.write_float16_be(dst, 1, Math.Float32FromBits(bits));
+    BinaryFloat.write_float16_be(dst, 1, Math.Float32FromBits(bits));
     AssertEq(Crypto.HexEncode(dst), "a5" + word + "5a");
 }
 
@@ -127,17 +127,17 @@ fn binary16_ties_to_even_and_carries_into_the_exponent() {
 @Test
 fn binary16_short_fields_reject_before_mutation_and_can_retry() {
     const dst = Crypto.HexDecodeBytes("a512345a");
-    AssertEq(binary_float.put_float16_le(dst, -1, 1.5), 0);
-    AssertEq(binary_float.put_float16_be(dst, 3, 1.5), 0);
-    AssertEq(binary_float.put_float16_le(dst, 2147483647, 1.5), 0);
-    AssertEq(binary_float.put_float16_be(Bytes.New(0), 0, 0.0), 0);
+    AssertEq(BinaryFloat.put_float16_le(dst, -1, 1.5), 0);
+    AssertEq(BinaryFloat.put_float16_be(dst, 3, 1.5), 0);
+    AssertEq(BinaryFloat.put_float16_le(dst, 2147483647, 1.5), 0);
+    AssertEq(BinaryFloat.put_float16_be(Bytes.New(0), 0, 0.0), 0);
     AssertEq(Crypto.HexEncode(dst), "a512345a");
-    AssertEq(binary_float.put_float16_le(dst, 1, -2.5), 2);
+    AssertEq(BinaryFloat.put_float16_le(dst, 1, -2.5), 2);
     AssertEq(Crypto.HexEncode(dst), "a500c15a");
-    AssertEq(binary_float.read_float16_le(dst, 1), -2.5);
-    AssertEq(binary_float.put_float16_be(dst, 1, 1.5), 2);
+    AssertEq(BinaryFloat.read_float16_le(dst, 1), -2.5);
+    AssertEq(BinaryFloat.put_float16_be(dst, 1, 1.5), 2);
     AssertEq(Crypto.HexEncode(dst), "a53e005a");
-    AssertEq(binary_float.read_float16_be(dst, 1), 1.5);
+    AssertEq(BinaryFloat.read_float16_be(dst, 1), 1.5);
 }
 
 fn main() {
