@@ -121,12 +121,32 @@ const app = readFileSync(join(root, "app.js"), "utf8");
 const workspace = readFileSync(join(repoRoot, "Cargo.toml"), "utf8");
 const current = workspace.match(/^\[workspace\.package\]\s+version\s*=\s*"(\d+\.\d+\.\d+)"/m)?.[1];
 assert.ok(current, "missing Wang workspace version");
+// The public marketing, release documentation and bundled playground remain
+// pinned to their released baseline until independently refreshed. A newer
+// workspace candidate (including a platform-scoped release) is not global
+// Latest and must not change these version labels or install instructions.
+const siteRelease = "1.0.10";
+const versionParts = version => version.split(".").map(Number);
+const compareVersion = (left, right) => {
+  const a = versionParts(left), b = versionParts(right);
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i];
+  return 0;
+};
+assert.ok(compareVersion(siteRelease, current) <= 0, "site release is newer than workspace");
 for (const page of highlightPages) {
   const html = readFileSync(join(root, page), "utf8");
-  const label = page === "playground/index.html" ? `wang ${current}</span>` : `v${current}</a>`;
-  assert.ok(html.includes(label), `stale version label on ${page}`);
+  const label = page === "playground/index.html" ? `wang ${siteRelease}</span>` : `v${siteRelease}</a>`;
+  assert.ok(html.includes(label), `stale released-site version label on ${page}`);
 }
-assert.ok(app.includes(`FALLBACK_VERSION = "v${current}"`));
+assert.ok(app.includes(`FALLBACK_VERSION = "v${siteRelease}"`));
+const releasedDocs = readFileSync(join(root, "docs/index.html"), "utf8");
+assert.ok(releasedDocs.includes(`本页对应 Wang ${siteRelease} 正式版`));
+assert.ok(releasedDocs.includes(`blob/v${siteRelease}/docs/platform-capabilities.md`));
+assert.ok(releasedDocs.includes(`--use v${siteRelease}`));
+// Independently generated API reference is the checked-out compiler inventory,
+// not a claim that this version is the official global download.
+const apiReference = readFileSync(join(root, "docs/api/index.html"), "utf8");
+assert.ok(apiReference.includes(`Wang ${current} · stdlib`), "stale generated candidate API reference");
 const engine = readFileSync(join(root, "engine/index.html"), "utf8");
 assert.ok(engine.includes("BlackEngine 0.4.13"));
 const docs = readFileSync(join(root, "docs/index.html"), "utf8");
@@ -137,7 +157,8 @@ const installer = readFileSync(join(root, "install.sh"), "utf8");
 assert.ok(installer.includes("aarch64-apple-darwin"));
 assert.ok(!installer.includes("x86_64-apple-darwin"));
 const releaseSync = readFileSync(join(repoRoot, "scripts", "sync-releases.ps1"), "utf8");
-assert.ok(releaseSync.includes("repos/neko233-com/wang-mig/releases"));
+assert.ok(releaseSync.includes("$repo = 'neko233-com/wang-mig'"));
+assert.ok(releaseSync.includes('gh api "repos/$repo/releases$route"'));
 assert.ok(!releaseSync.includes("repos/neko233-com/wang/releases"));
 for (const probe of ["api.github.com", "releases.json", "ghfast.top", "gh-proxy.com", "versionSelect"]) {
   if (!app.includes(probe)) {

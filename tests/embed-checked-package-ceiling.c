@@ -57,23 +57,23 @@ static void record_error(void* user, const WangError* error) {
 }
 
 static const char allowed[] =
-    "import minstd as dice;\n"
+    "import MinStd as Dice;\n"
     "extern fn echo_count(value: int64) -> int64;\n"
     "hot var saved: int64 = 11;\n"
-    "fn main() -> int64 { return echo_count(dice.step(1)); }\n"
+    "fn main() -> int64 { return echo_count(Dice.step(1)); }\n"
     "fn inspect() -> int64 { return saved; }\n"
     "fn bump() -> int64 { saved += 1; return saved; }\n";
 
 /* Only submitted to checked evaluation expecting pre-initialization refusal.
  * The alternate body is benign and has no host callbacks or I/O. */
 static const char refused[] =
-    "import flags as command_flags;\n"
+    "import Flags as CommandFlags;\n"
     "hot var saved: int64 = 99;\n"
     "fn main() -> int64 { return saved; }\n"
     "fn inspect() -> int64 { return saved; }\n";
 
 static int exercise(WangEngine** engine, Probe* p) {
-    static const char* const packages[] = { "minstd" };
+    static const char* const packages[] = { "MinStd" };
     WangConfig config = {0};
     config.allowed_modules = packages;
     config.allowed_count = sizeof(packages) / sizeof(packages[0]);
@@ -106,7 +106,7 @@ static int exercise(WangEngine** engine, Probe* p) {
     CHECK(value.kind == sentinel.kind && value.i == sentinel.i && value.u == sentinel.u &&
           value.f == sentinel.f && value.s == sentinel.s && value.s_len == sentinel.s_len);
     CHECK(p->errors == 1 && p->status == WANG_ERR_COMPILE && p->calls == 1);
-    CHECK(strstr(p->message, "checked host package ceiling does not authorize `flags`") != NULL);
+    CHECK(strstr(p->message, "checked host package ceiling does not authorize `Flags`") != NULL);
 
     CHECK(wang_embed_call(*engine, NULL, 0, BYTES("inspect"), NULL, 0, &value) == WANG_OK);
     CHECK(value.kind == WANG_KIND_INT && value.i == 12 && p->calls == 1);
@@ -126,6 +126,6 @@ int main(void) {
                 p.calls, p.errors, (int)p.status, p.message);
         return 1;
     }
-    puts("embed package ceiling: minstd=48271; flags refused; state=12; callbacks=2");
+    puts("embed package ceiling: MinStd=48271; Flags refused; state=12; callbacks=2");
     return 0;
 }

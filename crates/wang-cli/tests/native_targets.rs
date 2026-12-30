@@ -60,7 +60,9 @@ fn target_query_reports_only_native_scope_and_actual_selector_configuration() {
     assert!(matches!(windows["toolchain"].as_str(),Some("in-tree-pe"|"stock-unsupported")));
     let windows_gnu = rows.iter().find(|r| r["name"] == "windows-gnu").unwrap();
     assert_eq!(windows_gnu["triple"], "x86_64-pc-windows-gnu");
-    assert_eq!(windows_gnu["toolchain"], "stock-unsupported");
+    // GNU names the x64 Windows frontend target, sharing the stock x64 PE
+    // provider. Missing/stale assets still fail closed for either spelling.
+    assert!(matches!(windows_gnu["toolchain"].as_str(),Some("in-tree-pe"|"stock-unsupported")));
     let linux = rows.iter().find(|r| r["name"] == "linux").unwrap();
     assert_eq!(linux["triple"], "x86_64-unknown-linux-musl");
     let linux_arm64 = rows.iter().find(|r| r["name"] == "linux-arm64").unwrap();
