@@ -1060,9 +1060,7 @@ fn check_profile(
     if is_player_projection() { editor_strip::project(&mut modules, entry)?; }
     // Resolve receivers while declaration paths still carry their owner.
     // The metadata pass then folds nameof to its public short spelling.
-    if !is_player_projection() {
-        editor_entry::expand(&mut modules, entry)?;
-    }
+    let generated_editor=if !is_player_projection() {editor_entry::expand(&mut modules,entry)?}else{None};
     let annotation_queries = name_queries::prepare_annotations(&mut modules)?;
     let requests = derive::expand(&mut modules, entry, filesystem_derives, selector)?;
     scoped_closure::expand(&mut modules)?;
@@ -1074,6 +1072,11 @@ fn check_profile(
         } else {
             m.ast.renumber(&mut next_id);
         }
+    }
+    // Only the explicit semantic refactor captures the exact generated
+    // entry object returned by the expander, after real global numbering.
+    if let (Some(index),Some(slot))=(generated_editor,capture.as_mut()){
+        if let Some(selected)=slot.as_mut(){selected.note_editor_factory(&modules[entry],index);}
     }
     let total = next_id as usize;
     let payload_non_file_modules = payload_enum::non_file_modules(&modules);
@@ -1485,6 +1488,19 @@ impl Checker {
     fn capture_qualifier(&mut self,module:usize,alias:&str,target:usize,loc:refactor_qualifiers::Location,
         member:&str,role:&'static str,key:impl FnOnce()->String){
         if let Some(capture)=self.refactor_capture.as_mut(){if capture.selected(module,alias){capture.record(module,alias,target,loc,member,role,key());}}
+    }
+    /// The opt-in refactor observes only a successfully materialized concrete
+    /// checked generic target (not a template guess or first-class callable).
+    fn capture_specialized_qualifier(&mut self,call:ExprId,module:usize,alias:&str,target:usize,span:Span,member:&str,template:&FnDef){
+        if !self.refactor_capture.as_ref().is_some_and(|c|c.selected(module,alias)){return;}
+        let Some(Res::Fn{module:owner,name,is_extern:false,..})=self.resolutions.get(call as usize)else{return;};
+        if *owner!=target{return;}
+        let key=format!("m{target}::{name}");
+        let Some(instance)=self.functions.get(&key).and_then(|f|f.generic_instance.as_ref())else{return;};
+        if instance.template!=template.key{return;}
+        let concrete=instance.concrete_types.iter().map(Type::key).map(|x|format!("{}:{x}",x.len())).collect::<Vec<_>>().join("");
+        let identity=format!("{}:{}|{}:{}|{}",template.key.len(),template.key,key.len(),key,concrete);
+        self.capture_qualifier(module,alias,target,refactor_qualifiers::Location::Exact(span),member,"generic-concrete-call",||identity);
     }
     fn run(&mut self, watch: Option<&mut WatchBodyCheck<'_>>) {
         self.collect_signatures();
@@ -5365,6 +5381,7 @@ impl Checker {
                                 );
                                 if !result.is_error() {
                                     self.note_async_view_operands(&function, None, args);
+                                    if self.refactor_capture.is_some(){self.capture_specialized_qualifier(call.id,module,alias,target,base.span,name,&function);}
                                 }
                                 return result;
                             }
@@ -5535,7 +5552,9 @@ impl Checker {
                                 );
                             }
                             if f.is_specialization_template() {
-                                return self.specialize_call(&f, call.id, args, callee.span);
+                                let result=self.specialize_call(&f,call.id,args,callee.span);
+                                if !result.is_error()&&self.refactor_capture.is_some(){self.capture_specialized_qualifier(call.id,module,alias,target,base.span,name,&f);}
+                                return result;
                             }
                             self.check_call_args(&f, args, callee.span);
                             self.note_async_view_operands(&f, None, args);
@@ -5551,7 +5570,11 @@ impl Checker {
                                 },
                             );
                             if !f.is_extern{
-                                self.capture_qualifier(module,alias,target,refactor_qualifiers::Location::Exact(base.span),name,"call",||key.clone());
+                                if let Some(capture)=self.refactor_capture.as_mut(){
+                                    if capture.selected(module,alias) && !capture.record_editor_factory_call(call.id,module,alias,target,name,&key){
+                                        capture.record(module,alias,target,refactor_qualifiers::Location::Exact(base.span),name,"call",key.clone());
+                                    }
+                                }
                             }
                             return direct_call_result(&f);
                         }

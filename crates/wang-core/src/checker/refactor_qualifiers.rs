@@ -12,12 +12,14 @@ pub(crate) type Sites=BTreeMap<(u32,u32),BTreeSet<Binding>>;
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub(crate) struct ByteReflectionSite { pub module:usize,pub callee:Span,pub argument:Span,pub raw:String }
 pub(crate) type ByteReflectionSites=BTreeMap<ExprId,ByteReflectionSite>;
-pub(crate) struct Evidence { pub valid:bool,pub sites:Sites,pub byte_reflections:ByteReflectionSites }
+#[derive(Clone,Debug)]
+struct ExpectedEditorFactory{ id:ExprId,target:usize,member:String }
+pub(crate) struct Evidence { pub valid:bool,pub sites:Sites,pub byte_reflections:ByteReflectionSites,pub editor_factory:Option<(ExprId,Binding)> }
 #[derive(PartialEq,Eq)]
 enum MarkKind { Ident(String), Dot, New, Other }
 struct Mark { span:Span,kind:MarkKind }
 pub(super) struct Capture {
-    module:usize,alias:String,target:usize,marks:Vec<Mark>,sites:Sites,valid:bool,byte_reflections:ByteReflectionSites,
+    module:usize,alias:String,target:usize,marks:Vec<Mark>,sites:Sites,valid:bool,byte_reflections:ByteReflectionSites,editor_factory_expected:Option<ExpectedEditorFactory>,editor_factory_verified:Option<(ExprId,Binding)>,
 }
 impl Capture {
     pub(super) fn new(module:usize,alias:&str,target:usize,unit:&ModuleUnit)->Self{
@@ -78,7 +80,7 @@ impl Capture {
             at>0&&annotations[at-1].end>=mark.span.end
         }){valid=false;}
         if marks.windows(2).any(|w|w[0].span.start==w[1].span.start){valid=false;}
-        Self{module,alias:alias.to_owned(),target,marks,sites:BTreeMap::new(),valid,byte_reflections:BTreeMap::new()}
+        Self{module,alias:alias.to_owned(),target,marks,sites:BTreeMap::new(),valid,byte_reflections:BTreeMap::new(),editor_factory_expected:None,editor_factory_verified:None}
     }
     fn position(&self,location:Location,member:&str)->Option<Span>{
         let span=match location{Location::Exact(span)|Location::Constructor(span)|Location::BeforeName(span)=>span};
@@ -121,5 +123,50 @@ impl Capture {
         let site=ByteReflectionSite{module,callee,argument,raw:raw.to_owned()};
         if let Some(old)=self.byte_reflections.insert(id,site.clone()){if old!=site{self.valid=false;}}
     }
-    pub(super) fn finish(self)->Evidence{Evidence{valid:self.valid,sites:self.sites,byte_reflections:self.byte_reflections}}
+    /// The index is emitted by the actual editor expander, not recovered
+    /// from a source span or guessed name. Only its first factory call is
+    /// admitted, after the authoritative expression numbering pass.
+    pub(super) fn note_editor_factory(&mut self,unit:&ModuleUnit,index:usize){
+        if !self.valid||unit.id!=self.module{return;}
+        let Some(Item::Fn(main))=unit.ast.items.get(index)else{return;};
+        if main.name!="main"{return;}
+        let Some(Stmt::Let{name,init,..})=main.body.as_ref().and_then(|b|b.stmts.first())else{return;};
+        if name!="#editor_request"{return;}
+        let ExprKind::Call{callee,args}=&init.kind else{return;};
+        let ExprKind::Field{base,name:member}=&callee.kind else{return;};
+        let ExprKind::Ident(alias)=&base.kind else{return;};
+        if alias!=&self.alias{return;}
+        if !args.is_empty()||!unit.source_file_aliases.contains(alias)||unit.aliases.get(alias)!=Some(&self.target){
+            self.valid=false;return;
+        }
+        let mut imports=unit.ast.items.iter().filter_map(|item|{
+            let Item::Import(import)=item else{return None;};
+            let ImportPath::File(path)=&import.path else{return None;};
+            let visible=import.alias.as_deref().or_else(||std::path::Path::new(path).file_stem()?.to_str())?;
+            (visible==alias).then_some(import.span)
+        });
+        let Some(span)=imports.next()else{self.valid=false;return;};
+        if imports.next().is_some()||span!=main.span||span!=init.span||span!=base.span||span!=callee.span{
+            self.valid=false;return;
+        }
+        self.editor_factory_expected=Some(ExpectedEditorFactory{id:init.id,target:self.target,member:member.clone()});
+    }
+    /// Called only on an actual non-extern qualified call with checked
+    /// target identity. Every other generated alias use follows the usual
+    /// source-token proof and fails closed if it cannot be proven.
+    pub(super) fn record_editor_factory_call(&mut self,id:ExprId,module:usize,alias:&str,target:usize,member:&str,key:&str)->bool{
+        let Some(expected)=self.editor_factory_expected.as_ref()else{return false;};
+        if expected.id!=id{return false;}
+        if module!=self.module||alias!=self.alias||target!=expected.target
+            ||member!=expected.member||key!=format!("m{target}::{member}"){
+            self.valid=false;return true;
+        }
+        let binding=(id,Binding{role:"editor-generated-factory",key:key.to_owned(),target});
+        if self.editor_factory_verified.as_ref().is_some_and(|old|old!=&binding){self.valid=false;}
+        self.editor_factory_verified=Some(binding);true
+    }
+    pub(super) fn finish(self)->Evidence{
+        let valid=self.valid&&(self.editor_factory_expected.is_none()||self.editor_factory_verified.is_some());
+        Evidence{valid,sites:self.sites,byte_reflections:self.byte_reflections,editor_factory:self.editor_factory_verified}
+    }
 }

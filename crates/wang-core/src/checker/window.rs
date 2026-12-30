@@ -128,6 +128,17 @@ impl Checker {
                 "window reader must be a plain synchronous fn(memview) -> int32 (pub when imported)"
             });
         }
+        // A checked direct imported reader/writer is not a first-class
+        // function value: its exact target and constrained signature have
+        // just been resolved by this existing window operation.
+        if imported && self.refactor_capture.is_some(){
+            if let ExprKind::Field{base,name:member}=&consumer.kind{
+                if let ExprKind::Ident(alias)=&base.kind{
+                    self.capture_qualifier(module,alias,target,refactor_qualifiers::Location::Exact(base.span),member,
+                        if write{"window-write-callback"}else{"window-read-callback"},||key.clone());
+                }
+            }
+        }
         let res = match access {
             Access::Read => Res::ReadWindow { module: target, reader: name.clone() },
             Access::Write => Res::WriteWindow { module: target, writer: name.clone() },

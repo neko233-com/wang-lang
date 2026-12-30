@@ -837,9 +837,11 @@ fn entry(modules: &[ModuleUnit], entry: usize) -> ResultOf<Option<FnDecl>> {
     }))
 }
 
-pub(super) fn expand(modules: &mut [ModuleUnit], index: usize) -> Result<(), Vec<Diagnostic>> {
+pub(super) fn expand(modules: &mut [ModuleUnit], index: usize) -> Result<Option<usize>, Vec<Diagnostic>> {
     if let Some(main) = entry(modules, index).map_err(|d| vec![d])? {
+        let generated_index=modules[index].ast.items.len();
         modules[index].ast.items.push(Item::Fn(main));
+        return Ok(Some(generated_index));
     }
-    Ok(())
+    Ok(None)
 }

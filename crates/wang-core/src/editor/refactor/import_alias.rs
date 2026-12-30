@@ -58,7 +58,10 @@ fn file_alias_token(unit:&ModuleUnit,alias:&str)->Result<FileImportDecl,Refusal>
 /// Interpolation is re-lexed exactly like the Index builder.
 pub(super) fn prove_coverage(unit: &ModuleUnit, old: &str,
     edited: &BTreeSet<(u32, u32)>) -> Result<(), Refusal> {
-    let index = crate::editor::Index::new(&unit.source.text).map_err(|_| ALIAS_SCOPE)?;
+    // All checker-proven raw qualifier tokens need no independent editor
+    // name approximation. Only an uncovered token (e.g. a lexical shadow)
+    // asks the existing bounded index for exact evidence.
+    let mut index=None;
     let map = crate::editor::utf16_map(&unit.source.text);
     let mut ranges = vec![(unit.source.code_start(), unit.source.text.len())];
     let mut seen_edits = BTreeSet::new();
@@ -71,7 +74,8 @@ pub(super) fn prove_coverage(unit: &ModuleUnit, old: &str,
                     let span = (token.span.start, token.span.end);
                     if edited.contains(&span) { seen_edits.insert(span); continue; }
                     let pos = *map.get(span.0 as usize).ok_or(ALIAS_SCOPE)?;
-                    let symbol = index.query(pos, None).map_err(|_| ALIAS_SCOPE)?;
+                    if index.is_none(){index=Some(crate::editor::Index::new(&unit.source.text).map_err(|_|ALIAS_SCOPE)?);}
+                    let symbol=index.as_ref().ok_or(ALIAS_SCOPE)?.query(pos,None).map_err(|_| ALIAS_SCOPE)?;
                     if symbol.name != old || !symbol.offsets.contains(&pos)
                         || !matches!(symbol.kind, "local" | "parameter" | "loop" | "field" | "method")
                     { return Err(ALIAS_SCOPE); }
@@ -114,6 +118,7 @@ pub(super) fn plan_import_alias_mode(project: &Path,file:&str,old:&str,
     // A string-based reflection contract cannot prove that an alias spelling
     // has no runtime meaning; refuse rather than alter or preserve it blindly.
     if !evidence.valid||!exact_byte_reflections(&original,&evidence.byte_reflections) { return Err(ALIAS_SCOPE); }
+    let prior_factory=evidence.editor_factory;
     let prior_reflections=evidence.byte_reflections;
     let prior=evidence.sites;
     let mut edited=BTreeSet::new();
@@ -150,7 +155,7 @@ pub(super) fn plan_import_alias_mode(project: &Path,file:&str,old:&str,
     if !canonical_decl.explicit{return Err(PATCH);}
     let (after,after_evidence)=check_import_alias(overlay.clone(),&base.loaded,owner,replacement,target).map_err(|_|PATCH)?;
     if strict&&!crate::ownership::check(&after).is_empty(){return Err(PATCH);}
-    if !after_evidence.valid||!same_qualifier_bindings(&prior,&after_evidence.sites)||!exact_byte_reflections(&after,&after_evidence.byte_reflections)||!same_byte_reflections(&prior_reflections,&after_evidence.byte_reflections,owner,&file_plan){return Err(PATCH);}
+    if !after_evidence.valid||prior_factory!=after_evidence.editor_factory||!same_qualifier_bindings(&prior,&after_evidence.sites)||!exact_byte_reflections(&after,&after_evidence.byte_reflections)||!same_byte_reflections(&prior_reflections,&after_evidence.byte_reflections,owner,&file_plan){return Err(PATCH);}
     let after_sites=after_evidence.sites;
     // Since all new identifier tokens were introduced by our edits, verify
     // the edited graph's replacement token inventory too, and refuse any
@@ -347,6 +352,91 @@ fn main() {
             let f=Fixture::new(refused);
             assert!(plan_import_alias(&f.0,"Main.wang","logic","Logic",None).is_err());
         }
+    }
+    #[test]
+    fn editor_factory_generated_binding_is_not_a_source_token() {
+        let text=r#"import "Logic.wang" as ui;
+@Editor.Toolbar("Check",id="check")
+fn Verify(request:ui.Request){Io.Println(request.value);}
+"#;
+        let host=r#"
+@Editor.Host pub fn Open()->Request{return new Request{value:7};}
+pub class Request{
+ value:int32;
+ pub fn Trigger(name:string,id:string)->bool{return id=="check";}
+}
+"#;
+        let f=Fixture::new(text);
+        fs::write(f.0.join("Logic.wang"),host).unwrap();
+        let p=plan_import_alias(&f.0,"Main.wang","ui","EditorHost",None).unwrap();
+        assert_eq!(p.checked_qualifier_count,1);
+        assert_eq!(p.file.edits.len(),2);
+        let (_,out)=plan_file("Main.wang",text,p.file.edits).unwrap();
+        assert!(out.contains("as EditorHost;"));
+        assert!(out.contains("request:EditorHost.Request"));
+        assert_eq!(fs::read_to_string(f.0.join("Logic.wang")).unwrap(),host);
+        // An SDK callback produces an additional generated qualified call,
+        // deliberately unsupported until its own exact provenance is proved.
+        fs::write(f.0.join("Logic.wang"),format!("{host}\n@Editor.Toolbar(\"Other\",id=\"other\") pub fn Other(){{}}")).unwrap();
+        assert!(plan_import_alias(&f.0,"Main.wang","ui","EditorHost",None).is_err());
+    }
+    #[test]
+    fn concrete_generic_qualifiers_keep_exact_template_and_instance() {
+        let text=r#"import "Logic.wang" as generic;
+import "Other.wang" as Other;
+fn main() {
+ const x=generic.Identity(7);
+ const y=generic.Identity<int32>(8);
+ const z=Other.Identity(9);
+ AssertEq(x+y+z,24);
+}
+"#;
+        let f=Fixture::new(text);
+        fs::write(f.0.join("Logic.wang"),"pub fn Identity<T>(value:T)->T {return value;}").unwrap();
+        fs::write(f.0.join("Other.wang"),"pub fn Identity<T>(value:T)->T {return value;}").unwrap();
+        let p=plan_import_alias(&f.0,"Main.wang","generic","Generic",None).unwrap();
+        assert_eq!(p.checked_qualifier_count,2);
+        assert_eq!(p.file.edits.len(),3);
+        let (_,out)=plan_file("Main.wang",text,p.file.edits).unwrap();
+        assert!(out.contains("Generic.Identity<int32>(8)"));
+        assert!(out.contains("Other.Identity(9)"));
+    }
+    #[test]
+    fn checked_window_callback_exact_target_not_first_class_value() {
+        let text=r#"import "Logic.wang" as reader;
+fn main() {
+ const owner=b"abc";
+ AssertEq(Bytes.WithReadWindow(owner,0,2,reader.Scan),2);
+}
+"#;
+        let f=Fixture::new(text);
+        fs::write(f.0.join("Logic.wang"),"pub fn Scan(value:memview)->int32 { return value.Len(); }").unwrap();
+        let p=plan_import_alias(&f.0,"Main.wang","reader","Reader",None).unwrap();
+        assert_eq!(p.checked_qualifier_count,1);
+        assert_eq!(p.file.edits.len(),2);
+        let (_,out)=plan_file("Main.wang",text,p.file.edits).unwrap();
+        assert!(out.contains("Reader.Scan"));
+        let f=Fixture::new("import \"Logic.wang\" as reader; fn main(){const callback=reader.Scan;}");
+        fs::write(f.0.join("Logic.wang"),"pub fn Scan(value:memview)->int32 { return value.Len(); }").unwrap();
+        assert!(plan_import_alias(&f.0,"Main.wang","reader","Reader",None).is_err());
+    }
+    #[test]
+    fn bounded_interface_qualifiers_are_actual_nominal_types() {
+        let text=r#"import "Logic.wang" as rules;
+class Actor implements rules.IAdd {
+ readonly bias:int32;
+ fn Add(value:int32)->int32 {return self.bias+value;}
+}
+fn combine<T:rules.IAdd>(left:T,n:int32)->int32{return left.Add(n);}
+fn main(){const a=new Actor{bias:3};AssertEq(combine(a,2),5);}
+"#;
+        let f=Fixture::new(text);
+        fs::write(f.0.join("Logic.wang"),"pub interface IAdd {fn Add(value:int32)->int32;}").unwrap();
+        let p=plan_import_alias(&f.0,"Main.wang","rules","Rules",None).unwrap();
+        assert_eq!(p.checked_qualifier_count,2);
+        assert_eq!(p.file.edits.len(),3);
+        let (_,out)=plan_file("Main.wang",text,p.file.edits).unwrap();
+        assert!(out.contains("T:Rules.IAdd"));
     }
     #[test]
     fn collision_native_name_wrong_case_and_unsupported_use_refuse() {
