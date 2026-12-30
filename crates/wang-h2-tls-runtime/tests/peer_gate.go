@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,6 +23,10 @@ import (
 
 const total = 262144
 const chunk = 16384
+
+var certRoot = "/cert"
+
+func certFile(name string) string { return filepath.Join(certRoot, name) }
 
 func fill(at int, b []byte) {
 	for i := range b {
@@ -95,7 +100,7 @@ func exact(client *http.Client, address, path, want string) error {
 func serverProof(peer string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, peer, "server", "/cert/server.der", "/cert/server-key.der")
+	cmd := exec.CommandContext(ctx, peer, "server", certFile("server.der"), certFile("server-key.der"))
 	out, e := cmd.StdoutPipe()
 	if e != nil {
 		return e
@@ -127,7 +132,7 @@ func serverProof(peer string) error {
 	p.SetHTTP2(true)
 	var dials atomic.Int64
 	roots := x509.NewCertPool()
-	caDER, e := os.ReadFile("/cert/ca.der")
+	caDER, e := os.ReadFile(certFile("ca.der"))
 	if e != nil {
 		return e
 	}
@@ -255,11 +260,11 @@ func clientProof(peer string) error {
 			http.Error(w, "unexpected", 404)
 		}
 	})}
-	go func() { _ = s.ServeTLS(ln, "/cert/server.pem", "/cert/server.key") }()
+	go func() { _ = s.ServeTLS(ln, certFile("server.pem"), certFile("server.key")) }()
 	defer s.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, peer, "client", ln.Addr().String(), "/cert/ca.der", "localhost")
+	cmd := exec.CommandContext(ctx, peer, "client", ln.Addr().String(), certFile("ca.der"), "localhost")
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if e = cmd.Run(); e != nil {
@@ -277,7 +282,7 @@ func clientProof(peer string) error {
 	return nil
 }
 func negativeClient(peer string, protocols []string, ca, name string) error {
-	cert, e := tls.LoadX509KeyPair("/cert/server.pem", "/cert/server.key")
+	cert, e := tls.LoadX509KeyPair(certFile("server.pem"), certFile("server.key"))
 	if e != nil {
 		return e
 	}
@@ -323,9 +328,16 @@ func negativeClient(peer string, protocols []string, ca, name string) error {
 }
 
 func main() {
-	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: peer_gate path/to/peer")
+	if len(os.Args) != 2 && len(os.Args) != 3 {
+		fmt.Fprintln(os.Stderr, "usage: peer_gate path/to/peer [absolute-cert-root]")
 		os.Exit(2)
+	}
+	if len(os.Args) == 3 {
+		certRoot = os.Args[2]
+		if !filepath.IsAbs(certRoot) {
+			fmt.Fprintln(os.Stderr, "certificate root must be absolute")
+			os.Exit(2)
+		}
 	}
 	if e := serverProof(os.Args[1]); e != nil {
 		fmt.Fprintln(os.Stderr, e)
@@ -339,10 +351,10 @@ func main() {
 		protocols []string
 		ca, name  string
 	}{
-		{[]string{"h2"}, "/cert/untrusted.der", "localhost"},
-		{[]string{"h2"}, "/cert/ca.der", "wrong.invalid"},
-		{[]string{"http/1.1"}, "/cert/ca.der", "localhost"},
-		{nil, "/cert/ca.der", "localhost"},
+		{[]string{"h2"}, certFile("untrusted.der"), "localhost"},
+		{[]string{"h2"}, certFile("ca.der"), "wrong.invalid"},
+		{[]string{"http/1.1"}, certFile("ca.der"), "localhost"},
+		{nil, certFile("ca.der"), "localhost"},
 	} {
 		if e := negativeClient(os.Args[1], c.protocols, c.ca, c.name); e != nil {
 			fmt.Fprintln(os.Stderr, e)

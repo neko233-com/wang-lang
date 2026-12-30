@@ -1,0 +1,89 @@
+name: Windows ARM64 final candidate (manual, public standard runner)
+"on":
+  workflow_dispatch:
+    inputs:
+      candidate_commit:
+        description: Exact final public main commit after Mac primary acceptance
+        required: true
+        type: string
+      candidate_tree:
+        description: Exact Git tree of final candidate
+        required: true
+        type: string
+      mac_primary_receipt_sha256:
+        description: Independently verified complete Mac primary receipt SHA256
+        required: true
+        type: string
+      expected_stock_provider:
+        description: Exact declared candidate provider; experimental is qualification-only, never publication
+        required: true
+        type: choice
+        options: [in-tree-pe-experimental, in-tree-pe]
+      previous_tag:
+        description: Exact previous published stable tag
+        required: true
+        type: string
+      previous_msi_sha256:
+        description: Trusted previous ARM64 MSI SHA256 from official published asset
+        required: true
+        type: string
+      previous_sums_sha256:
+        description: Trusted previous SHA256SUMS published asset digest
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: wang-windows-arm64-final
+  cancel-in-progress: false
+jobs:
+  arm64-final:
+    if: ${{ github.repository == 'neko233-com/wang-mig' && github.event.repository.private == false && github.event.repository.visibility == 'public' }}
+    runs-on: windows-11-arm
+    timeout-minutes: 50
+    env:
+      CANDIDATE_COMMIT: ${{ inputs.candidate_commit }}
+      CANDIDATE_TREE: ${{ inputs.candidate_tree }}
+      MAC_PRIMARY_RECEIPT_SHA256: ${{ inputs.mac_primary_receipt_sha256 }}
+      EXPECTED_STOCK_PROVIDER: ${{ inputs.expected_stock_provider }}
+      PREVIOUS_TAG: ${{ inputs.previous_tag }}
+      PREVIOUS_MSI_SHA256: ${{ inputs.previous_msi_sha256 }}
+      PREVIOUS_SUMS_SHA256: ${{ inputs.previous_sums_sha256 }}
+    steps:
+      - name: Acquire exact public main candidate and execute only its ARM64 release gate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          foreach ($v in @($env:CANDIDATE_COMMIT,$env:CANDIDATE_TREE)) {
+              if ($v -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid exact Git identity' }
+          }
+          foreach ($v in @($env:MAC_PRIMARY_RECEIPT_SHA256,$env:PREVIOUS_MSI_SHA256,$env:PREVIOUS_SUMS_SHA256)) {
+              if ($v -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid exact hash' }
+          }
+          if ($env:EXPECTED_STOCK_PROVIDER -cnotin @('in-tree-pe-experimental','in-tree-pe')) { throw 'Invalid exact provider expectation' }
+          if ($env:PREVIOUS_TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$' -or $env:PREVIOUS_TAG -ceq 'v1.0.11') { throw 'Invalid previous stable tag' }
+          if ($env:RUNNER_ARCH -cne 'ARM64' -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -cne 'Arm64' -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString() -cne 'Arm64') {
+              throw 'Require native ARM64 runner and process, no emulation fallback.'
+          }
+          $remote='https://github.com/neko233-com/wang-mig.git'
+          $head=(& git ls-remote --heads $remote refs/heads/main) -split '\s+'
+          if ($head[0] -cne $env:CANDIDATE_COMMIT) { throw 'Candidate is not exact current public main' }
+          $checkout=Join-Path $env:RUNNER_TEMP 'wang-arm64-final-source'
+          & git -c core.autocrlf=false clone --depth=1 --single-branch --no-tags --branch main $remote $checkout
+          Push-Location $checkout
+          try {
+              if ((& git rev-parse HEAD) -cne $env:CANDIDATE_COMMIT -or (& git rev-parse 'HEAD^{tree}') -cne $env:CANDIDATE_TREE -or (& git status --porcelain)) {
+                  throw 'Candidate commit/tree/worktree mismatch'
+              }
+              & ./scripts/verify-windows-arm64-final.ps1
+          } finally { Pop-Location }
+      # This is a one-day bounded workflow artifact, NOT a release upload.
+      # Dispatch requires explicit approval of this package transfer.
+      - name: Retain exact verified ARM64 MSI and raw qualification receipts for one day
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wang-1.0.11-arm64-final
+          path: ${{ runner.temp }}/wang-arm64-final-upload/*
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
