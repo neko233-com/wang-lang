@@ -82,7 +82,7 @@ impl HybridHost<'_>{
    let method=u32::try_from(method).map_err(|_|invalid("class method index overflow"))?;
    for (&(_,slot),&nominal) in auth.borrows.range((method,0)..=(method,usize::MAX)){
     let Some(BcValue::Ref(h))=args.get(slot).copied() else{return Err(invalid("missing marked class nominal argument"));};
-    if auth.mutables.contains_key(&(method,slot)){
+    if auth.mutables.contains_key(&(method,slot))||auth.takes.contains_key(&(method,slot)){
      let tag=self.handles.class_scope.tags.get(&h).ok_or_else(||invalid("mutable class parameter requires lexical root"))?;
      if depth==0||tag.depth!=depth||tag.parent.is_some()||!self.handles.class_scope.frames.get(&depth).is_some_and(|f|f.roots.contains(&h)){return Err(invalid("mutable class parameter is not current whole root"));}
      if args.iter().enumerate().any(|(other,value)|other!=slot&&matches!(*value,BcValue::Ref(v) if self.handles.class_scope.contains(v)&&(self.handles.class_scope.descendant(v,h)||self.handles.class_scope.descendant(h,v)))){return Err(invalid("overlapping mutable class parameters"));}
@@ -97,7 +97,40 @@ impl HybridHost<'_>{
   }
   for(i,value)in args.iter().enumerate(){if let BcValue::Ref(h)=*value{if self.handles.class_scope.contains(h){let ns=self.class_namespace()?;if depth==0||!self.handles.class_scope.allowed(depth,h){return Err(invalid("ungranted class caller subtree"));}self.handles.exact_lexical_cell(h,&ns)?;let nominal=self.handles.class_scope.tags.get(&h).ok_or_else(||invalid("unknown lexical class tag"))?.nominal;if symbols.class_owner.as_ref().and_then(|auth|u32::try_from(method).ok().and_then(|method|auth.borrows.get(&(method,i))))!=Some(&nominal.0){return Err(invalid("unverified direct class borrow parameter"));}self.validate_complete_class(h,&ns,symbols.class_owner.as_ref().ok_or_else(||invalid("missing class authority"))?)?;roots.insert(h);}}}Ok(roots)
  }
- pub(super) fn install_class_borrows(&mut self,method:usize,args:&[BcValue])->Result<(),VmError>{let depth=self.handles.owner_depth;let caller=depth.checked_sub(1).ok_or_else(||invalid("missing class caller frame"))?;let roots=self.validate_class_borrows(caller,method,args)?;self.handles.class_scope.grant_frame(depth,roots);Ok(())}
+ pub(super) fn install_class_borrows(&mut self,method:usize,args:&[BcValue])->Result<(),VmError>{
+  let depth=self.handles.owner_depth;let caller=depth.checked_sub(1).ok_or_else(||invalid("missing class caller frame"))?;
+  let mut roots=self.validate_class_borrows(caller,method,args)?;
+  let index=u32::try_from(method).map_err(|_|invalid("class method index"))?;
+  let take=self.symbols.and_then(|s|s.class_owner.as_ref()).and_then(|auth|auth.takes.range((index,0)..=(index,usize::MAX)).next().map(|(&(_,slot),&ty)|(slot,ty)));
+  if let Some((slot,nominal))=take{
+   let Some(BcValue::Ref(handle))=args.get(slot).copied()else{return Err(invalid("missing take root"));};
+   if slot+1!=args.len()||!roots.contains(&handle)||self.pending_class_take!=Some((method,caller,handle)){return Err(invalid("take requires exact pending direct call"));}
+   let ns=self.class_namespace()?;let cell=self.handles.exact_lexical_cell(handle,&ns)?;
+   let tag=self.handles.class_scope.tags.get(&handle).ok_or_else(||invalid("take root tag"))?;
+   if tag.depth!=caller||tag.parent.is_some()||!tag.children.is_empty()||tag.nominal.0!=nominal||!self.handles.class_scope.frames.get(&caller).is_some_and(|frame|frame.roots.contains(&handle)){return Err(invalid("take requires scalar current whole root"));}
+   let mut stamp=cell.class_lease.try_borrow_mut().map_err(|_|invalid("active take stamp borrow"))?;
+   let stamp=stamp.as_mut().ok_or_else(||invalid("missing take stamp"))?;
+   if stamp.depth!=caller||stamp.handle!=handle||!Arc::ptr_eq(&stamp.namespace,&ns)||!Arc::ptr_eq(&stamp.table,&self.handles.class_scope.token){return Err(invalid("foreign take stamp"));}
+   // All authority and allocation checks precede any mutation. A scalar
+   // root has exactly one tag/stamp; no child ownership is transported.
+   let scope=&mut self.handles.class_scope;
+   let target=scope.frames.entry(depth).or_default();if target.roots.len()>=MAX_FRAME_CLASSES{return Err(invalid("take frame budget"));}target.roots.try_reserve(1).map_err(|_|invalid("take frame capacity"))?;
+   stamp.depth=depth;scope.tags.get_mut(&handle).expect("validated take tag").depth=depth;
+   scope.frames.get_mut(&caller).expect("validated take caller frame").roots.retain(|&h|h!=handle);
+   scope.frames.get_mut(&depth).expect("reserved take frame").roots.push(handle);roots.remove(&handle);self.pending_class_take=None;
+  }
+  self.handles.class_scope.grant_frame(depth,roots);Ok(())
+ }
+ pub(super) fn clear_taken_class_registers(&self,method:usize,args:&[BcValue],regs:&mut [BcValue]){
+  let Ok(index)=u32::try_from(method)else{return;};let Some(auth)=self.symbols.and_then(|s|s.class_owner.as_ref())else{return;};
+  for (&(_,slot),_) in auth.takes.range((index,0)..=(index,usize::MAX)){
+   let Some(BcValue::Ref(handle))=args.get(slot).copied()else{continue;};
+   // A failure before transfer leaves the original root in the caller
+   // frame; otherwise the callee has retired it, and no raw alias survives.
+   if self.handles.class_scope.tags.get(&handle).is_some_and(|tag|tag.depth==self.handles.owner_depth){continue;}
+   for reg in regs.iter_mut(){if *reg==BcValue::Ref(handle){*reg=BcValue::Ref(0);}}
+  }
+ }
  pub(super) fn create_class_owner(&mut self,method:usize,pc:usize,ty:TypeHandle)->Result<u64,VmError>{let symbols=self.symbols.ok_or_else(||invalid("missing pinned class authority"))?;if symbols.class_owner.as_ref().and_then(|auth|auth.sites.get(&(method,pc)))!=Some(&ty.0){return Err(invalid("unverified class constructor site"));}
   let depth=self.handles.owner_depth;if depth==0||self.handles.class_scope.tags.values().filter(|tag|tag.depth==depth).count()>=MAX_FRAME_CLASSES{return Err(invalid("class owner frame limit"));}
   let ns=symbols.nominal_namespace.clone();let handle=self.new_object(ty)?;let Some(HostValue::Obj(cell))=self.handles.resolve(handle)else{self.handles.remove(handle);return Err(invalid("constructor did not create concrete class"));};let cell=cell.clone();

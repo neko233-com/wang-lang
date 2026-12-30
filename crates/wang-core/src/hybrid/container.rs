@@ -919,7 +919,7 @@ impl Lib2Image {
     }
     pub(crate) fn validate_delegate_abi(&self)->Result<(),Lib2Error>{
         self.image.validate()?;
-        if self.image.methods.iter().any(|m|m.has_private_class_mut_abi()||m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.has_nested_sum_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK))&&self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("typed delegate ABI is not a native slab boundary".into()));}
+        if self.image.methods.iter().any(|m|m.has_private_class_owner_abi()||m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.has_nested_sum_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK))&&self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("typed delegate ABI is not a native slab boundary".into()));}
         Ok(())
     }
     pub(crate) fn validate_schema_type_map(&self)->Result<(),Lib2Error>{

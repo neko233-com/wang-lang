@@ -13,7 +13,7 @@ const MAX_VISITS:usize=1_048_576;
 pub struct ClassLayout { pub key:String, pub field_count:usize, pub owned_fields:Vec<usize> }
 #[derive(Clone,Debug)]pub struct ClassMoveLayout{pub source:String,pub owner:String,pub root:ExprId,pub constructors:Vec<ExprId>}
 #[derive(Clone,Debug,Default)]
-pub struct ScopedClassPlan { pub constructors:BTreeMap<ExprId,ClassLayout>, pub roots:Vec<ExprId>, pub borrow_params:BTreeMap<(String,usize),String>,pub moves:BTreeMap<ExprId,ClassMoveLayout>,pub move_nodes:std::collections::BTreeSet<ExprId> }
+pub struct ScopedClassPlan { pub constructors:BTreeMap<ExprId,ClassLayout>, pub roots:Vec<ExprId>, pub borrow_params:BTreeMap<(String,usize),String>,pub moves:BTreeMap<ExprId,ClassMoveLayout>,pub move_nodes:std::collections::BTreeSet<ExprId>,pub take_calls:std::collections::BTreeSet<ExprId>,pub take_reinit:std::collections::BTreeSet<ExprId>,pub take_formals:std::collections::BTreeSet<usize> }
 
 fn scalar(project:&CheckedProject,ty:&Type)->bool{
     match ty {
@@ -34,6 +34,23 @@ pub(crate) fn wbc_class_mut_formals(project:&CheckedProject,f:&FnDef)->bool{
                 &&d.generic_instance.is_none()&&d.implements.is_empty()&&d.annotations.is_empty()
                 &&!d.fields.is_empty()&&d.fields.len()<=16&&d.readonly_fields.is_empty()
                 &&d.private_fields.is_empty()&&d.fields.iter().all(|(_,ty,annotations)|annotations.is_empty()&&scalar(project,ty)))))
+}
+/// One last taken scalar class, preceded only by scalar values. No owned
+/// return, mixed var/take, public/dynamic or arbitrary Ref ABI.
+pub(crate) fn wbc_class_take_formals(project:&CheckedProject,f:&FnDef)->bool{
+    let Some(last)=f.params.len().checked_sub(1)else{return false;};
+    f.take_params.as_ref()==[last]&&f.mutable_params.is_empty()&&f.key==format!("m{}::{}",f.module,f.name)
+        &&!f.is_pub&&!f.is_extern&&!f.is_async&&f.body.is_some()&&f.type_params.is_empty()
+        &&f.generic_instance.is_none()&&f.annotations.is_empty()&&f.name!="main"
+        &&(f.ret==Type::Void||scalar(project,&f.ret))
+        &&f.params[..last].iter().all(|(_,ty)|scalar(project,ty))
+        &&matches!(&f.params[last].1,Type::Struct(key) if scalar_class(project,key))
+}
+fn scalar_class(project:&CheckedProject,key:&str)->bool{
+    project.structs.get(key).is_some_and(|d|!d.is_value&&d.type_params.is_empty()
+        &&d.generic_instance.is_none()&&d.implements.is_empty()&&d.annotations.is_empty()
+        &&!d.fields.is_empty()&&d.fields.len()<=16&&d.readonly_fields.is_empty()
+        &&d.private_fields.is_empty()&&d.fields.iter().all(|(_,ty,annotations)|annotations.is_empty()&&scalar(project,ty)))
 }
 fn constructor_tree(project:&CheckedProject,expr:&Expr,depth:usize,rows:&mut BTreeMap<ExprId,ClassLayout>,fields:&mut usize)->Option<bool>{
     if depth>MAX_DEPTH||rows.len()>=MAX_NODES{return None;}
@@ -206,6 +223,90 @@ impl Proof<'_>{
     }
 }
 
+// Each entry is one lexical generation, never a project-wide class whitelist.
+// The verifier separately proves every actual WBC use of selected roots.
+#[derive(Clone,Copy)] enum ScalarOrigin { Fresh(ExprId), TakenFormal, Consumed, Other }
+struct ScalarFlow<'p>{project:&'p CheckedProject,scopes:Vec<HashMap<String,ScalarOrigin>>,constructors:BTreeMap<ExprId,ClassLayout>,chosen:std::collections::BTreeSet<ExprId>,take_calls:std::collections::BTreeSet<ExprId>,reinit:std::collections::BTreeSet<ExprId>,visits:usize}
+impl ScalarFlow<'_>{
+    fn tick(&mut self)->Option<()>{self.visits=self.visits.checked_add(1)?;(self.visits<=MAX_VISITS).then_some(())}
+    fn binding(&self,name:&str)->Option<ScalarOrigin>{self.scopes.iter().rev().find_map(|scope|scope.get(name).copied())}
+    fn binding_mut(&mut self,name:&str)->Option<&mut ScalarOrigin>{self.scopes.iter_mut().rev().find_map(|scope|scope.get_mut(name))}
+    fn fresh(&mut self,expr:&Expr)->Option<ScalarOrigin>{
+        let Some(Type::Struct(key))=self.project.types.get(expr.id as usize)else{return Some(ScalarOrigin::Other);};
+        if !matches!(expr.kind,ExprKind::StructLit{..})||!scalar_class(self.project,key){return Some(ScalarOrigin::Other);}
+        let mut rows=BTreeMap::new();let mut fields=0;
+        if constructor_tree(self.project,expr,0,&mut rows,&mut fields)!=Some(false)||rows.len()!=1{return None;}
+        if self.constructors.len()>=MAX_CANDIDATES{return None;}
+        self.constructors.insert(expr.id,rows.remove(&expr.id)?);Some(ScalarOrigin::Fresh(expr.id))
+    }
+    fn operand(&mut self,arg:&Expr,nominal:&str,take:bool)->Option<()>{
+        if self.project.types.get(arg.id as usize)!=Some(&Type::Struct(nominal.to_owned())){return None;}
+        let origin=match &arg.kind{
+            ExprKind::Ident(name) if matches!(self.project.resolutions.get(arg.id as usize),Some(Res::None))=>self.binding(name)?,
+            ExprKind::StructLit{..} if take=>self.fresh(arg)?,
+            _=>return None,
+        };
+        match origin{ScalarOrigin::Fresh(id)=>{self.chosen.insert(id);},ScalarOrigin::TakenFormal=>{},_=>return None}
+        if take{if let ExprKind::Ident(name)=&arg.kind{*self.binding_mut(name)?=ScalarOrigin::Consumed;}}
+        Some(())
+    }
+    fn expr(&mut self,e:&Expr,depth:usize)->Option<()>{
+        self.tick()?;if depth>128{return None;}
+        let d=depth+1;
+        match &e.kind{
+            ExprKind::Call{callee,args}=>{
+                self.expr(callee,d)?;
+                for a in args{self.expr(a,d)?;}
+                let project=self.project;
+                if matches!(project.resolutions.get(e.id as usize),Some(Res::Builtin{name}) if name.starts_with("Task.")){return None;}
+                if let Some(Res::Fn{module,name,is_extern:false,take_params,mutable_params,..})=project.resolutions.get(e.id as usize){
+                    if !take_params.is_empty()||!mutable_params.is_empty(){
+                        let f=project.functions.get(&format!("m{module}::{name}"))?;
+                        if wbc_class_take_formals(self.project,f){
+                            let slot=*take_params.first()?;let Type::Struct(key)=&f.params.get(slot)?.1 else{return None;};self.operand(args.get(slot)?,key,true)?;self.take_calls.insert(e.id);
+                        }else if wbc_class_mut_formals(self.project,f){
+                            for &slot in mutable_params.iter(){let Type::Struct(key)=&f.params.get(slot)?.1 else{return None;};self.operand(args.get(slot)?,key,false)?;}
+                        }else if take_params.iter().any(|i|matches!(f.params.get(*i),Some((_,Type::Struct(_)))))||mutable_params.iter().any(|i|matches!(f.params.get(*i),Some((_,Type::Struct(_))))){return None;}
+                    }
+                }Some(())
+            },
+            ExprKind::Unary{expr,..}|ExprKind::Cast{expr,..}|ExprKind::Field{base:expr,..}|ExprKind::TypeApply{callee:expr,..}=>self.expr(expr,d),
+            ExprKind::Binary{op:crate::ast::BinOp::And|crate::ast::BinOp::Or,..}=>None,
+            ExprKind::Binary{left,right,..}|ExprKind::Range{start:left,end:right}|ExprKind::Index{base:left,index:right}=>{self.expr(left,d)?;self.expr(right,d)},
+            ExprKind::Str(parts)=>{for part in parts{if let StrSeg::Expr(e)=part{self.expr(e,d)?;}}Some(())},
+            ExprKind::Array(values)=>{for value in values{self.expr(value,d)?;}Some(())},
+            ExprKind::StructLit{fields,..}=>{for (_,value) in fields{self.expr(value,d)?;}Some(())},
+            ExprKind::Await(_)|ExprKind::Lambda{..}|ExprKind::Match{..}=>None,
+            _=>Some(())
+        }
+    }
+    fn block(&mut self,body:&Block,depth:usize)->Option<()>{
+        if depth>128{return None;}self.scopes.push(HashMap::new());
+        for stmt in &body.stmts{self.tick()?;match stmt{
+            Stmt::Let{name,init,..}=>{self.expr(init,0)?;let origin=self.fresh(init)?;if self.scopes.last_mut()?.insert(name.clone(),origin).is_some(){return None;}},
+            Stmt::Assign{target,op,value,..}=>{
+                self.expr(target,0)?;self.expr(value,0)?;
+                if let ExprKind::Ident(name)=&target.kind{if self.binding(name).is_some_and(|o|matches!(o,ScalarOrigin::Consumed)){
+                    if *op!=crate::ast::AssignOp::Set{return None;}let ScalarOrigin::Fresh(id)=self.fresh(value)? else{return None;};self.chosen.insert(id);self.reinit.insert(id);*self.binding_mut(name)?=ScalarOrigin::Fresh(id);
+                }else if self.binding(name).is_some_and(|o|matches!(o,ScalarOrigin::Fresh(_)|ScalarOrigin::TakenFormal)){return None;}}
+            },
+            Stmt::Expr(e)=>self.expr(e,0)?,
+            Stmt::Return{value,..}=>{if let Some(e)=value{self.expr(e,0)?;}},
+            Stmt::Block(b)=>self.block(b,depth+1)?,
+            _=>return None,
+        }}self.scopes.pop()?;Some(())
+    }
+}
+fn scalar_flow(project:&CheckedProject,f:&FnDef)->Option<ScopedClassPlan>{
+    let mut flow=ScalarFlow{project,scopes:vec![HashMap::new()],constructors:BTreeMap::new(),chosen:Default::default(),take_calls:Default::default(),reinit:Default::default(),visits:0};
+    for(i,(name,_))in f.params.iter().enumerate(){let origin=if wbc_class_take_formals(project,f)&&f.take_params.binary_search(&i).is_ok(){ScalarOrigin::TakenFormal}else{ScalarOrigin::Other};flow.scopes[0].insert(name.clone(),origin);}
+    flow.block(f.body.as_ref()?,0)?;
+    if flow.chosen.len()>MAX_NODES||flow.take_calls.is_empty()&&!wbc_class_take_formals(project,f){return None;}
+    let mut result=ScopedClassPlan::default();result.take_calls=flow.take_calls;result.take_reinit=flow.reinit;if wbc_class_take_formals(project,f){result.take_formals.extend(f.take_params.iter().copied());}
+    for id in flow.chosen{result.roots.push(id);result.constructors.insert(id,flow.constructors.remove(&id)?);}
+    Some(result)
+}
+
 impl ScopedClassPlan{
     pub fn has_checked_native_move(project:&CheckedProject,function:&FnDef)->bool{project.source_class_moves.by_function.contains_key(&function.key)}
     pub fn checked_native(project:&CheckedProject,function:&FnDef)->Result<Self,&'static str>{
@@ -244,6 +345,11 @@ impl ScopedClassPlan{
             }
         }
         for ((key,slot),status) in proof.memo{if matches!(status,Status::Accepted){if let Some((_,Type::Struct(owner)))=project.functions.get(&key).and_then(|f|f.params.get(slot)){result.borrow_params.insert((key,slot),owner.clone());}}}
+        if !native_borrow_alias{if let Some(flow)=scalar_flow(project,function){
+            let combined=result.constructors.keys().chain(flow.constructors.keys()).collect::<std::collections::BTreeSet<_>>();
+            let fields:usize=combined.iter().map(|id|result.constructors.get(*id).or_else(||flow.constructors.get(*id)).map_or(0,|row|row.field_count)).sum();
+            if combined.len()<=MAX_NODES&&fields<=MAX_FIELDS{result.roots.extend(flow.roots);result.roots.sort_unstable();result.roots.dedup();result.constructors.extend(flow.constructors);result.take_calls=flow.take_calls;result.take_reinit=flow.take_reinit;result.take_formals=flow.take_formals;}
+        }}
         result
     }
 }

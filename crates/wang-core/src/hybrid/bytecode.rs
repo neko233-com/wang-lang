@@ -2240,7 +2240,8 @@ pub trait VmHost {
     /// Exact result kind, when the host has checked source method metadata.
     fn task_outcome_kind(&self, _method: u64) -> Option<TaskOutcomeKind> { None }
     fn reject_private_class_mut_target(&self,_target:u64)->Result<(),VmError>{Ok(())}
-    fn validate_direct_class_mut_call(&self,_caller:usize,_pc:usize,_callee:usize,_args:&[Value])->Result<(),VmError>{Ok(())}
+    fn validate_direct_class_mut_call(&mut self,_caller:usize,_pc:usize,_callee:usize,_args:&[Value])->Result<(),VmError>{Ok(())}
+    fn clear_transferred_class_aliases(&mut self,_callee:usize,_args:&[Value],_regs:&mut [Value]){}
     fn stamp_task_list_provenance(&mut self,_value:Value)->Result<(),VmError>{Ok(())}
     fn stamp_task_field_provenance(&mut self,_method:usize,_pc:usize,_target:u64,_value:Value)->Result<(),VmError>{Ok(())}
 
@@ -5804,6 +5805,7 @@ fn run_body(
                 host.begin_counted_parameter_transfer(&call_args);
                 let result=run_method(unit,callee,&call_args,host,ctx,method_codes,depth);
                 host.clear_retired_parameter_claims(&call_args,&mut regs);
+                host.clear_transferred_class_aliases(callee,&call_args,&mut regs);
                 match result {
                     Ok(value) => {
                         if unit.methods[callee].sig.ret != RegType::Void {

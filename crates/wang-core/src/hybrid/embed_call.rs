@@ -57,7 +57,7 @@ pub(crate) fn section(image:&WangImage,program:Option<&WbcProgram>)->Result<Opti
     Ok(Some(out))
 }
 pub fn internal_signature(method:&MethodDef)->bool{
-    method.has_private_class_mut_abi()||method.has_delegate_abi()||method.has_scoped_callable_abi()||method.has_private_wide_pod_abi()||method.has_private_nominal_bound()
+    method.has_private_class_owner_abi()||method.has_delegate_abi()||method.has_scoped_callable_abi()||method.has_private_wide_pod_abi()||method.has_private_nominal_bound()
         ||method.flags.contains(MethodFlags::SCOPED_CALLABLE_THUNK)||method.flags.contains(MethodFlags::SOURCE_ONLY)
 }
 pub(crate) fn encode_arg(ty:&TypeRef,value:&Value,handles:&mut HostHandleTable)->Result<BcValue,&'static str>{

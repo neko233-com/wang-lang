@@ -432,6 +432,7 @@ pub(super) fn compile(
         scoped_classes:if wbc_annotations&&!is_method&&!f.is_async&&!project.functions.values().any(|f|f.is_extern){crate::ir::ScopedClassPlan::checked(project,f)}else{crate::ir::ScopedClassPlan::default()},
         shared_classes:wbc_annotations&&!is_method&&!f.is_async&&!project.functions.values().any(|f|f.is_extern),shared_owner_keys:HashMap::new(),collection_owner_specs:HashMap::new(),
     };
+    if wbc_annotations&&crate::ir::wbc_class_take_formals(project,f)&&lower.scoped_classes.take_formals.len()!=f.take_params.len(){return None;}
     for (i,(_,ty)) in f.params.iter().enumerate(){if let Some(spec)=lower.shared_collection_spec(ty){lower.emit(Op::SharedCollectionOwner{op:super::SharedCollectionOwnerOp::Parameter,dst:Reg(i as u8+offset),input:None,spec,span:f.span})?;}}
     if wbc_annotations {
         for (i,(_,ty)) in f.params.iter().enumerate(){
@@ -1563,6 +1564,11 @@ impl Lower<'_> {
                             let key=self.shared_owner_keys.get(&dst.index())?.clone().into_boxed_str();
                             self.emit(Op::BindSharedClass{dst:src,input:src,key:key.clone(),span})?;
                             self.emit(Op::ReleaseSharedClass{owner:dst,key,span})?;
+                        }
+                        if self.scoped_classes.take_reinit.contains(&rhs.id){
+                            if !self.scoped_classes.roots.contains(&rhs.id)||self.owners.iter().flatten().any(|(r,_)|*r==dst){return None;}
+                            let scope=self.scopes.iter().rposition(|scope|scope.contains_key(name))?;
+                            self.owners.get_mut(scope)?.push((dst,LexicalOwner::Class));
                         }
                         self.emit(Op::Copy(dst, src))?;
                     }
@@ -8061,6 +8067,23 @@ impl Lower<'_> {
                     .operands()
                     .map(|arg| self.expr(arg))
                     .collect::<Option<Vec<_>>>()?;
+                if self.wbc_annotations&&crate::ir::wbc_class_take_formals(project,target){
+                    if !self.scoped_classes.take_calls.contains(&expr.id){return None;}
+                    let slot=*target.take_params.first()?;let value=call.arguments().get(slot)?;
+                    if let ExprKind::Ident(name)=&value.kind{
+                        let root=self.local(name)?;let snapshot=*args.get(slot)?;
+                        // Checked identifier evaluation copies the lexical binding
+                        // to an expression snapshot. The last argument must be
+                        // exactly that copy, not an erased or arbitrary Ref.
+                        if self.kinds[root.index()]!=Kind::Ref||self.kinds[snapshot.index()]!=Kind::Ref
+                            ||!matches!(self.ops.last(),Some(Op::Copy(dst,src)) if *dst==snapshot&&*src==root){return None;}
+                        let mut found=false;
+                        for owners in &mut self.owners{if let Some(index)=owners.iter().position(|(reg,kind)|*reg==root&&*kind==LexicalOwner::Class){if found{return None;}found=true;owners.remove(index);}}
+                        // Taken formal is already an owned frame root, not a
+                        // declaration cleanup row. The VM frame retires it.
+                        if !found&&!self.scoped_classes.take_formals.contains(&root.index()){return None;}
+                    }else if !matches!(value.kind,ExprKind::StructLit{..})||!self.scoped_classes.constructors.contains_key(&value.id){return None;}
+                }
                 let source_file = match &expr.kind {
                     ExprKind::Call { callee, .. } => match &callee.kind {
                         ExprKind::Field { base, name: member } if member == name => {

@@ -32,7 +32,7 @@ mod scoped_class_owner;
 pub(crate) mod shared_class_owner;
 pub use shared_class_owner::{native_heap_class_candidates,native_heap_class_admission};
 pub use scoped_class_owner::{ClassLayout as ScopedClassLayout,ClassMoveLayout, ScopedClassPlan};
-pub(crate) use scoped_class_owner::{SourceClassMoves,wbc_class_mut_formals};
+pub(crate) use scoped_class_owner::{SourceClassMoves,wbc_class_mut_formals,wbc_class_take_formals};
 mod field;
 mod matching;
 mod payload_enum;

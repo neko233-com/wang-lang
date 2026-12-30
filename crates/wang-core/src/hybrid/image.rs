@@ -399,6 +399,8 @@ pub struct MethodDef {
 impl MethodDef {
     pub fn has_private_nominal_bound(&self)->bool{self.flags.contains(MethodFlags::PRIVATE_NOMINAL_BOUND)}
     pub fn has_private_class_mut_abi(&self)->bool{matches!(self.abi.ret,AbiType::PrivateClassMut(_))||self.abi.params.iter().any(|a|matches!(a,AbiType::PrivateClassMut(_)))}
+    pub fn has_private_class_take_abi(&self)->bool{matches!(self.abi.ret,AbiType::PrivateClassTake(_))||self.abi.params.iter().any(|a|matches!(a,AbiType::PrivateClassTake(_)))}
+    pub(crate) fn has_private_class_owner_abi(&self)->bool{self.has_private_class_mut_abi()||self.has_private_class_take_abi()}
     pub fn has_nested_sum_abi(&self)->bool{self.ret.contains_nested_sum()||self.params.iter().any(TypeRef::contains_nested_sum)||matches!(self.abi.ret,AbiType::NestedSum(_))||self.abi.params.iter().any(|t|matches!(t,AbiType::NestedSum(_)))}
     pub fn has_private_wide_pod_abi(&self)->bool{matches!(self.abi.ret,AbiType::PrivateWidePod(_))||self.abi.params.iter().any(|a|matches!(a,AbiType::PrivateWidePod(_)))}
     pub fn has_owned_callable_abi(&self)->bool{
@@ -514,7 +516,7 @@ impl WangImage {
                 }
             }
         }
-        let private_class_mut_types=if self.methods.iter().any(|m|m.has_private_class_mut_abi()){self.types.iter().map(|t|(t.id,t)).collect::<HashMap<_,_>>()}else{HashMap::new()};
+        let private_class_mut_types=if self.methods.iter().any(|m|m.has_private_class_owner_abi()){self.types.iter().map(|t|(t.id,t)).collect::<HashMap<_,_>>()}else{HashMap::new()};
         let shapes=super::pod_tree::shapes(self)?;
         let wide=shapes.all.keys().copied().collect::<std::collections::HashSet<_>>();
         fn carries_wide(ty: &TypeRef, wide: &std::collections::HashSet<TypeHandle>) -> bool {
@@ -587,7 +589,7 @@ impl WangImage {
                     !m.params.iter().zip(&m.abi.params).all(|(t,a)|*t!=TypeRef::Void&&valid(t,*a))||
                     self.exports.iter().any(|e|e.kind==ExportKind::Method&&e.handle==m.handle.0){return Err(ImageError::NestedSumBoundary(m.handle.0));}
             }
-            if m.has_private_class_mut_abi(){
+            if m.has_private_class_owner_abi(){
                 let scalar=|ty:&TypeRef,abi:AbiType|match(ty,abi){
                     (TypeRef::Void,AbiType::Void)=>true,
                     (TypeRef::Bool,AbiType::Scalar(AbiScalar::Bool))|(TypeRef::I8,AbiType::Scalar(AbiScalar::I8))|(TypeRef::I16,AbiType::Scalar(AbiScalar::I16))|(TypeRef::I32,AbiType::Scalar(AbiScalar::I32))|(TypeRef::I64,AbiType::Scalar(AbiScalar::I64))|(TypeRef::U8,AbiType::Scalar(AbiScalar::U8))|(TypeRef::U16,AbiType::Scalar(AbiScalar::U16))|(TypeRef::U32,AbiType::Scalar(AbiScalar::U32))|(TypeRef::U64,AbiType::Scalar(AbiScalar::U64))|(TypeRef::F32,AbiType::Scalar(AbiScalar::F32))|(TypeRef::F64,AbiType::Scalar(AbiScalar::F64))=>true,
@@ -595,8 +597,9 @@ impl WangImage {
                 };
                 if m.flags.0!=MethodFlags::STATIC||m.code.is_none_or(|c|c.unit!=0||code_counts.get(&(c.unit,c.method))!=Some(&1))
                     ||m.params.len()!=m.abi.params.len()||!scalar(&m.ret,m.abi.ret)
+                    ||(m.abi.params.iter().any(|a|matches!(a,AbiType::PrivateClassTake(_)))&&(!matches!(m.abi.params.last(),Some(AbiType::PrivateClassTake(_)))||!m.abi.params[..m.abi.params.len()-1].iter().all(|a|matches!(a,AbiType::Scalar(_)))))
                     ||m.params.iter().zip(&m.abi.params).any(|(ty,abi)|match abi{
-                        AbiType::PrivateClassMut(nominal)=>!matches!(ty,TypeRef::Ref(id) if id==nominal)
+                        AbiType::PrivateClassMut(nominal)|AbiType::PrivateClassTake(nominal)=>!matches!(ty,TypeRef::Ref(id) if id==nominal)
                             ||private_class_mut_types.get(nominal).is_none_or(|d|d.kind!=TypeKind::Class||d.generic_params!=0||!d.interfaces.is_empty()||d.fields.is_empty()||d.fields.len()>16||d.fields.iter().any(|f|f.access!=FieldAccess::Writable||!matches!(f.ty,TypeRef::Bool|TypeRef::I8|TypeRef::I16|TypeRef::I32|TypeRef::I64|TypeRef::U8|TypeRef::U16|TypeRef::U32|TypeRef::U64|TypeRef::F32|TypeRef::F64))),
                         AbiType::Ref=>!matches!(ty,TypeRef::Ref(_)),
                         _=>!scalar(ty,*abi)||*ty==TypeRef::Void,
@@ -891,6 +894,7 @@ fn encode_abi_type(ty: AbiType, w: &mut Writer) {
         AbiType::PrivateWidePod(nominal)=>{w.u8(6);w.u32(nominal.0);},
         AbiType::NestedSum(code)=>{w.u8(7);w.u32(code);},
         AbiType::PrivateClassMut(nominal)=>{w.u8(8);w.u32(nominal.0);},
+        AbiType::PrivateClassTake(nominal)=>{w.u8(9);w.u32(nominal.0);},
         AbiType::Aggregate { size, align } => {
             w.u8(3);
             w.u32(size);
@@ -913,6 +917,7 @@ fn decode_abi_type(r: &mut Reader) -> Result<AbiType, ImageError> {
         6=>AbiType::PrivateWidePod(TypeHandle(r.u32()?)),
         7=>{let code=r.u32()?;if !crate::types::InlineSum::from_code(code).is_some_and(crate::types::InlineSum::private_scalar_sum_boundary){return Err(ImageError::NestedSumBoundary(code));}AbiType::NestedSum(code)},
         8=>AbiType::PrivateClassMut(TypeHandle(r.u32()?)),
+        9=>AbiType::PrivateClassTake(TypeHandle(r.u32()?)),
         tag => return Err(ImageError::Wire(WireError::BadTag(tag))),
     })
 }

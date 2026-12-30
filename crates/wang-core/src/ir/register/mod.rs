@@ -635,7 +635,7 @@ pub(crate) fn wbc_unused_rc_option_identity(project: &CheckedProject, f: &FnDef)
 /// WBC compilation accepts any checked annotation as metadata; the ordinary
 /// scalar graph query keeps its annotation refusal contract above.
 pub(super) fn wbc_class_mut_signature(project:&CheckedProject,f:&FnDef)->Option<(Vec<Kind>,Kind)>{
-    if f.params.len()>MAX_ARGS||!crate::ir::wbc_class_mut_formals(project,f){return None;}
+    if f.params.len()>MAX_ARGS||!(crate::ir::wbc_class_mut_formals(project,f)||crate::ir::wbc_class_take_formals(project,f)){return None;}
     Some((f.params.iter().map(|(_,ty)|Kind::of(ty)).collect::<Option<Vec<_>>>()?,Kind::of(&f.ret)?))
 }
 fn wbc_signature(project:&CheckedProject,f: &FnDef) -> Option<(Vec<Kind>, Kind)> {

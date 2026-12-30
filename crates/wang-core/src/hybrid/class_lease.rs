@@ -13,7 +13,7 @@ type Reg=u8; type Nominal=u32; type Field=u32; type Method=u32;
  Call{dst:Option<Reg>,method:Method,args:Vec<Reg>},Plain{dst:Option<Reg>,reads:Vec<Reg>},
  Return(Option<Reg>),
 }
-#[derive(Debug,Clone,Default)]pub(crate) struct Authority{pub(crate) fields:BTreeMap<(Nominal,Field),FieldKind>,pub(crate) borrows:BTreeMap<(Method,usize),Nominal>,pub(crate) mutables:BTreeMap<(Method,usize),Nominal>,pub(crate) var_calls:BTreeSet<(usize,usize,usize)>,pub(crate) sites:BTreeMap<(usize,usize),Nominal>,destinations:BTreeMap<(usize,usize),Reg>,releases:BTreeSet<(usize,usize,Reg)>}
+#[derive(Debug,Clone,Default)]pub(crate) struct Authority{pub(crate) fields:BTreeMap<(Nominal,Field),FieldKind>,pub(crate) borrows:BTreeMap<(Method,usize),Nominal>,pub(crate) mutables:BTreeMap<(Method,usize),Nominal>,pub(crate) takes:BTreeMap<(Method,usize),Nominal>,pub(crate) take_calls:BTreeSet<(usize,usize,usize)>,pub(crate) var_calls:BTreeSet<(usize,usize,usize)>,pub(crate) sites:BTreeMap<(usize,usize),Nominal>,destinations:BTreeMap<(usize,usize),Reg>,releases:BTreeSet<(usize,usize,Reg)>}
 type Result<T>=std::result::Result<T,&'static str>;
 impl State{
  fn read(&self,r:Reg)->Result<Option<Place>>{match self.regs.get(&r){Some(Mark::Live(p))=>Ok(Some(p.clone())),Some(Mark::Dead|Mark::Poison)=>Err("stale or ambiguous class register"),None=>Ok(None)}}
@@ -127,7 +127,14 @@ impl Check<'_>{
  fn prove(&mut self,method:usize,params:Vec<(u8,u32)>)->Result<()> {
   let key=(method,params.clone());if let Some(s)=self.summary.get(&key){return match s{Summary::Done=>Ok(()),Summary::Visiting=>Err("recursive class borrow summary")};}if self.summary.len()>=MAX_SUMMARY_ROWS{return Err("bounded class summaries exceeded");}
   let def=self.method_def(method)?;let unit=self.code;let code=unit.methods.get(method).ok_or("missing code")?;let regs=code.num_regs as usize;if !(1..=256).contains(&regs)||code.code.is_empty(){return Err("invalid class method register layout");}
-  let mut start=State::default();for (slot,ty) in params{if def.params.get(slot as usize)!=Some(&TypeRef::Ref(TypeHandle(ty)))||code.sig.params.get(slot as usize)!=Some(&RegType::Ref){return Err("borrow parameter nominal mismatch");}start.regs.insert(slot,Mark::Live(Place{root:Root::Borrowed(slot),nominal:ty,path:vec![]}));}
+  let index=u32::try_from(method).map_err(|_|"take method index")?;
+  let take_body=!self.auth.takes.is_empty()&&(self.auth.takes.range((index,0)..=(index,usize::MAX)).next().is_some()||code.code.iter().any(|i|i.op==Op::CallLocal&&self.auth.takes.range((i.imm,0)..=(i.imm,usize::MAX)).next().is_some()));
+  if take_body&&code.code.iter().any(|i|matches!(i.op,Op::Jmp|Op::Jz|Op::Jnz|Op::TaskLaunch|Op::TaskLaunchAsync|Op::TaskLaunchWith|Op::CallIndirect|Op::CallNative|Op::CallVirtual|Op::CallDelegate|Op::CallScopedCallable|Op::MakeFn|Op::MakeDelegate|Op::MakeScopedCallable)){return Err("take CFG is not straight-line direct");}
+  let mut start=State::default();for (slot,ty) in params{if def.params.get(slot as usize)!=Some(&TypeRef::Ref(TypeHandle(ty)))||code.sig.params.get(slot as usize)!=Some(&RegType::Ref){return Err("borrow parameter nominal mismatch");}
+   let root=if self.auth.takes.contains_key(&(u32::try_from(method).map_err(|_|"take method index")?,slot as usize)){
+     let site=u32::MAX-u32::from(slot);if code.code.len()>=site as usize{return Err("take root site space");}start.roots.insert(site,ty);let root=Root::Local(site);
+     for (&(_,field),kind) in self.auth.fields.range((ty,0)..=(ty,u32::MAX)){if *kind!=FieldKind::Scalar{return Err("take requires scalar shape");}start.initialized.insert((root,vec![field]));}root
+   }else{Root::Borrowed(slot)};start.regs.insert(slot,Mark::Live(Place{root,nominal:ty,path:vec![]}));}
   self.summary.insert(key.clone(),Summary::Visiting);
   let n=code.code.len();let mut leaders=BTreeSet::from([0usize]);for(pc,i)in code.code.iter().enumerate(){if matches!(i.op,Op::Jmp|Op::Jz|Op::Jnz){let target=i.imm as usize;if target>=n{return Err("class jump bounds");}leaders.insert(target);if pc+1<n{leaders.insert(pc+1);}}else if terminal(i.op)&&pc+1<n{leaders.insert(pc+1);}}
   let mut states=BTreeMap::from([(0usize,start)]);let mut pending=VecDeque::from([0usize]);let mut queued=BTreeSet::from([0usize]);let mut visited_sites=BTreeSet::new();let mut visited_releases=BTreeSet::new();let rows=|s:&State|s.regs.len()+s.roots.len()+s.children.len()+s.initialized.len();let mut total=states.values().map(rows).sum::<usize>();
@@ -144,14 +151,16 @@ impl Check<'_>{
      Op::CallLocal=>{let args=window(i.b as usize,i.c as usize,regs)?;let target=i.imm as usize;let callee=unit.methods.get(target).ok_or("unknown local callee")?;if i.a as usize>=regs||args.len()!=callee.sig.params.len(){return Err("class call operands");}
       let places=args.iter().map(|&r|state.read(r)).collect::<Result<Vec<_>>>()?;
       let caller=u32::try_from(method).map_err(|_|"caller index overflow")?;
-      let mut summary=Vec::new();let mut has_var=false;
+      let mut summary=Vec::new();let mut has_var=false;let mut take_root=None;
       for (index,place) in places.iter().enumerate(){
-       if let Some(&nominal)=self.auth.mutables.get(&(i.imm,index)){
-        has_var=true;
+       let taking=self.auth.takes.get(&(i.imm,index));
+       if let Some(&nominal)=self.auth.mutables.get(&(i.imm,index)).or(taking){
+        has_var|=taking.is_none();
         let p=place.as_ref().ok_or("mutable class argument missing certified root")?;
         if !matches!(p.root,Root::Local(_))||!p.path.is_empty()||p.nominal!=nominal||!state.live(p){return Err("mutable class argument must be current complete whole root");}
         state.complete(p,&self.auth)?;
         if places.iter().enumerate().any(|(other,candidate)|other!=index&&candidate.as_ref().is_some_and(|q|q.root==p.root)){return Err("overlapping mutable class arguments");}
+        if taking.is_some(){if index+1!=places.len()||take_root.replace(p.root).is_some(){return Err("invalid last take slot");}}
        }
        if let Some(p)=place{
         if matches!(p.root,Root::Borrowed(slot) if self.auth.mutables.contains_key(&(caller,slot as usize))){return Err("mutable class formal cannot forward");}
@@ -160,9 +169,14 @@ impl Check<'_>{
         if self.auth.borrows.insert((i.imm,index),p.nominal).is_some_and(|old|old!=p.nominal){return Err("conflicting class borrow nominal");}
        }
       }
-      if has_var{self.auth.var_calls.insert((method,pc,target));}
-      if has_var{self.prove(target,summary)?;}else{for param in summary{self.prove(target,vec![param])?;}}
+      if has_var{self.auth.var_calls.insert((method,pc,target));}if take_root.is_some(){self.auth.take_calls.insert((method,pc,target));}
+      if has_var||take_root.is_some(){self.prove(target,summary)?;}else{for param in summary{self.prove(target,vec![param])?;}}
       state.step(&Ins::Call{dst:(callee.sig.ret!=RegType::Void).then_some(i.a),method:i.imm,args},&self.auth)?;
+      if let Some(root)=take_root{let Root::Local(site)=root else{return Err("take of borrowed root");};
+        if state.roots.remove(&site).is_none(){return Err("take of stale root");}
+        state.children.retain(|(owner,_)|*owner!=root);state.initialized.retain(|(owner,_)|*owner!=root);
+        for mark in state.regs.values_mut(){if matches!(mark,Mark::Live(p) if p.root==root){*mark=Mark::Dead;}}
+      }
      },
      Op::Ret=>state.step(&Ins::Return((i.b==1).then_some(i.a)),&self.auth)?,
      _=>{let (reads,dst,definite)=reads_and_write(i,regs,self.image)?;for r in reads{state.plain(r)?;}if let Some(dst)=dst{if definite{state.write(dst,None);}else if state.regs.contains_key(&dst){state.write(dst,Some(Mark::Poison));}}}
@@ -178,44 +192,49 @@ impl Check<'_>{
 
 pub(crate) fn inspect(image:&WangImage,program:Option<&WbcProgram>,code:&CodeUnit)->Result<Option<Authority>>{
  let mut sites=BTreeMap::new();let mut destinations=BTreeMap::new();let mut releases=BTreeSet::new();let mut owners=BTreeSet::new();for(method,body)in code.methods.iter().enumerate(){for(pc,i)in body.code.iter().copied().enumerate(){if is_new(i){if sites.insert((method,pc),i.imm).is_some(){return Err("duplicate class site");}destinations.insert((method,pc),i.a);owners.insert(method);}else if is_release(i){releases.insert((method,pc,i.a));owners.insert(method);}}}
- let mut mutables=BTreeMap::new();let mut direct_only=BTreeSet::new();let mut var_targets=BTreeSet::new();let mut expected_var_calls=BTreeSet::new();
- for m in &image.methods{if m.has_private_class_mut_abi(){
+ let mut mutables=BTreeMap::new();let mut takes=BTreeMap::new();let mut direct_only=BTreeSet::new();let mut var_targets=BTreeSet::new();let mut take_targets=BTreeSet::new();let mut expected_var_calls=BTreeSet::new();let mut expected_take_calls=BTreeSet::new();
+ for m in &image.methods{if m.has_private_class_owner_abi(){
   let code_ref=m.code.filter(|c|c.unit==0).ok_or("mutable class ABI lacks checked code")?;
-  if m.flags.0!=MethodFlags::STATIC||!direct_only.insert(m.handle.0)||!var_targets.insert(code_ref.method)||matches!(m.abi.ret,AbiType::PrivateClassMut(_)){return Err("invalid mutable class method admission");}
+  if m.flags.0!=MethodFlags::STATIC||!direct_only.insert(m.handle.0)||matches!(m.abi.ret,AbiType::PrivateClassMut(_)|AbiType::PrivateClassTake(_)){return Err("invalid private class method admission");}
+  let take=m.has_private_class_take_abi();if !(if take{take_targets.insert(code_ref.method)}else{var_targets.insert(code_ref.method)}){return Err("duplicate class method admission");}
   owners.insert(code_ref.method as usize);
-  for (slot,abi) in m.abi.params.iter().enumerate(){if let AbiType::PrivateClassMut(nominal)=abi{
-   if m.params.get(slot)!=Some(&TypeRef::Ref(*nominal))||mutables.insert((code_ref.method,slot),nominal.0).is_some(){return Err("invalid mutable class ABI slot");}
-   if mutables.len()>MAX_SUMMARY_ROWS{return Err("mutable class formal budget");}
+  for (slot,abi) in m.abi.params.iter().enumerate(){if let AbiType::PrivateClassMut(nominal)|AbiType::PrivateClassTake(nominal)=abi{
+   let rows=if matches!(abi,AbiType::PrivateClassTake(_)){if !take||slot+1!=m.params.len(){return Err("invalid last take ABI slot");}&mut takes}else{if take{return Err("mixed var/take ABI");}&mut mutables};
+   if m.params.get(slot)!=Some(&TypeRef::Ref(*nominal))||rows.insert((code_ref.method,slot),nominal.0).is_some(){return Err("invalid private class ABI slot");}
+   if rows.len()>MAX_SUMMARY_ROWS{return Err("private class formal budget");}
   }}
  }}
  if !direct_only.is_empty(){for(method,body)in code.methods.iter().enumerate(){for (pc,ins) in body.code.iter().enumerate(){
   if matches!(ins.op,Op::MakeFn|Op::MakeDelegate|Op::MakeScopedCallable|Op::CallNative|Op::CallVirtual)&&direct_only.contains(&ins.imm){return Err("mutable class target cannot escape direct call");}
   if ins.op==Op::CallLocal&&var_targets.contains(&ins.imm){owners.insert(method);expected_var_calls.insert((method,pc,ins.imm as usize));}
+  if ins.op==Op::CallLocal&&take_targets.contains(&ins.imm){owners.insert(method);expected_take_calls.insert((method,pc,ins.imm as usize));}
  }}}
- if owners.is_empty(){return Ok(None);}if image.methods.iter().any(|m|m.flags.contains(MethodFlags::NATIVE)){return Err("lexical class feature cannot share a native callback image");}if sites.len()>MAX_FIELDS||sites.is_empty()&&mutables.is_empty(){return Err("missing/excess class owner sites");}
+ if owners.is_empty(){return Ok(None);}if image.methods.iter().any(|m|m.flags.contains(MethodFlags::NATIVE)){return Err("lexical class feature cannot share a native callback image");}if sites.len()>MAX_FIELDS||sites.is_empty()&&mutables.is_empty()&&takes.is_empty(){return Err("missing/excess class owner sites");}
  let program=program.ok_or("missing checked class program metadata")?;let mut defs=BTreeMap::new();for m in &image.methods{if let Some(c)=m.code.filter(|c|c.unit==0){defs.entry(c.method as usize).and_modify(|row|*row=None).or_insert(Some(m));}}
  let mut types=BTreeMap::new();let mut first=0u32;for t in &image.types{if types.insert(t.id.0,(first,t)).is_some(){return Err("duplicate class type");}first=first.checked_add(t.fields.len().try_into().map_err(|_|"field count overflow")?).ok_or("field handle overflow")?;}if types.len()>MAX_TYPES{return Err("bounded class type table exceeded");}
- let instructions=code.methods.iter().try_fold(0usize,|n,body|n.checked_add(body.code.len())).ok_or("class instruction count overflow")?;let step_budget=instructions.checked_mul(64).ok_or("class proof budget overflow")?.max(1024).min(MAX_STEPS);let mut check=Check{image,program,code,defs,types,auth:Authority{sites,destinations,releases,borrows:mutables.clone(),mutables,..Default::default()},summary:BTreeMap::new(),steps:0,step_budget};
- let shapes:BTreeSet<u32>=check.auth.sites.values().chain(check.auth.mutables.values()).copied().collect();for ty in shapes{check.shape(ty,0,&mut BTreeSet::new(),&mut 0,&mut 0)?;}
- for &ty in check.auth.mutables.values(){
+ let instructions=code.methods.iter().try_fold(0usize,|n,body|n.checked_add(body.code.len())).ok_or("class instruction count overflow")?;let step_budget=instructions.checked_mul(64).ok_or("class proof budget overflow")?.max(1024).min(MAX_STEPS);let mut borrows=mutables.clone();borrows.extend(takes.iter().map(|(k,v)|(*k,*v)));let mut check=Check{image,program,code,defs,types,auth:Authority{sites,destinations,releases,borrows,mutables,takes,..Default::default()},summary:BTreeMap::new(),steps:0,step_budget};
+ let shapes:BTreeSet<u32>=check.auth.sites.values().chain(check.auth.mutables.values()).chain(check.auth.takes.values()).copied().collect();for ty in shapes{check.shape(ty,0,&mut BTreeSet::new(),&mut 0,&mut 0)?;}
+ for &ty in check.auth.mutables.values().chain(check.auth.takes.values()){
   let (_,def)=check.types.get(&ty).copied().ok_or("unknown mutable class nominal")?;
   if !def.interfaces.is_empty()||def.fields.iter().any(|f|f.access!=super::image::FieldAccess::Writable||!matches!(f.ty,TypeRef::Bool|TypeRef::I8|TypeRef::I16|TypeRef::I32|TypeRef::I64|TypeRef::U8|TypeRef::U16|TypeRef::U32|TypeRef::U64|TypeRef::F32|TypeRef::F64)){return Err("mutable class requires exact writable scalar shape");}
  }
  for method in owners{
   let index=u32::try_from(method).map_err(|_|"method index overflow")?;
-  let params=check.auth.mutables.range((index,0)..=(index,usize::MAX)).map(|(&(_,slot),&ty)|Ok((u8::try_from(slot).map_err(|_|"mutable slot overflow")?,ty))).collect::<Result<Vec<_>>>()?;
+  let params=check.auth.mutables.range((index,0)..=(index,usize::MAX)).chain(check.auth.takes.range((index,0)..=(index,usize::MAX))).map(|(&(_,slot),&ty)|Ok((u8::try_from(slot).map_err(|_|"mutable slot overflow")?,ty))).collect::<Result<Vec<_>>>()?;
   check.prove(method,params)?;
- }if check.auth.var_calls!=expected_var_calls{return Err("missing or unverified mutable class direct site");}Ok(Some(check.auth))
+ }if check.auth.var_calls!=expected_var_calls||check.auth.take_calls!=expected_take_calls{return Err("missing or unverified mutable class direct site");}Ok(Some(check.auth))
 }
 
 pub(crate) fn section(authority:&Authority)->Result<Vec<u8>>{
- let mut bytes=if authority.mutables.is_empty(){b"wang.lexical-class-owner/1".to_vec()}else{b"wang.lexical-class-owner/2".to_vec()};
+ let mut bytes=if !authority.takes.is_empty(){b"wang.lexical-class-owner/3".to_vec()}else if authority.mutables.is_empty(){b"wang.lexical-class-owner/1".to_vec()}else{b"wang.lexical-class-owner/2".to_vec()};
  fn word(bytes:&mut Vec<u8>,n:usize)->Result<()>{bytes.extend_from_slice(&u32::try_from(n).map_err(|_|"class marker count/offset")?.to_le_bytes());Ok(())}
  word(&mut bytes,authority.sites.len())?;for (&(method,pc),&ty)in &authority.sites{word(&mut bytes,method)?;word(&mut bytes,pc)?;word(&mut bytes,ty as usize)?;bytes.push(*authority.destinations.get(&(method,pc)).ok_or("missing class site register")?);}
  word(&mut bytes,authority.releases.len())?;for &(method,pc,r)in &authority.releases{word(&mut bytes,method)?;word(&mut bytes,pc)?;bytes.push(r);}
  word(&mut bytes,authority.fields.len())?;for (&(ty,field),kind)in &authority.fields{word(&mut bytes,ty as usize)?;word(&mut bytes,field as usize)?;match kind{FieldKind::Scalar=>bytes.push(0),FieldKind::OptionRc=>bytes.push(1),FieldKind::Child(ty)=>{bytes.push(2);word(&mut bytes,*ty as usize)?;}}}
  word(&mut bytes,authority.borrows.len())?;for (&(method,param),&ty)in &authority.borrows{word(&mut bytes,method as usize)?;word(&mut bytes,param)?;word(&mut bytes,ty as usize)?;}
- if !authority.mutables.is_empty(){word(&mut bytes,authority.mutables.len())?;for (&(method,slot),&ty)in &authority.mutables{word(&mut bytes,method as usize)?;word(&mut bytes,slot)?;word(&mut bytes,ty as usize)?;}
+ if !authority.mutables.is_empty()||!authority.takes.is_empty(){word(&mut bytes,authority.mutables.len())?;for (&(method,slot),&ty)in &authority.mutables{word(&mut bytes,method as usize)?;word(&mut bytes,slot)?;word(&mut bytes,ty as usize)?;}
  word(&mut bytes,authority.var_calls.len())?;for &(method,pc,target)in &authority.var_calls{word(&mut bytes,method)?;word(&mut bytes,pc)?;word(&mut bytes,target)?;}}
+ if !authority.takes.is_empty(){word(&mut bytes,authority.takes.len())?;for (&(method,slot),&ty) in &authority.takes{word(&mut bytes,method as usize)?;word(&mut bytes,slot)?;word(&mut bytes,ty as usize)?;}
+ word(&mut bytes,authority.take_calls.len())?;for &(method,pc,target) in &authority.take_calls{word(&mut bytes,method)?;word(&mut bytes,pc)?;word(&mut bytes,target)?;}}
  Ok(bytes)
 }

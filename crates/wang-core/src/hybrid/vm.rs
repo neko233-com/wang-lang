@@ -329,7 +329,7 @@ fn abi_type_to_reg(ty: AbiType) -> RegType {
             | AbiScalar::U32,
         ) => RegType::I32,
         AbiType::Scalar(_) => RegType::I64,
-        AbiType::Ref | AbiType::Delegate(_) | AbiType::ScopedCallable(_) | AbiType::PrivateWidePod(_) | AbiType::PrivateClassMut(_) | AbiType::NestedSum(_) | AbiType::Aggregate { .. } => RegType::Ref,
+        AbiType::Ref | AbiType::Delegate(_) | AbiType::ScopedCallable(_) | AbiType::PrivateWidePod(_) | AbiType::PrivateClassMut(_) | AbiType::PrivateClassTake(_) | AbiType::NestedSum(_) | AbiType::Aggregate { .. } => RegType::Ref,
     }
 }
 
@@ -528,7 +528,7 @@ impl LoadedSymbols {
             rc_option_global_set_sites:std::collections::BTreeMap::new(),
             method_names,
             local_methods,
-            private_class_mut_methods:image.methods.iter().filter(|m|m.has_private_class_mut_abi()).map(|m|m.handle).collect(),
+            private_class_mut_methods:image.methods.iter().filter(|m|m.has_private_class_owner_abi()).map(|m|m.handle).collect(),
             method_outcomes,
             method_owners,
             delegate_boundaries,
@@ -2633,7 +2633,7 @@ impl LoadedLib {
         {return Err(VmModuleError::Run(rc_option_global_error()));}
         if let Some(auth)=self.symbols.class_owner.as_ref().filter(|auth|!auth.borrows.is_empty()){
             if host.symbols.is_none_or(|s|!Arc::ptr_eq(&s.nominal_namespace,&self.symbols.nominal_namespace)
-                ||s.class_owner.as_ref().is_none_or(|actual|actual.borrows!=auth.borrows||actual.mutables!=auth.mutables||actual.var_calls!=auth.var_calls)){
+                ||s.class_owner.as_ref().is_none_or(|actual|actual.borrows!=auth.borrows||actual.mutables!=auth.mutables||actual.var_calls!=auth.var_calls||actual.takes!=auth.takes||actual.take_calls!=auth.take_calls)){
                 return Err(VmModuleError::Run(VmError::Native("E_WBC_CLASS_OWNER: foreign marked class host authority".into())));
             }
         }
@@ -2648,7 +2648,7 @@ impl LoadedLib {
         if method.flags.contains(crate::hybrid::image::MethodFlags::SOURCE_ONLY) {
             return Err(VmModuleError::SourceOnlyMethod(handle));
         }
-        if method.has_private_class_mut_abi()||method.has_delegate_abi()||method.has_scoped_callable_abi()||method.has_private_wide_pod_abi()||method.has_private_nominal_bound()||method.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal callable signature".into()));}
+        if method.has_private_class_owner_abi()||method.has_delegate_abi()||method.has_scoped_callable_abi()||method.has_private_wide_pod_abi()||method.has_private_nominal_bound()||method.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal callable signature".into()));}
         let code_ref = method.code.ok_or(VmModuleError::NoCode(handle))?;
         let method_index = code_ref.method as usize;
         let mc = self
@@ -2681,7 +2681,7 @@ impl LoadedLib {
             .image
             .methods
             .iter()
-            .filter(|m|!m.has_private_class_mut_abi())
+            .filter(|m|!m.has_private_class_owner_abi())
             .filter_map(|m| m.code.map(|c| (m.handle, c.method)))
             .collect();
         crate::hybrid::bytecode::run_with_pinned_methods(
@@ -3239,6 +3239,7 @@ pub struct HybridHost<'a> {
     socket_domain:Option<SocketDomainArc>,
     /// 当前执行库，用于 `Http.Serve` 等需要回调受检函数的宿主调用。
     lib: Option<&'a LoadedLib>,
+    pending_class_take:Option<(usize,usize,u64)>,
 }
 
 impl<'a> HybridHost<'a> {
@@ -3352,6 +3353,7 @@ impl<'a> HybridHost<'a> {
             net: None,
             socket_domain:None,
             lib: None,
+            pending_class_take:None,
         }
     }
 
@@ -4203,14 +4205,25 @@ impl VmHost for HybridHost<'_> {
         }
         Ok(())
     }
-    fn validate_direct_class_mut_call(&self,caller:usize,pc:usize,callee:usize,args:&[BcValue])->Result<(),VmError>{
+    fn validate_direct_class_mut_call(&mut self,caller:usize,pc:usize,callee:usize,args:&[BcValue])->Result<(),VmError>{
         let Some(auth)=self.symbols.and_then(|s|s.class_owner.as_ref())else{return Ok(());};
         let index=u32::try_from(callee).map_err(|_|VmError::EntryOutOfRange(callee))?;
         if auth.mutables.range((index,0)..=(index,usize::MAX)).next().is_some(){
             if !auth.var_calls.contains(&(caller,pc,callee)){return Err(VmError::Native("E_WBC_CLASS_OWNER: unverified mutable class callsite".into()));}
             self.validate_class_borrows(self.handles.owner_depth,callee,args)?;
         }
+        if let Some((&(_,slot),_))=auth.takes.range((index,0)..=(index,usize::MAX)).next(){
+            if self.pending_class_take.is_some()||!auth.take_calls.contains(&(caller,pc,callee)){return Err(VmError::Native("E_WBC_CLASS_OWNER: unverified take class callsite".into()));}
+            self.validate_class_borrows(self.handles.owner_depth,callee,args)?;
+            let Some(BcValue::Ref(handle))=args.get(slot).copied()else{return Err(VmError::Native("E_WBC_CLASS_OWNER: missing take actual".into()));};
+            self.pending_class_take=Some((callee,self.handles.owner_depth,handle));
+        }
         Ok(())
+    }
+    fn clear_transferred_class_aliases(&mut self,callee:usize,args:&[BcValue],regs:&mut [BcValue]){
+        // Includes failures before new-frame admission (e.g. call depth).
+        if self.pending_class_take.is_some_and(|(method,depth,_)|method==callee&&depth==self.handles.owner_depth){self.pending_class_take=None;}
+        self.clear_taken_class_registers(callee,args,regs);
     }
     fn reject_private_class_mut_target(&self,target:u64)->Result<(),VmError>{
         if self.symbols.is_some_and(|s|s.private_class_mut_methods.contains(&MethodHandle(target as u32))){return Err(VmError::Native("E_WBC_CLASS_OWNER: mutable class formal requires direct CallLocal".into()));}Ok(())
@@ -4366,7 +4379,7 @@ impl VmHost for HybridHost<'_> {
         if self.handles.has_nested_sum_values{for value in args{self.reject_nested_sum_escape(*value)?;}}
         if self.handles.collection_stamps.crosses_boundary(args,self.handles){return Err(VmError::Native("E_ANY_COLLECTION_IDENTITY: certified collection cannot enter native callback ABI".into()));}
         if args.iter().any(|value|matches!(value,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(h))){return Err(VmError::Native("E_WIDE_POD_ESCAPE: wide POD cannot enter host callback ABI".into()));}
-        if self.lib.and_then(|lib|lib.image().method_by_handle(method)).is_some_and(|m|m.has_private_class_mut_abi()||m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.has_nested_sum_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){
+        if self.lib.and_then(|lib|lib.image().method_by_handle(method)).is_some_and(|m|m.has_private_class_owner_abi()||m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.has_nested_sum_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){
             return Err(VmError::Native("E_DELEGATE_ABI: internal function type cannot cross a native trampoline".into()));
         }
         let Some(natives) = self.natives.as_ref() else {
@@ -9927,7 +9940,7 @@ impl HybridRegistry {
         {
             return Err(VmModuleError::SourceOnlyMethod(handle));
         }
-        if lib.image.method_by_handle(handle).is_some_and(|m|m.has_private_class_mut_abi()||m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.has_nested_sum_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal delegate signature".into()));}
+        if lib.image.method_by_handle(handle).is_some_and(|m|m.has_private_class_owner_abi()||m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.has_nested_sum_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal delegate signature".into()));}
         let native_usable = self.native_usable(&lib, handle);
         let dispatch = lib
             .fallback_table()

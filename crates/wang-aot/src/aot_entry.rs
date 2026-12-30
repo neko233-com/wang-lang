@@ -278,6 +278,7 @@ fn encode_type(ty: AbiType, out: &mut Vec<u8>) {
         AbiType::PrivateWidePod(nominal)=>{out.push(6);out.extend_from_slice(&nominal.0.to_le_bytes());},
         AbiType::NestedSum(code)=>{out.push(7);out.extend_from_slice(&code.to_le_bytes());},
         AbiType::PrivateClassMut(nominal)=>{out.push(8);out.extend_from_slice(&nominal.0.to_le_bytes());},
+        AbiType::PrivateClassTake(nominal)=>{out.push(9);out.extend_from_slice(&nominal.0.to_le_bytes());},
         AbiType::Aggregate { size, align } => {
             out.push(3);
             out.extend_from_slice(&size.to_le_bytes());
