@@ -20,6 +20,7 @@ SDK/CC/library/archives/system font lookup.
 | `FontFaceInfo` | `int64` | `bytes` |
 | `FontFaceShape` | `int64, int32, int32, int32, string, bytes, string, int32` | `bytes` |
 | `FontFaceRaster` | `int64, int32, int32, int32, int32, int32` | `bytes` |
+| `FontFaceOutline` (next maintenance source) | `int64, int32` | `bytes` |
 
 All errors are typed strings. Begin(byteCount, expected lowercase raw-byte
 SHA256, faceIndex) admits 12 bytes..32MiB, face0..63. Exact sequential
@@ -236,3 +237,42 @@ passed all eight Mach stock relocation/dispatcher/signature tests. This
 updates the primary asset closure, not the prior physical mixed-app evidence or
 any nonprimary target qualification. Version-only release rendering and the
 full primary release gate remain separate; these are not 1.0.11 assets.
+
+
+### Next maintenance: typed design-space outline (WFO1)
+
+Source development after the immutable 1.0.11 release adds builtin ID 930,
+`Sys.FontFaceOutline(face:int64, glyph:int32) -> Result<bytes,string>`.
+The existing 852–859 IDs and hinted raster size limits do not change. Only
+stock0 Apple arm64 font-containing native profiles admit the provider call.
+Source VM/WBC return typed `Unsupported`; wrong carriers, missing WBC Sys
+capability, forged bytecode, unsupported native targets and CWANG=1 refuse.
+
+WFO1 is canonical little-endian **unscaled design units**, not a raster or
+tight ink bounding box. Header 80 bytes: magic4, SHA256 digest32, face index,
+glyph index, units/em, flags (even-odd bit0, reverse-fill bit1), contour count,
+command count, signed control-point CBox xMin/yMin/xMax/yMax (each remaining
+field u32 except signed coordinates), record size u16=28 and reserved u16=0.
+Rows are opcode:u32 followed by three signed i32 coordinate pairs. Move1 and
+Line2 use one pair, Quad3 control/end two, Cubic4 controls/end three, Close5
+none; unused pairs are zero. Explicit contour closure, composite resolution
+and true empty outline are preserved. Glyph zero/missing, stale or foreign
+owner, tricky font, unsupported non-outline and malformed geometry refuse.
+Provider bounds: 4096 original points, 128 contours, 4608 commands, coordinates
+within ±1,048,576, complete output ≤129,104 bytes. Counting/validation precede
+emission; output header is written last and no partial result is admitted.
+This does not provide a vector renderer, high-zoom clipped alpha tiles,
+all shape/fallback, physical text/UI, or Windows/Linux font support.
+
+Exact development manifest `6a54284d044d5def4998460eb06572684ef26a104e0b43a1c2e06cf6c91b4163`: four independently replay-linked, signed and export/source/
+notice-bound v2 font-containing stock assets, exact base273 plus font9 and
+optional GUI6/secure9 exports; existing non-font assets and notices untouched.
+Actual focused CLI 3/3 on Apple arm64, `CWANG=0` with empty PATH: all four
+font-containing profiles ran synthetic CFF old eight APIs and outline, and
+TTF quadratic/composite/empty/multiple contours, CFF cubic, bounds and exact
+owner refusal. Source VM/WBC actual typed unavailable and archive/carrier
+negative controls passed. Raw build/test log SHA256
+`6d29c79f827ac7c82ede82ef6a64ac0bc5f8a9fabe20fafd6b5b7baefbe41bde`.
+No released 1.0.11 binary is replaced; next-version full platform/runtime
+qualification and destination-scale region raster/vector integration remain
+separate.

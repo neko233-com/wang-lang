@@ -1,0 +1,36 @@
+// Synthetic exact independent CFF cubic; see MakeOutlineFixtures.py.
+@Version("1")
+fn u32(data:bytes,at:int32)->int64{return data[at] as int64+(data[at+1] as int64)*256+(data[at+2] as int64)*65536+(data[at+3] as int64)*16777216;}
+fn I32(data:bytes,at:int32)->int64{const v=u32(data,at);if(v>=2147483648){return v-4294967296;}return v;}
+fn row(data:bytes,index:int32,op:int64,a:int64,b:int64,c:int64,d:int64,e:int64,f:int64){const at=80+28*index;AssertEq(u32(data,at),op);AssertEq(I32(data,at+4),a);AssertEq(I32(data,at+8),b);AssertEq(I32(data,at+12),c);AssertEq(I32(data,at+16),d);AssertEq(I32(data,at+20),e);AssertEq(I32(data,at+24),f);}
+fn OpenHeld()->int64{
+    const r=Result.UnwrapOr(Sys.FsOpenByteReader("OutlineSynthetic.ttf"),0 as int64);Assert(r>0);
+    const size=Result.UnwrapOr(Sys.FsByteReaderSize(r),0 as int64);AssertEq(size,23580);
+    const up=Result.UnwrapOr(Sys.FontFaceBegin(size,"b0bf9f6c4707eddfb0514dbb22bcd46f7273bee33f415e23cf3c181b5639187d",0),0 as int64);Assert(up>0);
+    const data=Result.UnwrapOr(Sys.FsReadByteReaderRange(r,0,size),Bytes.New(0));AssertEq(data.Len() as int64,size);Assert(Result.UnwrapOr(Sys.FontFaceAppend(up,0,data),false));Assert(Result.UnwrapOr(Sys.FsCloseByteReader(r),false));
+    const face=Result.UnwrapOr(Sys.FontFaceFinish(up),0 as int64);Assert(face>0);return face;
+}
+fn foreign(face:int64){AssertEq(Result.ErrorOr(Sys.FontFaceOutline(face,1),""),"WrongOwner");AssertEq(Result.ErrorOr(Sys.FontFaceClose(face),""),"WrongOwner");}
+fn Ttf(){
+    const face=OpenHeld();const q=Result.UnwrapOr(Sys.FontFaceOutline(face,1),Bytes.New(0));AssertEq(q.Len(),192);AssertEq(u32(q,52),1);AssertEq(u32(q,56),4);
+    row(q,0,1,0,0,0,0,0,0);row(q,1,3,250,700,500,0,0,0);row(q,2,2,0,0,0,0,0,0);row(q,3,5,0,0,0,0,0,0);
+    const c=Result.UnwrapOr(Sys.FontFaceOutline(face,2),Bytes.New(0));AssertEq(c.Len(),192);AssertEq(I32(c,60),100);AssertEq(I32(c,64),-50);AssertEq(I32(c,68),600);AssertEq(I32(c,72),650);
+    row(c,0,1,100,-50,0,0,0,0);row(c,1,3,350,650,600,-50,0,0);row(c,2,2,100,-50,0,0,0,0);row(c,3,5,0,0,0,0,0,0);
+    const space=Result.UnwrapOr(Sys.FontFaceOutline(face,3),Bytes.New(0));AssertEq(space.Len(),80);AssertEq(u32(space,52),0);AssertEq(u32(space,56),0);AssertEq(u32(space,60),0);AssertEq(u32(space,64),0);AssertEq(u32(space,68),0);AssertEq(u32(space,72),0);
+    const two=Result.UnwrapOr(Sys.FontFaceOutline(face,4),Bytes.New(0));AssertEq(two.Len(),416);AssertEq(u32(two,52),2);AssertEq(u32(two,56),12);
+    row(two,0,1,0,0,0,0,0,0);row(two,1,2,0,500,0,0,0,0);row(two,2,2,500,500,0,0,0,0);row(two,3,2,500,0,0,0,0,0);row(two,4,2,0,0,0,0,0,0);row(two,5,5,0,0,0,0,0,0);
+    row(two,6,1,100,100,0,0,0,0);row(two,7,2,400,100,0,0,0,0);row(two,8,2,400,400,0,0,0,0);row(two,9,2,100,400,0,0,0,0);row(two,10,2,100,100,0,0,0,0);row(two,11,5,0,0,0,0,0,0);
+    AssertEq(Result.ErrorOr(Sys.FontFaceOutline(face,5),""),"FontCapacityExceeded");AssertEq(Result.ErrorOr(Sys.FontFaceOutline(face,6),""),"FontCapacityExceeded");AssertEq(Result.ErrorOr(Sys.FontFaceOutline(face,0),""),"InvalidFontArgument");AssertEq(Result.ErrorOr(Sys.FontFaceOutline(face,2147483647),""),"MissingFontGlyph");
+    const worker=Task.Launch(foreign,face);Assert(worker.Join());const again=Result.UnwrapOr(Sys.FontFaceOutline(face,1),Bytes.New(0));AssertEq(again.Len(),q.Len());for i in 0..q.Len(){AssertEq(q[i],again[i]);}
+    Assert(Result.UnwrapOr(Sys.FontFaceClose(face),false));AssertEq(Result.ErrorOr(Sys.FontFaceOutline(face,1),""),"InvalidFontHandle");
+}
+fn main(){
+    const raw=Crypto.HexDecodeBytes("4f54544f00090080000300104346462027b238860000009c000000474f532f3205fd05c0000000e40000004e636d6170000c0074000001340000002c68656164616b4275000001600000003668686561064201f70000019800000024686d747805780064000001bc000000086d61787000025000000001c4000000066e616d651032207f000001cc000000d4706f737400030000000002a00000002001000404000101010f57616e674f75746c696e65434646000101010d1d0000002c0f1d0000002f11000000000000220002010102130eef8b158b1c01901c01908b8b1cfe70080e00000002bc019000050000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002000430384ff380000038400c8000000000001000300010000000c00040020000000040004000100000041ffff00000041ffffffc0000100000000000100000001000090abf7cc5f0f3cf5000003e8000000000000000000000000000000000064000001f40190000000080002000000000000000100000384ff38000002bc0000000002bc00010000000000000000000000000000000202bc000002bc006400005000000200000000000400360003000104090001002c00000003000104090002000e002c0003000104090004003c003a00030001040900060028007600570061006e00670020004f00750074006c0069006e0065002000530079006e0074006800650074006900630052006500670075006c0061007200570061006e00670020004f00750074006c0069006e0065002000530079006e00740068006500740069006300200052006500670075006c0061007200570061006e0067004f00750074006c0069006e006500530079006e0074006800650074006900630003000000000000000000000000000000000000000000000000000000000000");const pin="ccf0855b4a5c8e78b63e9df9ed02b7787b81a48002bf42864bf885fd9bf6c317";AssertEq(raw.Len(),704);
+    const u=Result.UnwrapOr(Sys.FontFaceBegin(704,pin,0),0 as int64);Assert(u>0);Assert(Result.UnwrapOr(Sys.FontFaceAppend(u,0,raw),false));const f=Result.UnwrapOr(Sys.FontFaceFinish(u),0 as int64);Assert(f>0);
+    const before=Result.UnwrapOr(Sys.FontFaceRaster(f,1,80,1,2,0),Bytes.New(0));Assert(before.Len()>28);
+    const path=Result.UnwrapOr(Sys.FontFaceOutline(f,1),Bytes.New(0));AssertEq(path.Len(),192);AssertEq(u32(path,0),827278935);AssertEq(Crypto.HexEncode(path.Slice(4,36)),pin);AssertEq(u32(path,36),0);AssertEq(u32(path,40),1);AssertEq(u32(path,44),1000);Assert(u32(path,48)<=3);AssertEq(u32(path,52),1);AssertEq(u32(path,56),4);AssertEq(u32(path,60),100);AssertEq(u32(path,64),0);AssertEq(u32(path,68),500);AssertEq(u32(path,72),400);AssertEq(u32(path,76),28);
+    row(path,0,1,100,0,0,0,0,0);row(path,1,4,100,400,500,400,500,0);row(path,2,2,100,0,0,0,0,0);row(path,3,5,0,0,0,0,0,0);
+    const second=Result.UnwrapOr(Sys.FontFaceOutline(f,1),Bytes.New(0));AssertEq(second.Len(),path.Len());for i in 0..path.Len(){AssertEq(path[i],second[i]);}
+    const after=Result.UnwrapOr(Sys.FontFaceRaster(f,1,80,1,2,0),Bytes.New(0));AssertEq(after.Len(),before.Len());for i in 0..before.Len(){AssertEq(before[i],after[i]);}
+    Assert(!Result.IsOk(Sys.FontFaceOutline(f,0)));Assert(Result.UnwrapOr(Sys.FontFaceClose(f),false));Assert(!Result.IsOk(Sys.FontFaceOutline(f,1)));Ttf();Io.Println("stock0 synthetic TTF/CFF WFO1 exact quadratic/composite/cubic/empty/bounds/owner PASS");
+}

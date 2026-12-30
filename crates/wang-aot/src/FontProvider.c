@@ -175,3 +175,109 @@ int32_t wg_font_raster(int64_t handle,int32_t glyph,int32_t ppem,int32_t px,int3
     if(!n){w=h=0;}memcpy(out,"WFM1",4);u16(out+4,(uint16_t)w);u16(out+6,(uint16_t)h);u32(out+8,(uint32_t)(int32_t)g->bitmap_left);u32(out+12,(uint32_t)(int32_t)-g->bitmap_top);u32(out+16,(uint32_t)(int32_t)g->advance.x);u32(out+20,(uint32_t)(int32_t)g->advance.y);u32(out+24,(uint32_t)n);
     for(size_t y=0;y<h;y++)memcpy(out+28+y*w,m->buffer+y*(size_t)m->pitch,w);*got=28+n;return WF_OK;
 }
+
+/* WFO1: an independently bounded canonical unscaled design-space path.
+ * Do not flatten curves, guess contour orientation, or expose FT memory.
+ * Existing provider owner/custody and heap caps apply. No raster-size change.
+ * A counting/validation pass precedes output writes; output header is last. */
+enum { WF_MOVE=1, WF_LINE=2, WF_QUAD=3, WF_CUBIC=4, WF_CLOSE=5 };
+#define WF_OUTLINE_COORD INT32_C(1048576)
+typedef struct {
+    uint8_t *records;
+    FT_BBox box;
+    uint32_t commands,contours,command_limit;
+    int32_t error;
+    bool open;
+} OutlineWire;
+static bool outline_coord(FT_Pos p){return p>=-WF_OUTLINE_COORD&&p<=WF_OUTLINE_COORD;}
+static bool outline_box(FT_BBox b){
+    return outline_coord(b.xMin)&&outline_coord(b.yMin)&&outline_coord(b.xMax)&&outline_coord(b.yMax)&&
+        b.xMin<=b.xMax&&b.yMin<=b.yMax;
+}
+static bool outline_point(const OutlineWire*w,const FT_Vector*p){
+    return p&&outline_coord(p->x)&&outline_coord(p->y)&&p->x>=w->box.xMin&&p->x<=w->box.xMax&&
+        p->y>=w->box.yMin&&p->y<=w->box.yMax;
+}
+static int outline_emit(OutlineWire*w,uint32_t op,const FT_Vector*a,const FT_Vector*b,const FT_Vector*c){
+    if(w->commands>=w->command_limit||w->commands>=WF_OUTLINE_COMMANDS){w->error=WF_LIMIT;return 1;}
+    unsigned count=op==WF_CLOSE?0:op==WF_QUAD?2:op==WF_CUBIC?3:1;
+    const FT_Vector*coords[3]={a,b,c};
+    for(unsigned i=0;i<count;i++)if(!outline_point(w,coords[i])){w->error=WF_LIMIT;return 1;}
+    if(w->records){
+        uint8_t*p=w->records+(size_t)w->commands*WF_OUTLINE_RECORD;
+        u32(p,op);
+        for(unsigned i=0;i<3;i++){
+            int32_t x=i<count?(int32_t)coords[i]->x:0,y=i<count?(int32_t)coords[i]->y:0;
+            u32(p+4+i*8,(uint32_t)x);u32(p+8+i*8,(uint32_t)y);
+        }
+    }
+    ++w->commands;return 0;
+}
+static int outline_close(OutlineWire*w){
+    if(!w->open)return 0;
+    if(outline_emit(w,WF_CLOSE,NULL,NULL,NULL))return 1;
+    w->open=false;return 0;
+}
+static int outline_move(const FT_Vector*to,void*user){
+    OutlineWire*w=user;if(outline_close(w))return 1;
+    if(w->contours>=128){w->error=WF_LIMIT;return 1;}
+    if(outline_emit(w,WF_MOVE,to,NULL,NULL))return 1;
+    ++w->contours;w->open=true;return 0;
+}
+static int outline_line(const FT_Vector*to,void*user){
+    OutlineWire*w=user;if(!w->open){w->error=WF_OUTLINE;return 1;}return outline_emit(w,WF_LINE,to,NULL,NULL);
+}
+static int outline_quad(const FT_Vector*control,const FT_Vector*to,void*user){
+    OutlineWire*w=user;if(!w->open){w->error=WF_OUTLINE;return 1;}return outline_emit(w,WF_QUAD,control,to,NULL);
+}
+static int outline_cubic(const FT_Vector*a,const FT_Vector*b,const FT_Vector*to,void*user){
+    OutlineWire*w=user;if(!w->open){w->error=WF_OUTLINE;return 1;}return outline_emit(w,WF_CUBIC,a,b,to);
+}
+static int32_t outline_pass(FT_Outline*outline,OutlineWire*w){
+    if(!outline->n_points)return outline->n_contours==0?WF_OK:WF_OUTLINE;
+    static const FT_Outline_Funcs funcs={.move_to=outline_move,.line_to=outline_line,.conic_to=outline_quad,.cubic_to=outline_cubic,.shift=0,.delta=0};
+    FT_Error err=FT_Outline_Decompose(outline,&funcs,w);
+    if(err||outline_close(w)||w->contours!=(uint32_t)outline->n_contours)
+        return w->error?w->error:WF_OUTLINE;
+    return WF_OK;
+}
+int32_t wg_font_outline(int64_t handle,int32_t glyph,uint8_t*out,size_t cap,size_t*got){
+    if(!got)return WF_INVALID;*got=0;
+    if(!out||cap<WF_OUTLINE_HEADER||glyph<1)return WF_INVALID;
+    Slot*s;int32_t code=lookup(handle,2,&s);if(code)return code;
+    if(glyph>=s->face->num_glyphs)return WF_MISSING;
+    /* Unscaled geometry of tricky fonts may depend on hint instructions.
+     * Do not claim a canonical design-space path for an unproved face. */
+    if(FT_IS_TRICKY(s->face))return WF_UNSUPPORTED;
+    FT_Set_Transform(s->face,NULL,NULL);
+    if(FT_Load_Glyph(s->face,(FT_UInt)glyph,FT_LOAD_NO_SCALE|FT_LOAD_NO_HINTING|FT_LOAD_NO_BITMAP|FT_LOAD_IGNORE_TRANSFORM))
+        return WF_OUTLINE;
+    FT_GlyphSlot g=s->face->glyph;
+    if(g->format!=FT_GLYPH_FORMAT_OUTLINE)return WF_UNSUPPORTED;
+    FT_Outline*o=&g->outline;
+    if(o->n_points<0||o->n_contours<0||o->n_points>4096||o->n_contours>128)return WF_LIMIT;
+    if(o->n_points&&(!o->points||!o->tags||!o->contours))return WF_OUTLINE;
+    if(FT_Outline_Check(o))return WF_OUTLINE;
+    if((o->n_points==0)!=(o->n_contours==0))return WF_OUTLINE;
+    FT_BBox box={0,0,0,0};if(o->n_points)FT_Outline_Get_CBox(o,&box);
+    if(!outline_box(box))return WF_LIMIT;
+    /* Validate original points too: the callbacks may replace implicit
+     * conic midpoints, but never license unchecked source coordinates. */
+    for(int i=0;i<o->n_points;i++)if(!outline_coord(o->points[i].x)||!outline_coord(o->points[i].y))return WF_LIMIT;
+    OutlineWire measure={.box=box,.command_limit=WF_OUTLINE_COMMANDS};code=outline_pass(o,&measure);if(code)return code;
+    size_t bytes=WF_OUTLINE_HEADER+(size_t)measure.commands*WF_OUTLINE_RECORD;
+    if(bytes>cap||bytes>WF_OUTLINE_CAP)return WF_LIMIT;
+    OutlineWire emit={.records=out+WF_OUTLINE_HEADER,.box=box,.command_limit=measure.commands};
+    code=outline_pass(o,&emit);
+    if(code||emit.commands!=measure.commands||emit.contours!=measure.contours){
+        memset(out,0,bytes);return code?code:WF_OUTLINE;
+    }
+    uint32_t flags=0;if(o->flags&FT_OUTLINE_EVEN_ODD_FILL)flags|=1;
+    if(o->flags&FT_OUTLINE_REVERSE_FILL)flags|=2;
+    memcpy(out,"WFO1",4);memcpy(out+4,s->digest,32);u32(out+36,(uint32_t)s->index);
+    u32(out+40,(uint32_t)glyph);u32(out+44,(uint32_t)s->face->units_per_EM);u32(out+48,flags);
+    u32(out+52,emit.contours);u32(out+56,emit.commands);
+    u32(out+60,(uint32_t)(int32_t)box.xMin);u32(out+64,(uint32_t)(int32_t)box.yMin);
+    u32(out+68,(uint32_t)(int32_t)box.xMax);u32(out+72,(uint32_t)(int32_t)box.yMax);
+    u16(out+76,WF_OUTLINE_RECORD);u16(out+78,0);*got=bytes;return WF_OK;
+}

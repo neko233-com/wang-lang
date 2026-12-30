@@ -1,7 +1,7 @@
 /* Included only in compiler-owned stock text provider runtime_types.c. */
 #include "FontProvider.h"
 static slot_t font_error(int32_t code){
-    const char*msg="FontError";switch(code){case WF_INVALID:msg="InvalidFontArgument";break;case WF_UNSUPPORTED:msg="UnsupportedFontFormatOrMode";break;case WF_LIMIT:msg="FontCapacityExceeded";break;case WF_HANDLE:msg="InvalidFontHandle";break;case WF_OWNER:msg="WrongOwner";break;case WF_DIGEST:msg="FontDigestMismatch";break;case WF_FORMAT:msg="MalformedFont";break;case WF_MISSING:msg="MissingFontGlyph";break;case WF_SHAPE:msg="FontShapeFailed";break;case WF_RASTER:msg="FontRasterFailed";break;case WF_INCOMPLETE:msg="IncompleteFontUpload";break;default:break;}
+    const char*msg="FontError";switch(code){case WF_INVALID:msg="InvalidFontArgument";break;case WF_UNSUPPORTED:msg="UnsupportedFontFormatOrMode";break;case WF_LIMIT:msg="FontCapacityExceeded";break;case WF_HANDLE:msg="InvalidFontHandle";break;case WF_OWNER:msg="WrongOwner";break;case WF_DIGEST:msg="FontDigestMismatch";break;case WF_FORMAT:msg="MalformedFont";break;case WF_MISSING:msg="MissingFontGlyph";break;case WF_SHAPE:msg="FontShapeFailed";break;case WF_RASTER:msg="FontRasterFailed";break;case WF_INCOMPLETE:msg="IncompleteFontUpload";break;case WF_OUTLINE:msg="FontOutlineFailed";break;default:break;}
     return wang_result_new(1,(slot_t)(intptr_t)t_wstr_new(msg,t_strlen_(msg)));
 }
 static int font_i32(int64_t v){return v>=INT32_MIN&&v<=INT32_MAX;}
@@ -26,4 +26,12 @@ int64_t wang_font_face_shape(int64_t face,int64_t ppem,int64_t direction,int64_t
 int64_t wang_font_face_raster(int64_t face,int64_t glyph,int64_t ppem,int64_t px,int64_t py,int64_t hint){
     if(!font_i32(glyph)||!font_i32(ppem)||!font_i32(px)||!font_i32(py)||!font_i32(hint))return font_error(WF_INVALID);
     TWangStr*b=font_output(WF_MASK_CAP);if(!b)return font_error(WF_LIMIT);size_t got=0;int32_t code=wg_font_raster(face,(int32_t)glyph,(int32_t)ppem,(int32_t)px,(int32_t)py,(int32_t)hint,(uint8_t*)b->data,b->cap,&got);return font_output_done(b,code,got);
+}
+
+/* Owned WFO1 bytes; not admitted by any compiler profile until exact ABI/assets. */
+int64_t wang_font_face_outline(int64_t face,int64_t glyph){
+    if(!font_i32(glyph)||glyph<1)return font_error(WF_INVALID);
+    TWangStr*b=font_output(WF_OUTLINE_CAP);if(!b)return font_error(WF_LIMIT);
+    size_t got=0;int32_t code=wg_font_outline(face,(int32_t)glyph,(uint8_t*)b->data,b->cap,&got);
+    return font_output_done(b,code,got);
 }
