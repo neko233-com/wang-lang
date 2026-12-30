@@ -4,13 +4,13 @@
 // On Windows run --windows-root and --windows-link separately with an
 // empty, absolute WANG_SANDBOX distinct from cwd. Inspect the link on host.
 // A missing bounded primitive must fail instead of reading all data.
-import fs;
-import os;
-import "DeepPaths.wang" as paths;
-import "DeepFileOps.wang" as ops;
+import FileSystem;
+import OperatingSystem;
+import "DeepPaths.wang" as Paths;
+import "DeepFileOps.wang" as Ops;
 
 fn Denied(file: string, n: int64, kind: string) {
-    const read = fs.read_byte_buf_limited(file, n);
+    const read = FileSystem.read_byte_buf_limited(file, n);
     Assert(!read.ok && read.data.Len()==0);
     if (kind!="") { AssertEq(read.kind, kind); }
 }
@@ -21,30 +21,30 @@ fn LongProject(folder: string) -> string {
     const path = deep + "/动作数据.bin";
     Assert(path.AsBytes().Len()>1024);
     const expected = Crypto.HexDecodeBytes("ff001023800001");
-    fs.mkdir_all(deep);
-    fs.write_byte_buf(path,expected);
-    const full=fs.join(deep,"动作数据.bin");
-    AssertEq(fs.normalize(path),full);
-    Assert(fs.is_absolute(full) && fs.exists(path));
-    AssertEq(Json.AsI64(Json.Get(fs.lstat(full),"size")),7);
-    AssertEq(fs.read_byte_buf(path),expected);
-    const data=fs.read_byte_buf_limited(full,7);
+    FileSystem.mkdir_all(deep);
+    FileSystem.write_byte_buf(path,expected);
+    const full=FileSystem.join(deep,"动作数据.bin");
+    AssertEq(FileSystem.normalize(path),full);
+    Assert(FileSystem.is_absolute(full) && FileSystem.exists(path));
+    AssertEq(Json.AsI64(Json.Get(FileSystem.lstat(full),"size")),7);
+    AssertEq(FileSystem.read_byte_buf(path),expected);
+    const data=FileSystem.read_byte_buf_limited(full,7);
     Assert(data.ok);
     AssertEq(data.data,expected);
     Denied(path,6,"LimitExceeded");
-    const original=os.cwd();
-    os.set_cwd(fs.normalize(deep));
-    const here=os.cwd();
+    const original=OperatingSystem.cwd();
+    OperatingSystem.set_cwd(FileSystem.normalize(deep));
+    const here=OperatingSystem.cwd();
     Assert(!here.StartsWith("\\\\?\\"));
-    AssertEq(fs.join(here,"动作数据.bin"),full);
-    os.set_cwd(original);
-    if(os.platform()=="windows"){
-        const before=fs.root();
-        const project=fs.normalize(deep);
-        AssertEq(fs.set_root_for_test(project),project);
-        AssertEq(fs.read_byte_buf_limited("动作数据.bin",7).data,expected);
+    AssertEq(FileSystem.join(here,"动作数据.bin"),full);
+    OperatingSystem.set_cwd(original);
+    if(OperatingSystem.platform()=="windows"){
+        const before=FileSystem.root();
+        const project=FileSystem.normalize(deep);
+        AssertEq(FileSystem.set_root_for_test(project),project);
+        AssertEq(FileSystem.read_byte_buf_limited("动作数据.bin",7).data,expected);
         Denied("../动作数据.bin",7,"SandboxViolation");
-        AssertEq(fs.set_root_for_test(before),before);
+        AssertEq(FileSystem.set_root_for_test(before),before);
     }
     Io.Println("long local path: "+ToString(path.AsBytes().Len())+" UTF-8 bytes, absolute and relative");
     return deep;
@@ -52,30 +52,30 @@ fn LongProject(folder: string) -> string {
 
 fn main() {
     const args=Os.Args();
-    if(args.Len()==1 && args.Get(0)=="--windows-root"){ops.WindowsCase(false);return;}
-    if(args.Len()==1 && args.Get(0)=="--windows-link"){ops.WindowsCase(true);return;}
-    if(args.Len()==1 && args.Get(0)=="--local"){ops.CheckFiles(ops.LocalFolder(),false);return;}
-    if(args.Len()==1 && args.Get(0)=="--atomic-limit"){ops.AtomicLimit();return;}
-    const folder = paths.Folder();
+    if(args.Len()==1 && args.Get(0)=="--windows-root"){Ops.WindowsCase(false);return;}
+    if(args.Len()==1 && args.Get(0)=="--windows-link"){Ops.WindowsCase(true);return;}
+    if(args.Len()==1 && args.Get(0)=="--local"){Ops.CheckFiles(Ops.LocalFolder(),false);return;}
+    if(args.Len()==1 && args.Get(0)=="--atomic-limit"){Ops.AtomicLimit();return;}
+    const folder = Paths.Folder();
     const full = folder + "/二进制.bin";
     const empty = folder + "/空白.bin";
     const bytesIn = Crypto.HexDecodeBytes("00ff80c3280001");
-    fs.write_byte_buf(full, bytesIn);
-    fs.write_byte_buf(empty, Bytes.New(0));
-    const exact = fs.read_byte_buf_limited(full, 7);
+    FileSystem.write_byte_buf(full, bytesIn);
+    FileSystem.write_byte_buf(empty, Bytes.New(0));
+    const exact = FileSystem.read_byte_buf_limited(full, 7);
     if (!exact.ok) {
         AssertEq(exact.data.Len(), 0);
         Panic("bounded read unavailable: " + exact.kind);
     }
     AssertEq(exact.data, bytesIn);
-    const over = fs.read_byte_buf_limited(full, 6);
+    const over = FileSystem.read_byte_buf_limited(full, 6);
     Assert(!over.ok);
     AssertEq(over.kind, "LimitExceeded");
     AssertEq(over.data.Len(), 0);
-    const zero = fs.read_byte_buf_limited(empty, 0);
+    const zero = FileSystem.read_byte_buf_limited(empty, 0);
     Assert(zero.ok);
     AssertEq(zero.data.Len(), 0);
-    const nonempty = fs.read_byte_buf_limited(full, 0);
+    const nonempty = FileSystem.read_byte_buf_limited(full, 0);
     Assert(!nonempty.ok);
     AssertEq(nonempty.kind, "LimitExceeded");
     AssertEq(nonempty.data.Len(), 0);
@@ -87,18 +87,18 @@ fn main() {
     const large=folder+"/boundary.bin";
     const payload=Bytes.New(1048576);
     payload[0]=255;payload[4095]=192;payload[4096]=16;payload[1048575]=17;
-    fs.write_byte_buf(large,payload);
-    const all=fs.read_byte_buf_limited(large,1048576);
+    FileSystem.write_byte_buf(large,payload);
+    const all=FileSystem.read_byte_buf_limited(large,1048576);
     Assert(all.ok);
     AssertEq(all.data,payload);
     Denied(large,1048575,"LimitExceeded");
-    fs.revoke("traverse");
+    FileSystem.revoke("traverse");
     Denied(full,7,"PermissionDenied");
-    fs.grant("traverse");
-    fs.revoke("read");
+    FileSystem.grant("traverse");
+    FileSystem.revoke("read");
     Denied(full,-1,"PermissionDenied");
-    fs.grant("read");
-    Assert(fs.read_byte_buf_limited(full,7).ok);
+    FileSystem.grant("read");
+    Assert(FileSystem.read_byte_buf_limited(full,7).ok);
     var project = "";
     for i in 0..args.Len(){
         const mode=args.Get(i);
@@ -112,6 +112,6 @@ fn main() {
     }
     // Check the special fixtures against the original root before the
     // temp-directory test narrows it to the deep project.
-    if(project!=""){ops.CheckFiles(project,true);}
+    if(project!=""){Ops.CheckFiles(project,true);}
     Io.Println("bounded deep path: bytes 0..1048576, budgets, directory, sandbox and capabilities passed");
 }

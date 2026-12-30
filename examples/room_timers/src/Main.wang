@@ -1,7 +1,7 @@
-import "Room.wang" as room;
+import "Room.wang" as RoomRuntime;
 
 fn main() {
-    const lobby = room.create(0, 2, 100);
+    const lobby = RoomRuntime.create(0, 2, 100);
     lobby.join("alice");
     lobby.join("bob");
     lobby.disconnect("alice", 100);

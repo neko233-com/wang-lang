@@ -1,0 +1,2 @@
+fn write(var dst:bytes){dst[0]=0;}
+fn main(){const dst=Bytes.New(1);const alias=dst;AssertEq(Crypto.HexEncode(dst),"00");write(dst);AssertEq(alias[0],0);}

@@ -1,4 +1,4 @@
-import "fixtures/f2-integer-sums/Bridge.wang" as bridge;
+import "fixtures/f2-integer-sums/Bridge.wang" as Bridge;
 
 var trace: int32 = 0;
 
@@ -25,7 +25,7 @@ fn keep_signed_err(shared: Arc<int32>, ok: bool, code: int64) -> Result<uint64, 
     const outer = shared.Clone();
     {
         const inner = shared.Clone();
-        return Result.Ok(Result.Try(bridge.signed_error(ok, mark_signed(code, 1))));
+        return Result.Ok(Result.Try(Bridge.signed_error(ok, mark_signed(code, 1))));
     }
 }
 
@@ -33,7 +33,7 @@ fn keep_unsigned_err(shared: Arc<int32>, ok: bool, value: int64, code: uint64) -
     const outer = shared.Clone();
     {
         const inner = shared.Clone();
-        const transferred = Result.Try(bridge.unsigned_error(ok, mark_signed(value, 1), mark_unsigned(code)));
+        const transferred = Result.Try(Bridge.unsigned_error(ok, mark_signed(value, 1), mark_unsigned(code)));
         trace = trace * 10 + 3;
         return Result.Ok(transferred);
     }
@@ -43,14 +43,14 @@ fn keep_unsigned_err(shared: Arc<int32>, ok: bool, value: int64, code: uint64) -
 fn signed_optional_uses_all_bits_and_independent_absence() {
     const minimum: int64 = -9223372036854775807 - 1;
     const maximum: int64 = 9223372036854775807;
-    const missing = bridge.optional(false, minimum);
-    const zero = bridge.optional(true, 0);
+    const missing = Bridge.optional(false, minimum);
+    const zero = Bridge.optional(true, 0);
     const min = Option.Some(minimum);
     const max = Option.Some(maximum);
     Assert(zero != missing);
     Assert(min != max);
-    Assert(bridge.optional(true, minimum) == min);
-    Assert(bridge.optional(true, maximum) == max);
+    Assert(Bridge.optional(true, minimum) == min);
+    Assert(Bridge.optional(true, maximum) == max);
     const signed = match (min) {
         Option.Some(payload) if (payload < 0) => payload,
         Option.Some(other) => other,
@@ -80,8 +80,8 @@ fn results_keep_both_full_width_arms_and_exact_error_propagation() {
     };
     Assert(!flag);
     Assert(narrow_signed(-2147483648) == packed_err_widened);
-    Assert(bridge.unsigned_error(true, min, max) == wide_ok);
-    Assert(bridge.unsigned_error(false, min, max) == wide_err);
+    Assert(Bridge.unsigned_error(true, min, max) == wide_ok);
+    Assert(Bridge.unsigned_error(false, min, max) == wide_err);
 
     const actual_unsigned = match (wide_err) {
         Result.Ok(_) => 0,

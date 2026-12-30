@@ -1,12 +1,12 @@
-import "fixtures/checked-lexical-prefix/Unused.wang" as unused;
-import "fixtures/checked-lexical-prefix/Kept.wang" as kept;
+import "fixtures/checked-lexical-prefix/Unused.wang" as Unused;
+import "fixtures/checked-lexical-prefix/Kept.wang" as Kept;
 
-const INITIAL: int = kept.Initialize();
+const INITIAL: int = Kept.Initialize();
 
 fn direct_return() {
     Io.Println("return");
     return;
-    unused.Trace();
+    Unused.Trace();
 }
 
 fn scoped_return() {
@@ -14,12 +14,12 @@ fn scoped_return() {
         Io.Println("scope");
         return;
     }
-    unused.Trace();
+    Unused.Trace();
 }
 
 fn returning_value() -> int {
-    return kept.ReturnValue();
-    unused.Trace();
+    return Kept.ReturnValue();
+    Unused.Trace();
 }
 
 fn loop_exits() {
@@ -30,16 +30,16 @@ fn loop_exits() {
             const local = owner.Clone();
             Io.Println(local.Get() + i);
             continue;
-            unused.Trace();
+            Unused.Trace();
         }
-        unused.Trace();
+        Unused.Trace();
     }
     AssertEq(owner.StrongCount(), count);
     for i in 0..2 {
         const local = owner.Clone();
         Io.Println(local.Get() + 100);
         break;
-        unused.Trace();
+        Unused.Trace();
     }
     AssertEq(owner.StrongCount(), count);
     Io.Println("end");

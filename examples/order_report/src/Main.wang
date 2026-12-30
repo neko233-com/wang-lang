@@ -1,21 +1,21 @@
-import fs;
-import os;
-import yamlconfig;
-import "Cli.wang" as cli;
-import "Report.wang" as report;
+import FileSystem;
+import OperatingSystem;
+import YamlConfig;
+import "Cli.wang" as Cli;
+import "Report.wang" as OrderReport;
 
-fn read_report(text: string, csv: bool, statuses: ReadOnlyList<string>) -> report.Report {
-    if (csv) { return report.summarize_csv(text, statuses); }
-    return report.summarize(yamlconfig.parse(text), statuses);
+fn read_report(text: string, csv: bool, statuses: ReadOnlyList<string>) -> OrderReport.Report {
+    if (csv) { return OrderReport.summarize_csv(text, statuses); }
+    return OrderReport.summarize(YamlConfig.parse(text), statuses);
 }
 
 fn main() {
-    const selection = cli.options(os.args(), true);
+    const selection = Cli.options(OperatingSystem.args(), true);
     if (!selection.ready) { return; }
-    const source = fs.read_text_result(selection.path);
+    const source = FileSystem.read_text_result(selection.path);
     if (!Json.AsBool(Json.Get(source, "ok"))) {
-        cli.abort("cannot read input: " + Json.AsString(Json.Get(source, "kind")), 1);
+        Cli.abort("cannot read input: " + Json.AsString(Json.Get(source, "kind")), 1);
         return;
     }
-    cli.render(read_report(Json.AsString(Json.Get(source, "value")), selection.csv, selection.statuses), selection);
+    Cli.render(read_report(Json.AsString(Json.Get(source, "value")), selection.csv, selection.statuses), selection);
 }

@@ -1,4 +1,4 @@
-import "fixtures/f2-wide-option/Bridge.wang" as bridge;
+import "fixtures/f2-wide-option/Bridge.wang" as Bridge;
 
 var producer_calls: int32 = 0;
 
@@ -18,13 +18,13 @@ fn full_width_option_distinguishes_presence_at_every_payload_extreme() {
     Assert(empty != zero);
     Assert(empty != max);
     Assert(zero != max);
-    Assert(bridge.forward(empty) == empty);
-    Assert(bridge.forward(zero) == zero);
-    Assert(bridge.forward(max) == max);
-    AssertEq(bridge.read(bridge.choose(false, largest), 17), 17);
-    AssertEq(bridge.read(bridge.choose(true, low), 17), low);
-    AssertEq(bridge.read(bridge.choose(true, high), 17), high);
-    AssertEq(bridge.read(bridge.choose(true, largest), 17), largest);
+    Assert(Bridge.forward(empty) == empty);
+    Assert(Bridge.forward(zero) == zero);
+    Assert(Bridge.forward(max) == max);
+    AssertEq(Bridge.read(Bridge.choose(false, largest), 17), 17);
+    AssertEq(Bridge.read(Bridge.choose(true, low), 17), low);
+    AssertEq(Bridge.read(Bridge.choose(true, high), 17), high);
+    AssertEq(Bridge.read(Bridge.choose(true, largest), 17), largest);
 }
 
 @Test
@@ -33,8 +33,8 @@ fn full_width_option_matches_the_typed_payload_and_evaluates_once() {
     producer_calls = 0;
     var result = Option.Some(observe(maximum));
     const remembered = result;
-    result = bridge.choose(false, maximum);
-    const selected = match (bridge.forward(remembered)) {
+    result = Bridge.choose(false, maximum);
+    const selected = match (Bridge.forward(remembered)) {
         Option.Some(value) if (value == maximum) => value,
         Option.Some(fallback) => fallback - 1,
         Option.None() => 0,

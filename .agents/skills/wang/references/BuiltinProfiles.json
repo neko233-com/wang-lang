@@ -120,7 +120,7 @@
     "docs/soa.md"
   ],
   "SoaFloat": [
-    "SoaFloat::dot(soa.Float32Column,int32,soa.Float32Column,int32,int32)",
+    "SoaFloat::dot(Soa.Float32Column,int32,Soa.Float32Column,int32,int32)",
     "Packed float columns; strict import passes, check rounding/layout/backend evidence.",
     "docs/soa-float.md"
   ],

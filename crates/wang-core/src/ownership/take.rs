@@ -752,6 +752,30 @@ impl Proof<'_> {
                         {
                             return;
                         }
+                        CallTarget::Builtin("Crypto.HexEncode") => {
+                            if let [owner] = plan.arguments() {
+                                if let ExprKind::Ident(name) = &owner.kind {
+                                    if self.is_bytes(owner)
+                                        && self.project.types.get(expr.id as usize) == Some(&Type::Str)
+                                        && matches!(self.project.resolutions.get(owner.id as usize), Some(Res::None))
+                                        && state.binding(name).is_some_and(|b| {
+                                            !b.moved && !b.mutable_formal
+                                                && (b.fresh_bytes || b.fresh_slice_for_write_window)
+                                        })
+                                    {
+                                        // The exact intrinsic reads synchronously and
+                                        // returns independent immutable text on every
+                                        // backend. Do not create or upgrade proof.
+                                        self.inspect_base(owner, state);
+                                        if let Some(binding) = state.binding_mut(name) {
+                                            binding.take_eligible = false;
+                                            binding.fresh_for_tcp_window = None;
+                                        }
+                                        return;
+                                    }
+                                }
+                            }
+                        }
                         CallTarget::Builtin("Bytes.SnapshotUtf8Window") => {
                             if let [owner, start, end] = plan.arguments() {
                                 let types = &self.project.types;

@@ -1,9 +1,9 @@
-import timer;
+import Timer;
 
 // One room, one owner. A connected player's deadline is -1. An expired
 // reservation is never resumable, even if its cleanup is still queued.
 pub class Room {
-    timers: timer.Schedule;
+    timers: Timer.Schedule;
     limit: int32;
     members: Map<string, int64>;
     checkpoint: string;
@@ -59,7 +59,7 @@ pub class Room {
         self.saves += 1;
     }
 
-    pub fn frame(now_ms: int64, budget: int32) -> timer.Batch {
+    pub fn frame(now_ms: int64, budget: int32) -> Timer.Batch {
         const batch = self.timers.advance(now_ms, budget);
         var i: int32 = 0;
         while (i < batch.events.Len()) {
@@ -78,7 +78,7 @@ pub class Room {
 
 pub fn create(start_ms: int64, limit: int32, save_interval_ms: int64) -> Room {
     if (limit <= 0 || limit == 2147483647) { Panic("room: invalid player limit"); }
-    const tasks = timer.schedule(start_ms, limit + 1);
+    const tasks = Timer.schedule(start_ms, limit + 1);
     if (!tasks.every("save", save_interval_ms, save_interval_ms)) {
         Panic("room: invalid save interval");
     }

@@ -1,25 +1,25 @@
-import "fixtures/checked-field-reads/First.wang" as a;
-import "fixtures/checked-field-reads/Second.wang" as b;
-import "fixtures/checked-field-reads/Unused.wang" as unused;
+import "fixtures/checked-field-reads/First.wang" as First;
+import "fixtures/checked-field-reads/Second.wang" as Second;
+import "fixtures/checked-field-reads/Unused.wang" as Unused;
 
 var receiver_count: int = 0;
 
-fn touch_a() -> a.Cell {
+fn touch_a() -> First.Cell {
     receiver_count += 1;
     Io.Println("class a");
-    return a.Shared;
+    return First.Shared;
 }
 
-fn touch_b() -> b.Cell {
+fn touch_b() -> Second.Cell {
     receiver_count += 1;
     Io.Println("class b");
-    return b.Shared;
+    return Second.Shared;
 }
 
-fn vector() -> b.Pair {
+fn vector() -> Second.Pair {
     receiver_count += 1;
     Io.Println("record");
-    return new b.Pair { weight: 2.5, key: -7 };
+    return new Second.Pair { weight: 2.5, key: -7 };
 }
 
 @Test
@@ -35,18 +35,18 @@ fn checked_reads() {
     AssertEq(pair.weight, 2.5);
     Io.Println(pair.key);
     Io.Println(pair.weight);
-    Io.Println(a.Tag.Ready);
-    Io.Println(b.Tag.Ready);
-    const before_switch = a.Total + a.Switch();
+    Io.Println(First.Tag.Ready);
+    Io.Println(Second.Tag.Ready);
+    const before_switch = First.Total + First.Switch();
     AssertEq(before_switch, 14);
-    AssertEq(a.Total, 30);
+    AssertEq(First.Total, 30);
     Io.Println(before_switch);
-    Io.Println(a.Total);
+    Io.Println(First.Total);
     const alias = touch_a();
     alias.score += 5;
-    AssertEq(a.Shared.score, 36);
-    Io.Println(a.Shared.score);
-    const a = new b.Cell { score: 91, ratio: 1.25 };
+    AssertEq(First.Shared.score, 36);
+    Io.Println(First.Shared.score);
+    const a = new Second.Cell { score: 91, ratio: 1.25 };
     AssertEq(a.score, 91);
     Io.Println(a.score);
     AssertEq(receiver_count, 4);

@@ -1,14 +1,14 @@
-import binary;
+import Binary;
 
 @Test
 fn field_vectors() {
     const buf = Crypto.HexDecodeBytes("bb000000aa");
-    binary.write_le(buf, 1, 3, 11259375);
+    Binary.write_le(buf, 1, 3, 11259375);
     AssertEq(Crypto.HexEncode(buf), "bbefcdabaa");
-    AssertEq(binary.read_le(buf, 1, 3), 11259375);
-    AssertEq(binary.read_signed_le(buf, 1, 3), -5517841);
-    binary.write_be(buf, 1, 3, 11259375);
-    AssertEq(binary.read_be(buf, 1, 3), 11259375);
+    AssertEq(Binary.read_le(buf, 1, 3), 11259375);
+    AssertEq(Binary.read_signed_le(buf, 1, 3), -5517841);
+    Binary.write_be(buf, 1, 3, 11259375);
+    AssertEq(Binary.read_be(buf, 1, 3), 11259375);
     AssertEq(Crypto.HexEncode(buf), "bbabcdefaa");
 }
 
@@ -16,14 +16,14 @@ fn field_vectors() {
 fn signed_vectors() {
     const buf = Bytes.New(9);
     const min: int64 = -9223372036854775807 - 1;
-    binary.write_signed_be(buf, 1, 8, min);
+    Binary.write_signed_be(buf, 1, 8, min);
     AssertEq(Crypto.HexEncode(buf), "008000000000000000");
-    AssertEq(binary.read_signed_be(buf, 1, 8), min);
-    binary.write_signed_le(buf, 0, 8, -257);
+    AssertEq(Binary.read_signed_be(buf, 1, 8), min);
+    Binary.write_signed_le(buf, 0, 8, -257);
     AssertEq(Crypto.HexEncode(buf), "fffeffffffffffff00");
-    AssertEq(binary.read_signed_le(buf, 0, 8), -257);
-    binary.write_le(buf, 0, 8, 9223372036854775807);
-    AssertEq(binary.read_le(buf, 0, 8), 9223372036854775807);
+    AssertEq(Binary.read_signed_le(buf, 0, 8), -257);
+    Binary.write_le(buf, 0, 8, 9223372036854775807);
+    AssertEq(Binary.read_le(buf, 0, 8), 9223372036854775807);
 }
 
 @Test
@@ -36,7 +36,7 @@ fn window_vectors() {
     const part = buf.Slice(1, 3);
     part[1] = 255;
     AssertEq(Crypto.HexEncode(buf), "61ff0064");
-    AssertEq(Crypto.HexEncode(binary.xor_bytes(part, Crypto.HexDecodeBytes("a501"))), "5afe");
+    AssertEq(Crypto.HexEncode(Binary.xor_bytes(part, Crypto.HexDecodeBytes("a501"))), "5afe");
     AssertEq("汉字".AsBytes().AsString(), "汉字");
 }
 
@@ -55,62 +55,62 @@ fn annotated_buffers() {
 @Test
 fn overlapping_windows_are_atomic() {
     const data = b"abcde";
-    Assert(binary.copy(data, 1, data, 0, 4));
+    Assert(Binary.copy(data, 1, data, 0, 4));
     AssertEq(data.AsString(), "aabcd");
-    Assert(binary.copy(data, 0, data, 1, 4));
+    Assert(Binary.copy(data, 0, data, 1, 4));
     AssertEq(data.AsString(), "abcdd");
-    Assert(binary.copy(data, 5, data, 5, 0));
-    Assert(!binary.copy(data, 1, data, 0, 5));
-    Assert(!binary.copy(data, 0, data, 4, 2));
-    Assert(!binary.copy(data, 0, data, -1, 0));
-    Assert(!binary.copy(data, 0, data, 0, -1));
-    Assert(!binary.copy(data, 2147483647, data, 0, 2));
+    Assert(Binary.copy(data, 5, data, 5, 0));
+    Assert(!Binary.copy(data, 1, data, 0, 5));
+    Assert(!Binary.copy(data, 0, data, 4, 2));
+    Assert(!Binary.copy(data, 0, data, -1, 0));
+    Assert(!Binary.copy(data, 0, data, 0, -1));
+    Assert(!Binary.copy(data, 2147483647, data, 0, 2));
     AssertEq(data.AsString(), "abcdd");
 }
 
 @Test
 fn full_width_unsigned_fields() {
     const data = Crypto.HexDecodeBytes("aa8000000000000001bb");
-    const high = binary.read_uint64_be(data, 1);
+    const high = Binary.read_uint64_be(data, 1);
     AssertEq(high as int64, -9223372036854775807);
-    binary.write_uint64_le(data, 1, high);
+    Binary.write_uint64_le(data, 1, high);
     AssertEq(Crypto.HexEncode(data), "aa0100000000000080bb");
-    AssertEq(binary.read_uint64_le(data, 1), high);
-    binary.write_uint64_be(data, 1, (-1) as uint64);
+    AssertEq(Binary.read_uint64_le(data, 1), high);
+    Binary.write_uint64_be(data, 1, (-1) as uint64);
     AssertEq(Crypto.HexEncode(data), "aaffffffffffffffffbb");
 }
 
 fn unsigned_case(bits: int64, hex: string) {
     const value = bits as uint64;
-    const encoded = binary.uvarint(value);
+    const encoded = Binary.uvarint(value);
     AssertEq(Crypto.HexEncode(encoded), hex);
     const raw = Crypto.HexDecodeBytes("ff" + hex + "01");
-    const item = binary.read_uvarint(raw, 1);
+    const item = Binary.read_uvarint(raw, 1);
     Assert(item.ok);
     AssertEq(item.size, encoded.Len());
     AssertEq(item.value as int64, bits);
     const target = Bytes.New(item.size + 2);
-    AssertEq(binary.put_uvarint(target, 1, value), item.size);
+    AssertEq(Binary.put_uvarint(target, 1, value), item.size);
     AssertEq(Crypto.HexEncode(target), "00" + hex + "00");
     var i: int32 = 0;
     while (i < item.size) {
         const short = encoded.Slice(0, i);
-        AssertEq(binary.read_uvarint(short, 0).code, "truncated");
-        AssertEq(binary.put_uvarint(short, 0, value), 0);
+        AssertEq(Binary.read_uvarint(short, 0).code, "truncated");
+        AssertEq(Binary.put_uvarint(short, 0, value), 0);
         AssertEq(short, encoded.Slice(0, i));
         i += 1;
     }
 }
 
 fn signed_case(value: int64, hex: string) {
-    const encoded = binary.varint(value);
+    const encoded = Binary.varint(value);
     AssertEq(Crypto.HexEncode(encoded), hex);
-    const decoded = binary.read_varint(Crypto.HexDecodeBytes(hex + "ff"), 0);
+    const decoded = Binary.read_varint(Crypto.HexDecodeBytes(hex + "ff"), 0);
     Assert(decoded.ok);
     AssertEq(decoded.value, value);
     AssertEq(decoded.size, encoded.Len());
     const target = Bytes.New(decoded.size + 1);
-    AssertEq(binary.put_varint(target, 1, value), decoded.size);
+    AssertEq(Binary.put_varint(target, 1, value), decoded.size);
     AssertEq(Crypto.HexEncode(target), "00" + hex);
 }
 
@@ -138,8 +138,8 @@ fn canonical_integer_vectors() {
 
 fn bad_varint(hex: string, code: string) {
     const data = Crypto.HexDecodeBytes(hex);
-    const u = binary.read_uvarint(data, 0);
-    const s = binary.read_varint(data, 0);
+    const u = Binary.read_uvarint(data, 0);
+    const s = Binary.read_varint(data, 0);
     Assert(!u.ok);
     Assert(!s.ok);
     AssertEq(u.code, code);
@@ -158,30 +158,30 @@ fn invalid_numbers_do_not_consume_or_write() {
     bad_varint("80808080808080808080", "overflow");
     bad_varint("ffffffffffffffffffff00", "overflow");
     const data = b"ABC";
-    AssertEq(binary.read_varint(data, 3).code, "truncated");
-    AssertEq(binary.read_uvarint(data, -1).code, "invalid_offset");
-    AssertEq(binary.read_varint(data, 4).code, "invalid_offset");
-    AssertEq(binary.put_varint(data, -1, 0), 0);
-    AssertEq(binary.put_varint(data, 2, 64), 0);
-    AssertEq(binary.put_uvarint(data, 0, (-1) as uint64), 0);
+    AssertEq(Binary.read_varint(data, 3).code, "truncated");
+    AssertEq(Binary.read_uvarint(data, -1).code, "invalid_offset");
+    AssertEq(Binary.read_varint(data, 4).code, "invalid_offset");
+    AssertEq(Binary.put_varint(data, -1, 0), 0);
+    AssertEq(Binary.put_varint(data, 2, 64), 0);
+    AssertEq(Binary.put_uvarint(data, 0, (-1) as uint64), 0);
     AssertEq(data.AsString(), "ABC");
 }
 
 @Test
 fn fixed_put_known_vectors() {
     const packet = Crypto.HexDecodeBytes("aa0000000000000000bb");
-    AssertEq(binary.put_uint_be(packet, 1, 3, 11259375), 3);
-    AssertEq(binary.put_int_le(packet, 4, 3, -257), 3);
-    AssertEq(binary.put_int_be(packet, 7, 2, -32768), 2);
+    AssertEq(Binary.put_uint_be(packet, 1, 3, 11259375), 3);
+    AssertEq(Binary.put_int_le(packet, 4, 3, -257), 3);
+    AssertEq(Binary.put_int_be(packet, 7, 2, -32768), 2);
     AssertEq(Crypto.HexEncode(packet), "aaabcdeffffeff8000bb");
     const min: int64 = -9223372036854775807 - 1;
-    AssertEq(binary.put_int_le(packet, 1, 8, min), 8);
+    AssertEq(Binary.put_int_le(packet, 1, 8, min), 8);
     AssertEq(Crypto.HexEncode(packet), "aa0000000000000080bb");
-    AssertEq(binary.put_int_be(packet, 1, 8, 9223372036854775807), 8);
+    AssertEq(Binary.put_int_be(packet, 1, 8, 9223372036854775807), 8);
     AssertEq(Crypto.HexEncode(packet), "aa7fffffffffffffffbb");
-    AssertEq(binary.put_uint_le(packet, 1, 8, (min + 1) as uint64), 8);
+    AssertEq(Binary.put_uint_le(packet, 1, 8, (min + 1) as uint64), 8);
     AssertEq(Crypto.HexEncode(packet), "aa0100000000000080bb");
-    AssertEq(binary.put_uint_be(packet, 1, 8, (-1) as uint64), 8);
+    AssertEq(Binary.put_uint_be(packet, 1, 8, (-1) as uint64), 8);
     AssertEq(Crypto.HexEncode(packet), "aaffffffffffffffffbb");
 }
 
@@ -192,17 +192,17 @@ fn fixed_put_all_narrow_widths() {
     while (width < 8) {
         const dst = Bytes.New(width);
         const half = limit / 2;
-        AssertEq(binary.put_uint_le(dst, 0, width, (limit - 1) as uint64), width);
-        AssertEq(binary.read_le(dst, 0, width), limit - 1);
-        AssertEq(binary.put_int_be(dst, 0, width, -half), width);
-        AssertEq(binary.read_signed_be(dst, 0, width), -half);
-        AssertEq(binary.put_int_le(dst, 0, width, half - 1), width);
-        AssertEq(binary.read_signed_le(dst, 0, width), half - 1);
+        AssertEq(Binary.put_uint_le(dst, 0, width, (limit - 1) as uint64), width);
+        AssertEq(Binary.read_le(dst, 0, width), limit - 1);
+        AssertEq(Binary.put_int_be(dst, 0, width, -half), width);
+        AssertEq(Binary.read_signed_be(dst, 0, width), -half);
+        AssertEq(Binary.put_int_le(dst, 0, width, half - 1), width);
+        AssertEq(Binary.read_signed_le(dst, 0, width), half - 1);
         const snapshot = Crypto.HexEncode(dst);
-        AssertEq(binary.put_int_le(dst, 0, width, -half - 1), 0);
-        AssertEq(binary.put_int_be(dst, 0, width, half), 0);
-        AssertEq(binary.put_uint_be(dst, 0, width, limit as uint64), 0);
-        AssertEq(binary.put_uint_le(dst, 0, width, (-1) as uint64), 0);
+        AssertEq(Binary.put_int_le(dst, 0, width, -half - 1), 0);
+        AssertEq(Binary.put_int_be(dst, 0, width, half), 0);
+        AssertEq(Binary.put_uint_be(dst, 0, width, limit as uint64), 0);
+        AssertEq(Binary.put_uint_le(dst, 0, width, (-1) as uint64), 0);
         AssertEq(Crypto.HexEncode(dst), snapshot);
         width += 1;
         if (width < 8) { limit *= 256; }
@@ -212,17 +212,17 @@ fn fixed_put_all_narrow_widths() {
 @Test
 fn fixed_put_invalid_windows_do_not_mutate() {
     const dst = b"ABCD";
-    AssertEq(binary.put_uint_le(dst, -1, 1, 0), 0);
-    AssertEq(binary.put_uint_be(dst, 0, 0, 0), 0);
-    AssertEq(binary.put_int_le(dst, 0, -1, 0), 0);
-    AssertEq(binary.put_int_be(dst, 0, 9, 0), 0);
-    AssertEq(binary.put_uint_be(dst, 0, 2147483647, 0), 0);
-    AssertEq(binary.put_int_le(dst, 2147483647, 2, -1), 0);
-    AssertEq(binary.put_int_be(dst, 4, 1, 0), 0);
-    AssertEq(binary.put_uint_le(dst, 2, 3, 1), 0);
-    AssertEq(binary.put_int_le(Bytes.New(0), 0, 1, 0), 0);
+    AssertEq(Binary.put_uint_le(dst, -1, 1, 0), 0);
+    AssertEq(Binary.put_uint_be(dst, 0, 0, 0), 0);
+    AssertEq(Binary.put_int_le(dst, 0, -1, 0), 0);
+    AssertEq(Binary.put_int_be(dst, 0, 9, 0), 0);
+    AssertEq(Binary.put_uint_be(dst, 0, 2147483647, 0), 0);
+    AssertEq(Binary.put_int_le(dst, 2147483647, 2, -1), 0);
+    AssertEq(Binary.put_int_be(dst, 4, 1, 0), 0);
+    AssertEq(Binary.put_uint_le(dst, 2, 3, 1), 0);
+    AssertEq(Binary.put_int_le(Bytes.New(0), 0, 1, 0), 0);
     AssertEq(dst.AsString(), "ABCD");
-    AssertEq(binary.put_uint_be(dst, 2, 2, 0), 2);
+    AssertEq(Binary.put_uint_be(dst, 2, 2, 0), 2);
     AssertEq(Crypto.HexEncode(dst), "41420000");
 }
 
@@ -230,11 +230,11 @@ fn fixed_put_invalid_windows_do_not_mutate() {
 fn rows_preserve_padding_and_raw_pixels() {
     const pixels = Crypto.HexDecodeBytes("aa00ff80eeeeff8100");
     const atlas = b".___..___.";
-    Assert(binary.copy_rows(atlas, 1, 5, pixels, 1, 5, 3, 2));
+    Assert(Binary.copy_rows(atlas, 1, 5, pixels, 1, 5, 3, 2));
     AssertEq(Crypto.HexEncode(atlas), "2e00ff802e2eff81002e");
     AssertEq(Crypto.HexEncode(pixels), "aa00ff80eeeeff8100");
     const packed = Bytes.New(6);
-    Assert(binary.copy_rows(packed, 0, 3, atlas, 1, 5, 3, 2));
+    Assert(Binary.copy_rows(packed, 0, 3, atlas, 1, 5, 3, 2));
     AssertEq(Crypto.HexEncode(packed), "00ff80ff8100");
 }
 
@@ -243,12 +243,12 @@ fn rows_move_in_both_directions_in_place() {
     // Row 1 writes into source 0; row 2 writes into source 3.
     // Neither naive forward nor naive backward iteration works here.
     const spread = b"abcdefghijklmn";
-    Assert(binary.copy_rows(spread, 0, 4, spread, 3, 2, 2, 4));
+    Assert(Binary.copy_rows(spread, 0, 4, spread, 3, 2, 2, 4));
     AssertEq(spread.AsString(), "decdfgghhikljk");
-    Assert(binary.copy_rows(spread, 3, 2, spread, 0, 4, 2, 4));
+    Assert(Binary.copy_rows(spread, 3, 2, spread, 0, 4, 2, 4));
     AssertEq(spread.AsString(), "decdefghijkljk");
     const packed = b"abcdefg";
-    Assert(binary.copy_rows(packed, 1, 2, packed, 0, 2, 2, 3));
+    Assert(Binary.copy_rows(packed, 1, 2, packed, 0, 2, 2, 3));
     AssertEq(packed.AsString(), "aabcdef");
 }
 
@@ -256,19 +256,19 @@ fn rows_move_in_both_directions_in_place() {
 fn rows_reject_whole_extent_then_retry() {
     const dst = b"1234567";
     const src = b"ab.cd.ef";
-    Assert(!binary.copy_rows(dst, 0, 3, src, 0, 3, 2, 3));
-    Assert(!binary.copy_rows(dst, 0, 2, src, 1, 3, 2, 3));
-    Assert(!binary.copy_rows(dst, 0, 1, src, 0, 3, 2, 3));
-    Assert(!binary.copy_rows(dst, 0, 2, src, 0, 1, 2, 3));
-    Assert(!binary.copy_rows(dst, 0, 2, src, 0, 2147483647, 2, 3));
-    Assert(!binary.copy_rows(dst, 0, 2147483647, src, 0, 2, 2, 3));
-    Assert(!binary.copy_rows(dst, 0, 3, src, 0, 3, 2, 2147483647));
-    Assert(!binary.copy_rows(dst, 2147483647, 2, src, 0, 2, 2, 1));
-    Assert(!binary.copy_rows(dst, 0, 2147483647, src, 0, 2147483647, 2147483647, 1));
+    Assert(!Binary.copy_rows(dst, 0, 3, src, 0, 3, 2, 3));
+    Assert(!Binary.copy_rows(dst, 0, 2, src, 1, 3, 2, 3));
+    Assert(!Binary.copy_rows(dst, 0, 1, src, 0, 3, 2, 3));
+    Assert(!Binary.copy_rows(dst, 0, 2, src, 0, 1, 2, 3));
+    Assert(!Binary.copy_rows(dst, 0, 2, src, 0, 2147483647, 2, 3));
+    Assert(!Binary.copy_rows(dst, 0, 2147483647, src, 0, 2, 2, 3));
+    Assert(!Binary.copy_rows(dst, 0, 3, src, 0, 3, 2, 2147483647));
+    Assert(!Binary.copy_rows(dst, 2147483647, 2, src, 0, 2, 2, 1));
+    Assert(!Binary.copy_rows(dst, 0, 2147483647, src, 0, 2147483647, 2147483647, 1));
     AssertEq(dst.AsString(), "1234567");
-    Assert(binary.copy_rows(dst, 1, 2, src, 0, 3, 2, 3));
+    Assert(Binary.copy_rows(dst, 1, 2, src, 0, 3, 2, 3));
     AssertEq(dst.AsString(), "1abcdef");
-    Assert(binary.copy_rows(dst, 0, 2147483647, src, 0, 2147483647, 1, 1));
+    Assert(Binary.copy_rows(dst, 0, 2147483647, src, 0, 2147483647, 1, 1));
     AssertEq(dst.AsString(), "aabcdef");
 }
 
@@ -276,16 +276,16 @@ fn rows_reject_whole_extent_then_retry() {
 fn rows_empty_extents_still_validate_arguments() {
     const dst = b"raw";
     const src = Bytes.New(0);
-    Assert(binary.copy_rows(dst, 3, 0, src, 0, 0, 0, 2147483647));
-    Assert(binary.copy_rows(dst, 3, 0, src, 0, 0, 2147483647, 0));
-    Assert(!binary.copy_rows(dst, 4, 0, src, 0, 0, 0, 0));
-    Assert(!binary.copy_rows(dst, 3, 0, src, 1, 0, 0, 0));
-    Assert(!binary.copy_rows(dst, -1, 0, src, 0, 0, 0, 0));
-    Assert(!binary.copy_rows(dst, 0, 0, src, -1, 0, 0, 0));
-    Assert(!binary.copy_rows(dst, 0, -1, src, 0, 0, 0, 0));
-    Assert(!binary.copy_rows(dst, 0, 0, src, 0, -1, 0, 0));
-    Assert(!binary.copy_rows(dst, 0, 0, src, 0, 0, -1, 0));
-    Assert(!binary.copy_rows(dst, 0, 0, src, 0, 0, 0, -1));
+    Assert(Binary.copy_rows(dst, 3, 0, src, 0, 0, 0, 2147483647));
+    Assert(Binary.copy_rows(dst, 3, 0, src, 0, 0, 2147483647, 0));
+    Assert(!Binary.copy_rows(dst, 4, 0, src, 0, 0, 0, 0));
+    Assert(!Binary.copy_rows(dst, 3, 0, src, 1, 0, 0, 0));
+    Assert(!Binary.copy_rows(dst, -1, 0, src, 0, 0, 0, 0));
+    Assert(!Binary.copy_rows(dst, 0, 0, src, -1, 0, 0, 0));
+    Assert(!Binary.copy_rows(dst, 0, -1, src, 0, 0, 0, 0));
+    Assert(!Binary.copy_rows(dst, 0, 0, src, 0, -1, 0, 0));
+    Assert(!Binary.copy_rows(dst, 0, 0, src, 0, 0, -1, 0));
+    Assert(!Binary.copy_rows(dst, 0, 0, src, 0, 0, 0, -1));
     AssertEq(dst.AsString(), "raw");
 }
 
@@ -303,8 +303,8 @@ fn compare_row_layout(d: int32, ds: int32, s: int32, ss: int32, width: int32, ro
             separate_expected[d + i * ds + j] = value;
         }
     }
-    Assert(binary.copy_rows(shared, d, ds, shared, s, ss, width, rows));
-    Assert(binary.copy_rows(separate, d, ds, src, s, ss, width, rows));
+    Assert(Binary.copy_rows(shared, d, ds, shared, s, ss, width, rows));
+    Assert(Binary.copy_rows(separate, d, ds, src, s, ss, width, rows));
     AssertEq(shared, shared_expected);
     AssertEq(separate, separate_expected);
     AssertEq(src.AsString(), "abcdefghijklmnopq");
@@ -341,8 +341,8 @@ fn compare_move(dst: int32, src: int32, size: int32) {
         shared_expected[dst + i] = original[src + i] as int32;
         separate_expected[dst + i] = original[src + i] as int32;
     }
-    Assert(binary.copy(shared, dst, shared, src, size));
-    Assert(binary.copy(separate, dst, original, src, size));
+    Assert(Binary.copy(shared, dst, shared, src, size));
+    Assert(Binary.copy(separate, dst, original, src, size));
     AssertEq(shared, shared_expected);
     AssertEq(separate, separate_expected);
 }
@@ -367,13 +367,13 @@ fn short_block_windows_reject_before_writing_then_retry() {
         data[i] = (i * 193 + 129) % 256;
     }
     const before = data.Slice(0, 34);
-    Assert(!binary.copy(data, 1, data, 2, 33));
+    Assert(!Binary.copy(data, 1, data, 2, 33));
     AssertEq(data, before);
-    Assert(!binary.copy(data, 2, data, 1, 33));
+    Assert(!Binary.copy(data, 2, data, 1, 33));
     AssertEq(data, before);
-    Assert(!binary.copy(data, 1, data, 2, 2147483647));
+    Assert(!Binary.copy(data, 1, data, 2, 2147483647));
     AssertEq(data, before);
-    Assert(binary.copy(data, 2, data, 1, 32));
+    Assert(Binary.copy(data, 2, data, 1, 32));
     AssertEq(data.Slice(2, 34), before.Slice(1, 33));
     AssertEq(data.Slice(0, 2), before.Slice(0, 2));
 }
@@ -390,7 +390,7 @@ fn strided_blocks_preserve_padding_when_row_direction_changes() {
             expected[1 + row * 26 + col] = data[13 + row * 17 + col] as int32;
         }
     }
-    Assert(binary.copy_rows(data, 1, 26, data, 13, 17, 17, 4));
+    Assert(Binary.copy_rows(data, 1, 26, data, 13, 17, 17, 4));
     AssertEq(data, expected);
 }
 
@@ -417,7 +417,7 @@ fn main() {
     Io.Println("binary ok");
 }
 
-fn scan_byte_match_window(m: binary.ByteMatcher, data: bytes, from: int32, count: int32) -> List<int64> {
+fn scan_byte_match_window(m: Binary.ByteMatcher, data: bytes, from: int32, count: int32) -> List<int64> {
     const seen:List<int64> = List.New();
     var i = from;
     const end = from + count;
@@ -453,7 +453,7 @@ fn matcher_oracle(pattern: bytes, stream: bytes) {
     var split: int32 = 0;
     while (split <= stream.Len()) {
         const found: List<int64> = List.New();
-        const m = binary.compile_byte_matcher(pattern, 0, pattern.Len(), stream.Len() as int64);
+        const m = Binary.compile_byte_matcher(pattern, 0, pattern.Len(), stream.Len() as int64);
         found.AddRange(scan_byte_match_window(m, stream, 0, split));
         found.AddRange(scan_byte_match_window(m, stream, split, stream.Len() - split));
         AssertEq(found.Len(), expected.Len());
@@ -482,7 +482,7 @@ fn stream_byte_matcher_keeps_overlaps_and_caller_cursors() {
     matcher_oracle(needle_bytes, wire);
 
     const scratch = Bytes.FromString("!aba?");
-    const m = binary.compile_byte_matcher(scratch, 1, 3, 5);
+    const m = Binary.compile_byte_matcher(scratch, 1, 3, 5);
     scratch[1] = 88;
     scratch[2] = 88;
     scratch[3] = 88;
@@ -515,12 +515,12 @@ fn stream_byte_matcher_falls_back_across_repeated_prefixes() {
     matcher_oracle(b"x", b"xx_xxx_");
     matcher_oracle(b"absent", b"abse");
     const exact = Bytes.New(4096);
-    AssertEq(binary.compile_byte_matcher(exact, 0, exact.Len(), 0).finish(), "");
+    AssertEq(Binary.compile_byte_matcher(exact, 0, exact.Len(), 0).finish(), "");
 }
 
 @Test
 fn stream_byte_matcher_admits_full_offer_and_refuses_without_commit() {
-    const over = binary.compile_byte_matcher(b"a", 0, 1, 3);
+    const over = Binary.compile_byte_matcher(b"a", 0, 1, 3);
     const bad = over.next_window(b"aaaa", 0, 4);
     Assert(!bad.ok && !bad.found);
     AssertEq(bad.code, "limit_exceeded");
@@ -530,7 +530,7 @@ fn stream_byte_matcher_admits_full_offer_and_refuses_without_commit() {
     AssertEq(over.next_window(b"a", 0, 1).code, "limit_exceeded");
     AssertEq(over.finish(), "limit_exceeded");
 
-    const m = binary.compile_byte_matcher(b"aba", 0, 3, 4);
+    const m = Binary.compile_byte_matcher(b"aba", 0, 3, 4);
     Assert(m.next_window(b"ab", 0, 2).ok);
     const bad_window = m.next_window(b"!aX", 1, 2147483647);
     AssertEq(bad_window.code, "invalid_window");
@@ -548,10 +548,10 @@ fn stream_byte_matcher_admits_full_offer_and_refuses_without_commit() {
     AssertEq(m.consumed(), 4);
     AssertEq(m.finish(), "");
 
-    const wide = binary.compile_byte_matcher(b"a", 0, 1, 9223372036854775807);
+    const wide = Binary.compile_byte_matcher(b"a", 0, 1, 9223372036854775807);
     AssertEq(wide.next_window(b"xa", 0, 2).absolute, 1);
-    AssertEq(binary.compile_byte_matcher(b"a", 1, 1, 2).finish(), "invalid_pattern_window");
-    AssertEq(binary.compile_byte_matcher(b"a", 0, 1, -1).finish(), "invalid_limit");
-    AssertEq(binary.compile_byte_matcher(b"", 0, 0, 0).finish(), "empty_pattern");
-    AssertEq(binary.compile_byte_matcher(Bytes.New(4097), 0, 4097, 10).finish(), "pattern_too_large");
+    AssertEq(Binary.compile_byte_matcher(b"a", 1, 1, 2).finish(), "invalid_pattern_window");
+    AssertEq(Binary.compile_byte_matcher(b"a", 0, 1, -1).finish(), "invalid_limit");
+    AssertEq(Binary.compile_byte_matcher(b"", 0, 0, 0).finish(), "empty_pattern");
+    AssertEq(Binary.compile_byte_matcher(Bytes.New(4097), 0, 4097, 10).finish(), "pattern_too_large");
 }

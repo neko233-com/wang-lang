@@ -631,3 +631,21 @@ Three no-execution fixtures reject a nonfresh receipt (`E_BORROW_ESCAPE`),
 duplicate byte owner (`E_VAR_EXCLUSIVE`) and reference field
 (`E_VAR_SIGNATURE`). This does not establish general borrow-return classes,
 arbitrary byte aliasing or cross-platform execution.
+
+### Exact nonretaining hex snapshot
+
+`Crypto.HexEncode` on an already-proven fresh local bytes owner or detached
+local slice preserves that existing scoped write proof. The exact checked
+intrinsic returns independent immutable text; it does not create a byte-owner
+fact, upgrade take/TCP authority, admit exclusive formal escape or recognize
+arbitrary calls as nonretaining. Unknown calls and existing aliases still
+invalidate or lack the required proof.
+
+Actual stock0 Mac primary source compiler
+`ee3c1086f37f3090fa053355fb808f60ff6b14b457f35296c9517f98a02a2645`:
+`ExactHexReadPreservesOnlyExistingOwner` strict ownership zero, source VM
+1/1 (two repeated writes, independent old text and detached slice). Both
+unknown-exposure and aliased-owner negative fixtures reject with
+`E_VAR_OWNER`; the old compiler had refused both positive writes after
+hex observation. Native output-length arithmetic and cross-platform execution
+remain separate gates.

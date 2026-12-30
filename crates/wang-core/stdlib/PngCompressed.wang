@@ -1,11 +1,11 @@
 // builtin package: png_compressed
 // Explicit compressed PNG entry; the legacy png package does not import zlib.
 import Binary;
-import png;
+import Png;
 import Zlib;
 
-fn bad_decode(code: string) -> png.Decoded {
-    return new png.Decoded { ok: false, code: code, width: 0, height: 0, data: Bytes.New(0) };
+fn bad_decode(code: string) -> Png.Decoded {
+    return new Png.Decoded { ok: false, code: code, width: 0, height: 0, data: Bytes.New(0) };
 }
 
 fn magnitude(n: int32) -> int32 {
@@ -42,7 +42,7 @@ fn predict(filter: int32, output: bytes, pos: int32, col: int32, row: int32) -> 
 
 // Opt-in compressed decoder. Work units are bounded separately from input
 // bytes and packed output bytes, including the container scan and filtering.
-pub fn decode_rgba8(data: bytes, offset: int32, length: int32, max_bytes: int32, max_output_bytes: int32, max_work: int64) -> png.Decoded {
+pub fn decode_rgba8(data: bytes, offset: int32, length: int32, max_bytes: int32, max_output_bytes: int32, max_work: int64) -> Png.Decoded {
     if (max_bytes < 0 || max_output_bytes < 0 || max_work < 0) { return bad_decode("invalid_limit"); }
     if (offset < 0 || length < 0 || offset > data.Len() - length) { return bad_decode("invalid_window"); }
     if (length > max_bytes) { return bad_decode("byte_limit"); }
@@ -50,7 +50,7 @@ pub fn decode_rgba8(data: bytes, offset: int32, length: int32, max_bytes: int32,
     // These units bound the algorithm, not wall time or total live memory.
     const container_work = 1024 + (length as int64) * 8;
     if (max_work < container_work) { return bad_decode("work_limit"); }
-    const payload = png.checked_idat_snapshot(data, offset, length, max_bytes, max_output_bytes);
+    const payload = Png.checked_idat_snapshot(data, offset, length, max_bytes, max_output_bytes);
     if (payload.code != "") { return bad_decode(payload.code); }
 
     const row = payload.width * 4;
@@ -91,5 +91,5 @@ pub fn decode_rgba8(data: bytes, offset: int32, length: int32, max_bytes: int32,
     }
     const image = Bytes.New(packed);
     Binary.copy(image, 0, flat, 0, packed);
-    return new png.Decoded { ok: true, code: "", width: payload.width, height: payload.height, data: image };
+    return new Png.Decoded { ok: true, code: "", width: payload.width, height: payload.height, data: image };
 }

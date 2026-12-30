@@ -1,8 +1,8 @@
 // This sample assumes one two-decimal currency and settled or refunded
 // orders. Keep money and unbounded counts as strings in the output.
-import bigint;
-import csvstream;
-import decimal;
+import BigInt;
+import CsvStream;
+import Decimal;
 
 pub class Report {
     ok: bool;
@@ -42,7 +42,7 @@ pub fn valid_status(name: string) -> bool {
 }
 
 fn valid_price(s: string) -> bool {
-    if (!decimal.is_valid(s) || s.StartsWith("-")) { return false; }
+    if (!Decimal.is_valid(s) || s.StartsWith("-")) { return false; }
     const point = s.IndexOf(".");
     return point < 0 || s.Len() - point - 1 <= 2;
 }
@@ -58,20 +58,20 @@ class Ledger {
         if (!self.seen.Add(id)) { return "duplicate id"; }
         if (!valid_status(status)) { return "expected paid or refunded"; }
         if (!valid_price(price)) { return "expected a nonnegative price string with at most two places"; }
-        if (!bigint.is_valid(qty) || bigint.sign(qty) <= 0) { return "expected a positive integer quantity"; }
+        if (!BigInt.is_valid(qty) || BigInt.sign(qty) <= 0) { return "expected a positive integer quantity"; }
 
         // Filtering happens after validation, including duplicate detection.
         if (statuses.Len() != 0 && !statuses.Contains(status)) { return ""; }
-        const amount = decimal.mul(price, qty);
+        const amount = Decimal.mul(price, qty);
         if (status == "paid") {
-            self.paid = decimal.add(self.paid, amount);
+            self.paid = Decimal.add(self.paid, amount);
         } else {
-            self.refunded = decimal.add(self.refunded, amount);
+            self.refunded = Decimal.add(self.refunded, amount);
         }
         const line = Json.Object();
-        Json.Put(line, "amount", Json.FromString(decimal.round(amount, 2, "exact")));
+        Json.Put(line, "amount", Json.FromString(Decimal.round(amount, 2, "exact")));
         Json.Put(line, "id", Json.FromString(id));
-        Json.Put(line, "quantity", Json.FromString(bigint.normalize(qty)));
+        Json.Put(line, "quantity", Json.FromString(BigInt.normalize(qty)));
         Json.Put(line, "status", Json.FromString(status));
         Json.Push(self.rows, line);
         return "";
@@ -80,10 +80,10 @@ class Ledger {
     fn result(currency: string) -> Report {
         const data = Json.Object();
         Json.Put(data, "currency", Json.FromString(currency));
-        Json.Put(data, "net", Json.FromString(decimal.round(decimal.sub(self.paid, self.refunded), 2, "exact")));
+        Json.Put(data, "net", Json.FromString(Decimal.round(Decimal.sub(self.paid, self.refunded), 2, "exact")));
         Json.Put(data, "orders", self.rows);
-        Json.Put(data, "paid", Json.FromString(decimal.round(self.paid, 2, "exact")));
-        Json.Put(data, "refunded", Json.FromString(decimal.round(self.refunded, 2, "exact")));
+        Json.Put(data, "paid", Json.FromString(Decimal.round(self.paid, 2, "exact")));
+        Json.Put(data, "refunded", Json.FromString(Decimal.round(self.refunded, 2, "exact")));
         return new Report { ok: true, error: "", data: data };
     }
 }
@@ -122,7 +122,7 @@ pub fn summarize(input: json, statuses: ReadOnlyList<string>) -> Report {
     return book.result(currency);
 }
 
-pub fn csv_error(batch: csvstream.Batch) -> string {
+pub fn csv_error(batch: CsvStream.Batch) -> string {
     return "CSV record " + ToString(batch.record) + " column " + ToString(batch.column) + ": " + batch.code;
 }
 
@@ -132,7 +132,7 @@ pub class CsvLedger {
     record: int32;
     issue: string;
 
-    pub fn consume(rows: List<csvstream.Row>, statuses: ReadOnlyList<string>) {
+    pub fn consume(rows: List<CsvStream.Row>, statuses: ReadOnlyList<string>) {
         var i: int32 = 0;
         while (i < rows.Len()) {
             const fields = rows.Get(i).fields;
@@ -175,7 +175,7 @@ pub fn csv_ledger() -> CsvLedger {
 pub fn summarize_csv(text: string, statuses: ReadOnlyList<string>) -> Report {
     if (!valid_filters(statuses)) { return invalid("unknown status filter"); }
     if (text.Len() > 1048576) { return invalid("CSV input too large"); }
-    const batch = csvstream.parse(text, ",", 5, 4096, 10001);
+    const batch = CsvStream.parse(text, ",", 5, 4096, 10001);
     if (!batch.ok) { return invalid(csv_error(batch)); }
     const book = csv_ledger();
     book.consume(batch.rows, statuses);

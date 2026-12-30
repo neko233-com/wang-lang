@@ -1,6 +1,6 @@
 // png: deterministic, non-interlaced RGBA8 with stored DEFLATE blocks.
 import Binary;
-import checksum;
+import Checksum;
 
 pub class Encoded {
     ok: bool;
@@ -27,7 +27,7 @@ pub fn encoded_len_rgba8(width: int32, height: int32) -> int32 {
 }
 
 // Frame a completed payload in place. The PNG CRC covers type + data only.
-fn finish_chunk(out: bytes, at: int32, tag: bytes, length: int32, crc: checksum.Crc32) {
+fn finish_chunk(out: bytes, at: int32, tag: bytes, length: int32, crc: Checksum.Crc32) {
     Binary.write_be(out, at, 4, length);
     Binary.copy(out, at + 4, tag, 0, 4);
     crc.reset();
@@ -39,7 +39,7 @@ fn finish_chunk(out: bytes, at: int32, tag: bytes, length: int32, crc: checksum.
 // Write into the final IDAT storage, never materializing an extra scanline.
 fn allocate_with_zlib(size: int32, pixels: bytes, offset: int32, row_bytes: int32, height: int32, stride: int32) -> bytes {
     const out = Bytes.New(size);
-    const adler = checksum.new_adler32();
+    const adler = Checksum.new_adler32();
     out[41] = 120;
     out[42] = 1;
     var pos: int32 = 43;
@@ -98,7 +98,7 @@ pub fn encode_rgba8(pixels: bytes, offset: int32, width: int32, height: int32, s
     if (size > max_bytes) { return rejected("limit_exceeded"); }
 
     const out = allocate_with_zlib(size, pixels, offset, row_bytes, height, stride);
-    const crc = checksum.new_crc32();
+    const crc = Checksum.new_crc32();
     out[0] = 137;
     Binary.copy(out, 1, b"PNG\r\n\u{1a}\n", 0, 7);
     Binary.write_be(out, 16, 4, width);
@@ -128,7 +128,7 @@ fn bad_container(code: string) -> Container {
 }
 
 // The caller proves a complete type, payload and CRC before calling.
-fn matching_crc(data: bytes, tag_at: int32, count: int32, crc: checksum.Crc32) -> bool {
+fn matching_crc(data: bytes, tag_at: int32, count: int32, crc: Checksum.Crc32) -> bool {
     crc.reset();
     if (!crc.write_window(data, tag_at, 4 + count)) { return false; }
     return crc.sum() == Binary.read_be(data, tag_at + 4 + count, 4);
@@ -172,7 +172,7 @@ pub fn inspect_rgba8_container(data: bytes, offset: int32, length: int32, max_by
         return bad_container("invalid_structure");
     }
 
-    const crc = checksum.new_crc32();
+    const crc = Checksum.new_crc32();
     if (!matching_crc(data, offset + 12, 13, crc) ||
     !matching_crc(data, offset + 37, idat_count, crc) ||
     !matching_crc(data, iend + 4, 0, crc)) {
@@ -241,7 +241,7 @@ fn inflate_rgba8(data: bytes, offset: int32, count: int32, width: int32, height:
     const filtered = (row as int64 + 1) * (height as int64);
     // Stored blocks cannot encode these bytes in a shorter input.
     if (filtered > (count - 11) as int64) { return bad_decode("invalid_scanline_length"); }
-    const adler = checksum.new_adler32();
+    const adler = Checksum.new_adler32();
     const image = Bytes.New(size);
     const trailer = offset + count - 4;
     var input = offset + 2;
@@ -312,7 +312,7 @@ fn verified_idat(data: bytes, offset: int32, length: int32, max_bytes: int32, ma
     if (Binary.read_be(data, offset + 8, 4) != 13 || Binary.read_be(data, offset + 12, 4) != 0x49484452) {
         return bad_idat("invalid_structure");
     }
-    const crc = checksum.new_crc32();
+    const crc = Checksum.new_crc32();
     if (!matching_crc(data, offset + 12, 13, crc)) { return bad_idat("checksum_mismatch"); }
     if (data[offset + 24] != 8 || data[offset + 25] != 6 || data[offset + 26] != 0 ||
     data[offset + 27] != 0 || data[offset + 28] != 0) {

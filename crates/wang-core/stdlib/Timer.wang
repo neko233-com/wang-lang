@@ -1,6 +1,6 @@
 // timer: single-owner, caller-driven millisecond timers. No host clock,
 // callbacks, threads or sleeping. The application owns the work budget.
-import heap;
+import Heap;
 
 pub class Event {
     key: string;
@@ -53,7 +53,7 @@ fn batch(code: string) -> Batch {
 pub class Schedule {
     clock: int64;
     capacity: int32;
-    deadlines: heap.PriorityQueue;
+    deadlines: Heap.PriorityQueue;
     periods: Map<string, int64>;
 
     pub fn now_ms() -> int64 {
@@ -219,6 +219,6 @@ pub fn schedule(start_ms: int64, capacity: int32) -> Schedule {
     if (start_ms < 0) { Panic("timer: negative initial time"); }
     if (capacity <= 0) { Panic("timer: capacity must be positive"); }
     return new Schedule {
-        clock: start_ms, capacity: capacity, deadlines: heap.min_queue(), periods: Map.New()
+        clock: start_ms, capacity: capacity, deadlines: Heap.min_queue(), periods: Map.New()
     };
 }

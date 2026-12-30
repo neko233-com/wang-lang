@@ -1,4 +1,4 @@
-import "fixtures/f2-wide-result/Bridge.wang" as bridge;
+import "fixtures/f2-wide-result/Bridge.wang" as Bridge;
 
 var trace: int32 = 0;
 
@@ -20,7 +20,7 @@ fn narrow(shared: Arc<int32>, ok: bool, raw: uint64, code: int32) -> Result<uint
     const outer = shared.Clone();
     {
         const inner = shared.Clone();
-        const wide: uint64 = Result.Try(bridge.choose(ok, mark_value(raw), mark_error(code)));
+        const wide: uint64 = Result.Try(Bridge.choose(ok, mark_value(raw), mark_error(code)));
         trace = trace * 10 + 3;
         return Result.Ok(wide as uint32);
     }
@@ -30,7 +30,7 @@ fn forward(shared: Arc<int32>, ok: bool, raw: uint64, code: int32) -> Result<uin
     const outer = shared.Clone();
     {
         const inner = shared.Clone();
-        return Result.Ok(Result.Try(bridge.choose(ok, mark_value(raw), mark_error(code))));
+        return Result.Ok(Result.Try(Bridge.choose(ok, mark_value(raw), mark_error(code))));
     }
 }
 
@@ -46,11 +46,11 @@ fn wide_result_calls_match_and_compare_the_active_payload() {
     Assert(zero != zero_err);
     Assert(zero != maximum);
     Assert(min_error != max_error);
-    Assert(bridge.relay(bridge.choose(true, largest, 0)) == maximum);
-    Assert(bridge.relay(min_error) == min_error);
-    Assert(bridge.relay(max_error) == max_error);
+    Assert(Bridge.relay(Bridge.choose(true, largest, 0)) == maximum);
+    Assert(Bridge.relay(min_error) == min_error);
+    Assert(Bridge.relay(max_error) == max_error);
 
-    var held = bridge.choose(true, high, 0);
+    var held = Bridge.choose(true, high, 0);
     const save = held;
     held = zero_err;
     const recovered = match (save) {
@@ -58,7 +58,7 @@ fn wide_result_calls_match_and_compare_the_active_payload() {
         Result.Ok(other) => other - 1,
         Result.Error(_) => 0,
     };
-    const code = match (bridge.relay(min_error)) {
+    const code = match (Bridge.relay(min_error)) {
         Result.Ok(_) => 0,
         Result.Error(err) => err,
     };

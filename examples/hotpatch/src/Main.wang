@@ -1,7 +1,7 @@
-import "Room.wang" as room;
+import "Room.wang" as Room;
 
 hot var generation: int32 = 1;
 
 fn main() {
-    Io.Println("server {room.label()} generation={generation}");
+    Io.Println("server {Room.label()} generation={generation}");
 }

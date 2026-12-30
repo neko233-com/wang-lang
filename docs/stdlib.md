@@ -996,3 +996,18 @@ fn main() {
 长期服务中的阻塞补偿同时观察当前阻塞工作线程和队列中的可运行任务。顺序等待复用已有线程，后到的依赖任务也能触发补偿。新增线程保留到执行器退出，仍受平台资源和 1024 个线程上限约束。未计入的外部阻塞或不返回的用户计算不在此进度承诺内。
 
 Windows x64 的源码 VM 定向测试见 [SourceHandleLifetime](../tests/SourceHandleLifetime.test.wang)。未变更 Wang 语法、WBC 数据格式、嵌入 ABI 和原生运行时的句柄模型。直接依赖 Rust 内部值布局的宿主请用 `Value::obj(Obj { ... })` 构造普通对象，保留分发的整个 `Value`，不要从数值 ID 重建资源。
+
+### Canonical embedded-source completion receipt
+
+The final five embedded source import plans (`Hit2D`, `Png`,
+`PngCompressed`, `SoaFloat`, `Timer`) were reviewed and applied using
+the checked semantic tool. Stock0 Mac primary source compiler
+`ee3c1086f37f3090fa053355fb808f60ff6b14b457f35296c9517f98a02a2645`
+checked the five complete affected test files with zero ownership errors
+and ran five targeted source cases (extreme rings, PNG refusal/integrity,
+overlapping dot and snapshot/restore) 5/5. All 36 embedded module sources
+now have canonical PascalCase named imports. The exact API inventory retains
+1,359 declarations and 885 reviewed bilingual records; seven IDs and two
+additional signatures differ only by canonical embedded type qualifiers.
+This does not retire legacy normal lookup by itself, migrate external Git
+packages, or establish the final cross-platform release matrix.

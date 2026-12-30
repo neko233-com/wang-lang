@@ -1,7 +1,7 @@
-import flags;
-import fs;
-import os;
-import "Report.wang" as report;
+import Flags;
+import FileSystem;
+import OperatingSystem;
+import "Report.wang" as OrderReport;
 
 pub class Selection {
     ready: bool;
@@ -19,8 +19,8 @@ fn skipped() -> Selection {
 }
 
 pub fn abort(message: string, code: int64) {
-    os.stdio_write("stderr", "order-report: " + message + "\n");
-    os.exit(code);
+    OperatingSystem.stdio_write("stderr", "order-report: " + message + "\n");
+    OperatingSystem.exit(code);
 }
 
 // Both entrypoints use the same flags and validation for reports. Only
@@ -28,7 +28,7 @@ pub fn abort(message: string, code: int64) {
 pub fn options(argv: List<string>, portable: bool) -> Selection {
     var heading = "order-report-win64 [options] CSV";
     if (portable) { heading = "order-report [options] FILE"; }
-    const p = flags.parser(heading);
+    const p = Flags.parser(heading);
     p.flag("help", "h", "Show this help");
     p.flag("pretty", "p", "Indent JSON");
     if (portable) { p.flag("csv", "c", "Read a CSV ledger instead of YAML"); }
@@ -50,7 +50,7 @@ pub fn options(argv: List<string>, portable: bool) -> Selection {
     const statuses = args.all("status");
     var i: int32 = 0;
     while (i < statuses.Len()) {
-        if (!report.valid_status(statuses.Get(i))) {
+        if (!OrderReport.valid_status(statuses.Get(i))) {
             abort("--status expects paid or refunded", 2);
             return skipped();
         }
@@ -69,7 +69,7 @@ pub fn options(argv: List<string>, portable: bool) -> Selection {
     };
 }
 
-pub fn render(summary: report.Report, selection: Selection) {
+pub fn render(summary: OrderReport.Report, selection: Selection) {
     if (!summary.ok) {
         abort(summary.error, 1);
         return;
@@ -83,10 +83,10 @@ pub fn render(summary: report.Report, selection: Selection) {
     if (selection.output == "") {
         Io.Println(content);
     } else {
-        if (fs.exists(selection.output)) {
+        if (FileSystem.exists(selection.output)) {
             abort("output already exists", 1);
             return;
         }
-        fs.write_text_atomic(selection.output, content + "\n");
+        FileSystem.write_text_atomic(selection.output, content + "\n");
     }
 }

@@ -1,8 +1,8 @@
-import stopwatch;
+import Stopwatch as StopwatchModule;
 
 @Test
 fn create_is_stopped_and_zero() {
-    const watch = stopwatch.create();
+    const watch = StopwatchModule.create();
     Assert(!watch.is_running());
     Assert(watch.elapsed_ms() == 0);
     Assert(watch.elapsed_seconds() == 0);
@@ -10,7 +10,7 @@ fn create_is_stopped_and_zero() {
 
 @Test
 fn chained_transitions_keep_the_same_watch() {
-    const watch = stopwatch.create();
+    const watch = StopwatchModule.create();
     // If any first method returned a copy, the second transition would
     // change that copy and leave the original in the opposite state.
     watch.start().stop();
@@ -25,7 +25,7 @@ fn chained_transitions_keep_the_same_watch() {
 
 @Test
 fn start_stop_and_elapsed() {
-    const watch = stopwatch.start_new();
+    const watch = StopwatchModule.start_new();
     Assert(watch.is_running());
     const first = watch.elapsed_ms();
     Assert(first >= 0);
@@ -38,7 +38,7 @@ fn start_stop_and_elapsed() {
 
 @Test
 fn lap_and_reset() {
-    const watch = stopwatch.start_new();
+    const watch = StopwatchModule.start_new();
     const lap = watch.lap_ms();
     Assert(lap >= 0);
     watch.reset();
@@ -49,7 +49,7 @@ fn lap_and_reset() {
 
 @Test
 fn restart_starts_fresh() {
-    const watch = stopwatch.start_new();
+    const watch = StopwatchModule.start_new();
     watch.restart();
     Assert(watch.is_running());
     Assert(watch.elapsed_ms() >= 0);
@@ -57,7 +57,7 @@ fn restart_starts_fresh() {
 
 @Test
 fn stopped_lap_before_start_and_after_reset_is_zero() {
-    const watch = stopwatch.create();
+    const watch = StopwatchModule.create();
     AssertEq(watch.lap_ms(), 0);
     AssertEq(watch.lap_ms(), 0);
     watch.start().stop().reset();
@@ -68,8 +68,8 @@ fn stopped_lap_before_start_and_after_reset_is_zero() {
 
 // A deterministic stopped snapshot: 80 ms accumulated, 27 ms not yet
 // collected. No timing threshold or sleeping is needed on either host.
-fn pending_tail() -> stopwatch.Stopwatch {
-    const watch = stopwatch.create();
+fn pending_tail() -> StopwatchModule.Stopwatch {
+    const watch = StopwatchModule.create();
     watch.started_at = 1200;
     watch.accumulated = 80;
     watch.last_lap = 1173;
@@ -100,7 +100,7 @@ fn resume_preserves_only_the_uncollected_active_tail() {
 
 @Test
 fn active_laps_sum_to_elapsed_across_a_pause() {
-    const watch = stopwatch.start_new();
+    const watch = StopwatchModule.start_new();
     const first = watch.lap_ms();
     watch.stop();
     // Move both frozen anchors back together, simulating a longer pause

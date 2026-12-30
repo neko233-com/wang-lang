@@ -1,5 +1,5 @@
-import io;
-import fs;
+import IoStreams;
+import FileSystem;
 
 @Test
 fn literal_has_decoded_bytes() {
@@ -64,11 +64,11 @@ fn hex_decode_bytes_and_encode_round_trip() {
 
 @Test
 fn fs_byte_buffer_round_trip() {
-    const dir = fs.temp_dir("bytes-roundtrip");
-    const path = fs.join(dir, "payload.bin");
+    const dir = FileSystem.temp_dir("bytes-roundtrip");
+    const path = FileSystem.join(dir, "payload.bin");
     const b: bytes = b"0123456789";
-    fs.write_byte_buf(path, b);
-    const back: bytes = fs.read_byte_buf(path);
+    FileSystem.write_byte_buf(path, b);
+    const back: bytes = FileSystem.read_byte_buf(path);
     AssertEq(back.Len(), b.Len());
     AssertEq(back, b);
 }
@@ -85,11 +85,11 @@ fn bytes_new_zero_fills() {
 
 @Test
 fn fs_preserves_nul_and_invalid_utf8() {
-    const dir = fs.temp_dir("bytes-binary");
-    const path = fs.join(dir, "binary.bin");
+    const dir = FileSystem.temp_dir("bytes-binary");
+    const path = FileSystem.join(dir, "binary.bin");
     const buf: bytes = Crypto.HexDecodeBytes("00ff01c080000a0d");
-    fs.write_byte_buf(path, buf);
-    const data: bytes = fs.read_byte_buf(path);
+    FileSystem.write_byte_buf(path, buf);
+    const data: bytes = FileSystem.read_byte_buf(path);
     AssertEq(data.Len(), 8);
     AssertEq(data[1], 255);
     AssertEq(data[5], 0);

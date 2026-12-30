@@ -1,0 +1,9 @@
+fn write(var dst:bytes,value:int32){dst[0]=value;}
+@Test fn ExactHexReadPreservesOnlyExistingOwner(){
+    const dst=Bytes.New(2);
+    write(dst,65);const first=Crypto.HexEncode(dst);AssertEq(first,"4100");
+    write(dst,66);AssertEq(Crypto.HexEncode(dst),"4200");AssertEq(first,"4100");
+    const original=b"AB";const sliced=original.Slice(0,2);
+    AssertEq(Crypto.HexEncode(sliced),"4142");write(sliced,67);
+    AssertEq(Crypto.HexEncode(sliced),"4342");AssertEq(Crypto.HexEncode(original),"4142");
+}
