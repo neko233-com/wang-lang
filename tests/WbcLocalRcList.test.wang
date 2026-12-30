@@ -1,0 +1,12 @@
+class Node { n:int32; }
+fn owned()->Weak<Node>{
+    const root=Rc.New(new Node{n:7});const watch=root.Downgrade();
+    const list:List<Rc<Node>> = List.New();list.Push(root.Clone());AssertEq(watch.StrongCount(),2);
+    const kept=list.Get(0);const alias=kept.Get();AssertEq(watch.StrongCount(),3);
+    const other=Rc.New(new Node{n:9});const otherWatch=other.Downgrade();
+    list.Set(0,other.Clone());AssertEq(watch.StrongCount(),2);AssertEq(otherWatch.StrongCount(),2);
+    AssertEq(list.Len(),1);list.Clear();AssertEq(list.Len(),0);AssertEq(otherWatch.StrongCount(),1);
+    AssertEq(alias.n,7);AssertEq(kept.Get().n,7);list.Push(kept.Clone());AssertEq(watch.StrongCount(),3);
+    return watch;
+}
+@Test fn ExactLocalRcListRetiresWithoutKillingIndependentGetAlias(){AssertEq(owned().StrongCount(),0);}

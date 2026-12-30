@@ -103,6 +103,7 @@ const SECTION_SCALAR_SPILL:u8=39;
 const SECTION_TYPED_CLASS_COLLECTION:u8=40;
 const SECTION_TASK_FIELD:u8=41;
 const SECTION_RC_OPTION_GLOBAL:u8=42;
+const SECTION_LOCAL_RC_LIST:u8=43;
 const PACKED_WBC_MARKER:&[u8]=b"wang.lexical-packed/1";
 fn packed_wbc_section(image:&WangImage,program:Option<&WbcProgram>,code:&CodeUnit)->Result<Option<Vec<u8>>,Lib2Error>{
     use crate::hybrid::bytecode::*;
@@ -1150,6 +1151,10 @@ impl Lib2Image {
             if self.native_slab.is_some() { return Err(super::rc_option_global::invalid()); }
             sections.push((SECTION_RC_OPTION_GLOBAL,payload));
         }
+        if let Some(payload)=super::local_rc_list::plan(&self.image,self.program.as_ref(),&self.code)?.marker {
+            if self.native_slab.is_some(){return Err(super::local_rc_list::bad());}
+            sections.push((SECTION_LOCAL_RC_LIST,payload));
+        }
         if let Some(payload)=nested_scalar_sum_section(&self.image,self.program.as_ref(),&self.code)?{
             if self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("nested scalar sums have no native slab ABI".into()));}
             sections.push((SECTION_NESTED_SCALAR_SUM,payload));
@@ -1255,7 +1260,7 @@ impl Lib2Image {
         let mut collection_erasure_marker=None;
         let mut channel_field_marker=None;
         let mut task_field_marker=None;
-        let mut rc_option_global_marker=None;
+        let mut rc_option_global_marker=None;let mut local_rc_list_marker=None;
         let mut nested_sum_marker=None;
         let mut using_resource_marker=None;
         let mut packed_wbc_marker=None;
@@ -1267,7 +1272,7 @@ impl Lib2Image {
         let mut scalar_spill_marker=None;
         let mut private_nominal_marker=None;
         let mut verified_virtual_marker=None;
-        let mut seen = [false; SECTION_RC_OPTION_GLOBAL as usize + 1];
+        let mut seen = [false; SECTION_LOCAL_RC_LIST as usize + 1];
         while r.remaining() > 0 {
             let id = r.u8()?;
             if id == 0 || id as usize >= seen.len() {
@@ -1313,6 +1318,7 @@ impl Lib2Image {
                 SECTION_CHANNEL_FIELD=>channel_field_marker=Some(payload.to_vec()),
                 SECTION_TASK_FIELD=>task_field_marker=Some(payload.to_vec()),
                 SECTION_RC_OPTION_GLOBAL=>rc_option_global_marker=Some(payload.to_vec()),
+                SECTION_LOCAL_RC_LIST=>local_rc_list_marker=Some(payload.to_vec()),
                 SECTION_NESTED_SCALAR_SUM=>nested_sum_marker=Some(payload.to_vec()),
                 SECTION_USING_RESOURCE=>using_resource_marker=Some(payload.to_vec()),
                 SECTION_PACKED_WBC=>packed_wbc_marker=Some(payload.to_vec()),
@@ -1544,6 +1550,8 @@ impl Lib2Image {
             || expected_rc_option_global.is_some()&&lib.native_slab.is_some() {
             return Err(super::rc_option_global::invalid());
         }
+        let expected_rc_list=super::local_rc_list::plan(&lib.image,lib.program.as_ref(),&lib.code)?.marker;
+        if local_rc_list_marker.as_deref()!=expected_rc_list.as_deref()||expected_rc_list.is_some()&&lib.native_slab.is_some(){return Err(super::local_rc_list::bad());}
         let expected_erasure=super::collection_erasure::section(&lib.code)?;
         if collection_erasure_marker.as_deref()!=expected_erasure.as_deref()||expected_erasure.is_some()&&lib.native_slab.is_some(){
             return Err(Lib2Error::InvalidSchemaIdentities("E_ANY_COLLECTION_IDENTITY: required collection erasure opcode marker missing, invalid or unexpected".into()));

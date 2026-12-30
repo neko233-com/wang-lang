@@ -1,3 +1,4 @@
+#[path="local_rc_list.rs"] mod local_rc_list;
 use super::*;
 use crate::ast::{Expr, ExprKind, StrSeg};
 use crate::hybrid::bytecode::{BUILTIN_USING_ACQUIRE_READER,BUILTIN_USING_IS_OK,BUILTIN_USING_ERROR,BUILTIN_USING_RELEASE,BUILTIN_USING_READER_SIZE,BUILTIN_USING_READER_RANGE,BUILTIN_USING_ACQUIRE_LISTENER,BUILTIN_USING_LISTENER_ADDR,BUILTIN_USING_LISTENER_NONBLOCKING,BUILTIN_USING_LISTENER_ACCEPT};
@@ -429,6 +430,7 @@ pub(super) fn compile(
         checked_resume: project.continuation(&f.key),
         collection_erasure: wbc_annotations&&!is_method&&!f.is_async&&!project.collection_restore_sites.is_empty(),
         collection_origins: if wbc_annotations&&!is_method&&!f.is_async&&!project.collection_restore_sites.is_empty(){collection_origins(project,f)}else{HashSet::new()},
+        local_rc_lists:if wbc_annotations{local_rc_list::plan(project,f)}else{local_rc_list::Plan::default()},
         scoped_classes:if wbc_annotations&&!is_method&&!f.is_async&&!project.functions.values().any(|f|f.is_extern){crate::ir::ScopedClassPlan::checked(project,f)}else{crate::ir::ScopedClassPlan::default()},
         shared_classes:wbc_annotations&&!is_method&&!f.is_async&&!project.functions.values().any(|f|f.is_extern),shared_owner_keys:HashMap::new(),collection_owner_specs:HashMap::new(),
     };
@@ -445,6 +447,7 @@ pub(super) fn compile(
         if result != Kind::Void {
             return None;
         }
+        lower.end_local_rc_lists(f.span)?;
         lower.emit(Op::ReturnVoid)?;
     }
     Some(Program {
@@ -508,7 +511,7 @@ fn reflect_new_table_json(project: &CheckedProject) -> String {
 }
 
 #[derive(Clone,Copy,PartialEq,Eq)]
-enum LexicalOwner{Strong,Scalar,Class,Shared,SharedMaybeMoved,Collection,CollectionMaybeMoved}
+enum LexicalOwner{Strong,Scalar,LocalRcList,Class,Shared,SharedMaybeMoved,Collection,CollectionMaybeMoved}
 
 #[derive(Clone,Copy)]
 enum LocalBinding {
@@ -553,6 +556,7 @@ struct Lower<'a> {
     /// Pinned binding registers introduced in each lexical scope, released on pop.
     scope_pinned: Vec<Vec<Reg>>,
     owners:Vec<Vec<(Reg,LexicalOwner)>>,
+    local_rc_lists:local_rc_list::Plan,
     scoped_classes:crate::ir::ScopedClassPlan,
     shared_classes:bool,
     shared_owner_keys:HashMap<usize,String>,
@@ -752,6 +756,7 @@ pub(crate) fn compile_global_inits(
         checked_resume: None,
         collection_erasure:false,
         collection_origins:HashSet::new(),
+        local_rc_lists:local_rc_list::Plan::default(),
         scoped_classes:crate::ir::ScopedClassPlan::default(),shared_classes:typed,shared_owner_keys:HashMap::new(),collection_owner_specs:HashMap::new(),
     };
     // Allocate all supported default reference values before evaluating a
@@ -938,6 +943,17 @@ impl Lower<'_> {
         Some(())
     }
 
+    // A normal return transfers the result through the existing owner frame
+    // protocol. Retire only the lexical list carriers explicitly after the
+    // return operand is evaluated; other owner handling stays unchanged.
+    fn end_local_rc_lists(&mut self,span:Span)->Option<()>{
+        for i in (0..self.owners.len()).rev(){for j in (0..self.owners[i].len()).rev(){
+            let (reg,owner)=self.owners[i][j];
+            if owner==LexicalOwner::LocalRcList{self.owner_op(crate::hybrid::bytecode::BUILTIN_LOCAL_RC_LIST_RELEASE,reg,span)?;}
+        }}
+        Some(())
+    }
+
     fn end_scopes(&mut self, from: usize, span: Span) -> Option<()> {
         for i in (from..self.owners.len()).rev(){
             if let Some(spills)=self.spills.as_ref(){let count=spills.scopes.get(i)?.len();for j in (0..count).rev(){let(slot,kind)=self.spills.as_ref()?.scopes[i][j];self.emit(Op::SpillClear{slot,kind})?;}}
@@ -945,7 +961,7 @@ impl Lower<'_> {
             for j in (0..self.using_scopes[i].len()).rev(){self.owner_op(BUILTIN_USING_RELEASE,self.using_scopes[i][j],span)?;}
             for j in (0..self.owners[i].len()).rev(){
                 let (reg,owner)=self.owners[i][j];
-                match owner{LexicalOwner::Class=>{self.emit(Op::ReleaseOwnedObj{owner:reg,span})?;},LexicalOwner::Shared=>{let key=self.shared_owner_keys.get(&reg.index())?.clone().into_boxed_str();self.emit(Op::ReleaseSharedClass{owner:reg,key,span})?;},LexicalOwner::SharedMaybeMoved=>{let key=self.shared_owner_keys.get(&reg.index())?.clone().into_boxed_str();self.emit(Op::ReleaseMaybeMovedClass{owner:reg,key,span})?;},LexicalOwner::Collection|LexicalOwner::CollectionMaybeMoved=>{let spec=self.collection_owner_specs.get(&reg.index())?.clone();self.shared_collection_owner(if owner==LexicalOwner::Collection{super::SharedCollectionOwnerOp::Release}else{super::SharedCollectionOwnerOp::ReleaseMaybeMoved},reg,None,spec,span)?;},LexicalOwner::Scalar=>self.owner_op(crate::hybrid::bytecode::BUILTIN_SCALAR_SUM_RELEASE,reg,span)?,LexicalOwner::Strong=>self.owner_op(BUILTIN_OWNER_RELEASE,reg,span)?,}
+                match owner{LexicalOwner::LocalRcList=>self.owner_op(crate::hybrid::bytecode::BUILTIN_LOCAL_RC_LIST_RELEASE,reg,span)?,LexicalOwner::Class=>{self.emit(Op::ReleaseOwnedObj{owner:reg,span})?;},LexicalOwner::Shared=>{let key=self.shared_owner_keys.get(&reg.index())?.clone().into_boxed_str();self.emit(Op::ReleaseSharedClass{owner:reg,key,span})?;},LexicalOwner::SharedMaybeMoved=>{let key=self.shared_owner_keys.get(&reg.index())?.clone().into_boxed_str();self.emit(Op::ReleaseMaybeMovedClass{owner:reg,key,span})?;},LexicalOwner::Collection|LexicalOwner::CollectionMaybeMoved=>{let spec=self.collection_owner_specs.get(&reg.index())?.clone();self.shared_collection_owner(if owner==LexicalOwner::Collection{super::SharedCollectionOwnerOp::Release}else{super::SharedCollectionOwnerOp::ReleaseMaybeMoved},reg,None,spec,span)?;},LexicalOwner::Scalar=>self.owner_op(crate::hybrid::bytecode::BUILTIN_SCALAR_SUM_RELEASE,reg,span)?,LexicalOwner::Strong=>self.owner_op(BUILTIN_OWNER_RELEASE,reg,span)?,}
             }
         }
         Some(())
@@ -1091,7 +1107,8 @@ impl Lower<'_> {
                         true
                     }else{
                     let scalar=self.wbc_annotations&&scalar_sum_owner_type(ty);
-                    if self.scoped_classes.roots.contains(&init.id){self.owners.last_mut()?.push((reg,LexicalOwner::Class));}
+                    if self.local_rc_lists.roots.contains_key(&init.id){self.owners.last_mut()?.push((reg,LexicalOwner::LocalRcList));}
+                    else if self.scoped_classes.roots.contains(&init.id){self.owners.last_mut()?.push((reg,LexicalOwner::Class));}
                     else if let Some(spec)=self.shared_collection_spec(ty){
                         if let Some(site)=self.project.typed_container_move(init.id){if site.module!=self.module||site.assignment||site.ty!=*ty{return None;}let source=self.local(&site.source)?;if source==reg||self.collection_owner_specs.get(&source.index())!=Some(&spec){return None;}let(_,owner)=self.owners.iter_mut().flatten().find(|(r,_)|*r==source)?;if *owner!=LexicalOwner::Collection{return None;}*owner=LexicalOwner::CollectionMaybeMoved;self.shared_collection_owner(super::SharedCollectionOwnerOp::Move,reg,Some(source),spec.clone(),stmt.span)?;}else{self.shared_collection_owner(super::SharedCollectionOwnerOp::Bind,reg,Some(reg),spec.clone(),stmt.span)?;}
                         self.collection_owner_specs.insert(reg.index(),spec);self.owners.last_mut()?.push((reg,LexicalOwner::Collection));
@@ -1213,6 +1230,7 @@ impl Lower<'_> {
                         return None;
                     }
                     let reg=if let Some(spec)=self.shared_collection_spec(self.project.types.get(expr.id as usize)?){let result=self.reg(Kind::Ref)?;self.shared_collection_owner(super::SharedCollectionOwnerOp::Return,result,Some(reg),spec,stmt.span)?;result}else{reg};
+                    self.end_local_rc_lists(stmt.span)?;
                     self.emit(Op::Return(reg))?;
                     false
                 }
@@ -1220,6 +1238,7 @@ impl Lower<'_> {
                     if self.result != Kind::Void {
                         return None;
                     }
+                    self.end_local_rc_lists(stmt.span)?;
                     self.emit(Op::ReturnVoid)?;
                     false
                 }
@@ -1533,7 +1552,7 @@ impl Lower<'_> {
             Place::Local(name) => {
                 if let LocalBinding::Spill{slot,kind}=self.binding(name)?{return self.store_spill(slot,kind,store,span);}
                 let dst = self.local(name)?;
-                if self.owners.iter().flatten().any(|(r,owner)|*r==dst&&*owner==LexicalOwner::Class){return None;}
+                if self.owners.iter().flatten().any(|(r,owner)|*r==dst&&matches!(owner,LexicalOwner::Class|LexicalOwner::LocalRcList)){return None;}
                 let dst_kind = self.kinds[dst.index()];
                 let kind = Kind::of(&store.ty)?;
                 match store.value_plan() {
@@ -1548,7 +1567,7 @@ impl Lower<'_> {
                         } else {
                             self.coerce_kind(src, dst_kind)?
                         };
-                        if let Some((_,owner))=self.owners.iter().flatten().find(|(reg,_)|*reg==dst).copied().filter(|(_,owner)|match owner{LexicalOwner::Scalar=>self.wbc_annotations&&scalar_sum_owner_type(&store.ty),LexicalOwner::Strong=>is_scoped_owner(&store.ty)||(self.wbc_annotations&&task_list_type(&store.ty)),LexicalOwner::Class|LexicalOwner::Shared|LexicalOwner::SharedMaybeMoved|LexicalOwner::Collection|LexicalOwner::CollectionMaybeMoved=>false}) {
+                        if let Some((_,owner))=self.owners.iter().flatten().find(|(reg,_)|*reg==dst).copied().filter(|(_,owner)|match owner{LexicalOwner::Scalar=>self.wbc_annotations&&scalar_sum_owner_type(&store.ty),LexicalOwner::Strong=>is_scoped_owner(&store.ty)||(self.wbc_annotations&&task_list_type(&store.ty)),LexicalOwner::LocalRcList|LexicalOwner::Class|LexicalOwner::Shared|LexicalOwner::SharedMaybeMoved|LexicalOwner::Collection|LexicalOwner::CollectionMaybeMoved=>false}) {
                             let scalar=owner==LexicalOwner::Scalar;
                             // Evaluate and adopt first, including when the RHS
                             // borrows the slot being overwritten.
@@ -6734,6 +6753,11 @@ impl Lower<'_> {
                     );
                 }
                 if let Some(spec)=self.shared_collection_spec(ty){if matches!(name.as_str(),"List.New"|"Map.New"){if !call_args.is_empty()||kind!=Kind::Ref{return None;}self.shared_collection_owner(super::SharedCollectionOwnerOp::New,dst,None,spec,expr.span)?;return Some(dst);}}
+                if self.wbc_annotations&&name=="List.New"&&local_rc_list::element(self.project,ty).is_some(){
+                    if !call_args.is_empty()||kind!=Kind::Ref{return None;}
+                    let key=self.local_rc_lists.roots.get(&expr.id)?.clone().into_boxed_str();
+                    self.emit(Op::NewLocalRcList{dst,key,span:expr.span})?;return Some(dst);
+                }
                 if self.wbc_annotations&&name=="List.New"&&u64_sequence_type(ty){
                     if !call_args.is_empty()||kind!=Kind::Ref{return None;}
                     self.collection_new(expr,ty,dst,BUILTIN_LIST_NEW)?;return Some(dst);
@@ -6993,6 +7017,19 @@ impl Lower<'_> {
                         ("Pop",[])=>(BUILTIN_TASK_LIST_POP,vec![r],Kind::Ref),
                         ("Remove"|"RemoveAt",[i])=>(BUILTIN_TASK_LIST_REMOVE,vec![r,self.index_arg(i)?],Kind::Ref),
                         ("Clear",[])=>(BUILTIN_TASK_LIST_CLEAR,vec![r],i64_kind),
+                        _=>return None,
+                    };
+                    return self.emit_builtin_result(dst,kind,builtin,args,ret,expr.span);
+                }
+                if self.local_rc_lists.calls.contains(&expr.id){
+                    use crate::hybrid::bytecode::*;
+                    let r=self.expr(receiver)?;
+                    let (builtin,args,ret)=match (name.as_str(),call_args){
+                        ("Push",[v])=>(BUILTIN_LOCAL_RC_LIST_PUSH,vec![r,self.expr(v)?],i64_kind),
+                        ("Get",[i])=>(BUILTIN_LOCAL_RC_LIST_GET,vec![r,self.index_arg(i)?],Kind::Ref),
+                        ("Len",[])=>(BUILTIN_LOCAL_RC_LIST_LEN,vec![r],i32_kind),
+                        ("Clear",[])=>(BUILTIN_LOCAL_RC_LIST_CLEAR,vec![r],i64_kind),
+                        ("Set",[i,v])=>(BUILTIN_LOCAL_RC_LIST_SET,vec![r,self.index_arg(i)?,self.expr(v)?],i64_kind),
                         _=>return None,
                     };
                     return self.emit_builtin_result(dst,kind,builtin,args,ret,expr.span);

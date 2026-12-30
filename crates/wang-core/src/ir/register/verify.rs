@@ -170,6 +170,12 @@ fn builtin_signature(id: u32) -> Option<(Vec<Kind>, Kind)> {
     let f64k = Kind::Float(crate::types::FloatTy::F64);
     let b = Kind::Bool;
     Some(match id {
+        crate::hybrid::bytecode::BUILTIN_LOCAL_RC_LIST_PUSH => (vec![r,r],i64k),
+        crate::hybrid::bytecode::BUILTIN_LOCAL_RC_LIST_GET => (vec![r,i32k],r),
+        crate::hybrid::bytecode::BUILTIN_LOCAL_RC_LIST_LEN => (vec![r],i32k),
+        crate::hybrid::bytecode::BUILTIN_LOCAL_RC_LIST_CLEAR => (vec![r],i64k),
+        crate::hybrid::bytecode::BUILTIN_LOCAL_RC_LIST_RELEASE => (vec![r],r),
+        crate::hybrid::bytecode::BUILTIN_LOCAL_RC_LIST_SET => (vec![r,i32k,r],i64k),
         BUILTIN_STRING_LEN => (vec![s], i32k),
         BUILTIN_STRING_COMPARE => (vec![s, s], i32k),
         BUILTIN_STRING_CONTAINS | BUILTIN_STRING_STARTS_WITH | BUILTIN_STRING_ENDS_WITH
@@ -1569,6 +1575,7 @@ impl Program {
                 if a.result().is_some(){Some(dst)}else{None}
             },
             Op::SharedCollectionGlobal{reg,ref spec,get,..}=>{if !self.wbc_annotations||kind(reg)?!=Kind::Ref||project.structs.get(spec.element.as_ref())?.is_value||spec.key>6{return None;}if get{Some(reg)}else{if read(reg)?!=Kind::Ref{return None;}None}},
+            Op::NewLocalRcList{dst,ref key,..}=>{if !self.wbc_annotations||kind(dst)?!=Kind::Ref||project.structs.get(key.as_ref())?.is_value{return None;}Some(dst)}
             Op::NewSharedClass{dst,ref key,..}=>{if !self.wbc_annotations||kind(dst)?!=Kind::Ref||project.structs.get(key.as_ref())?.is_value{return None;}Some(dst)}
             Op::BindSharedClass{dst,input,ref key,..}|Op::GetSharedClassRc{dst,input,ref key,..}=>{if !self.wbc_annotations||kind(dst)?!=Kind::Ref||read(input)?!=Kind::Ref||project.structs.get(key.as_ref())?.is_value{return None;}Some(dst)}
             Op::MoveSharedClass{dst,source,ref key,..}=>{if !self.wbc_annotations||dst==source||kind(dst)?!=Kind::Ref||read(source)?!=Kind::Ref||project.structs.get(key.as_ref())?.is_value{return None;}Some(dst)}

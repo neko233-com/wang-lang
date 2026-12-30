@@ -104,6 +104,7 @@ fn opcode_name(op: Op) -> &'static str {
         ConvertF64ToU32 => "cvt.f64.u32", ConvertF64ToU64 => "cvt.f64.u64",
         Jmp => "jmp", Jz => "jz", Jnz => "jnz", CallLocal => "call.local",
         CallNative => "call.native", Ret => "ret", NewObj => "newobj", NewOwnedObj=>"new.owned.obj", ReleaseOwnedObj=>"release.owned.obj", SpillLoad=>"spill.load", SpillStore=>"spill.store", SpillClear=>"spill.clear", NewSharedClass=>"new.shared.class",BindSharedClass=>"bind.shared.class",ReleaseSharedClass=>"release.shared.class",GetSharedClassField=>"get.shared.class.field",GetSharedClassRc=>"get.shared.class.rc",MoveSharedClass=>"move.shared.class",ReleaseMaybeMovedClass=>"release.maybe.moved.class", GetField => "getfield",
+        NewLocalRcList => "new.local.rc.list",
         NewSharedCollection => "new.shared.collection",
         CallSharedCollection => "call.shared.collection",
         SharedCollectionParam => "shared.collection.param",
@@ -147,7 +148,7 @@ fn is_supported(op: Op, ret: RegType) -> bool {
         | SetGlobalRef | SumMake | SumVariant | SumPayload | SumEquals | TaskLaunch
         | NewSharedCollection | CallSharedCollection | SharedCollectionParam
         | SharedCollectionReturn | SharedCollectionGlobalType | SharedCollectionGlobalGet
-        | SharedCollectionGlobalSet | ConstAnyI64
+        | SharedCollectionGlobalSet | ConstAnyI64 | NewLocalRcList
         | TaskLaunchWith | TaskLaunchAsync | Rethrow | FinallyEnd => false,
     }
 }
@@ -213,6 +214,7 @@ fn builtin_family(id: u32) -> Option<&'static str> {
         907..=909 => "unsigned-sequence",
         910 => "checked Channel string field",
         911..=919 => "checked narrow array",
+        920..=925 => "checked local Rc list",
         806..=808 => "checked collection erasure",
         809 => "checked Channel field",
         wang_core::hybrid::bytecode::BUILTIN_CRYPTO_SECURE_RANDOM_BYTES => "crypto-secure-random",

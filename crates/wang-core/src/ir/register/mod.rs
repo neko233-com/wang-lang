@@ -185,6 +185,7 @@ pub enum Op {
         leased:bool,
     },
     ReleaseOwnedObj{owner:Reg,span:Span},
+    NewLocalRcList{dst:Reg,key:Box<str>,span:Span},
     NewSharedClass{dst:Reg,key:Box<str>,span:Span},
     MoveSharedClass{dst:Reg,source:Reg,key:Box<str>,span:Span},
     ReleaseMaybeMovedClass{owner:Reg,key:Box<str>,span:Span},

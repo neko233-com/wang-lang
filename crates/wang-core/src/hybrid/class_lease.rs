@@ -80,7 +80,7 @@ pub(super) fn reads_and_write(i:Instruction,regs:usize,image:&WangImage)->Result
   Nop|Jmp|Halt|FinallyEnd|SpillClear=>(vec![],None,true),
   SpillLoad=>(vec![],Some(i.a),true),
   SpillStore=>(vec![i.a],None,true),
-  Const32|Const64|NewObj|NewSharedClass|NewSharedCollection|SharedCollectionGlobalGet|GetGlobalI32|GetGlobalI64|GetGlobalF64|GetGlobalRef|MakeFn|MakeDelegate=>(vec![],Some(i.a),true),
+  Const32|Const64|NewObj|NewSharedClass|NewLocalRcList|NewSharedCollection|SharedCollectionGlobalGet|GetGlobalI32|GetGlobalI64|GetGlobalF64|GetGlobalRef|MakeFn|MakeDelegate=>(vec![],Some(i.a),true),
   Mov|BindSharedClass|GetSharedClassRc|MoveSharedClass|SharedCollectionReturn|NegI32|WrapI32|TruncI64ToI32|WidenI32ToI64|NegF64|ConvertI32ToF64|ConvertI64ToF64|ConvertF64ToI32|ConvertF64ToI64|ConvertU32ToF64|ConvertU64ToF64|ConvertF64ToU32|ConvertF64ToU64|NegI64|NotI64|WrapI64|IsNull|SumVariant|SumPayload=>(vec![i.b],Some(i.a),true),
   IncI32|IncI64=>(vec![i.a],None,true),
   AddI32|SubI32|MulI32|DivI32|ModI32|DivU32|RemU32|AddI64|SubI64|MulI64|DivI64|ModI64|DivU64|RemU64|AndI64|OrI64|AddF64|SubF64|MulF64|DivF64|RemF64|EqF64|NeF64|LtF64|LeF64|GtF64|GeF64|EqI64|NeI64|LtI64|LeI64|GtI64|GeI64|EqI32|NeI32|LtI32|LeI32|GtI32|GeI32|LtU32|LeU32|GtU32|GeU32|LtU64|LeU64|GtU64|GeU64|XorI64|ShlI64|ShrSI64|ShrUI64|XorI32|ShlI32|ShrSI32|ShrUI32|EqRef|NeRef|SumEquals=>(vec![i.b,i.c],Some(i.a),true),

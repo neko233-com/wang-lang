@@ -21,6 +21,7 @@ pub mod container;
 mod collection_erasure;
 pub(crate) mod channel_field;
 pub(crate) mod task_field;
+mod local_rc_list;
 mod rc_option_global;
 pub mod execution;
 pub mod image;

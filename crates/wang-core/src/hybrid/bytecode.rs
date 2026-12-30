@@ -296,6 +296,7 @@ pub enum Op {
     NewSharedCollection=128,CallSharedCollection=129,SharedCollectionParam=130,SharedCollectionReturn=131,SharedCollectionGlobalType=132,SharedCollectionGlobalGet=133,SharedCollectionGlobalSet=134,
     /// Ref destination and exact I64 constant-pool index; no input register.
     ConstAnyI64=135,
+    NewLocalRcList=136,
 }
 
 /// 宿主内置（字符串/集合等）静态签名，供验证器检查调用点。
@@ -942,6 +943,13 @@ pub const BUILTIN_U8_ARRAY_PUSH:u32=916;
 pub const BUILTIN_U8_ARRAY_GET:u32=917;
 pub const BUILTIN_U16_ARRAY_PUSH:u32=918;
 pub const BUILTIN_U16_ARRAY_GET:u32=919;
+// Local exact List<Rc<Concrete>>; no generic collection raw handle ABI.
+pub const BUILTIN_LOCAL_RC_LIST_PUSH:u32=920;
+pub const BUILTIN_LOCAL_RC_LIST_GET:u32=921;
+pub const BUILTIN_LOCAL_RC_LIST_LEN:u32=922;
+pub const BUILTIN_LOCAL_RC_LIST_CLEAR:u32=923;
+pub const BUILTIN_LOCAL_RC_LIST_RELEASE:u32=924;
+pub const BUILTIN_LOCAL_RC_LIST_SET:u32=925;
 const _:()=assert!(BUILTIN_NET_TLS_RAW_CLIENT_CONFIG==BUILTIN_SCALAR_SUM_END_TEMPS+1);
 pub(crate) fn raw_tls_builtin(name:&str)->Option<(u32,bool)>{
     Some(match name{
@@ -1309,6 +1317,12 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_U64_SEQ_PUSH => BuiltinSig { params: &[R,I64], ret: I64 },
         BUILTIN_U64_SEQ_GET => BuiltinSig { params: &[R,I32], ret: I64 },
         BUILTIN_NARROW_ARRAY_NEW => BuiltinSig{params:&[I32],ret:R},
+        BUILTIN_LOCAL_RC_LIST_PUSH=>BuiltinSig{params:&[R,R],ret:I64},
+        BUILTIN_LOCAL_RC_LIST_GET=>BuiltinSig{params:&[R,I32],ret:R},
+        BUILTIN_LOCAL_RC_LIST_LEN=>BuiltinSig{params:R1,ret:I32},
+        BUILTIN_LOCAL_RC_LIST_CLEAR=>BuiltinSig{params:R1,ret:I64},
+        BUILTIN_LOCAL_RC_LIST_RELEASE=>BuiltinSig{params:R1,ret:R},
+        BUILTIN_LOCAL_RC_LIST_SET=>BuiltinSig{params:&[R,I32,R],ret:I64},
         BUILTIN_I8_ARRAY_PUSH|BUILTIN_I16_ARRAY_PUSH|BUILTIN_U8_ARRAY_PUSH|BUILTIN_U16_ARRAY_PUSH=>BuiltinSig{params:&[R,I32],ret:I64},
         BUILTIN_I8_ARRAY_GET|BUILTIN_I16_ARRAY_GET|BUILTIN_U8_ARRAY_GET|BUILTIN_U16_ARRAY_GET=>BuiltinSig{params:&[R,I32],ret:I32},
         BUILTIN_SCALAR_SUM_BIND|BUILTIN_SCALAR_SUM_RELEASE=>BuiltinSig{params:R1,ret:R},
@@ -1805,7 +1819,7 @@ impl Op {
             126=>Op::SpillStore,
             127=>Op::SpillClear,
             128=>Op::NewSharedCollection,129=>Op::CallSharedCollection,130=>Op::SharedCollectionParam,131=>Op::SharedCollectionReturn,132=>Op::SharedCollectionGlobalType,133=>Op::SharedCollectionGlobalGet,134=>Op::SharedCollectionGlobalSet,
-            135=>Op::ConstAnyI64,
+            135=>Op::ConstAnyI64,136=>Op::NewLocalRcList,
             _ => return None,
         })
     }
@@ -1827,7 +1841,7 @@ impl Op {
                 | Op::MakeDelegate | Op::CallDelegate | Op::MakeScopedCallable | Op::CallScopedCallable
                 | Op::CallBuiltin | Op::ConstAnyI64
                 | Op::NewOwnedObj | Op::ReleaseOwnedObj | Op::NewSharedClass | Op::BindSharedClass | Op::ReleaseSharedClass | Op::GetSharedClassField | Op::GetSharedClassRc | Op::MoveSharedClass | Op::ReleaseMaybeMovedClass
-                | Op::NewSharedCollection | Op::CallSharedCollection | Op::SharedCollectionParam | Op::SharedCollectionReturn | Op::SharedCollectionGlobalType | Op::SharedCollectionGlobalGet | Op::SharedCollectionGlobalSet
+                | Op::NewLocalRcList | Op::NewSharedCollection | Op::CallSharedCollection | Op::SharedCollectionParam | Op::SharedCollectionReturn | Op::SharedCollectionGlobalType | Op::SharedCollectionGlobalGet | Op::SharedCollectionGlobalSet
                 | Op::Throw
                 | Op::Rethrow
                 | Op::TaskLaunch
@@ -2041,6 +2055,7 @@ pub trait VmHost {
     fn validate_channel_field_params(&self,_method:usize,_args:&[Value])->Result<(),VmError>{Ok(())}
     fn validate_private_nominal_args(&self,_method:usize,_args:&[Value])->Result<(),VmError>{Ok(())}
     fn reject_local_narrow_array_boundary(&self,_args:&[Value])->Result<(),VmError>{Ok(())}
+    fn validate_local_rc_list_entry(&self,_method:usize)->Result<(),VmError>{Ok(())}
     fn prepare_private_wide_args(&mut self,_method:usize,_args:&[Value])->Result<Option<Vec<Value>>,VmError>{Ok(None)}
     fn finish_private_wide_result(&mut self,_method:usize,value:Value)->Result<Value,VmError>{Ok(value)}
     fn reject_private_wide_throw(&mut self,_value:Value)->Result<(),VmError>{Ok(())}
@@ -2058,6 +2073,7 @@ pub trait VmHost {
     fn prepare_lexical_class_args(&mut self,_method:usize,_args:&[Value])->Result<(),VmError>{Ok(())}
     fn validate_delegate_return(&mut self,_method:usize,_value:Value)->Result<(),VmError>{Ok(())}
     fn resolve_delegate(&mut self,_handle:u64,_signature:crate::ir::delegate::DelegateSig)->Result<usize,VmError>{Err(VmError::Native("E_DELEGATE_TARGET: host does not support typed delegates".into()))}
+    fn new_local_rc_list(&mut self,_method:usize,_pc:usize,_nominal:TypeHandle)->Result<u64,VmError>{Err(VmError::Native("E_WBC_LOCAL_RC_LIST: unsupported host".into()))}
     fn new_shared_collection(&mut self,_method:usize,_pc:usize,_desc:u32)->Result<u64,VmError>{Err(VmError::Native("typed collection host unsupported".into()))}
     fn call_shared_collection(&mut self,_method:usize,_pc:usize,_desc:u32,_args:&[Value])->Result<Value,VmError>{Err(VmError::Native("typed collection host unsupported".into()))}
     fn shared_collection_param(&mut self,_method:usize,_pc:usize,_desc:u32,_h:u64)->Result<(),VmError>{Err(VmError::Native("typed collection parameter unsupported".into()))}
@@ -2379,6 +2395,7 @@ pub fn verify_method_types(
             }
             Op::NewSharedClass|Op::ReleaseSharedClass|Op::ReleaseMaybeMovedClass=>{reg(ins.a,pc)?;if ins.b!=0||ins.c!=0||ins.imm==0{return Err(BytecodeError::BadTag(ins.op as u8));}}
             Op::BindSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc|Op::MoveSharedClass=>{reg(ins.a,pc)?;reg(ins.b,pc)?;if ins.c!=0||(ins.op!=Op::GetSharedClassField&&ins.imm==0)||(ins.op==Op::MoveSharedClass&&ins.a==ins.b){return Err(BytecodeError::BadTag(ins.op as u8));}}
+            Op::NewLocalRcList=>{reg(ins.a,pc)?;if ins.b!=0||ins.c!=0{return Err(BytecodeError::BadTag(ins.op as u8));}},
             Op::NewSharedCollection|Op::SharedCollectionParam|Op::SharedCollectionGlobalType=>{reg(ins.a,pc)?;if ins.b!=0||ins.c!=0||super::typed_collection_wire::Descriptor::decode(ins.imm).is_none(){return Err(BytecodeError::BadTag(ins.op as u8));}},
             Op::SharedCollectionReturn=>{reg(ins.a,pc)?;reg(ins.b,pc)?;if ins.c!=0||super::typed_collection_wire::Descriptor::decode(ins.imm).is_none(){return Err(BytecodeError::BadTag(ins.op as u8));}},
             Op::SharedCollectionGlobalGet|Op::SharedCollectionGlobalSet=>{reg(ins.a,pc)?;if ins.b!=0||ins.c!=0{return Err(BytecodeError::BadTag(ins.op as u8));}},
@@ -2836,7 +2853,7 @@ pub fn verify_method_types(
                     }
                 }
             }
-            Op::NewObj|Op::NewOwnedObj|Op::NewSharedClass|Op::NewSharedCollection|Op::SharedCollectionGlobalGet => write(&mut out, ins.a, RegType::Ref),
+            Op::NewObj|Op::NewOwnedObj|Op::NewSharedClass|Op::NewLocalRcList|Op::NewSharedCollection|Op::SharedCollectionGlobalGet => write(&mut out, ins.a, RegType::Ref),
             Op::BindSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc|Op::MoveSharedClass|Op::SharedCollectionReturn=>{read(&state,ins.b,RegType::Ref,pc)?;write(&mut out,ins.a,RegType::Ref);}
             Op::ReleaseOwnedObj|Op::ReleaseSharedClass|Op::ReleaseMaybeMovedClass|Op::SharedCollectionParam|Op::SharedCollectionGlobalType|Op::SharedCollectionGlobalSet=>read(&state,ins.a,RegType::Ref,pc)?,
             Op::CallSharedCollection=>{let(a,d)=super::typed_collection_wire::Action::descriptor(ins.imm).ok_or(BytecodeError::BadTag(ins.op as u8))?;for offset in 0..ins.c{let r=(ins.b as usize+offset as usize)as u8;read(&state,r,a.operand(d,offset).ok_or(BytecodeError::BadTag(ins.op as u8))?,pc)?;}if let Some(ret)=a.result(){write(&mut out,ins.a,ret);}},
@@ -3070,7 +3087,7 @@ pub fn verify_method_types(
             Op::SpillStore|Op::ReleaseOwnedObj|Op::ReleaseSharedClass|Op::ReleaseMaybeMovedClass|Op::SharedCollectionParam|Op::SharedCollectionGlobalType|Op::SharedCollectionGlobalSet=>check(ins.a)?,
             Op::BindSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc|Op::MoveSharedClass|Op::SharedCollectionReturn=>check(ins.b)?,
             Op::CallSharedCollection=>{for r in ins.b as usize..ins.b as usize+ins.c as usize{check(r as u8)?;}},
-            Op::NewSharedCollection|Op::SharedCollectionGlobalGet=>{},
+            Op::NewLocalRcList|Op::NewSharedCollection|Op::SharedCollectionGlobalGet=>{},
             Op::SpillLoad|Op::SpillClear=>{},
             Op::GetField | Op::IsNull => check(ins.b)?,
             Op::SetGlobalI32 | Op::SetGlobalI64 | Op::SetGlobalF64 | Op::SetGlobalRef => {
@@ -3182,7 +3199,7 @@ fn writes_reg(ins: Instruction) -> Option<u8> {
         | Op::EqI32 | Op::NeI32 | Op::LtI32 | Op::LeI32 | Op::GtI32 | Op::GeI32
         | Op::LtU32 | Op::LeU32 | Op::GtU32 | Op::GeU32
         | Op::LtU64 | Op::LeU64 | Op::GtU64 | Op::GeU64
-        | Op::NewSharedCollection | Op::SharedCollectionGlobalGet | Op::SharedCollectionReturn | Op::SpillLoad | Op::NewObj | Op::NewOwnedObj | Op::NewSharedClass | Op::BindSharedClass | Op::GetSharedClassField | Op::GetSharedClassRc | Op::MoveSharedClass | Op::MakeFn | Op::MakeDelegate | Op::MakeScopedCallable | Op::TaskLaunch | Op::TaskLaunchWith | Op::TaskLaunchAsync
+        | Op::NewLocalRcList | Op::NewSharedCollection | Op::SharedCollectionGlobalGet | Op::SharedCollectionReturn | Op::SpillLoad | Op::NewObj | Op::NewOwnedObj | Op::NewSharedClass | Op::BindSharedClass | Op::GetSharedClassField | Op::GetSharedClassRc | Op::MoveSharedClass | Op::MakeFn | Op::MakeDelegate | Op::MakeScopedCallable | Op::TaskLaunch | Op::TaskLaunchWith | Op::TaskLaunchAsync
         | Op::GetGlobalI32 | Op::GetGlobalI64 | Op::GetGlobalF64
         | Op::GetGlobalRef | Op::GetField | Op::IsNull
         | Op::CallLocal | Op::CallNative | Op::CallIndirect | Op::CallDelegate | Op::CallScopedCallable | Op::CallBuiltin | Op::CallVirtual
@@ -3467,6 +3484,11 @@ pub fn run_with_methods(
     ctx: &VerifyContext,
     method_codes: &HashMap<MethodHandle, u32>,
 ) -> Result<Value, VmError> {
+    // Raw public CodeUnit callers have no independently recomputed owner
+    // marker. Reject the entire unit before entering any user method.
+    if unit.methods.iter().any(|m|m.code.iter().any(|i|i.op==Op::NewLocalRcList||i.op==Op::CallBuiltin&&super::local_rc_list::builtin(i.imm))){
+        return Err(VmError::Native("E_WBC_LOCAL_RC_LIST: raw code has no owner authority".into()));
+    }
     run_with_pinned_methods(unit,entry,args,host,ctx,method_codes,None)
 }
 /// Only a verified LoadedLib supplies the independently recomputed layouts.
@@ -5426,7 +5448,7 @@ fn run_method_state(
     method_codes: &HashMap<MethodHandle, u32>,
     depth: &mut usize,
 ) -> Result<Value, VmError> {
-    if resumed.is_none(){host.reject_local_narrow_array_boundary(args)?;host.validate_channel_field_params(method_index,args)?;}
+    if resumed.is_none(){host.reject_local_narrow_array_boundary(args)?;host.validate_local_rc_list_entry(method_index)?;host.validate_channel_field_params(method_index,args)?;}
     *depth += 1;
     if *depth > MAX_CALL_DEPTH {
         *depth -= 1;
@@ -6066,6 +6088,7 @@ fn run_body(
                 }
                 return Ok(regs[a]);
             }
+            Op::NewLocalRcList=>{regs[a]=Value::Ref(host.new_local_rc_list(method_index,pc,TypeHandle(ins.imm))?);},
             Op::NewSharedCollection=>{regs[a]=Value::Ref(host.new_shared_collection(method_index,pc,ins.imm)?);},
             Op::CallSharedCollection=>{let action=super::typed_collection_wire::Action::descriptor(ins.imm).ok_or_else(||VmError::Native("invalid typed collection action".into()))?.0;let value=host.call_shared_collection(method_index,pc,ins.imm,&regs[b..b+c])?;if action.result().is_some(){regs[a]=value;}},
             Op::SharedCollectionParam=>{host.shared_collection_param(method_index,pc,ins.imm,expect_ref(regs[a])?)?;},

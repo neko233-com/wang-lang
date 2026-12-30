@@ -491,6 +491,7 @@ pub fn lower_scalar_graph_mapped(
                 emit(&mut code, if *leased{Op::NewOwnedObj}else{Op::NewObj}, dst.index() as u8, 0, 0, handle.0);
             }
             ScalarRegisterOp::ReleaseOwnedObj{owner,..}=>{emit(&mut code,Op::ReleaseOwnedObj,owner.index() as u8,0,0,0);},
+            ScalarRegisterOp::NewLocalRcList{dst,key,..}=>{let h=maps.type_handles.and_then(|m|m.get(key.as_ref())).ok_or_else(||LowerError::UnknownSymbol(format!("type {key}")))?;emit(&mut code,Op::NewLocalRcList,dst.index()as u8,0,0,h.0);},
             ScalarRegisterOp::NewSharedClass{dst,key,..}=>{let h=maps.type_handles.and_then(|m|m.get(key.as_ref())).ok_or_else(||LowerError::UnknownSymbol(format!("type {key}")))?;emit(&mut code,Op::NewSharedClass,dst.index()as u8,0,0,h.0);},
             ScalarRegisterOp::BindSharedClass{dst,input,key,..}|ScalarRegisterOp::GetSharedClassRc{dst,input,key,..}=>{let h=maps.type_handles.and_then(|m|m.get(key.as_ref())).ok_or_else(||LowerError::UnknownSymbol(format!("type {key}")))?;let op=if matches!(op,ScalarRegisterOp::BindSharedClass{..}){Op::BindSharedClass}else{Op::GetSharedClassRc};emit(&mut code,op,dst.index()as u8,input.index()as u8,0,h.0);},
             ScalarRegisterOp::MoveSharedClass{dst,source,key,..}=>{let h=maps.type_handles.and_then(|m|m.get(key.as_ref())).ok_or_else(||LowerError::UnknownSymbol(format!("type {key}")))?;emit(&mut code,Op::MoveSharedClass,dst.index()as u8,source.index()as u8,0,h.0);},

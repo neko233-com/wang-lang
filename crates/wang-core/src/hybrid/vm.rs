@@ -374,6 +374,7 @@ pub struct LoadedSymbols {
     channel_param_guards:HashMap<usize,Vec<usize>>,
     task_field_slots:HashSet<FieldHandle>,
     task_field_sites:HashSet<(usize,usize)>,
+    local_rc_list_sites:std::collections::BTreeMap<(usize,usize),TypeHandle>,
     rc_option_global_slots:std::collections::BTreeMap<u32,TypeHandle>,
     rc_option_global_init_sites:std::collections::BTreeMap<u32,(usize,usize)>,
     rc_option_global_set_sites:std::collections::BTreeMap<(usize,usize),u32>,
@@ -523,6 +524,7 @@ impl LoadedSymbols {
             channel_param_guards,
             task_field_slots:HashSet::new(),
             task_field_sites:HashSet::new(),
+            local_rc_list_sites:std::collections::BTreeMap::new(),
             rc_option_global_slots:std::collections::BTreeMap::new(),
             rc_option_global_init_sites:std::collections::BTreeMap::new(),
             rc_option_global_set_sites:std::collections::BTreeMap::new(),
@@ -682,6 +684,7 @@ struct OwnerFrame {
     cooperative_views:Vec<u64>,
     // Exact fresh narrow arrays cannot cross the creator invocation.
     narrow_arrays:Vec<u64>,
+    local_rc_lists:Vec<u64>,
     wide_pod_records:Vec<u64>,
     shared_move_tickets:std::collections::BTreeSet<(usize,usize)>,
     using_leases:Vec<u64>,
@@ -700,6 +703,9 @@ fn scoped_owner(value: &HostValue) -> bool {
     )
 }
 
+#[derive(Debug,Clone)]
+struct LocalRcListStamp{nominal:TypeHandle,namespace:Arc<()>,depth:usize}
+fn local_rc_list_error()->VmError{VmError::Native("E_WBC_LOCAL_RC_LIST: exact live local Rc list or nominal required".into())}
 /// 代际句柄表：主 VM 引用值穿过 WBC 边界的存放处。
 ///
 /// 句柄 = 低 32 位槽下标 | 高 32 位代际；槽位复用时代际递增，旧句柄自动失效（ABA 防护）。
@@ -734,6 +740,7 @@ pub struct HostHandleTable {
     has_nested_sum_values:bool,
     using_leases:HashMap<u64,using_resource::Lease>,
     collection_stamps:super::collection_erasure::Stamps,
+    local_rc_lists:HashMap<u64,LocalRcListStamp>,
     /// Test-only mock registry backing WBC `Mock.*` builtins.
     mocks: HashMap<String, HostValue>,
     owner_frames: Vec<OwnerFrame>,
@@ -856,6 +863,7 @@ impl HostHandleTable {
     }
 
     pub fn resolve(&self, handle: u64) -> Option<&HostValue> {
+        if self.local_rc_lists.contains_key(&handle){return None;}
         self.slot(handle).filter(|slot|slot.delegate.is_none()).map(|slot| &slot.value)
     }
 
@@ -873,6 +881,7 @@ impl HostHandleTable {
 
     /// Remove a slot and transfer ownership of its value to the caller.
     fn take(&mut self, handle: u64) -> Option<HostValue> {
+        if self.local_rc_lists.contains_key(&handle){return None;}
         if self.class_scope.contains(handle)||self.shared_classes.contains(handle){return None;}
         let (index, generation) = unpack_handle(handle);
         let slot = self.slots.get_mut(index as usize)?;
@@ -904,6 +913,7 @@ impl HostHandleTable {
     }
 
     pub fn resolve_mut(&mut self, handle: u64) -> Option<&mut HostValue> {
+        if self.local_rc_lists.contains_key(&handle){return None;}
         if self.any_i64_literal_handles.contains_key(&handle)||self.shared_classes.is_collection(handle){return None;}
         let (index, generation) = unpack_handle(handle);
         let slot = self.slots.get_mut(index as usize)?;
@@ -915,6 +925,7 @@ impl HostHandleTable {
 
     /// 显式释放句柄；返回是否命中在册槽位。
     pub fn remove(&mut self, handle: u64) -> bool {
+        if self.local_rc_lists.contains_key(&handle){return false;}
         if self.class_scope.contains(handle){return false;}
         if self.shared_classes.contains(handle){return !self.shared_classes.local(handle)&&self.retire_shared_slot(handle,0).unwrap_or(false);}
         if self.process_roots.remove(&handle).is_some() { return true; }
@@ -2383,6 +2394,9 @@ impl LoadedLib {
         let task_fields=super::task_field::plan(&lib.image,lib.program.as_ref(),&lib.code).map_err(VmModuleError::Load)?;
         if task_fields.marker.is_some()&&lib.native_slab.is_some(){return Err(VmModuleError::Run(field_task_error()));}
         symbols.task_field_slots=task_fields.fields;symbols.task_field_sites=task_fields.sites;
+        let rc_lists=super::local_rc_list::plan(&lib.image,lib.program.as_ref(),&lib.code).map_err(VmModuleError::Load)?;
+        if rc_lists.marker.is_some()&&lib.native_slab.is_some(){return Err(VmModuleError::Run(local_rc_list_error()));}
+        symbols.local_rc_list_sites=rc_lists.sites;
         let rc_global=super::rc_option_global::plan(&lib.image,lib.program.as_ref(),&lib.code).map_err(VmModuleError::Load)?;
         if rc_global.marker.is_some()&&lib.native_slab.is_some(){return Err(VmModuleError::Run(rc_option_global_error()));}
         symbols.rc_option_global_slots=rc_global.slots;
@@ -2607,6 +2621,7 @@ impl LoadedLib {
         // through this API, even via an unguarded caller.
         if !self.symbols.channel_param_guards.is_empty(){return Err(VmModuleError::Run(field_channel_error()));}
         if !self.symbols.task_field_slots.is_empty(){return Err(VmModuleError::Run(field_task_error()));}
+        if !self.symbols.local_rc_list_sites.is_empty(){return Err(VmModuleError::Run(local_rc_list_error()));}
         if !self.symbols.rc_option_global_slots.is_empty(){return Err(VmModuleError::Run(rc_option_global_error()));}
         if self.symbols.class_owner.as_ref().is_some_and(|auth|!auth.borrows.is_empty()){
             return Err(VmModuleError::Run(VmError::Native("E_WBC_CLASS_OWNER: marked class borrow requires exact loaded host".into())));
@@ -2622,6 +2637,7 @@ impl LoadedLib {
             !Arc::ptr_eq(&symbols.nominal_namespace,&self.symbols.nominal_namespace)
             || symbols.channel_param_guards!=self.symbols.channel_param_guards)
         {return Err(VmModuleError::Run(field_channel_error()));}
+        if !self.symbols.local_rc_list_sites.is_empty()&&host.symbols.is_none_or(|sym|!Arc::ptr_eq(&sym.nominal_namespace,&self.symbols.nominal_namespace)||sym.local_rc_list_sites!=self.symbols.local_rc_list_sites){return Err(VmModuleError::Run(local_rc_list_error()));}
         if !self.symbols.task_field_slots.is_empty()&&host.symbols.is_none_or(|s|!Arc::ptr_eq(&s.nominal_namespace,&self.symbols.nominal_namespace)||s.task_field_slots!=self.symbols.task_field_slots||s.task_field_sites!=self.symbols.task_field_sites){return Err(VmModuleError::Run(field_task_error()));}
         if !self.symbols.rc_option_global_slots.is_empty() && (
             host.symbols.is_none_or(|s| !Arc::ptr_eq(&s.nominal_namespace,&self.symbols.nominal_namespace)
@@ -3726,6 +3742,7 @@ impl HybridHost<'_> {
         pair_wait: bool,
     ) -> Option<u64> {
         if self.handles.collection_stamps.crosses_boundary(&args,self.handles)||args.iter().any(|v|self.reject_nested_sum_escape(*v).is_err()||self.reject_using_escape(*v).is_err()){return None;}
+        if self.reject_local_narrow_array_boundary(&args).is_err(){return None;}
         let symbols = self.symbols?.clone();
         let globals = self.globals.clone();
         let host_args = self.host_args.clone();
@@ -3950,6 +3967,60 @@ impl HybridHost<'_> {
 }
 
 impl HybridHost<'_> {
+    fn exact_local_rc_list_symbols(&self)->Result<&LoadedSymbols,VmError>{
+        let lib=self.lib.ok_or_else(local_rc_list_error)?;
+        self.symbols.filter(|s|Arc::ptr_eq(&s.nominal_namespace,&lib.symbols().nominal_namespace)&&s.local_rc_list_sites==lib.symbols().local_rc_list_sites).ok_or_else(local_rc_list_error)
+    }
+    fn local_rc_list_builtin(&mut self,builtin:u32,args:&[BcValue])->Result<BcValue,VmError>{
+        use super::bytecode::*;
+        self.exact_local_rc_list_symbols()?;
+        let Some(BcValue::Ref(handle))=args.first().copied()else{return Err(local_rc_list_error());};
+        let stamp=self.handles.local_rc_lists.get(&handle).filter(|s|s.depth==self.handles.owner_depth).cloned().ok_or_else(local_rc_list_error)?;
+        if self.symbols.is_none_or(|s|!Arc::ptr_eq(&stamp.namespace,&s.nominal_namespace))||self.handles.owner_depth==0||super::bytecode::in_task()||self.worker_globals.is_some(){return Err(local_rc_list_error());}
+        if args.iter().skip(1).any(|v|matches!(v,BcValue::Ref(h) if self.handles.local_rc_lists.contains_key(h))){return Err(local_rc_list_error());}
+        // The marked backing is inaccessible through generic resolve/take.
+        let Some(HostValue::List(items))=self.handles.slot(handle).filter(|slot|slot.delegate.is_none()).map(|slot|&slot.value)else{return Err(local_rc_list_error());};
+        let items=items.clone();
+        let valid=|value:&HostValue|->bool{
+            let HostValue::Rc(rc)=value else{return false;};
+            let Ok(inner)=rc.try_borrow()else{return false;};
+            let HostValue::Obj(obj)=&*inner else{return false;};
+            obj.wbc_nominal.as_ref().is_some_and(|(ns,id)|Arc::ptr_eq(ns,&stamp.namespace)&&*id==stamp.nominal.0)
+                &&obj.lease.is_none()
+                &&obj.class_lease.try_borrow().is_ok_and(|v|v.is_none())
+                &&obj.shared_class_init.try_borrow().is_ok_and(|v|v.is_none())
+        };
+        let arg_value=|v:&BcValue,handles:&HostHandleTable|->Result<HostValue,VmError>{
+            let BcValue::Ref(h)=v else{return Err(local_rc_list_error());};
+            let value=handles.resolve(*h).filter(|v|valid(v)).ok_or_else(local_rc_list_error)?;Ok(value.clone())
+        };
+        match (builtin,args){
+            (BUILTIN_LOCAL_RC_LIST_PUSH,[_,v])=>{
+                let element=arg_value(v,self.handles)?;let mut list=items.try_borrow_mut().map_err(|_|local_rc_list_error())?;
+                if list.len()>=i32::MAX as usize{return Err(local_rc_list_error());}list.try_reserve(1).map_err(|_|local_rc_list_error())?;list.push(element);Ok(BcValue::I64(0))
+            }
+            (BUILTIN_LOCAL_RC_LIST_GET,[_,BcValue::I32(i)])=>{
+                let index=usize::try_from(*i).map_err(|_|local_rc_list_error())?;
+                let value={let list=items.try_borrow().map_err(|_|local_rc_list_error())?;list.get(index).filter(|v|valid(v)).cloned().ok_or_else(local_rc_list_error)?};
+                let h=self.handles.insert(value,TypeHandle(0));if h==0{return Err(local_rc_list_error());}Ok(BcValue::Ref(h))
+            }
+            (BUILTIN_LOCAL_RC_LIST_SET,[_,BcValue::I32(i),v])=>{
+                let index=usize::try_from(*i).map_err(|_|local_rc_list_error())?;
+                let mut list=items.try_borrow_mut().map_err(|_|local_rc_list_error())?;
+                if index>=list.len(){return Err(local_rc_list_error());}let element=arg_value(v,self.handles)?;list[index]=element;Ok(BcValue::I64(0))
+            }
+            (BUILTIN_LOCAL_RC_LIST_LEN,[_])=>{let list=items.try_borrow().map_err(|_|local_rc_list_error())?;Ok(BcValue::I32(i32::try_from(list.len()).map_err(|_|local_rc_list_error())?))}
+            (BUILTIN_LOCAL_RC_LIST_CLEAR,[_])=>{items.try_borrow_mut().map_err(|_|local_rc_list_error())?.clear();Ok(BcValue::I64(0))}
+            (BUILTIN_LOCAL_RC_LIST_RELEASE,[_])=>{
+                let depth=self.handles.owner_depth;
+                let frame=self.handles.owner_frames.last_mut().filter(|f|f.depth==depth).ok_or_else(local_rc_list_error)?;
+                let pos=frame.local_rc_lists.iter().position(|&h|h==handle).ok_or_else(local_rc_list_error)?;
+                frame.local_rc_lists.swap_remove(pos);self.handles.local_rc_lists.remove(&handle);
+                drop(items);if !self.handles.remove(handle){return Err(local_rc_list_error());}Ok(BcValue::Ref(0))
+            }
+            _=>Err(local_rc_list_error()),
+        }
+    }
     fn nested_sum_layout(&self,value:BcValue)->Option<InlineSum>{
         let BcValue::Ref(h)=value else{return None;};
         self.handles.resolve(h).and_then(HostValue::inline_layout)
@@ -4020,7 +4091,13 @@ impl VmHost for HybridHost<'_> {
         let (signature,_)=delegate_definition(lib.image(),lib.program(),method).ok_or_else(||VmError::Native("E_DELEGATE_TARGET: invalid scalar delegate".into()))?;
         Ok(self.handles.intern_delegate(namespace,method,signature))
     }
+    fn validate_local_rc_list_entry(&self,method:usize)->Result<(),VmError>{
+        if self.symbols.is_some_and(|s|s.local_rc_list_sites.range((method,0)..=(method,usize::MAX)).next().is_some())
+            && (super::bytecode::in_task()||self.worker_globals.is_some()) {return Err(local_rc_list_error());}
+        Ok(())
+    }
     fn reject_local_narrow_array_boundary(&self,args:&[BcValue])->Result<(),VmError>{
+        if args.iter().any(|v|matches!(v,BcValue::Ref(h) if self.handles.local_rc_lists.contains_key(h))){return Err(local_rc_list_error());}
         if self.handles.collection_stamps.crosses_narrow_boundary(args,self.handles){return Err(VmError::Native("E_NARROW_ARRAY: local narrow array cannot cross call/return/throw boundary".into()));}
         Ok(())
     }
@@ -4126,7 +4203,7 @@ impl VmHost for HybridHost<'_> {
         self.reject_scoped_callable_escape(value)?;
         Ok(value)
     }
-    fn reject_scoped_callable_suspend(&mut self)->Result<(),VmError>{if self.handles.owner_frames.iter().any(|frame|!frame.narrow_arrays.is_empty()){return Err(VmError::Native("E_NARROW_ARRAY: local narrow array cannot suspend".into()));}if (self.handles.shared_classes.active()||self.handles.owner_frames.iter().any(|f|!f.shared_move_tickets.is_empty())){return Err(VmError::Native("E_WBC_SHARED_CLASS: shared slot suspension not admitted".into()));}if self.handles.class_scope.active(){return Err(VmError::Native("E_WBC_CLASS_OWNER: lexical class cannot suspend".into()));}if self.packed_live(){return Err(VmError::Native("E_PACKED_ESCAPE: packed owner cannot cross suspension".into()));}if !self.handles.using_leases.is_empty(){return Err(VmError::Native("E_RESOURCE_ESCAPE: using owner cannot cross suspension".into()));}if !self.handles.scoped_callables.is_empty()||self.handles.owner_frames.iter().any(|frame|!frame.wide_pod_records.is_empty()){return Err(VmError::Native("E_SCOPED_CALLABLE_ESCAPE: borrowed callable cannot cross suspension".into()));}Ok(())}
+    fn reject_scoped_callable_suspend(&mut self)->Result<(),VmError>{if !self.handles.local_rc_lists.is_empty(){return Err(local_rc_list_error());}if self.handles.owner_frames.iter().any(|frame|!frame.narrow_arrays.is_empty()){return Err(VmError::Native("E_NARROW_ARRAY: local narrow array cannot suspend".into()));}if (self.handles.shared_classes.active()||self.handles.owner_frames.iter().any(|f|!f.shared_move_tickets.is_empty())){return Err(VmError::Native("E_WBC_SHARED_CLASS: shared slot suspension not admitted".into()));}if self.handles.class_scope.active(){return Err(VmError::Native("E_WBC_CLASS_OWNER: lexical class cannot suspend".into()));}if self.packed_live(){return Err(VmError::Native("E_PACKED_ESCAPE: packed owner cannot cross suspension".into()));}if !self.handles.using_leases.is_empty(){return Err(VmError::Native("E_RESOURCE_ESCAPE: using owner cannot cross suspension".into()));}if !self.handles.scoped_callables.is_empty()||self.handles.owner_frames.iter().any(|frame|!frame.wide_pod_records.is_empty()){return Err(VmError::Native("E_SCOPED_CALLABLE_ESCAPE: borrowed callable cannot cross suspension".into()));}Ok(())}
     fn reject_shared_class_boundary(&self,args:&[BcValue])->Result<(),VmError>{self.reject_shared_escape_args(args)}
     fn reject_using_value(&self,value:BcValue)->Result<(),VmError>{self.reject_class_escape(value)?;self.reject_using_escape(value)}
     fn finish_using_owner_frame(&mut self,result:Result<BcValue,VmError>)->Result<BcValue,VmError>{let result=self.finish_class_owner_frame(result);let result=if matches!(&result,Ok(value) if self.is_task_list(*value)){Err(VmError::Native("E_TASK_LIST_ESCAPE: local Task list cannot return".into()))}else if matches!(&result,Ok(value) if packed_wbc::is_private(*value)){Err(VmError::Native("E_PACKED_ESCAPE: packed carrier cannot return".into()))}else{result};self.finish_packed_frame();let result=self.finish_using_owners(result);self.finish_shared_class_frame(result)}
@@ -4282,6 +4359,13 @@ impl VmHost for HybridHost<'_> {
             return;
         }
         let frame = self.handles.owner_frames.pop().unwrap();
+        for handle in frame.local_rc_lists{
+            // Only the exact generation admitted by NEW is registered here.
+            if self.handles.local_rc_lists.get(&handle).is_some_and(|s|s.depth==depth){
+                self.handles.local_rc_lists.remove(&handle);
+                self.handles.remove(handle);
+            }
+        }
         for handle in frame.narrow_arrays{
             // Only NEW registered the exact handle. No alias/export path
             // can transfer it; retire the weak stamp and slot once.
@@ -4369,6 +4453,7 @@ impl VmHost for HybridHost<'_> {
         method: MethodHandle,
         args: &[BcValue],
     ) -> Result<BcValue, VmError> {
+        if !self.handles.local_rc_lists.is_empty(){return Err(local_rc_list_error());}
         // Native registrants receive the entire mutable table, even for a
         // nullary call. Do not expose live local narrow certified cells.
         if self.handles.collection_stamps.has_live_narrow_array(){
@@ -4497,6 +4582,20 @@ impl VmHost for HybridHost<'_> {
         self.authorize_class_field(method,object,field)
     }
 
+    fn new_local_rc_list(&mut self,method:usize,pc:usize,nominal:TypeHandle)->Result<u64,VmError>{
+        let symbols=self.exact_local_rc_list_symbols()?;
+        if symbols.local_rc_list_sites.get(&(method,pc))!=Some(&nominal){return Err(local_rc_list_error());}
+        let depth=self.handles.owner_depth;
+        if depth==0||super::bytecode::in_task()||self.worker_globals.is_some(){return Err(local_rc_list_error());}
+        let namespace=symbols.nominal_namespace.clone();
+        self.handles.local_rc_lists.try_reserve(1).map_err(|_|local_rc_list_error())?;
+        self.handles.active_owners().local_rc_lists.try_reserve(1).map_err(|_|local_rc_list_error())?;
+        let handle=self.handles.insert(HostValue::list(Vec::new()),TypeHandle(0));
+        if handle==0{return Err(local_rc_list_error());}
+        self.handles.local_rc_lists.insert(handle,LocalRcListStamp{nominal,namespace,depth});
+        self.handles.active_owners().local_rc_lists.push(handle);
+        Ok(handle)
+    }
     fn new_shared_collection(&mut self,method:usize,pc:usize,desc:u32)->Result<u64,VmError>{self.shared_collection_new(method,pc,desc)}
     fn call_shared_collection(&mut self,method:usize,pc:usize,desc:u32,args:&[BcValue])->Result<BcValue,VmError>{self.shared_collection_call(method,pc,desc,args)}
     fn shared_collection_param(&mut self,method:usize,pc:usize,desc:u32,h:u64)->Result<(),VmError>{self.shared_collection_param_checked(method,pc,desc,h)}
@@ -4831,6 +4930,7 @@ impl VmHost for HybridHost<'_> {
     }
     fn can_suspend_regs(&self, regs:&[BcValue])->bool{
         if self.handles.owner_frames.iter().any(|frame|!frame.narrow_arrays.is_empty())||self.handles.collection_stamps.crosses_narrow_boundary(regs,self.handles){return false;}
+        if !self.handles.local_rc_lists.is_empty(){return false;}
         if self.packed_live()||!self.handles.using_leases.is_empty()||regs.iter().any(|v|using_resource::is_lease(*v)||packed_wbc::is_private(*v)){return false;}
         if self.handles.has_nested_sum_values&&regs.iter().any(|v|self.reject_nested_sum_escape(*v).is_err()){return false;}
         if affine_frame::can_park(self,regs){return true;}
@@ -4865,6 +4965,8 @@ impl VmHost for HybridHost<'_> {
     }
 
     fn call_builtin(&mut self,builtin:u32,args:&[BcValue])->Result<BcValue,VmError>{
+        if super::local_rc_list::builtin(builtin){return self.local_rc_list_builtin(builtin,args);}
+        if args.iter().any(|v|matches!(v,BcValue::Ref(h) if self.handles.local_rc_lists.contains_key(h))){return Err(local_rc_list_error());}
         // Special host branches precede the ordinary collection guard; guard
         // narrow local carriers here before any host effect or ownership change.
         if self.handles.collection_stamps.crosses_narrow_boundary(args,self.handles)
@@ -8993,6 +9095,7 @@ impl VmHost for HybridHost<'_> {
         self.set_global(slot,value)
     }
     fn set_global(&mut self, slot:u32,value:BcValue)->Result<(),VmError>{
+        if matches!(value,BcValue::Ref(h) if self.handles.local_rc_lists.contains_key(&h)){return Err(local_rc_list_error());}
         if self.symbols.is_some_and(|s|s.rc_option_global_slots.contains_key(&slot)){return Err(rc_option_global_error());}
         // A forged ordinary slot must not steal the new typed root owner or
         // keep a counted option ticket alive through raw global aliasing.
@@ -10043,6 +10146,96 @@ impl HybridRegistry {
 mod tests {
     use super::*;
     use crate::hybrid::bytecode::{Instruction, MethodCode, Op};
+
+    #[test]
+    fn local_rc_list_exact_scope_and_failure_retirement(){
+        use crate::hybrid::{build::build_lib2_project,bytecode::*};
+        let source=include_str!("../../../../tests/WbcLocalRcList.test.wang");
+        let checked=crate::driver::build_sources("List.test.wang",&[("List.test.wang".into(),source.into())]).unwrap();
+        let (image,bytes,report)=build_lib2_project(checked,"local-rc-list").unwrap();
+        assert_eq!(report.skipped_functions,0,"{report:?}");
+        assert!(report.aot_only.is_empty()&&report.lowered.iter().any(|k|k.ends_with("::owned"))&&report.lowered.iter().any(|k|k.ends_with("::ExactLocalRcListRetiresWithoutKillingIndependentGetAlias")),"{report:?}");
+        let plan=super::super::local_rc_list::plan(&image.image,image.program.as_ref(),&image.code).unwrap();
+        assert_eq!(plan.sites.len(),1);assert!(plan.marker.is_some());
+        let (&(method,pc),&nominal)=plan.sites.iter().next().unwrap();
+        let loaded=LoadedLib::decode(&bytes).unwrap();
+        // Removing section43 and rehashing all retained bytes cannot erase
+        // the independently recomputed marker obligation.
+        {use sha2::{Digest,Sha256};let body=&bytes[..bytes.len()-32];let tag_len=u32::from_le_bytes(body[12..16].try_into().unwrap()) as usize;let mut at=16+tag_len;let mut missing=body[..at].to_vec();let mut found=false;
+        while at<body.len(){let end=at+37+u32::from_le_bytes(body[at+1..at+5].try_into().unwrap()) as usize;if body[at]==43{assert!(!found);found=true;}else{missing.extend_from_slice(&body[at..end]);}at=end;}
+        assert!(found);let digest=Sha256::digest(&missing);missing.extend_from_slice(&digest);let err=Lib2Image::decode(&missing).unwrap_err();assert!(format!("{err:?}").contains("E_WBC_LOCAL_RC_LIST"));}
+        // A public custom host may override its hooks, but raw bytecode may
+        // not start any entry (including earlier observable frame effects).
+        struct RawHost{entered:usize}
+        impl VmHost for RawHost{
+            fn enter_owner_frame(&mut self,_:bool){self.entered+=1;}
+            fn new_local_rc_list(&mut self,_:usize,_:usize,_:TypeHandle)->Result<u64,VmError>{Ok(123)}
+            fn call_native(&mut self,_:MethodHandle,_:&[BcValue])->Result<BcValue,VmError>{panic!("unexpected raw effect")}
+            fn new_object(&mut self,_:TypeHandle)->Result<u64,VmError>{panic!("unexpected raw allocation")}
+            fn get_field(&mut self,_:u64,_:FieldHandle)->Result<BcValue,VmError>{panic!("unexpected raw field read")}
+            fn set_field(&mut self,_:u64,_:FieldHandle,_:BcValue)->Result<(),VmError>{panic!("unexpected raw field write")}
+        }
+        let mut raw_host=RawHost{entered:0};let ctx=VerifyContext{natives:&loaded.symbols().natives,fields:&loaded.symbols().fields};
+        let error=super::super::bytecode::run(&image.code,method,&[],&mut raw_host,&ctx).unwrap_err();assert!(format!("{error:?}").contains("E_WBC_LOCAL_RC_LIST"));assert_eq!(raw_host.entered,0);
+        let mut registry=HybridRegistry::new();let install=registry.load(&bytes).unwrap();
+        let test=loaded.image().methods.iter().find(|m|m.name=="ExactLocalRcListRetiresWithoutKillingIndependentGetAlias").unwrap().handle;
+        assert!(registry.call_method_handle(install.image_id,test,&[]).is_ok());
+        // Same generated ordinary builtin replacement must not bypass the
+        // exact independent marker proof, and release omission cannot pass.
+        let mut forged=image.clone();let body=&mut forged.code.methods[method];
+        let len=body.code.iter_mut().find(|i|i.op==Op::CallBuiltin&&i.imm==BUILTIN_LOCAL_RC_LIST_LEN).unwrap();len.imm=BUILTIN_COLLECTION_LEN;
+        assert!(super::super::local_rc_list::plan(&forged.image,forged.program.as_ref(),&forged.code).is_err());
+        let mut forged=image.clone();let release=forged.code.methods[method].code.iter_mut().find(|i|i.op==Op::CallBuiltin&&i.imm==BUILTIN_LOCAL_RC_LIST_RELEASE).unwrap();
+        *release=Instruction::new(Op::Nop,0,0,0,0);
+        assert!(super::super::local_rc_list::plan(&forged.image,forged.program.as_ref(),&forged.code).is_err());
+        // Concrete host negative controls: live exact owner, foreign image
+        // nominal, ordinary raw List, stale handle, index failure and unwind.
+        let foreign=LoadedLib::decode(&bytes).unwrap();let mut table=HostHandleTable::new();
+        let foreign_object=HybridHost::new(&mut table,None,Some(foreign.symbols())).new_object(nominal).unwrap();
+        let foreign_value=HostValue::rc(table.resolve(foreign_object).unwrap().clone());let foreign_rc=table.insert_pinned(foreign_value,TypeHandle(0));
+        let object=HybridHost::new(&mut table,None,Some(loaded.symbols())).new_object(nominal).unwrap();
+        let root=HostValue::rc(table.resolve(object).unwrap().clone());
+        let HostValue::Rc(owner)=&root else{panic!()};let watch=Rc::downgrade(owner);
+        let root_handle=table.insert_pinned(root,TypeHandle(0));
+        let raw=table.insert_pinned(HostValue::list(Vec::new()),TypeHandle(0));
+        // Public raw host construction cannot mint archive site authority.
+        {let mut host=HybridHost::new(&mut table,None,Some(loaded.symbols()));host.enter_owner_frame(false);
+        assert!(host.new_local_rc_list(method,pc,nominal).is_err());host.leave_owner_frame(&Ok(BcValue::I64(0)));}
+        // Even the concrete pinned host cannot admit the marker in a worker.
+        {let mut host=HybridHost::new(&mut table,None,Some(loaded.symbols())).with_lib(&loaded).with_worker_globals(false);host.enter_owner_frame(false);
+        assert!(host.new_local_rc_list(method,pc,nominal).is_err());assert!(host.validate_local_rc_list_entry(method).is_err());host.leave_owner_frame(&Ok(BcValue::I64(0)));}
+        let mut host=HybridHost::new(&mut table,None,Some(loaded.symbols())).with_lib(&loaded);
+        host.enter_owner_frame(false);
+        assert!(host.new_local_rc_list(method,pc+1,nominal).is_err());
+        let list=host.new_local_rc_list(method,pc,nominal).unwrap();let value=BcValue::Ref(list);let root=BcValue::Ref(root_handle);
+        assert!(host.handles.resolve(list).is_none());assert!(host.handles.resolve_mut(list).is_none());assert!(host.handles.take(list).is_none());assert!(!host.handles.remove(list));
+        assert!(host.call_builtin(BUILTIN_LOCAL_RC_LIST_PUSH,&[BcValue::Ref(raw),root]).is_err());
+        assert!(host.call_builtin(BUILTIN_LOCAL_RC_LIST_PUSH,&[value,BcValue::Ref(foreign_rc)]).is_err());
+        assert_eq!(watch.strong_count(),1);
+        host.call_builtin(BUILTIN_LOCAL_RC_LIST_PUSH,&[value,root]).unwrap();assert_eq!(watch.strong_count(),2);
+        assert!(host.call_builtin(BUILTIN_COLLECTION_LEN,&[value]).is_err());
+        assert!(host.reject_local_narrow_array_boundary(&[value]).is_err());
+        assert!(host.call_builtin(BUILTIN_LOCAL_RC_LIST_SET,&[value,BcValue::I32(1),root]).is_err());
+        assert!(host.call_builtin(BUILTIN_LOCAL_RC_LIST_SET,&[value,BcValue::I32(0),BcValue::Ref(foreign_rc)]).is_err());
+        assert_eq!(watch.strong_count(),2);
+        let got=host.call_builtin(BUILTIN_LOCAL_RC_LIST_GET,&[value,BcValue::I32(0)]).unwrap();assert_eq!(watch.strong_count(),3);
+        host.call_builtin(BUILTIN_LOCAL_RC_LIST_CLEAR,&[value]).unwrap();assert_eq!(watch.strong_count(),2);
+        host.call_builtin(BUILTIN_LOCAL_RC_LIST_PUSH,&[value,got]).unwrap();assert_eq!(watch.strong_count(),3);
+        host.leave_owner_frame(&Err(VmError::Native("synthetic failure".into())));
+        assert!(host.handles.resolve(list).is_none()&&host.handles.local_rc_lists.is_empty());
+        assert_eq!(watch.strong_count(),1);
+        host.enter_owner_frame(false);assert!(host.call_builtin(BUILTIN_LOCAL_RC_LIST_GET,&[value,BcValue::I32(0)]).is_err());
+        host.leave_owner_frame(&Ok(BcValue::I64(0)));
+    }
+
+    #[test]
+    fn local_rc_list_source_escape_is_not_silently_admitted(){
+        let source=r#"class Node{n:int32;} fn escaped()->List<Rc<Node>>{const x:List<Rc<Node>> = List.New();return x;} fn main(){AssertEq(escaped().Len(),0);}"#;
+        let checked=crate::driver::build_sources("Main.wang",&[("Main.wang".into(),source.into())]).unwrap();
+        let (image,_,report)=crate::hybrid::build::build_lib2_project(checked,"local-rc-list-escape").unwrap();
+        assert!(report.aot_only.iter().any(|f|f.key=="m0::escaped"&&f.reason=="not a scalar register graph")&&!report.lowered.iter().any(|k|k=="m0::escaped"),"{report:?}");
+        assert!(image.image.methods.iter().filter(|m|m.name=="escaped").all(|m|m.code.is_none()));
+    }
 
     #[test]
     fn marked_class_borrow_host_ingress_refuses_foreign_nominal_before_effects(){

@@ -171,7 +171,7 @@ impl<H: Host> Vm<H> {
                 Op::AnyI64Const(_,_)
                 | Op::StrConst(_, _)
                 | Op::BytesConst(_, _)
-                | Op::SharedCollectionOwner{..}|Op::SharedCollectionCall{..}|Op::SharedCollectionGlobal{..}| Op::SpillLoad{..} | Op::SpillStore{..} | Op::SpillClear{..} | Op::NewObj { .. } | Op::ReleaseOwnedObj { .. } | Op::NewSharedClass { .. } | Op::BindSharedClass { .. } | Op::ReleaseSharedClass { .. } | Op::GetSharedClassField { .. } | Op::GetSharedClassRc { .. } | Op::MoveSharedClass { .. } | Op::ReleaseMaybeMovedClass { .. }
+                | Op::SharedCollectionOwner{..}|Op::SharedCollectionCall{..}|Op::SharedCollectionGlobal{..}| Op::SpillLoad{..} | Op::SpillStore{..} | Op::SpillClear{..} | Op::NewObj { .. } | Op::ReleaseOwnedObj { .. } | Op::NewLocalRcList { .. } | Op::NewSharedClass { .. } | Op::BindSharedClass { .. } | Op::ReleaseSharedClass { .. } | Op::GetSharedClassField { .. } | Op::GetSharedClassRc { .. } | Op::MoveSharedClass { .. } | Op::ReleaseMaybeMovedClass { .. }
                 | Op::GetField { .. }
                 | Op::SetField { .. }
                 | Op::CallMethod { .. }
