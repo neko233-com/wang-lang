@@ -923,7 +923,7 @@ mod real_stock_tests{
             ("fn main(){const r=Crypto.Sha256Begin(0 as int64);Io.Println(Result.IsOk(r));}","wang_win_fs"),
             ("fn main(){const r=Sys.FsReadByteRange(\"ignored\",0 as int64,1 as int64);Io.Println(Result.IsOk(r));}","wang_win_fs"),
             ("fn main(){const r=Sys.FsOpenByteReader(\"ignored\");Io.Println(Result.IsOk(r));}","wang_win_fs"),
-            ("fn main(){const r=Sys.FsWriteTextNewAtomic(\"ignored\",\"text\");Io.Println(Result.IsOk(r));}","wang_win_fs"),
+            ("fn main(){const r=Sys.FsWriteTextNewAtomic(\"ignored\",\"text\");Io.Println(Json.AsBool(Json.Get(r,\"ok\")));}","wang_win_fs"),
             ("fn main(){const r=Net.TryTcpListen(\"127.0.0.1:0\");Io.Println(Result.IsOk(r));}","wang_win_net"),
         ];
         for (source,expected) in cases {

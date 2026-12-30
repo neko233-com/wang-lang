@@ -965,6 +965,9 @@ pub const BUILTIN_GUI_CPU_WINDOW_WRITE_TILE:u32=938;
 pub const BUILTIN_GUI_CPU_WINDOW_COMMIT:u32=939;
 pub const BUILTIN_GUI_CPU_WINDOW_CANCEL:u32=940;
 pub const BUILTIN_GUI_CPU_WINDOW_READBACK_TILE:u32=941;
+pub const BUILTIN_GUI_WINDOW_RESIZE:u32=942;
+pub const BUILTIN_GUI_WINDOW_SET_ICON:u32=943;
+pub const BUILTIN_GUI_WINDOW_APP_DIRECTORY:u32=944;
 const _:()=assert!(BUILTIN_GUI_CPU_WINDOW_OPEN==BUILTIN_FONT_FACE_SHAPE_AT_SIZE+1&&BUILTIN_GUI_CPU_WINDOW_READBACK_TILE==941);
 pub(crate) fn raw_tls_builtin(name:&str)->Option<(u32,bool)>{
     Some(match name{
@@ -1401,7 +1404,9 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_GUI_TEXTURE_UPLOAD => BuiltinSig { params:&[I64,I32,I32,R],ret:R },
         BUILTIN_GUI_TEXTURE_CLOSE => BuiltinSig { params:&[I64,I64],ret:R },
         BUILTIN_GUI_CPU_WINDOW_OPEN => BuiltinSig { params:&[I32,I32,R,I32],ret:R },
-        BUILTIN_GUI_WINDOW_INFO => BuiltinSig { params:&[I64],ret:R },
+        BUILTIN_GUI_WINDOW_RESIZE => BuiltinSig { params:&[I64,I32,I32],ret:R },
+        BUILTIN_GUI_WINDOW_SET_ICON => BuiltinSig { params:&[I64,R],ret:R },
+        BUILTIN_GUI_WINDOW_APP_DIRECTORY | BUILTIN_GUI_WINDOW_INFO => BuiltinSig { params:&[I64],ret:R },
         BUILTIN_GUI_WINDOW_POLL => BuiltinSig { params:&[I64,I64,I32],ret:R },
         BUILTIN_GUI_WINDOW_CLOSE => BuiltinSig { params:&[I64],ret:R },
         BUILTIN_GUI_CPU_WINDOW_BEGIN => BuiltinSig { params:&[I64,R],ret:R },

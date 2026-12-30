@@ -770,3 +770,27 @@ With explicit CWANG=0, local CLI 4676c082 passed the following checks.
   `AtomicByteAtlasPublication.wang` ran on Linux x64, replacing a seeded
   file with the exact 86-byte PNG, checking zero bytes and write revocation.
   Linux ARM64 and Apple ARM64 byte-publication evidence is link-only.
+
+### Window controls and Windows ARM64 unwind
+
+Win64 stock0 adds three typed calls to the nine window operations above.
+`Sys.GuiWindowResize(handle, width, height)` uses int32 logical dimensions and
+returns a checked boolean result. Re-read WGW1 for the new physical extent.
+`Sys.GuiWindowSetIcon(handle, ico)` accepts at most 1 MiB of owned ICO bytes
+with bounded uncompressed DIB entries and AND masks. PNG icon entries fail.
+`Sys.GuiWindowAppDirectory(handle)` returns UTF-8 directory bytes as a hint,
+granting no file access. All handles are signed int64. Source VM and WBC
+return Unsupported. Portable entries may share unused window functions.
+A reachable window still fails on non-Win64 native targets.
+
+Win64 CLI 66e22bc9 ran the native controls test with synthetic 4 and 32 bit
+icons, the OpenSpine icon, an executable in a Unicode directory, invalid
+offsets, resize/epoch checks and stale handles. VM and WBC refused all 12.
+The focused Rust suite passed 25 tests. Windows ARM64 cross-linking now
+uses paired physical callee saves, verified fixed allocation up to 2048
+bytes including all frame areas, explicit extended epilogue counts and
+producer-identified terminal pools and traps. The pinned Cranelift change
+pairs registers before layout and tracks constant islands. PE verification
+still binds exact bytes. Hello, combined provider introspection and the
+OpenSpine CLI linked. Windows ARM64 execution, arbitrary frames, FP save
+groups, PAC, probes and the visible window remain unqualified.

@@ -11,6 +11,7 @@ imm32.dll!ImmGetCompositionStringW
 imm32.dll!ImmGetContext
 imm32.dll!ImmReleaseContext
 kernel32.dll!AcquireSRWLockExclusive
+kernel32.dll!GetModuleFileNameW
 kernel32.dll!GetModuleHandleW
 kernel32.dll!MultiByteToWideChar
 kernel32.dll!QueryPerformanceCounter
@@ -19,10 +20,13 @@ kernel32.dll!ReleaseSRWLockExclusive
 kernel32.dll!TlsAlloc
 kernel32.dll!TlsGetValue
 kernel32.dll!TlsSetValue
+kernel32.dll!WideCharToMultiByte
 user32.dll!AdjustWindowRectExForDpi
 user32.dll!BeginPaint
+user32.dll!CreateIconFromResourceEx
 user32.dll!CreateWindowExW
 user32.dll!DefWindowProcW
+user32.dll!DestroyIcon
 user32.dll!DestroyWindow
 user32.dll!DispatchMessageW
 user32.dll!EndPaint

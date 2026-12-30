@@ -24,6 +24,14 @@ int32_t wg_cpu_window_poll(int64_t handle, int64_t expected_sequence,
                            int32_t max_bytes, uint8_t *out, size_t cap,
                            size_t *written);
 int32_t wg_cpu_window_close(int64_t handle);
+/* Client dimensions are logical 96-DPI units. Icon data and the executable
+ * directory are bounded values, never OS handles or file permissions. */
+#define WG_MAX_ICON_BYTES 1048576u
+#define WG_MAX_MODULE_UNITS 32768u
+#define WG_MAX_DIRECTORY_BYTES (WG_MAX_MODULE_UNITS * 3u)
+int32_t wg_cpu_window_resize(int64_t handle, int32_t width, int32_t height);
+int32_t wg_cpu_window_set_icon(int64_t handle, const uint8_t *ico, size_t length);
+int32_t wg_cpu_window_app_directory(int64_t handle, uint8_t *out, size_t cap, size_t *written);
 int32_t wg_cpu_window_begin(int64_t handle, const uint8_t *manifest,
                             size_t length);
 int32_t wg_cpu_window_write_tile(int64_t handle, int64_t epoch,

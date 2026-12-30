@@ -83,7 +83,11 @@ impl AotCompiler<'_> {
         if self.stock_no_external_ffi && (name=="Ptr.Resolve" || name.starts_with("Ptr.Call")) {
             return Err(format!("{name} external C FFI requires CWANG=1"));
         }
-        if !self.supports_pointer_abi()
+        // A null sentinel uses only the machine word. It cannot resolve,
+        // call, allocate or access foreign memory on the ARM64 stock target.
+        let arm64_null = self.stock_no_external_ffi && self.module.stock_arm64()
+            && matches!(name, "Ptr.Null" | "Ptr.IsNull");
+        if !self.supports_pointer_abi() && !arm64_null
         {
             return Err(format!("AOT {name} requires Windows x64 or 64-bit Linux/macOS"));
         }

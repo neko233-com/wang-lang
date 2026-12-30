@@ -14,6 +14,11 @@
 #include <string.h>
 #include "GuiCpuWindowProvider.h"
 
+/* The same checked freestanding allocator used by the typed byte carrier.
+ * Large path buffers and DWORD-aligned icon data never use the UI stack. */
+extern void *wang_rt_alloc(size_t);
+extern void wang_rt_free(void *);
+
 #define WG_MAX_WINDOWS 2
 #define WG_MAX_QUEUE 64
 #define WG_MAX_TEXT 1024
@@ -51,6 +56,7 @@ typedef struct Win {
     uint64_t handle;
     uint64_t owner;
     HWND hwnd;
+    HICON large_icon, small_icon;
     int32_t show_policy;
     uint32_t tile_extent;
     int visible, focused, metrics_valid, frame_ready;
@@ -109,6 +115,9 @@ static int64_t now_micros(void) {
                      ((c.QuadPart % f.QuadPart) * 1000000LL) / f.QuadPart);
 }
 
+static uint16_t rd16(const uint8_t *p) {
+    return (uint16_t)(p[0] | ((uint16_t)p[1] << 8));
+}
 static uint32_t rd32(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
@@ -585,7 +594,15 @@ static Win *find_window(int64_t handle, uint64_t owner, int32_t *err) {
 static void clear_window(Win *w) {
     cancel_pending(w);
     destroy_backing(&w->active);
+    if (w->large_icon) DestroyIcon(w->large_icon);
+    if (w->small_icon) DestroyIcon(w->small_icon);
     memset(w, 0, sizeof(*w));
+}
+
+static DPI_AWARENESS_CONTEXT enter_window_dpi(void) {
+    DPI_AWARENESS_CONTEXT prior = SetThreadDpiAwarenessContext((DPI_AWARENESS_CONTEXT)(intptr_t)-4);
+    if (!prior) prior = SetThreadDpiAwarenessContext((DPI_AWARENESS_CONTEXT)(intptr_t)-3);
+    return prior;
 }
 
 int32_t wg_cpu_window_open(int32_t logical_width, int32_t logical_height,
@@ -638,8 +655,7 @@ int32_t wg_cpu_window_open(int32_t logical_width, int32_t logical_height,
 
     /* Windows 10 1607+: scope awareness to creation. An HWND retains its
      * creation context and USER32 restores it for each window callback. */
-    DPI_AWARENESS_CONTEXT previous = SetThreadDpiAwarenessContext((DPI_AWARENESS_CONTEXT)(intptr_t)-4);
-    if (!previous) previous = SetThreadDpiAwarenessContext((DPI_AWARENESS_CONTEXT)(intptr_t)-3);
+    DPI_AWARENESS_CONTEXT previous = enter_window_dpi();
     if (!previous) { clear_window(w); ReleaseSRWLockExclusive(&g_lock); return WG_UNSUPPORTED; }
     UINT dpi = GetDpiForSystem();
     uint64_t pxw = ((uint64_t)logical_width * dpi + 48) / 96;
@@ -799,6 +815,179 @@ int32_t wg_cpu_window_poll(int64_t handle, int64_t expected_sequence,
     }
     *written = total;
     ReleaseSRWLockExclusive(&g_lock);
+    return WG_OK;
+}
+
+/* Only the issuing thread may resize, replace an icon, or query a live
+ * window's resource directory. No registry lock spans USER32 dispatch. */
+static Win *owned_window(int64_t handle, int32_t *err) {
+    AcquireSRWLockExclusive(&g_lock);
+    Win *w = find_window(handle, owner_token(0), err);
+    ReleaseSRWLockExclusive(&g_lock);
+    return w;
+}
+
+int32_t wg_cpu_window_resize(int64_t handle, int32_t width, int32_t height) {
+    if (width < 1 || width > 4096 || height < 1 || height > 4096) return WG_INVALID;
+    int32_t err;
+    Win *w = owned_window(handle, &err);
+    if (!w) return err;
+    if (IsIconic(w->hwnd)) return WG_NO_FRAME;
+    DWORD style = (DWORD)GetWindowLongPtrW(w->hwnd, GWL_STYLE);
+    DWORD ex = (DWORD)GetWindowLongPtrW(w->hwnd, GWL_EXSTYLE);
+    /* Never unminimize, restore or activate another window on behalf of a
+     * dimension request. A maximized HWND belongs to the shell's layout. */
+    if (style & WS_MAXIMIZE) return WG_UNSUPPORTED;
+    UINT dpi = GetDpiForWindow(w->hwnd);
+    if (dpi < 48 || dpi > 960) return WG_DEVICE;
+    uint32_t px = ((uint32_t)width * dpi + 48) / 96;
+    uint32_t py = ((uint32_t)height * dpi + 48) / 96;
+    if (!px || !py || px > 4096 || py > 4096 || (uint64_t)px * py > WG_MAX_BACKING_PIXELS)
+        return WG_LIMIT;
+    if (w->metrics_valid && w->w == px && w->h == py) return WG_OK;
+    DPI_AWARENESS_CONTEXT prior = enter_window_dpi();
+    if (!prior) return WG_UNSUPPORTED;
+    RECT rc = {0, 0, (LONG)px, (LONG)py};
+    BOOL ok = AdjustWindowRectExForDpi(&rc, style, FALSE, ex, dpi) &&
+              SetWindowPos(w->hwnd, NULL, 0, 0, rc.right - rc.left, rc.bottom - rc.top,
+                           SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER);
+    /* WM_SIZE normally did this synchronously. Recheck the actual client,
+     * preserving the revision/epoch for a no-op and retiring pending writes
+     * exactly once when the backing changed. Never report a clamped size. */
+    update_client_metrics(w, 1, 1);
+    SetThreadDpiAwarenessContext(prior);
+    return ok && w->metrics_valid && w->w == px && w->h == py ? WG_OK : WG_DEVICE;
+}
+
+typedef struct IconChoice {
+    const uint8_t *dib;
+    uint32_t length, score, target;
+} IconChoice;
+
+static void consider_icon(IconChoice *choice, const uint8_t *dib, uint32_t length,
+                          uint32_t width, uint32_t height, uint32_t depth) {
+    uint32_t target = choice->target;
+    uint32_t dx = width > target ? width - target : target - width;
+    uint32_t dy = height > target ? height - target : target - height;
+    uint32_t score = (dx + dy) * 64 + (32 - depth);
+    if (!choice->dib || score < choice->score) {
+        choice->dib = dib;
+        choice->length = length;
+        choice->score = score;
+    }
+}
+
+/* Deliberately narrow ICO subset: bottom-up, uncompressed BITMAPINFOHEADER
+ * DIBs with complete palettes, XOR and 1-bit AND planes. Validate every
+ * entry before forwarding any selected bytes to the OS. No PNG dispatch,
+ * hidden fallback to a malformed alternate, or path-based icon loader. */
+static int icon_choices(const uint8_t *ico, size_t length, IconChoice *big_choice, IconChoice *tiny_choice) {
+    if (!ico || length < 22 || length > WG_MAX_ICON_BYTES ||
+        rd16(ico) != 0 || rd16(ico + 2) != 1) return 0;
+    uint32_t count = rd16(ico + 4);
+    uint32_t directory = 6 + count * 16;
+    if (count < 1 || count > 64 || directory > length) return 0;
+    size_t covered = directory;
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint8_t *entry = ico + 6 + i * 16;
+        uint32_t width = entry[0] ? entry[0] : 256;
+        uint32_t height = entry[1] ? entry[1] : 256;
+        uint32_t size = rd32(entry + 8), offset = rd32(entry + 12);
+        if (entry[3] || rd16(entry + 4) > 1 || offset < directory ||
+            offset > length || size < 40 || size > length - offset) return 0;
+        for (uint32_t j = 0; j < i; ++j) {
+            const uint8_t *prev = ico + 6 + j * 16;
+            uint32_t start = rd32(prev + 12), end = start + rd32(prev + 8);
+            if (offset < end && start < offset + size) return 0;
+        }
+        const uint8_t *dib = ico + offset;
+        uint32_t depth = rd16(dib + 14);
+        if (rd32(dib) != 40 || rd32(dib + 4) != width || rd32(dib + 8) != height * 2 ||
+            rd16(dib + 12) != 1 || rd32(dib + 16) != BI_RGB ||
+            (depth != 1 && depth != 4 && depth != 8 && depth != 24 && depth != 32) ||
+            (rd16(entry + 6) && rd16(entry + 6) != depth)) return 0;
+        uint32_t palette = depth <= 8 ? 1u << depth : 0;
+        if ((entry[2] && entry[2] != palette) ||
+            (rd32(dib + 32) && rd32(dib + 32) != palette) ||
+            rd32(dib + 36) > palette) return 0;
+        uint32_t color_bytes = ((width * depth + 31) / 32) * 4 * height;
+        uint32_t mask_bytes = ((width + 31) / 32) * 4 * height;
+        uint32_t image_bytes = rd32(dib + 20);
+        if (image_bytes && image_bytes != color_bytes && image_bytes != color_bytes + mask_bytes)
+            return 0;
+        if (size != 40 + palette * 4 + color_bytes + mask_bytes) return 0;
+        covered += size;
+        consider_icon(big_choice, dib, size, width, height, depth);
+        consider_icon(tiny_choice, dib, size, width, height, depth);
+    }
+    return covered == length;
+}
+
+static HICON create_window_icon(const IconChoice *choice, uint8_t *aligned) {
+    memcpy(aligned, choice->dib, choice->length);
+    return CreateIconFromResourceEx(aligned, choice->length, TRUE, 0x00030000,
+                                    (int)choice->target, (int)choice->target, LR_DEFAULTCOLOR);
+}
+
+int32_t wg_cpu_window_set_icon(int64_t handle, const uint8_t *ico, size_t length) {
+    int32_t err;
+    Win *w = owned_window(handle, &err);
+    if (!w) return err;
+    UINT dpi = GetDpiForWindow(w->hwnd);
+    if (dpi < 48 || dpi > 960) return WG_DEVICE;
+    IconChoice big_choice = {NULL, 0, 0, (32 * dpi + 48) / 96};
+    IconChoice tiny_choice = {NULL, 0, 0, (16 * dpi + 48) / 96};
+    if (!icon_choices(ico, length, &big_choice, &tiny_choice)) return WG_INVALID;
+    /* An ICO's first image often begins at byte 22. USER32 requires DWORD
+     * alignment and must never receive an alias into the caller's bytes. */
+    uint8_t *aligned = wang_rt_alloc(big_choice.length > tiny_choice.length ? big_choice.length : tiny_choice.length);
+    if (!aligned) return WG_LIMIT;
+    HICON big = create_window_icon(&big_choice, aligned);
+    HICON tiny = big ? create_window_icon(&tiny_choice, aligned) : NULL;
+    wang_rt_free(aligned);
+    if (!tiny) {
+        if (big) DestroyIcon(big);
+        return WG_DEVICE;
+    }
+    SendMessageW(w->hwnd, WM_SETICON, ICON_BIG, (LPARAM)big);
+    SendMessageW(w->hwnd, WM_SETICON, ICON_SMALL, (LPARAM)tiny);
+    if ((HICON)SendMessageW(w->hwnd, WM_GETICON, ICON_BIG, 0) != big ||
+        (HICON)SendMessageW(w->hwnd, WM_GETICON, ICON_SMALL, 0) != tiny) {
+        SendMessageW(w->hwnd, WM_SETICON, ICON_BIG, (LPARAM)w->large_icon);
+        SendMessageW(w->hwnd, WM_SETICON, ICON_SMALL, (LPARAM)w->small_icon);
+        DestroyIcon(big); DestroyIcon(tiny);
+        return WG_DEVICE;
+    }
+    /* Never free an arbitrary value returned by a window message. */
+    if (w->large_icon) DestroyIcon(w->large_icon);
+    if (w->small_icon) DestroyIcon(w->small_icon);
+    w->large_icon = big;
+    w->small_icon = tiny;
+    return WG_OK;
+}
+
+int32_t wg_cpu_window_app_directory(int64_t handle, uint8_t *out, size_t cap, size_t *written) {
+    if (!out || !written || !cap || cap > WG_MAX_DIRECTORY_BYTES) return WG_INVALID;
+    *written = 0;
+    int32_t err;
+    if (!owned_window(handle, &err)) return err;
+    WCHAR *path = wang_rt_alloc(WG_MAX_MODULE_UNITS * sizeof(WCHAR));
+    if (!path) return WG_LIMIT;
+    DWORD count = GetModuleFileNameW(NULL, path, WG_MAX_MODULE_UNITS);
+    if (!count || count >= WG_MAX_MODULE_UNITS) {
+        wang_rt_free(path);
+        return count ? WG_LIMIT : WG_DEVICE;
+    }
+    DWORD end = count;
+    while (end && path[end - 1] != L'\\' && path[end - 1] != L'/') --end;
+    if (!end || end == count) { wang_rt_free(path); return WG_DEVICE; }
+    /* Preserve the separator in drive roots (including extended paths). */
+    if (end > 1 && path[end - 2] != L':') --end;
+    int bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path, (int)end,
+                                    (char *)out, (int)cap, NULL, NULL);
+    wang_rt_free(path);
+    if (!bytes) return WG_DEVICE;
+    *written = (size_t)bytes;
     return WG_OK;
 }
 

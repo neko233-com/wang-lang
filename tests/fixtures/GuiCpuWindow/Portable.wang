@@ -1,0 +1,8 @@
+// All desktop profiles may link this entry. Replace main with the
+// window entry and every target except native Win64 must refuse it.
+fn DesktopOnly() {
+    const h=Result.UnwrapOr(Sys.GuiCpuWindowOpen(32,32,"CPU",0),0 as int64);
+    Assert(h>0);
+    Assert(Result.UnwrapOr(Sys.GuiWindowClose(h),false));
+}
+fn main(){Io.Println("portable CPU consumer");}

@@ -56,6 +56,35 @@ int64_t wang_gui_window_close(int64_t handle){
     int32_t code=wg_cpu_window_close(handle);
     return code==WG_OK?wang_result_new(0,1):gui_cpu_window_error(code);
 }
+int64_t wang_gui_window_resize(int64_t handle,int64_t width,int64_t height){
+    if(width<1||width>4096||height<1||height>4096)return gui_cpu_window_error(WG_INVALID);
+    int32_t code=wg_cpu_window_resize(handle,(int32_t)width,(int32_t)height);
+    return code==WG_OK?wang_result_new(0,1):gui_cpu_window_error(code);
+}
+int64_t wang_gui_window_set_icon(int64_t handle,int64_t ico_owned){
+    TWangStr *b=(TWangStr *)(intptr_t)ico_owned;
+    if(!gui_cpu_wstr_ok(b,WG_MAX_ICON_BYTES))return gui_cpu_window_error(WG_INVALID);
+    int32_t code=wg_cpu_window_set_icon(handle,(const uint8_t *)b->data,b->len);
+    return code==WG_OK?wang_result_new(0,1):gui_cpu_window_error(code);
+}
+int64_t wang_gui_window_app_directory(int64_t handle){
+    uint8_t *raw=(uint8_t *)t_alloc(WG_MAX_DIRECTORY_BYTES);
+    if(!raw)return gui_cpu_window_error(WG_LIMIT);
+    size_t length=0;
+    int32_t code=wg_cpu_window_app_directory(handle,raw,WG_MAX_DIRECTORY_BYTES,&length);
+    if(code!=WG_OK||!length||length>WG_MAX_DIRECTORY_BYTES){
+        t_free(raw);
+        return gui_cpu_window_error(code==WG_OK?WG_DEVICE:code);
+    }
+    TWangStr *b=(TWangStr *)t_alloc(sizeof(TWangStr));
+    if(!b){t_free(raw);return gui_cpu_window_error(WG_LIMIT);}
+    b->data=(char *)t_alloc(length+1);
+    if(!b->data){t_free(raw);t_free(b);return gui_cpu_window_error(WG_LIMIT);}
+    memcpy(b->data,raw,length);
+    t_free(raw);
+    b->data[length]=0;b->len=b->cap=length;b->owner_len=0;b->owner=b;
+    return wang_result_new(0,(slot_t)(intptr_t)b);
+}
 int64_t wang_gui_cpu_window_begin(int64_t handle,int64_t manifest_owned){
     TWangStr *b=(TWangStr *)(intptr_t)manifest_owned;
     if(!gui_cpu_wstr_ok(b,96)||b->len!=96)return gui_cpu_window_error(WG_INVALID);

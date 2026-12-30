@@ -8512,11 +8512,13 @@ impl Checker {
                     }if valid{Type::InlineSum(InlineSum::Result(payload,SumPayload::OwnedStr))}else{Type::Error}
                 }
             }
-            "Sys.GuiCpuWindowOpen" | "Sys.GuiWindowInfo" | "Sys.GuiWindowPoll" | "Sys.GuiWindowClose" | "Sys.GuiCpuWindowBegin" | "Sys.GuiCpuWindowWriteTile" | "Sys.GuiCpuWindowCommit" | "Sys.GuiCpuWindowCancel" | "Sys.GuiCpuWindowReadbackTile" => {
+            "Sys.GuiCpuWindowOpen" | "Sys.GuiWindowResize" | "Sys.GuiWindowSetIcon" | "Sys.GuiWindowAppDirectory" | "Sys.GuiWindowInfo" | "Sys.GuiWindowPoll" | "Sys.GuiWindowClose" | "Sys.GuiCpuWindowBegin" | "Sys.GuiCpuWindowWriteTile" | "Sys.GuiCpuWindowCommit" | "Sys.GuiCpuWindowCancel" | "Sys.GuiCpuWindowReadbackTile" => {
                 let i32ty=Type::Int(IntTy::I32);let i64ty=Type::Int(IntTy::I64);
                 let (expected,payload)=match name {
                     "Sys.GuiCpuWindowOpen"=>(vec![i32ty.clone(),i32ty.clone(),Type::Str,i32ty],SumPayload::Signed(SumWidth::W64)),
-                    "Sys.GuiWindowInfo"=>(vec![i64ty.clone()],SumPayload::OwnedBytes),
+                    "Sys.GuiWindowResize"=>(vec![i64ty.clone(),i32ty.clone(),i32ty],SumPayload::Bool),
+                    "Sys.GuiWindowSetIcon"=>(vec![i64ty.clone(),Type::Bytes],SumPayload::Bool),
+                    "Sys.GuiWindowAppDirectory" | "Sys.GuiWindowInfo"=>(vec![i64ty.clone()],SumPayload::OwnedBytes),
                     "Sys.GuiWindowPoll"=>(vec![i64ty.clone(),i64ty.clone(),i32ty],SumPayload::OwnedBytes),
                     "Sys.GuiWindowClose"=>(vec![i64ty.clone()],SumPayload::Bool),
                     "Sys.GuiCpuWindowBegin"=>(vec![i64ty.clone(),Type::Bytes],SumPayload::Bool),

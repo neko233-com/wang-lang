@@ -81,9 +81,10 @@ fn compute_clobber_size(
     int_save_bytes + vec_save_bytes
 }
 
-/// The compact unwinding encoding can only represent pushes and pops of adjacent register pairs,
+/// Mach-O compact and Windows ARM64 paired unwind codes can only
+/// represent pushes and pops of adjacent register pairs,
 /// so unused callee-saved registers may also need to be pushed.
-fn add_macho_compact_unwind_paired_regs(regs: &mut Vec<Writable<RealReg>>) {
+fn add_unwind_paired_regs(regs: &mut Vec<Writable<RealReg>>) {
     let int_regs: FxHashSet<_> = regs
         .iter()
         .filter_map(|r| {
@@ -1282,7 +1283,7 @@ impl ABIMachineSpec for AArch64MachineDeps {
             .collect();
 
         if call_conv == isa::CallConv::AppleAarch64 && flags.enable_compact_unwind_abi() {
-            add_macho_compact_unwind_paired_regs(&mut regs);
+            add_unwind_paired_regs(&mut regs);
             // For Mach-O compact unwind, these pushes/pops must be emitted in
             // the fixed expected order. The encoding specifies only which
             // callee-saved register pairs are preserved; the order is mandatory.
@@ -1291,6 +1292,12 @@ impl ABIMachineSpec for AArch64MachineDeps {
                 (reg.class(), Reverse(reg.hw_enc()))
             });
         } else {
+            // Windows encodes a pair as the first register and its successor.
+            // Close sparse pairs before computing the actual stack size so
+            // STP/LDP and the unwind record always describe the same saves.
+            if call_conv == isa::CallConv::WindowsFastcall && flags.unwind_info() {
+                add_unwind_paired_regs(&mut regs);
+            }
             // Sort registers for deterministic code output. We can do an unstable
             // sort because the registers will be unique (there are no dups).
             regs.sort_unstable();

@@ -1,0 +1,118 @@
+// Native-only Win64 fixture. Policy 0 creates an owned non-activating window.
+// Optional first argument is a caller-approved ICO under the test root.
+import Binary;
+import FileSystem;
+import OperatingSystem;
+import Utf8;
+
+fn icon(bits:int32) -> bytes {
+    // A synthetic 16x16 DIB, 16-entry palette for 4bpp, and padded AND rows.
+    var palette:int32=0;
+    if (bits==4) { palette=64; }
+    const image=16*16*bits/8+64;
+    const size=40+palette+image;
+    const raw=Bytes.New(22+size);
+    raw[2]=1;raw[4]=1;raw[6]=16;raw[7]=16;
+    if (bits==4) { raw[8]=16; } else { raw[10]=1;raw[12]=bits; }
+    Binary.write_le(raw,14,4,size);raw[18]=22;
+    raw[22]=40;raw[26]=16;raw[30]=32;raw[34]=1;raw[36]=bits;
+    Binary.write_le(raw,42,4,image);
+    if (bits==4) { raw[63]=190; }
+    else {
+        for pixel in 0..256 { raw[62+pixel*4]=220;raw[65+pixel*4]=255; }
+    }
+    return raw;
+}
+
+fn expect_invalid(h:int64,raw:bytes) {
+    AssertEq(Result.ErrorOr(Sys.GuiWindowSetIcon(h,raw),""),"InvalidArgument");
+}
+
+fn test_icon(h:int64) {
+    const indexed=icon(4);
+    Assert(Result.UnwrapOr(Sys.GuiWindowSetIcon(h,indexed),false));
+    indexed[6]=15;
+    expect_invalid(h,indexed);
+    const rgba=icon(32);
+    Assert(Result.UnwrapOr(Sys.GuiWindowSetIcon(h,rgba),false));
+    expect_invalid(h,b"");
+    expect_invalid(h,rgba.Slice(0,rgba.Len()-1));
+    for at in [0,2,4,7,8,9,10,12,14,18,22,26,30,34,36,38,42,54,58] {
+        const invalid=rgba.Slice(0,rgba.Len());
+        invalid[at]=255;
+        expect_invalid(h,invalid);
+    }
+    const wrapped=icon(4);
+    Binary.write_le(wrapped,18,4,4294967295);
+    expect_invalid(h,wrapped);
+    const pair=Bytes.New(38+2*(rgba.Len()-22));
+    pair[2]=1;pair[4]=2;
+    for i in 0..2 {
+        for j in 0..16 { pair[6+16*i+j]=rgba[6+j]; }
+        const start=38+i*(rgba.Len()-22);
+        Binary.write_le(pair,18+16*i,4,start);
+        for j in 22..rgba.Len() { pair[start+j-22]=rgba[j]; }
+    }
+    Assert(Result.UnwrapOr(Sys.GuiWindowSetIcon(h,pair),false));
+    Binary.write_le(pair,34,4,38);
+    expect_invalid(h,pair);
+    const args=OperatingSystem.args();
+    if (args.Len()>0) {
+        const file=FileSystem.read_byte_buf_limited(args.Get(0),1048576);
+        Assert(file.ok);
+        Assert(Result.UnwrapOr(Sys.GuiWindowSetIcon(h,file.data),false));
+    }
+}
+
+fn begin(h:int64,info:bytes,revision:int64) {
+    const raw=Bytes.New(96);
+    raw[0]=87;raw[1]=71;raw[2]=67;raw[3]=80;raw[4]=1;raw[6]=96;
+    for i in 0..8 { raw[8+i]=info[48+i]; }
+    raw[16]=128;raw[20]=1;raw[24]=1;raw[64]=1;
+    Binary.write_le(raw,32,8,h);Binary.write_le(raw,40,8,1);Binary.write_le(raw,56,8,revision);
+    Assert(Result.UnwrapOr(Sys.GuiCpuWindowBegin(h,raw),false));
+}
+
+fn test_resize(h:int64) {
+    const initial=Result.UnwrapOr(Sys.GuiWindowInfo(h),b"");
+    Assert(initial.Len()==80 && Binary.read_le(initial,24,8)==1);
+    begin(h,initial,1);
+    AssertEq(Result.ErrorOr(Sys.GuiWindowResize(h,0,2),""),"InvalidArgument");
+    AssertEq(Result.ErrorOr(Sys.GuiWindowResize(h,4097,1),""),"InvalidArgument");
+    Assert(Result.UnwrapOr(Sys.GuiCpuWindowCancel(h,1,1),false));
+    begin(h,initial,2);
+    Assert(Result.UnwrapOr(Sys.GuiWindowResize(h,48,36),false));
+    const resized=Result.UnwrapOr(Sys.GuiWindowInfo(h),b"");
+    Assert(resized.Len()==80 && Binary.read_le(resized,24,8)>1);
+    Assert(Binary.read_le(resized,32,8)==0 && Binary.read_le(resized,40,8)==2);
+    Assert(Binary.read_le(resized,48,4)>Binary.read_le(initial,48,4));
+    Assert(Binary.read_le(resized,52,4)>Binary.read_le(initial,52,4));
+    AssertEq(Result.ErrorOr(Sys.GuiCpuWindowCommit(h,1,2),""),"NoFrame");
+    Assert(Result.UnwrapOr(Sys.GuiWindowResize(h,48,36),false));
+    Assert(Result.UnwrapOr(Sys.GuiWindowInfo(h),b"")==resized);
+    const events=Result.UnwrapOr(Sys.GuiWindowPoll(h,0,20528),b"");
+    Assert(events.Len()>=304 && Binary.read_le(events,20,4)==0);
+    var observed=false;
+    for i in 0..Binary.read_le(events,8,4) {
+        const at=48+(i as int32)*64;
+        if (events[at]==11 && Binary.read_le(events,at+32,4)==Binary.read_le(resized,48,4) &&
+            Binary.read_le(events,at+36,4)==Binary.read_le(resized,52,4)) { observed=true; }
+    }
+    Assert(observed);
+}
+
+fn main() {
+    const h=Result.UnwrapOr(Sys.GuiCpuWindowOpen(8,7,"Window controls",0),0 as int64);
+    Assert(h>0);
+    const dir=Result.UnwrapOr(Sys.GuiWindowAppDirectory(h),b"");
+    Assert(dir.Len()>0 && Utf8.first_error(dir)<0);
+    const args=OperatingSystem.args();
+    if (args.Len()>1) { AssertEq(dir.AsString(),args.Get(1)); }
+    test_icon(h);
+    test_resize(h);
+    Assert(Result.UnwrapOr(Sys.GuiWindowClose(h),false));
+    AssertEq(Result.ErrorOr(Sys.GuiWindowResize(h,48,36),""),"InvalidHandle");
+    AssertEq(Result.ErrorOr(Sys.GuiWindowAppDirectory(h),""),"InvalidHandle");
+    AssertEq(Result.ErrorOr(Sys.GuiWindowSetIcon(h,icon(4)),""),"InvalidHandle");
+    Io.Println("CPU window resize, icon and executable directory passed");
+}

@@ -42,7 +42,7 @@ impl NativeObject {
     pub(super) fn enable_stock_arm64(&mut self,authority:StockArm64RuntimeAuthority)->Result<(),String>{
         let isa=self.module.isa();let flags=isa.flags();
         if !crate::targets::is_stock_win_arm64(isa.triple())||isa.default_call_conv()!=cranelift_codegen::isa::CallConv::WindowsFastcall
-            ||!flags.preserve_frame_pointers()||!flags.unwind_info()||flags.max_final_frame_log2()!=9
+            ||!flags.preserve_frame_pointers()||!flags.unwind_info()||flags.max_final_frame_log2()!=11
             ||self.stock_arm64.is_some()||!self.pages.is_empty(){return Err("Windows ARM64 stock frame/profile mode mismatch".into());}
         self.stock_arm64=Some((authority,BTreeMap::new()));Ok(())
     }
@@ -239,7 +239,7 @@ mod tests {
         use cranelift_module::{Linkage,default_libcall_names};
         use object::{Object,ObjectSection};
         let mut flags=settings::builder();
-        for(n,v)in [("unwind_info","true"),("preserve_frame_pointers","true"),("enable_verifier","true"),("enable_probestack","true"),("probestack_strategy","outline"),("max_final_frame_log2","9")]{flags.set(n,v).unwrap();}
+        for(n,v)in [("unwind_info","true"),("preserve_frame_pointers","true"),("enable_verifier","true"),("enable_probestack","true"),("probestack_strategy","outline"),("max_final_frame_log2","11")]{flags.set(n,v).unwrap();}
         let isa=isa::lookup("aarch64-pc-windows-msvc".parse().unwrap()).unwrap().finish(settings::Flags::new(flags)).unwrap();
         let mut m=NativeObject::new(ObjectBuilder::new(isa,"exact-arm64-stock-object",default_libcall_names()).unwrap());
         // Structural compiler test only; no profile or actual Windows OS

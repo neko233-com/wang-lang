@@ -405,6 +405,9 @@ pub struct MachBuffer<I: VCodeInst> {
     derive(serde_derive::Serialize, serde_derive::Deserialize)
 )]
 pub struct MachBufferInner {
+    /// Exact half-open constant islands, including their alignment padding.
+    /// Retained so consumers validating instructions never decode input data.
+    constant_islands: Vec<(CodeOffset, CodeOffset)>,
     /// The buffer contents, as raw bytes.
     pub(crate) data: SmallVec<[u8; 1024]>,
     /// Any trap records referring to this code.
@@ -555,6 +558,7 @@ impl<I: VCodeInst> MachBuffer<I> {
     /// `length_limit`.
     pub fn new() -> MachBuffer<I> {
         let inner = Box::new(MachBufferInner {
+            constant_islands: Vec::new(),
             data: SmallVec::new(),
             traps: SmallVec::new(),
             relocs: SmallVec::new(),
@@ -1515,6 +1519,7 @@ impl<I: VCodeInst> MachBuffer<I> {
         }
 
         trace!("emitting pending constants: {:?}", self.pending_constants);
+        let pool_start = self.cur_offset();
         for constant in mem::take(&mut self.pending_constants) {
             let MachBufferConstant { align, size, .. } = self.constants[constant];
             let label = self.constants[constant].upcoming_label.take().unwrap();
@@ -1522,6 +1527,10 @@ impl<I: VCodeInst> MachBuffer<I> {
             self.bind_label(label, ctrl_plane);
             self.used_constants.push((constant, self.cur_offset()));
             self.get_appended_space(size);
+        }
+        let pool_end = self.cur_offset();
+        if pool_start != pool_end {
+            self.constant_islands.push((pool_start, pool_end));
         }
 
         if let Some(loc) = cur_loc {
@@ -1932,6 +1941,11 @@ impl<I: VCodeInst> Extend<u8> for MachBuffer<I> {
 }
 
 impl MachBufferFinalized {
+    /// Offsets of producer-emitted constant pools including leading padding.
+    pub fn constant_islands(&self) -> &[(CodeOffset, CodeOffset)] {
+        &self.constant_islands
+    }
+
     /// Get a list of source location mapping tuples in sorted-by-start-offset order.
     pub fn get_srclocs_sorted(&self) -> &[MachSrcLoc] {
         &self.srclocs[..]

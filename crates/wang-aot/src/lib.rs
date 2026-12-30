@@ -1761,7 +1761,7 @@ impl<'a> AotCompiler<'a> {
             .set("use_colocated_libcalls", "false")
             .map_err(|e| e.to_string())?;
         if stock_arm64{
-            for (name,value) in [("preserve_frame_pointers","true"),("unwind_info","true"),("enable_verifier","true"),("enable_probestack","true"),("probestack_strategy","outline"),("max_final_frame_log2","9")]{flag_builder.set(name,value).map_err(|e|format!("Windows ARM64 stock frame guard: {e}"))?;}
+            for (name,value) in [("preserve_frame_pointers","true"),("unwind_info","true"),("enable_verifier","true"),("enable_probestack","true"),("probestack_strategy","outline"),("max_final_frame_log2","11")]{flag_builder.set(name,value).map_err(|e|format!("Windows ARM64 stock frame guard: {e}"))?;}
         }
         let pic = target.binary_format != BinaryFormat::Coff;
         flag_builder
@@ -8849,12 +8849,15 @@ fn map_method(
             let entry=self.hosted_import(symbol,&vec![types::I64;args.len()],&[types::I64])?;
             return self.call_runtime(builder,entry,&operands).ok_or_else(||"invalid GUI provider result".into());
         }
-        if matches!(name,"Sys.GuiCpuWindowOpen"|"Sys.GuiWindowInfo"|"Sys.GuiWindowPoll"|"Sys.GuiWindowClose"|"Sys.GuiCpuWindowBegin"|"Sys.GuiCpuWindowWriteTile"|"Sys.GuiCpuWindowCommit"|"Sys.GuiCpuWindowCancel"|"Sys.GuiCpuWindowReadbackTile") {
+        if matches!(name,"Sys.GuiCpuWindowOpen"|"Sys.GuiWindowResize"|"Sys.GuiWindowSetIcon"|"Sys.GuiWindowAppDirectory"|"Sys.GuiWindowInfo"|"Sys.GuiWindowPoll"|"Sys.GuiWindowClose"|"Sys.GuiCpuWindowBegin"|"Sys.GuiCpuWindowWriteTile"|"Sys.GuiCpuWindowCommit"|"Sys.GuiCpuWindowCancel"|"Sys.GuiCpuWindowReadbackTile") {
             let target=self.module.isa().triple();
             if !self.stock_no_external_ffi||!targets::is_win64_msvc(target){return Err(GUI_CPU_WINDOW_UNSUPPORTED.into());}
             let i32ty=Type::Int(wang_core::types::IntTy::I32);let i64ty=Type::Int(wang_core::types::IntTy::I64);
             let (symbol,expected)=match name{
                 "Sys.GuiCpuWindowOpen"=>("wang_gui_cpu_window_open",vec![i32ty.clone(),i32ty.clone(),Type::Str,i32ty]),
+                "Sys.GuiWindowResize"=>("wang_gui_window_resize",vec![i64ty,i32ty.clone(),i32ty]),
+                "Sys.GuiWindowSetIcon"=>("wang_gui_window_set_icon",vec![i64ty,Type::Bytes]),
+                "Sys.GuiWindowAppDirectory"=>("wang_gui_window_app_directory",vec![i64ty]),
                 "Sys.GuiWindowInfo"=>("wang_gui_window_info",vec![i64ty]),
                 "Sys.GuiWindowPoll"=>("wang_gui_window_poll",vec![i64ty.clone(),i64ty.clone(),i32ty]),
                 "Sys.GuiWindowClose"=>("wang_gui_window_close",vec![i64ty]),
@@ -11161,13 +11164,9 @@ impl LinkRequirement {
 
 const GUI_NATIVE_UNSUPPORTED:&str="Sys.Gui typed native surface provider needs CWANG=0 Apple arm64 Metal or Windows x64 D3D12 v1/v2 offscreen; other targets unsupported; no fallback";
 const GUI_CPU_WINDOW_UNSUPPORTED:&str="Sys.GuiCpuWindow* / Sys.GuiWindow* typed CPU window provider needs CWANG=0 Windows x64 stock Win32/GDI; other targets unsupported; no fallback";
-fn require_gui_cpu_window_target(program:&CheckedProject,stock_win:bool)->Result<(),AotError>{
-    if !stock_win&&program.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if matches!(name.as_str(),
-        "Sys.GuiCpuWindowOpen"|"Sys.GuiWindowInfo"|"Sys.GuiWindowPoll"|"Sys.GuiWindowClose"|"Sys.GuiCpuWindowBegin"|"Sys.GuiCpuWindowWriteTile"|"Sys.GuiCpuWindowCommit"|"Sys.GuiCpuWindowCancel"|"Sys.GuiCpuWindowReadbackTile"))){
-        return Err(AotError::unsupported(GUI_CPU_WINDOW_UNSUPPORTED));
-    }
-    Ok(())
-}
+// CPU windows are checked at reachable builtin lowering and again at
+// object admission. A portable entry may share modules with an unused
+// Windows UI entry, without acquiring an OS window dependency.
 fn require_gui_native_target(program:&CheckedProject,stock_apple:bool,stock_win:bool)->Result<(),AotError>{
     if program.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if match name.as_str(){
         "Sys.GuiSurfaceOpen"|"Sys.GuiSubmitFrame"|"Sys.GuiReadback"|"Sys.GuiSurfaceClose"=>!stock_apple&&!stock_win,
@@ -11281,7 +11280,6 @@ fn build_bin_impl_symbols(
     let stock_win_arm64=mode==targets::CwangMode::Stock&&targets::is_stock_win_arm64(&triple);
     require_ed25519_native_target(&build.program,stock_linux||stock_apple||stock_win||stock_win_arm64)?;
     require_gui_native_target(&build.program,stock_apple,stock_win)?;
-    require_gui_cpu_window_target(&build.program,stock_win)?;
     require_font_native_target(&build.program,stock_apple)?;
     require_msi_native_target(&build.program,stock_win)?;
     if stock_win_arm64&&(origin.is_some()||plugins||subsystem!=WindowsSubsystem::Console||!matches!(requirement,LinkRequirement::Configured)){return Err(AotError::unsupported("Windows ARM64 stock base supports ordinary console only"));}
@@ -11575,7 +11573,6 @@ fn build_selected_tests_impl(
     let stock_win_arm64=mode==targets::CwangMode::Stock&&targets::is_stock_win_arm64(&triple);
     require_ed25519_native_target(&build.program,stock_linux||stock_apple||stock_win||stock_win_arm64)?;
     require_gui_native_target(&build.program,stock_apple,stock_win)?;
-    require_gui_cpu_window_target(&build.program,stock_win)?;
     require_font_native_target(&build.program,stock_apple)?;
     require_msi_native_target(&build.program,stock_win)?;
     let target=triple.to_string();

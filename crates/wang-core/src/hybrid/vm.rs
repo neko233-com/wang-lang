@@ -175,7 +175,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_HOST_CALL_REF, BUILTIN_HOST_CALL_STR, BUILTIN_HOST_CALL_I32,
     BUILTIN_HOST_CALL_I64, BUILTIN_HOST_CALL_VOID, BUILTIN_HOST_CALL_F64,
     BUILTIN_NET_TRY_UDP_BIND, BUILTIN_NET_TRY_TCP_LISTEN, BUILTIN_NET_TRY_CLOSE, BUILTIN_NET_TRY_TCP_CONNECT, BUILTIN_NET_TRY_TCP_EXCHANGE,
-    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER, BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE, BUILTIN_FS_READ_PRIVATE_BYTE_READER, BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC, BUILTIN_CRYPTO_SECURE_RANDOM_BYTES, BUILTIN_CRYPTO_VERIFY_ED25519, BUILTIN_GUI_SURFACE_OPEN, BUILTIN_GUI_SUBMIT_FRAME, BUILTIN_GUI_READBACK, BUILTIN_GUI_SURFACE_CLOSE, BUILTIN_GUI_TEXTURE_UPLOAD, BUILTIN_GUI_TEXTURE_CLOSE, BUILTIN_GUI_CPU_WINDOW_OPEN, BUILTIN_GUI_WINDOW_INFO, BUILTIN_GUI_WINDOW_POLL, BUILTIN_GUI_WINDOW_CLOSE, BUILTIN_GUI_CPU_WINDOW_BEGIN, BUILTIN_GUI_CPU_WINDOW_WRITE_TILE, BUILTIN_GUI_CPU_WINDOW_COMMIT, BUILTIN_GUI_CPU_WINDOW_CANCEL, BUILTIN_GUI_CPU_WINDOW_READBACK_TILE, BUILTIN_FONT_FACE_BEGIN, BUILTIN_FONT_FACE_APPEND, BUILTIN_FONT_FACE_FINISH, BUILTIN_FONT_FACE_ABORT, BUILTIN_FONT_FACE_CLOSE, BUILTIN_FONT_FACE_INFO, BUILTIN_FONT_FACE_SHAPE, BUILTIN_FONT_FACE_RASTER, BUILTIN_FONT_FACE_OUTLINE, BUILTIN_FONT_FACE_RASTER_REGION, BUILTIN_FONT_FACE_SHAPE_AT_SIZE, BUILTIN_MSI_AUTHORING_DATABASE, BUILTIN_FS_OPEN_NEW_BYTE_WRITER, BUILTIN_CRYPTO_SHA256_BEGIN, BUILTIN_CRYPTO_SHA256_APPEND, BUILTIN_CRYPTO_SHA256_FINISH, BUILTIN_CRYPTO_SHA256_ABORT, BUILTIN_FS_OPEN_COOPERATING_BYTE_WRITER, BUILTIN_FS_APPEND_BYTE_WRITER, BUILTIN_FS_COMMIT_BYTE_WRITER, BUILTIN_FS_ABORT_BYTE_WRITER,};
+    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER, BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE, BUILTIN_FS_READ_PRIVATE_BYTE_READER, BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC, BUILTIN_CRYPTO_SECURE_RANDOM_BYTES, BUILTIN_CRYPTO_VERIFY_ED25519, BUILTIN_GUI_SURFACE_OPEN, BUILTIN_GUI_SUBMIT_FRAME, BUILTIN_GUI_READBACK, BUILTIN_GUI_SURFACE_CLOSE, BUILTIN_GUI_TEXTURE_UPLOAD, BUILTIN_GUI_TEXTURE_CLOSE, BUILTIN_GUI_CPU_WINDOW_OPEN, BUILTIN_GUI_WINDOW_RESIZE, BUILTIN_GUI_WINDOW_SET_ICON, BUILTIN_GUI_WINDOW_APP_DIRECTORY, BUILTIN_GUI_WINDOW_INFO, BUILTIN_GUI_WINDOW_POLL, BUILTIN_GUI_WINDOW_CLOSE, BUILTIN_GUI_CPU_WINDOW_BEGIN, BUILTIN_GUI_CPU_WINDOW_WRITE_TILE, BUILTIN_GUI_CPU_WINDOW_COMMIT, BUILTIN_GUI_CPU_WINDOW_CANCEL, BUILTIN_GUI_CPU_WINDOW_READBACK_TILE, BUILTIN_FONT_FACE_BEGIN, BUILTIN_FONT_FACE_APPEND, BUILTIN_FONT_FACE_FINISH, BUILTIN_FONT_FACE_ABORT, BUILTIN_FONT_FACE_CLOSE, BUILTIN_FONT_FACE_INFO, BUILTIN_FONT_FACE_SHAPE, BUILTIN_FONT_FACE_RASTER, BUILTIN_FONT_FACE_OUTLINE, BUILTIN_FONT_FACE_RASTER_REGION, BUILTIN_FONT_FACE_SHAPE_AT_SIZE, BUILTIN_MSI_AUTHORING_DATABASE, BUILTIN_FS_OPEN_NEW_BYTE_WRITER, BUILTIN_CRYPTO_SHA256_BEGIN, BUILTIN_CRYPTO_SHA256_APPEND, BUILTIN_CRYPTO_SHA256_FINISH, BUILTIN_CRYPTO_SHA256_ABORT, BUILTIN_FS_OPEN_COOPERATING_BYTE_WRITER, BUILTIN_FS_APPEND_BYTE_WRITER, BUILTIN_FS_COMMIT_BYTE_WRITER, BUILTIN_FS_ABORT_BYTE_WRITER,};
 use crate::hybrid::container::{Lib2Error, Lib2Image};
 use crate::hybrid::image::{ExportKind, FieldDef, TypeDef, TypeKind, TypeRef, WangImage};
 use crate::hybrid::program::GlobalEntry;
@@ -5961,12 +5961,28 @@ impl VmHost for HybridHost<'_> {
                 let result=HostValue::sum_value(layout,InlineVariant::Err,Some(&HostValue::str("Unsupported"))).ok_or_else(||VmError::Native("invalid GUI surface unavailable Result".into()))?;
                 Ok(ret_value(handles,result))
             }
-            BUILTIN_GUI_CPU_WINDOW_OPEN|BUILTIN_GUI_WINDOW_INFO|BUILTIN_GUI_WINDOW_POLL|BUILTIN_GUI_WINDOW_CLOSE|BUILTIN_GUI_CPU_WINDOW_BEGIN|BUILTIN_GUI_CPU_WINDOW_WRITE_TILE|BUILTIN_GUI_CPU_WINDOW_COMMIT|BUILTIN_GUI_CPU_WINDOW_CANCEL|BUILTIN_GUI_CPU_WINDOW_READBACK_TILE=>{
+            BUILTIN_GUI_CPU_WINDOW_OPEN|BUILTIN_GUI_WINDOW_RESIZE|BUILTIN_GUI_WINDOW_SET_ICON|BUILTIN_GUI_WINDOW_APP_DIRECTORY|BUILTIN_GUI_WINDOW_INFO|BUILTIN_GUI_WINDOW_POLL|BUILTIN_GUI_WINDOW_CLOSE|BUILTIN_GUI_CPU_WINDOW_BEGIN|BUILTIN_GUI_CPU_WINDOW_WRITE_TILE|BUILTIN_GUI_CPU_WINDOW_COMMIT|BUILTIN_GUI_CPU_WINDOW_CANCEL|BUILTIN_GUI_CPU_WINDOW_READBACK_TILE=>{
                 let payload=match builtin {
                     BUILTIN_GUI_CPU_WINDOW_OPEN=>{if !matches!(args,[BcValue::I32(_),BcValue::I32(_),BcValue::Ref(_),BcValue::I32(_)])||!matches!(ref_arg(handles,2)?,HostValue::Str(_)){return Err(VmError::Native("invalid CPU window open carriers".into()));}SumPayload::Signed(SumWidth::W64)},
-                    BUILTIN_GUI_WINDOW_INFO=>{if !matches!(args,[BcValue::I64(_)]){return Err(VmError::Native("invalid CPU window info carriers".into()));}SumPayload::OwnedBytes},
+                    BUILTIN_GUI_WINDOW_RESIZE=>{
+                        if !matches!(args,[BcValue::I64(_),BcValue::I32(_),BcValue::I32(_)]) {
+                            return Err(VmError::Native("invalid CPU window resize carriers".into()));
+                        }
+                        SumPayload::Bool
+                    },
+                    BUILTIN_GUI_WINDOW_SET_ICON=>{
+                        if !matches!(args,[BcValue::I64(_),BcValue::Ref(_)]) || !matches!(ref_arg(handles,1)?,HostValue::Bytes(_)) {
+                            return Err(VmError::Native("invalid CPU window icon carriers".into()));
+                        }
+                        SumPayload::Bool
+                    },
+                    BUILTIN_GUI_WINDOW_APP_DIRECTORY | BUILTIN_GUI_WINDOW_INFO=>{if !matches!(args,[BcValue::I64(_)]){return Err(VmError::Native("invalid CPU window info carriers".into()));}SumPayload::OwnedBytes},
                     BUILTIN_GUI_WINDOW_POLL=>{if !matches!(args,[BcValue::I64(_),BcValue::I64(_),BcValue::I32(_)]){return Err(VmError::Native("invalid CPU window poll carriers".into()));}SumPayload::OwnedBytes},
-                    BUILTIN_GUI_WINDOW_CLOSE|BUILTIN_GUI_CPU_WINDOW_COMMIT|BUILTIN_GUI_CPU_WINDOW_CANCEL=>{if !matches!(args,[BcValue::I64(_),BcValue::I64(_),BcValue::I64(_)])&&!matches!(args,[BcValue::I64(_)]){return Err(VmError::Native("invalid CPU window lifecycle carriers".into()));}SumPayload::Bool},
+                    BUILTIN_GUI_WINDOW_CLOSE=>{
+                        if !matches!(args,[BcValue::I64(_)]) {return Err(VmError::Native("invalid CPU window close carrier".into()));}
+                        SumPayload::Bool
+                    },
+                    BUILTIN_GUI_CPU_WINDOW_COMMIT|BUILTIN_GUI_CPU_WINDOW_CANCEL=>{if !matches!(args,[BcValue::I64(_),BcValue::I64(_),BcValue::I64(_)]){return Err(VmError::Native("invalid CPU window lifecycle carriers".into()));}SumPayload::Bool},
                     BUILTIN_GUI_CPU_WINDOW_BEGIN=>{if !matches!(args,[BcValue::I64(_),BcValue::Ref(_)])||!matches!(ref_arg(handles,1)?,HostValue::Bytes(_)){return Err(VmError::Native("invalid CPU window begin carriers".into()));}SumPayload::Bool},
                     BUILTIN_GUI_CPU_WINDOW_WRITE_TILE=>{if !matches!(args,[BcValue::I64(_),BcValue::I64(_),BcValue::I64(_),BcValue::I32(_),BcValue::Ref(_)])||!matches!(ref_arg(handles,4)?,HostValue::Bytes(_)){return Err(VmError::Native("invalid CPU window write tile carriers".into()));}SumPayload::Bool},
                     _=>{if !matches!(args,[BcValue::I64(_),BcValue::I64(_),BcValue::I64(_),BcValue::I32(_)]){return Err(VmError::Native("invalid CPU window readback carriers".into()));}SumPayload::OwnedBytes},

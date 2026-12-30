@@ -60,7 +60,7 @@ pub fn validate(root: &Path) -> Result<(), String> {
             return Err("invalid CPU window ABI row".into());
         }
     }
-    if abi.len() != 9 {
+    if abi.len() != 12 {
         return Err("CPU window ABI coverage".into());
     }
     for sym in file.symbols() {

@@ -8,6 +8,9 @@ fn main() {
     Assert(Result.ErrorOr(Sys.GuiCpuWindowCommit(1, 1, 1), "") == "Unsupported");
     Assert(Result.ErrorOr(Sys.GuiCpuWindowCancel(1, 1, 1), "") == "Unsupported");
     Assert(Result.ErrorOr(Sys.GuiCpuWindowReadbackTile(1, 1, 1, 0), "") == "Unsupported");
+    Assert(Result.ErrorOr(Sys.GuiWindowResize(1,16,16), "") == "Unsupported");
+    Assert(Result.ErrorOr(Sys.GuiWindowSetIcon(1,b""), "") == "Unsupported");
+    Assert(Result.ErrorOr(Sys.GuiWindowAppDirectory(1), "") == "Unsupported");
     Assert(Result.ErrorOr(Sys.GuiWindowClose(1), "") == "Unsupported");
     Io.Println("Typed CPU window calls returned Unsupported in the VM");
 }
