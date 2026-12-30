@@ -41,6 +41,26 @@ fn class_handle(project: &CheckedProject, ty: &Type) -> bool {
     }
 }
 
+// A returned receipt is detached from the borrowed byte storage. Admit only
+// concrete ordinary class fields with copy scalars, immutable strings or
+// payload-free enum identity. No nested class/container/bytes/ref/Any fields.
+fn detached_var_receipt(project:&CheckedProject,ty:&Type)->bool {
+    let Type::Struct(key)=ty else{return false;};
+    project.structs.get(key).is_some_and(|def|!def.is_value&&def.type_params.is_empty()
+        &&def.generic_instance.is_none()&&def.implements.is_empty()&&def.annotations.is_empty()
+        &&!def.fields.is_empty()&&def.fields.iter().all(|(_,ty,_)|match ty {
+            Type::Enum(key)=>project.enums.get(key).is_some_and(|e|e.variants.iter().all(|v|v.case_signature.is_none())),
+            _=>copy_field(ty),
+        }))
+}
+
+fn exact_detached_var_return(project:&CheckedProject,ty:&Type,expr:&Expr)->bool {
+    if !matches!(expr.kind,ExprKind::StructLit{..})||project.types.get(expr.id as usize)!=Some(ty){return false;}
+    let Ok(plan)=crate::ir::ConstructorPlan::lower(project,expr)else{return false;};
+    matches!(ty,Type::Struct(key) if key==&plan.definition.key)
+        &&plan.initializers().all(|field|field.is_ok())
+}
+
 /// One immutable field location on an otherwise shallow concrete class.
 /// The bytes payload itself remains mutable, like a readonly array handle.
 fn private_bytes_field(def: &crate::checker::StructDef) -> Option<&str> {
@@ -105,9 +125,10 @@ pub(crate) fn check_explicit_parameters(
                 if *ty == Type::Bytes {
                     // This lane is a synchronous lexical borrow, not an owned
                     // ABI argument or general alias. Return only copy scalars.
-                    if !matches!(def.ret, Type::Void | Type::Bool | Type::Int(_) | Type::UInt(_) | Type::Float(_) | Type::Enum(_)) {
+                    if !matches!(def.ret, Type::Void | Type::Bool | Type::Int(_) | Type::UInt(_) | Type::Float(_) | Type::Enum(_))
+                        && !detached_var_receipt(project,&def.ret) {
                         diagnostics.push(Diagnostic::error_code(Some(file.clone()), def.span,
-                            E_VAR_SIGNATURE, format!("var bytes parameter {name} requires a void or copy-scalar return")));
+                            E_VAR_SIGNATURE, format!("var bytes parameter {name} requires void, copy-scalar or a fresh detached scalar/string receipt")));
                     }
                 } else if !window_writer && !class_handle(project, ty) {
                     diagnostics.push(Diagnostic::error_code(Some(file.clone()), def.span,
@@ -151,6 +172,7 @@ pub(crate) fn check_explicit_parameters(
             reserved: HashSet::new(),
             in_loop: false,
             window_param: window_writer.then(|| def.params[0].0.as_str()),
+            detached_receipt: detached_var_receipt(project,&def.ret)&&def.mutable_params.iter().any(|i|def.params.get(*i).is_some_and(|(_,ty)|*ty==Type::Bytes)),
         }
         .block(body, initial, None);
     }
@@ -170,6 +192,7 @@ struct Proof<'a> {
     reserved: HashSet<String>,
     in_loop: bool,
     window_param: Option<&'a str>,
+    detached_receipt:bool,
 }
 
 impl Proof<'_> {
@@ -487,6 +510,9 @@ impl Proof<'_> {
             }
             Statement::Return(expr) => {
                 if let Some(expr) = expr {
+                    if self.detached_receipt&&!exact_detached_var_return(self.project,&self.function.ret,expr) {
+                        self.report(expr,E_BORROW_ESCAPE,"var bytes receipt must be a new exact detached scalar/string class on each return path");
+                    }
                     self.expression(expr, &mut state);
                     if arena::returns_local_slot(self.project, &state, expr) {
                         self.report(expr, E_ARENA_ESCAPE,

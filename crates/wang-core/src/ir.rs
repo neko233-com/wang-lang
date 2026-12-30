@@ -30,7 +30,7 @@ mod constructor;
 mod local_class_owner;
 mod scoped_class_owner;
 pub(crate) mod shared_class_owner;
-pub use scoped_class_owner::{ClassLayout as ScopedClassLayout, ScopedClassPlan};
+pub use scoped_class_owner::{ClassLayout as ScopedClassLayout,ClassMoveLayout, ScopedClassPlan};
 pub(crate) use scoped_class_owner::SourceClassMoves;
 mod field;
 mod matching;

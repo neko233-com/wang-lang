@@ -175,6 +175,8 @@ pub enum Op {
     },
     ReleaseOwnedObj{owner:Reg,span:Span},
     NewSharedClass{dst:Reg,key:Box<str>,span:Span},
+    MoveSharedClass{dst:Reg,source:Reg,key:Box<str>,span:Span},
+    ReleaseMaybeMovedClass{owner:Reg,key:Box<str>,span:Span},
     BindSharedClass{dst:Reg,input:Reg,key:Box<str>,span:Span},
     ReleaseSharedClass{owner:Reg,key:Box<str>,span:Span},
     GetSharedClassField{dst:Reg,base:Reg,owner:Box<str>,field:Box<str>,span:Span},

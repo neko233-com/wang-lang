@@ -1,18 +1,31 @@
 //! Conservative closed cohort of checked Rc payload class nominals.
 //! One linear project pass; unrelated class projects retain their existing path.
 use crate::{ast::{Block,Expr,ExprKind,Stmt,StrSeg,AssignOp,BinOp},checker::{CheckedProject,Res},Type};
-use std::collections::HashSet;
+use std::collections::{HashMap,HashSet};
 
 fn class_key(ty:&Type)->Option<&str>{if let Type::Struct(key)=ty{Some(key)}else{None}}
-fn contained_candidate(ty:&Type,keys:&HashSet<String>)->bool {
- match ty{
-  Type::Struct(key)=>keys.contains(key),
-  Type::Rc(inner)|Type::Weak(inner)|Type::RcOption(inner)|Type::Arc(inner)|Type::Array(inner)|Type::List(inner)|Type::Set(inner)|Type::Queue(inner)|Type::ReadOnlyList(inner)|Type::ReadOnlySet(inner)|Type::Channel(inner)|Type::ArenaRef(inner)|Type::TaskResult(inner)|Type::AsyncTask(inner)=>contained_candidate(inner,keys),
-  Type::Map(k,v)|Type::ReadOnlyMap(k,v)=>contained_candidate(k,keys)||contained_candidate(v,keys),
-  Type::Fn(args,ret)=>args.iter().any(|ty|contained_candidate(ty,keys))||contained_candidate(ret,keys),
-  Type::ScopedCallable(inner)|Type::OwnedCallable(inner)=>contained_candidate(inner,keys),
-  _=>false
+const MAX_COHORT_NODES:usize=1<<20;
+const MAX_TYPE_WALK:usize=1<<16;
+fn collect_candidates(ty:&Type,keys:&HashSet<String>,out:&mut HashSet<String>){
+ let mut todo=vec![ty];let mut count=0usize;
+ while let Some(ty)=todo.pop(){count+=1;if count>MAX_TYPE_WALK||todo.len()>MAX_TYPE_WALK{out.extend(keys.iter().cloned());return;}
+  match ty{
+   Type::Struct(key)=>{if keys.contains(key){out.insert(key.clone());}},
+   Type::Rc(inner)|Type::Weak(inner)|Type::RcOption(inner)|Type::Arc(inner)|Type::Array(inner)|Type::List(inner)|Type::Set(inner)|Type::Queue(inner)|Type::ReadOnlyList(inner)|Type::ReadOnlySet(inner)|Type::Channel(inner)|Type::ArenaRef(inner)|Type::TaskResult(inner)|Type::AsyncTask(inner)=>todo.push(inner),
+   Type::Map(k,v)|Type::ReadOnlyMap(k,v)=>{todo.push(k);todo.push(v);},
+   Type::Fn(args,ret)=>{if args.len().checked_add(todo.len()).is_none_or(|n|n>=MAX_TYPE_WALK){out.extend(keys.iter().cloned());return;}todo.extend(args);todo.push(ret);},
+   Type::ScopedCallable(inner)|Type::OwnedCallable(inner)=>todo.push(inner),
+   _=>{}
+  }
  }
+}
+#[derive(Default)]struct Cohorts{ids:HashMap<String,usize>,parent:Vec<usize>,rank:Vec<u8>}
+impl Cohorts{
+ fn id(&mut self,key:&str)->usize{if let Some(&id)=self.ids.get(key){return id;}let id=self.parent.len();self.parent.push(id);self.rank.push(0);self.ids.insert(key.to_owned(),id);id}
+ fn root(&mut self,mut id:usize)->usize{while self.parent[id]!=id{let grand=self.parent[self.parent[id]];self.parent[id]=grand;id=grand;}id}
+ fn unite(&mut self,a:usize,b:usize){let mut a=self.root(a);let mut b=self.root(b);if a==b{return;}if self.rank[a]<self.rank[b]{std::mem::swap(&mut a,&mut b);}self.parent[b]=a;if self.rank[a]==self.rank[b]{self.rank[a]=self.rank[a].saturating_add(1);}}
+ fn add(&mut self,keys:&HashSet<String>){let mut first=None;for key in keys{let id=self.id(key);if let Some(root)=first{self.unite(root,id);}else{first=Some(id);}}}
+ fn remove_blocked(&mut self,keys:&mut HashSet<String>,blocked:&HashSet<String>){let mut roots=HashSet::new();for key in blocked{if let Some(&id)=self.ids.get(key){roots.insert(self.root(id));}}keys.retain(|key|{let Some(id)=self.ids.get(key).copied()else{return false;};!roots.contains(&self.root(id))});}
 }
 fn shape(project:&CheckedProject,key:&str,depth:usize,path:&mut HashSet<String>,nodes:&mut usize,fields:&mut usize,cohort:&mut HashSet<String>)->bool{
  if depth>8||!path.insert(key.to_owned()){return false;}
@@ -30,13 +43,13 @@ fn shape(project:&CheckedProject,key:&str,depth:usize,path:&mut HashSet<String>,
  }}
  path.remove(key);true
 }
-struct Walk<'a>{project:&'a CheckedProject,keys:&'a HashSet<String>,seen:usize,uses:bool,unsupported:bool}
+struct Walk<'a>{project:&'a CheckedProject,keys:&'a HashSet<String>,borrowed_formals:&'a HashSet<String>,seen:usize,used:HashSet<String>,unsupported:bool}
 impl Walk<'_>{
  fn key(&self,e:&Expr)->Option<&str>{let key=class_key(self.project.types.get(e.id as usize)?)?;self.keys.contains(key).then_some(key)}
  fn resolution(&self,e:&Expr)->Option<&Res>{self.project.resolutions.get(e.id as usize)}
  fn expr(&mut self,e:&Expr,depth:usize){
   self.seen+=1;if depth>256||self.seen>1<<24{self.unsupported=true;return;}
-  if self.key(e).is_some(){self.uses=true;
+  if let Some(key)=self.key(e).map(str::to_owned){self.used.insert(key);
    match (&e.kind,self.resolution(e)){
     (ExprKind::Ident(_),Some(Res::None))|(ExprKind::StructLit{..},Some(Res::StructCtor{..}))=>{},
     (ExprKind::Field{base,..},Some(Res::None)) if self.key(base).is_some()=>{},
@@ -72,8 +85,8 @@ impl Walk<'_>{
  }
  fn block(&mut self,block:&Block,depth:usize){
   if depth>256{self.unsupported=true;return;}
-  for stmt in &block.stmts{match stmt{
-   Stmt::Let{init,..}=>{if self.key(init).is_some()&&matches!(init.kind,ExprKind::Ident(_)){self.unsupported=true;}self.expr(init,depth+1);},
+  for stmt in &block.stmts{self.seen+=1;if self.seen>1<<24{self.unsupported=true;return;}match stmt{
+   Stmt::Let{name,init,..}=>{if self.borrowed_formals.contains(name){self.unsupported=true;}if self.key(init).is_some()&&matches!(&init.kind,ExprKind::Ident(source) if !self.borrowed_formals.contains(source))&&!self.project.source_class_moves.by_expr.contains_key(&init.id){self.unsupported=true;}self.expr(init,depth+1);},
    Stmt::Assign{target,value,op,..}=>{if self.key(value).is_some(){
     let allowed=*op==AssignOp::Set&&!matches!(self.resolution(target),Some(Res::Global{..}))&&match (&target.kind,&value.kind){
       (ExprKind::Ident(dst),ExprKind::Ident(src))=>dst==src,
@@ -94,17 +107,22 @@ impl Walk<'_>{
  }
 }
 pub(crate) fn candidates(project:&CheckedProject)->HashSet<String>{
- let mut seen=HashSet::new();let mut keys=HashSet::new();
- for ty in &project.types{if let Type::Rc(inner)=ty{if let Some(key)=class_key(inner){if seen.insert(key.to_owned()){let mut one=HashSet::new();if shape(project,key,0,&mut HashSet::new(),&mut 0,&mut 0,&mut one){keys.extend(one);}}}}}
+ let mut seen=HashSet::new();let mut keys=HashSet::new();let mut components=Cohorts::default();
+ for ty in &project.types{if let Type::Rc(inner)=ty{if let Some(key)=class_key(inner){if seen.insert(key.to_owned()){let mut one=HashSet::new();if shape(project,key,0,&mut HashSet::new(),&mut 0,&mut 0,&mut one){if keys.len().checked_add(one.len()).is_none_or(|n|n>MAX_COHORT_NODES){return HashSet::new();}components.add(&one);keys.extend(one);}}}}}
+ for plan in project.source_class_moves.by_expr.values(){if seen.insert(plan.owner.clone()){let mut one=HashSet::new();if shape(project,&plan.owner,0,&mut HashSet::new(),&mut 0,&mut 0,&mut one){if keys.len().checked_add(one.len()).is_none_or(|n|n>MAX_COHORT_NODES){return HashSet::new();}components.add(&one);keys.extend(one);}}}
  if keys.is_empty(){return keys;}
- // This initial coherent cohort does not introduce new ownership behavior
- // to class-containing collections, globals, or shared task/Arc carriers.
- for ty in &project.types{if matches!(ty,Type::Array(_)|Type::List(_)|Type::Map(_,_)|Type::Set(_)|Type::Queue(_)|Type::ReadOnlyList(_)|Type::ReadOnlyMap(_,_)|Type::ReadOnlySet(_)|Type::Channel(_)|Type::ArenaRef(_)|Type::Arc(_)|Type::TaskResult(_)|Type::AsyncTask(_))&&contained_candidate(ty,&keys){return HashSet::new();}}
- if project.globals.values().any(|g|contained_candidate(&g.ty,&keys)){return HashSet::new();}
- for def in project.functions.values(){let signature=contained_candidate(&def.ret,&keys)||def.params.iter().any(|(_,ty)|contained_candidate(ty,&keys));
-  let named_method=def.key.rsplit_once("::").is_some_and(|(owner,_)|keys.contains(owner));
-  if (signature||named_method)&&(def.is_async||def.is_extern||named_method||!def.take_params.is_empty()||!def.mutable_params.is_empty()){return HashSet::new();}
-  if let Some(body)=&def.body{let mut walk=Walk{project,keys:&keys,seen:0,uses:signature,unsupported:def.is_async||def.is_extern||named_method};walk.block(body,0);if walk.uses&&walk.unsupported{return HashSet::new();}}
+ // Unproved uses block only their overlapping nominal dependency cohort,
+ // not independent Rc payloads elsewhere in a large checked project.
+ let mut blocked=HashSet::new();
+ for ty in &project.types{if matches!(ty,Type::Array(_)|Type::List(_)|Type::Map(_,_)|Type::Set(_)|Type::Queue(_)|Type::ReadOnlyList(_)|Type::ReadOnlyMap(_,_)|Type::ReadOnlySet(_)|Type::Channel(_)|Type::ArenaRef(_)|Type::Arc(_)|Type::TaskResult(_)|Type::AsyncTask(_)){collect_candidates(ty,&keys,&mut blocked);}}
+ for g in project.globals.values(){collect_candidates(&g.ty,&keys,&mut blocked);}
+ for def in project.functions.values(){
+  let mut used=HashSet::new();collect_candidates(&def.ret,&keys,&mut used);for(_,ty)in &def.params{collect_candidates(ty,&keys,&mut used);}
+  let named_method=def.key.rsplit_once("::").and_then(|(owner,_)|keys.contains(owner).then(||owner.to_owned()));
+  if let Some(owner)=named_method.as_ref(){used.insert(owner.clone());}
+  let unsupported=def.is_async||def.is_extern||named_method.is_some()||!def.take_params.is_empty()||!def.mutable_params.is_empty();
+  if let Some(body)=&def.body{let borrowed_formals:HashSet<String>=def.params.iter().enumerate().filter(|(i,(_,ty))|!def.take_params.contains(i)&&!def.mutable_params.contains(i)&&class_key(ty).is_some_and(|k|keys.contains(k))).map(|(_, (name,_))|name.clone()).collect();let mut walk=Walk{project,keys:&keys,borrowed_formals:&borrowed_formals,seen:0,used,unsupported};walk.block(body,0);if walk.unsupported{blocked.extend(walk.used);}}
+  else if unsupported{blocked.extend(used);}
  }
- keys
+ components.remove_blocked(&mut keys,&blocked);keys
 }

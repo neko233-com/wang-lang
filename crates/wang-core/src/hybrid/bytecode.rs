@@ -289,6 +289,7 @@ pub enum Op {
     NewOwnedObj=116,
     ReleaseOwnedObj=117,
     NewSharedClass=118, BindSharedClass=119, ReleaseSharedClass=120, GetSharedClassField=121, GetSharedClassRc=122,
+    MoveSharedClass=123,ReleaseMaybeMovedClass=124,
 }
 
 /// 宿主内置（字符串/集合等）静态签名，供验证器检查调用点。
@@ -1737,7 +1738,7 @@ impl Op {
             115=>Op::CallScopedCallable,
             116=>Op::NewOwnedObj,
             117=>Op::ReleaseOwnedObj,
-            118=>Op::NewSharedClass,119=>Op::BindSharedClass,120=>Op::ReleaseSharedClass,121=>Op::GetSharedClassField,122=>Op::GetSharedClassRc,
+            118=>Op::NewSharedClass,119=>Op::BindSharedClass,120=>Op::ReleaseSharedClass,121=>Op::GetSharedClassField,122=>Op::GetSharedClassRc,123=>Op::MoveSharedClass,124=>Op::ReleaseMaybeMovedClass,
             _ => return None,
         })
     }
@@ -1758,7 +1759,7 @@ impl Op {
                 | Op::CallIndirect
                 | Op::MakeDelegate | Op::CallDelegate | Op::MakeScopedCallable | Op::CallScopedCallable
                 | Op::CallBuiltin
-                | Op::NewOwnedObj | Op::ReleaseOwnedObj | Op::NewSharedClass | Op::BindSharedClass | Op::ReleaseSharedClass | Op::GetSharedClassField | Op::GetSharedClassRc
+                | Op::NewOwnedObj | Op::ReleaseOwnedObj | Op::NewSharedClass | Op::BindSharedClass | Op::ReleaseSharedClass | Op::GetSharedClassField | Op::GetSharedClassRc | Op::MoveSharedClass | Op::ReleaseMaybeMovedClass
                 | Op::Throw
                 | Op::Rethrow
                 | Op::TaskLaunch
@@ -1972,6 +1973,8 @@ pub trait VmHost {
     fn prepare_lexical_class_args(&mut self,_method:usize,_args:&[Value])->Result<(),VmError>{Ok(())}
     fn validate_delegate_return(&mut self,_method:usize,_value:Value)->Result<(),VmError>{Ok(())}
     fn resolve_delegate(&mut self,_handle:u64,_signature:crate::ir::delegate::DelegateSig)->Result<usize,VmError>{Err(VmError::Native("E_DELEGATE_TARGET: host does not support typed delegates".into()))}
+    fn move_shared_class(&mut self,_method:usize,_pc:usize,_source:u64,_ty:TypeHandle)->Result<u64,VmError>{Err(VmError::Native("shared class move host unsupported".into()))}
+    fn release_maybe_moved_class(&mut self,_method:usize,_pc:usize,_source:u64,_ty:TypeHandle)->Result<(),VmError>{Err(VmError::Native("shared class move host unsupported".into()))}
     fn new_shared_class(&mut self,_method:usize,_pc:usize,_ty:TypeHandle)->Result<u64,VmError>{Err(VmError::Native("shared class host unsupported".into()))}
     fn bind_shared_class(&mut self,_method:usize,_pc:usize,_source:u64,_ty:TypeHandle)->Result<u64,VmError>{Err(VmError::Native("shared class host unsupported".into()))}
     fn release_shared_class(&mut self,_method:usize,_pc:usize,_source:u64,_ty:TypeHandle)->Result<(),VmError>{Err(VmError::Native("shared class host unsupported".into()))}
@@ -2256,8 +2259,8 @@ pub fn verify_method_types(
                 reg(ins.a, pc)?;
                 reg(ins.b, pc)?;
             }
-            Op::NewSharedClass|Op::ReleaseSharedClass=>{reg(ins.a,pc)?;if ins.b!=0||ins.c!=0||ins.imm==0{return Err(BytecodeError::BadTag(ins.op as u8));}}
-            Op::BindSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc=>{reg(ins.a,pc)?;reg(ins.b,pc)?;if ins.c!=0||(ins.op!=Op::GetSharedClassField&&ins.imm==0){return Err(BytecodeError::BadTag(ins.op as u8));}}
+            Op::NewSharedClass|Op::ReleaseSharedClass|Op::ReleaseMaybeMovedClass=>{reg(ins.a,pc)?;if ins.b!=0||ins.c!=0||ins.imm==0{return Err(BytecodeError::BadTag(ins.op as u8));}}
+            Op::BindSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc|Op::MoveSharedClass=>{reg(ins.a,pc)?;reg(ins.b,pc)?;if ins.c!=0||(ins.op!=Op::GetSharedClassField&&ins.imm==0)||(ins.op==Op::MoveSharedClass&&ins.a==ins.b){return Err(BytecodeError::BadTag(ins.op as u8));}}
             Op::NewOwnedObj|Op::ReleaseOwnedObj=>{reg(ins.a,pc)?;if ins.b!=0||ins.c!=0||(ins.op==Op::ReleaseOwnedObj&&ins.imm!=0){return Err(BytecodeError::BadTag(ins.op as u8));}}
             Op::Const32 | Op::NewObj | Op::GetGlobalI32 | Op::GetGlobalI64
             | Op::GetGlobalF64 | Op::GetGlobalRef => reg(ins.a, pc)?,
@@ -2707,8 +2710,8 @@ pub fn verify_method_types(
                 }
             }
             Op::NewObj|Op::NewOwnedObj|Op::NewSharedClass => write(&mut out, ins.a, RegType::Ref),
-            Op::BindSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc=>{read(&state,ins.b,RegType::Ref,pc)?;write(&mut out,ins.a,RegType::Ref);}
-            Op::ReleaseOwnedObj|Op::ReleaseSharedClass=>read(&state,ins.a,RegType::Ref,pc)?,
+            Op::BindSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc|Op::MoveSharedClass=>{read(&state,ins.b,RegType::Ref,pc)?;write(&mut out,ins.a,RegType::Ref);}
+            Op::ReleaseOwnedObj|Op::ReleaseSharedClass|Op::ReleaseMaybeMovedClass=>read(&state,ins.a,RegType::Ref,pc)?,
             Op::MakeFn | Op::MakeDelegate => write(&mut out, ins.a, RegType::Ref),
             Op::MakeScopedCallable=>{
                 let sig=&ctx.natives[&MethodHandle(ins.imm)];
@@ -2933,8 +2936,8 @@ pub fn verify_method_types(
                     check(ins.a)?;
                 }
             }
-            Op::ReleaseOwnedObj|Op::ReleaseSharedClass=>check(ins.a)?,
-            Op::BindSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc=>check(ins.b)?,
+            Op::ReleaseOwnedObj|Op::ReleaseSharedClass|Op::ReleaseMaybeMovedClass=>check(ins.a)?,
+            Op::BindSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc|Op::MoveSharedClass=>check(ins.b)?,
             Op::GetField | Op::IsNull => check(ins.b)?,
             Op::SetGlobalI32 | Op::SetGlobalI64 | Op::SetGlobalF64 | Op::SetGlobalRef => {
                 check(ins.a)?
@@ -3045,7 +3048,7 @@ fn writes_reg(ins: Instruction) -> Option<u8> {
         | Op::EqI32 | Op::NeI32 | Op::LtI32 | Op::LeI32 | Op::GtI32 | Op::GeI32
         | Op::LtU32 | Op::LeU32 | Op::GtU32 | Op::GeU32
         | Op::LtU64 | Op::LeU64 | Op::GtU64 | Op::GeU64
-        | Op::NewObj | Op::NewOwnedObj | Op::NewSharedClass | Op::BindSharedClass | Op::GetSharedClassField | Op::GetSharedClassRc | Op::MakeFn | Op::MakeDelegate | Op::MakeScopedCallable | Op::TaskLaunch | Op::TaskLaunchWith | Op::TaskLaunchAsync
+        | Op::NewObj | Op::NewOwnedObj | Op::NewSharedClass | Op::BindSharedClass | Op::GetSharedClassField | Op::GetSharedClassRc | Op::MoveSharedClass | Op::MakeFn | Op::MakeDelegate | Op::MakeScopedCallable | Op::TaskLaunch | Op::TaskLaunchWith | Op::TaskLaunchAsync
         | Op::GetGlobalI32 | Op::GetGlobalI64 | Op::GetGlobalF64
         | Op::GetGlobalRef | Op::GetField | Op::IsNull
         | Op::CallLocal | Op::CallNative | Op::CallIndirect | Op::CallDelegate | Op::CallScopedCallable | Op::CallBuiltin | Op::CallVirtual
@@ -5790,6 +5793,8 @@ fn run_body(
                 }
                 return Ok(regs[a]);
             }
+            Op::MoveSharedClass=>{let source=expect_ref(regs[b])?;let destination=host.move_shared_class(method_index,pc,source,TypeHandle(ins.imm))?;regs[b]=Value::Ref(0);pins.write(b,regs[b]);regs[a]=Value::Ref(destination);}
+            Op::ReleaseMaybeMovedClass=>{let source=expect_ref_opt(regs[a])?;host.release_maybe_moved_class(method_index,pc,source,TypeHandle(ins.imm))?;}
             Op::NewSharedClass=>{let ty=TypeHandle(ins.imm);host.authorize_new_object(method_index,ty)?;regs[a]=Value::Ref(host.new_shared_class(method_index,pc,ty)?);}
             Op::BindSharedClass=>{let h=expect_ref(regs[b])?;regs[a]=Value::Ref(host.bind_shared_class(method_index,pc,h,TypeHandle(ins.imm))?);}
             Op::ReleaseSharedClass=>{let h=expect_ref(regs[a])?;host.release_shared_class(method_index,pc,h,TypeHandle(ins.imm))?;}

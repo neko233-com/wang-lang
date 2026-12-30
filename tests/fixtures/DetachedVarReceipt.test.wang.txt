@@ -1,0 +1,12 @@
+class WriteReceipt { ok:bool; code:string; written:int32; }
+fn Write(var dst:bytes,offset:int32)->WriteReceipt {
+    if (offset<0 || offset>dst.Len()-2) { return new WriteReceipt{ok:false,code:"invalid_window",written:0}; }
+    dst[offset]=65; dst[offset+1]=66;
+    return new WriteReceipt{ok:true,code:"",written:2};
+}
+@Test fn DetachedReceiptAndVarWindow(){
+    const dst=Bytes.New(4); dst[0]=9;dst[3]=8;
+    const bad=Write(dst,2147483647);Assert(!bad.ok);AssertEq(bad.code,"invalid_window");AssertEq(bad.written,0);AssertEq(dst[0],9);AssertEq(dst[1],0);AssertEq(dst[2],0);AssertEq(dst[3],8);
+    const ok=Write(dst,1);Assert(ok.ok);AssertEq(ok.code,"");AssertEq(ok.written,2);AssertEq(dst[0],9);AssertEq(dst[1],65);AssertEq(dst[2],66);AssertEq(dst[3],8);
+    const late=Write(dst,-1);Assert(!late.ok);AssertEq(Crypto.HexEncode(dst),"09414208");AssertEq(ok.written,2);
+}

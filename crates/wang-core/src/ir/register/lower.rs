@@ -479,7 +479,7 @@ fn reflect_new_table_json(project: &CheckedProject) -> String {
 }
 
 #[derive(Clone,Copy,PartialEq,Eq)]
-enum LexicalOwner{Strong,Scalar,Class,Shared}
+enum LexicalOwner{Strong,Scalar,Class,Shared,SharedMaybeMoved}
 
 struct Lower<'a> {
     project: &'a CheckedProject,
@@ -735,7 +735,7 @@ impl Lower<'_> {
             for j in (0..self.using_scopes[i].len()).rev(){self.owner_op(BUILTIN_USING_RELEASE,self.using_scopes[i][j],span)?;}
             for j in (0..self.owners[i].len()).rev(){
                 let (reg,owner)=self.owners[i][j];
-                match owner{LexicalOwner::Class=>{self.emit(Op::ReleaseOwnedObj{owner:reg,span})?;},LexicalOwner::Shared=>{let key=self.shared_owner_keys.get(&reg.index())?.clone().into_boxed_str();self.emit(Op::ReleaseSharedClass{owner:reg,key,span})?;},LexicalOwner::Scalar=>self.owner_op(crate::hybrid::bytecode::BUILTIN_SCALAR_SUM_RELEASE,reg,span)?,LexicalOwner::Strong=>self.owner_op(BUILTIN_OWNER_RELEASE,reg,span)?,}
+                match owner{LexicalOwner::Class=>{self.emit(Op::ReleaseOwnedObj{owner:reg,span})?;},LexicalOwner::Shared=>{let key=self.shared_owner_keys.get(&reg.index())?.clone().into_boxed_str();self.emit(Op::ReleaseSharedClass{owner:reg,key,span})?;},LexicalOwner::SharedMaybeMoved=>{let key=self.shared_owner_keys.get(&reg.index())?.clone().into_boxed_str();self.emit(Op::ReleaseMaybeMovedClass{owner:reg,key,span})?;},LexicalOwner::Scalar=>self.owner_op(crate::hybrid::bytecode::BUILTIN_SCALAR_SUM_RELEASE,reg,span)?,LexicalOwner::Strong=>self.owner_op(BUILTIN_OWNER_RELEASE,reg,span)?,}
             }
         }
         Some(())
@@ -864,7 +864,18 @@ impl Lower<'_> {
                     let ty=self.project.types.get(init.id as usize)?;
                     let scalar=self.wbc_annotations&&scalar_sum_owner_type(ty);
                     if self.scoped_classes.roots.contains(&init.id){self.owners.last_mut()?.push((reg,LexicalOwner::Class));}
-                    else if let Some(key)=self.shared_key(ty){self.emit(Op::BindSharedClass{dst:reg,input:reg,key:key.clone().into_boxed_str(),span:stmt.span})?;self.shared_owner_keys.insert(reg.index(),key);self.owners.last_mut()?.push((reg,LexicalOwner::Shared));}
+                    else if let Some(key)=self.shared_key(ty){
+                        if let Some(plan)=self.project.source_class_moves.by_expr.get(&init.id){
+                            if plan.module!=self.module||plan.owner!=key{return None;}
+                            let source=self.local(&plan.source)?;
+                            if source==reg||self.shared_owner_keys.get(&source.index())!=Some(&key){return None;}
+                            let (_,old)=self.owners.iter_mut().flatten().find(|(r,_)|*r==source)?;
+                            if *old!=LexicalOwner::Shared{return None;}
+                            *old=LexicalOwner::SharedMaybeMoved;
+                            self.emit(Op::MoveSharedClass{dst:reg,source,key:key.clone().into_boxed_str(),span:stmt.span})?;
+                        }else{self.emit(Op::BindSharedClass{dst:reg,input:reg,key:key.clone().into_boxed_str(),span:stmt.span})?;}
+                        self.shared_owner_keys.insert(reg.index(),key);self.owners.last_mut()?.push((reg,LexicalOwner::Shared));
+                    }
                     else if scalar||is_scoped_owner(ty)||(self.wbc_annotations&&task_list_type(ty)) {
                         self.owner_op(if scalar{crate::hybrid::bytecode::BUILTIN_SCALAR_SUM_BIND}else{BUILTIN_OWNER_BIND},reg,stmt.span)?;
                         self.owners.last_mut()?.push((reg,if scalar{LexicalOwner::Scalar}else{LexicalOwner::Strong}));
@@ -1137,7 +1148,7 @@ impl Lower<'_> {
                         } else {
                             self.coerce_kind(src, dst_kind)?
                         };
-                        if let Some((_,owner))=self.owners.iter().flatten().find(|(reg,_)|*reg==dst).copied().filter(|(_,owner)|match owner{LexicalOwner::Scalar=>self.wbc_annotations&&scalar_sum_owner_type(&store.ty),LexicalOwner::Strong=>is_scoped_owner(&store.ty)||(self.wbc_annotations&&task_list_type(&store.ty)),LexicalOwner::Class|LexicalOwner::Shared=>false}) {
+                        if let Some((_,owner))=self.owners.iter().flatten().find(|(reg,_)|*reg==dst).copied().filter(|(_,owner)|match owner{LexicalOwner::Scalar=>self.wbc_annotations&&scalar_sum_owner_type(&store.ty),LexicalOwner::Strong=>is_scoped_owner(&store.ty)||(self.wbc_annotations&&task_list_type(&store.ty)),LexicalOwner::Class|LexicalOwner::Shared|LexicalOwner::SharedMaybeMoved=>false}) {
                             let scalar=owner==LexicalOwner::Scalar;
                             // Evaluate and adopt first, including when the RHS
                             // borrows the slot being overwritten.

@@ -551,3 +551,83 @@ and certified cycle policy parity remain release work.
 类析构或三后端全量验收。已认证 WBC 强环写入拒绝，而普通源码 VM 的 Rc 强环
 仍按原契约由程序员负责；该认证范围的三后端一致性、普通 move、类容器/全局根、
 native 真实类引用计数仍待完成。
+
+### Verified checked lexical class moves and branch cleanup
+
+A checked ordinary move from a fresh local class tree transfers its
+existing ownership to the new binding, rather than cloning the source
+owner. The source binding becomes unavailable; an independently retained
+`Rc.Get` alias is not such a move. The current proof covers confined
+constructor trees, direct local `const`/`var` moves, conditional moves,
+and exact nonescaping borrowed formals. It does not certify arbitrary
+escaping class aliases, unproved stores/calls, or class containers.
+
+WBC uses `MoveSharedClass` (opcode 123) and `ReleaseMaybeMovedClass`
+(opcode 124), with the required section 38 owner certificate version 2.
+The verifier recomputes exact binding-origin sites, including ordinary
+release, and merges bound/moved states only for the same origin. The
+runtime retires the original generation, transfers to a fresh binding,
+and records a one-shot frame-private move ticket. A moved source's empty
+slot is accepted for lexical cleanup only with that exact ticket; an
+untaken branch releases the still-live source at the same certified
+origin. Wrong origin, stale generation, forged null and duplicate
+cleanup are refused. Method return also retires remaining frame owners
+and tickets. Checked nominal dependency components are computed once;
+an unproved overlapping class/container component does not disable an
+independent certified class component. No general collection lifetime or
+heap-cycle collection is implied.
+
+Native confines this move to the checked stack class layout and exact
+constructor tree; per-owner SSA cleanup flags transfer only along the
+executed CFG edge. Untaken branches keep the original cleanup, taken
+branches clear it and the old owning location before re-registering the
+exact tree at the destination. This uses the existing class view ABI,
+not a new heap destructor or runtime asset. A borrowed formal alias
+remains non-owning.
+
+Actual Mac arm64 stock0 compiler SHA-256
+`f01e7e2e9dde28981d1f7188a37dbe696f19d0f062085160ce83bcd09e58e457`:
+`shared_class_move_native` targeted integration 1/1, comprising 5/5
+strict source VM, 5/5 WBC and 5/5 native cases, including const/var,
+taken/untaken branch, borrowed formal and nested class tree; moved-source
+use is rejected (`E_MOVE_USE`). Core `wbc_shared_move` 3/3 checks both
+implicit method-return and explicit nested lexical cleanup, repeated
+taken and untaken execution with stable live handle count, forged live
+release or stale rebind, and independent nominal cohort admission.
+Direct `class_move_wrong_origin_and_one_shot_cleanup_ticket` 1/1 verifies
+same-nominal wrong origin rejection, no arbitrary null, source generation
+retirement and one-shot consumption. Adjacent confined/scoped/shared
+class tests 7/7 passed. This is targeted evidence, not cross-platform or
+full release signoff. General native escaping heap class reference
+counts (including wrapper payload destruction), typed class
+collection/global-root retirement, other unproved move shapes, and
+certified cycle-policy parity remain explicit release work.
+
+中文：本阶段闭合的是已证明词法类树的普通 move、分支清理与借用形参，WBC
+按绑定来源及一次性 ticket 验证，native 按实际控制流转移清理责任。Mac arm64
+定向三后端各 5/5，另有 WBC 伪造/独立 cohort 及邻接回归证据；未宣称通用逃逸
+类引用计数、容器/全局根生命周期、全部 move 形态或跨平台正式发布已完成。
+
+### Detached receipts from an exclusive byte writer
+
+A synchronous function with a `var bytes` formal may return a fresh detached
+concrete class receipt. Each admitted return constructs the exact class
+directly from checked field initializers. The receipt has only scalar,
+immutable string or payload-free enum fields, no reference to the destination,
+nested class, container, bytes, generic type/instance, interface or annotation.
+Returning an existing receipt object is rejected; this does not admit
+mutable-byte methods, escaping the exclusive formal, or duplicate owners in
+call operands. The caller can inspect the receipt and reuse the same exclusive
+buffer with a subsequent write. Scalar indexing/length observations preserve
+the byte owner proof; generic function arguments still invalidate it unless
+the checker recognizes a specific nonescaping operation.
+
+Actual Mac arm64 stock0 compiler SHA-256
+`f01e7e2e9dde28981d1f7188a37dbe696f19d0f062085160ce83bcd09e58e457`:
+`DetachedReceiptAndVarWindow` strict ownership zero, source VM/WBC/native
+each 1/1. Two refused windows leave exact bytes unchanged, the successful
+write updates only its two-byte window, and the prior receipt stays independent.
+Three no-execution fixtures reject a nonfresh receipt (`E_BORROW_ESCAPE`),
+duplicate byte owner (`E_VAR_EXCLUSIVE`) and reference field
+(`E_VAR_SIGNATURE`). This does not establish general borrow-return classes,
+arbitrary byte aliasing or cross-platform execution.

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap,BTreeSet};
 const MAX_FRAME_SLOTS:usize=4096;
 const MAX_GRAPH_NODES:usize=4096;
 fn invalid(message:&str)->VmError{VmError::Native(format!("E_WBC_SHARED_CLASS: {message}"))}
-#[derive(Debug,Clone)]struct Slot{depth:usize,bound:bool,nominal:TypeHandle,namespace:Arc<()>,cell:std::rc::Weak<crate::value::ObjectCell>}
+#[derive(Debug,Clone)]struct Slot{depth:usize,bound:bool,origin:Option<(usize,usize)>,nominal:TypeHandle,namespace:Arc<()>,cell:std::rc::Weak<crate::value::ObjectCell>}
 #[derive(Debug,Clone,Default)]pub(super) struct SharedSlots{tags:BTreeMap<u64,Slot>,local_count:usize}
 impl SharedSlots{
  pub(super) fn active(&self)->bool{self.local_count!=0}
@@ -26,7 +26,7 @@ impl HostHandleTable{
   let depth=self.owner_depth;if depth==0||self.is_pinned(h)||self.shared_classes.contains(h)||self.type_of(h)!=Some(ty){return Err(invalid("invalid fresh class slot"));}
   if self.active_owners().temps.len().checked_add(self.active_owners().locals.len()).is_none_or(|n|n>=MAX_FRAME_SLOTS){return Err(invalid("bounded shared class frame exceeded"));}
   let cell=self.exact_shared_cell(h,ty,&ns)?;
-  self.shared_classes.local_count=self.shared_classes.local_count.checked_add(1).ok_or_else(||invalid("shared slot count overflow"))?;self.shared_classes.tags.insert(h,Slot{depth,bound:false,nominal:ty,namespace:ns,cell:Rc::downgrade(&cell)});self.active_owners().temps.insert(h);Ok(())
+  self.shared_classes.local_count=self.shared_classes.local_count.checked_add(1).ok_or_else(||invalid("shared slot count overflow"))?;self.shared_classes.tags.insert(h,Slot{depth,bound:false,origin:None,nominal:ty,namespace:ns,cell:Rc::downgrade(&cell)});self.active_owners().temps.insert(h);Ok(())
  }
  fn new_shared_alias(&mut self,cell:Rc<crate::value::ObjectCell>,ty:TypeHandle,ns:Arc<()>)->Result<u64,VmError>{
   let h=self.insert_slot(HostValue::Obj(cell),ty,false);
@@ -42,7 +42,7 @@ impl HostHandleTable{
   if depth!=0{self.shared_classes.local_count=self.shared_classes.local_count.checked_sub(1).ok_or_else(||invalid("shared slot count underflow"))?;}self.shared_classes.tags.remove(&h);slot.occupied=false;slot.value=HostValue::Void;self.free.push(index);self.live-=1;Ok(true)
  }
  pub(super) fn transfer_shared_slot(&mut self,h:u64,from:usize,to:usize)->Result<(),VmError>{
-  if let Some(tag)=self.shared_classes.tags.get_mut(&h){if tag.depth!=from||from.checked_sub(1)!=Some(to){return Err(invalid("wrong shared slot transfer"));}if to==0{self.shared_classes.local_count=self.shared_classes.local_count.checked_sub(1).ok_or_else(||invalid("shared slot count underflow"))?;}tag.depth=to;tag.bound=false;}Ok(())
+  if let Some(tag)=self.shared_classes.tags.get_mut(&h){if tag.depth!=from||from.checked_sub(1)!=Some(to){return Err(invalid("wrong shared slot transfer"));}if to==0{self.shared_classes.local_count=self.shared_classes.local_count.checked_sub(1).ok_or_else(||invalid("shared slot count underflow"))?;}tag.depth=to;tag.bound=false;tag.origin=None;}Ok(())
  }
 }
 impl HybridHost<'_>{
@@ -137,13 +137,34 @@ impl HybridHost<'_>{
   let h=if take{source}else{self.handles.new_shared_alias(cell,ty,ns)?};
   let tag=self.handles.shared_classes.tags.get_mut(&h).ok_or_else(||invalid("missing shared bind tag"))?;
   if tag.depth!=depth||tag.bound{return Err(invalid("invalid shared bind owner"));}
-  tag.bound=true;let frame=self.handles.active_owners();frame.temps.remove(&h);frame.locals.insert(h);Ok(h)
+  tag.bound=true;tag.origin=Some((method,pc));let frame=self.handles.active_owners();frame.temps.remove(&h);frame.locals.insert(h);Ok(h)
+ }
+ fn shared_binding_origin(&self,method:usize,pc:usize)->Result<(usize,usize),VmError>{let origin=self.symbols.and_then(|s|s.shared_class_owner.as_ref()).and_then(|a|a.binding_origin(method,pc)).ok_or_else(||invalid("missing exact shared binding origin"))?;Ok((method,origin))}
+ pub(super) fn shared_move(&mut self,method:usize,pc:usize,source:u64,ty:TypeHandle)->Result<u64,VmError>{
+  let(_,ns)=self.shared_site(method,pc,super::super::bytecode::Op::MoveSharedClass,ty.0)?;
+  let origin=self.shared_binding_origin(method,pc)?;let depth=self.handles.owner_depth;
+  let cell=self.handles.exact_shared_cell(source,ty,&ns)?;self.complete_shared_cell(&cell,&ns)?;
+  if !self.handles.shared_classes.tags.get(&source).is_some_and(|tag|tag.depth==depth&&tag.bound&&tag.origin==Some(origin))||!self.handles.owner_frames.last().is_some_and(|f|f.depth==depth&&f.locals.contains(&source)&&!f.shared_move_tickets.contains(&origin)){return Err(invalid("invalid or already moved class binding"));}
+  let destination=self.handles.new_shared_alias(cell,ty,ns)?;
+  let retired=self.handles.retire_shared_slot(source,depth);
+  if !matches!(retired,Ok(true)){self.handles.active_owners().temps.remove(&destination);self.handles.retire_shared_slot(destination,depth)?;return Err(invalid("failed exact class move source retirement"));}
+  let tag=self.handles.shared_classes.tags.get_mut(&destination).ok_or_else(||invalid("missing class move destination"))?;tag.bound=true;tag.origin=Some((method,pc));
+  let frame=self.handles.active_owners();frame.locals.remove(&source);frame.temps.remove(&destination);frame.locals.insert(destination);frame.shared_move_tickets.insert(origin);Ok(destination)
+ }
+ pub(super) fn shared_release_maybe(&mut self,method:usize,pc:usize,h:u64,ty:TypeHandle)->Result<(),VmError>{
+  let(_,ns)=self.shared_site(method,pc,super::super::bytecode::Op::ReleaseMaybeMovedClass,ty.0)?;
+  let origin=self.shared_binding_origin(method,pc)?;let depth=self.handles.owner_depth;
+  if h==0{if !self.handles.owner_frames.last_mut().is_some_and(|frame|frame.depth==depth&&frame.shared_move_tickets.remove(&origin)){return Err(invalid("missing exact moved cleanup ticket"));}return Ok(());}
+  self.handles.exact_shared_cell(h,ty,&ns)?;
+  if !self.handles.shared_classes.tags.get(&h).is_some_and(|tag|tag.depth==depth&&tag.bound&&tag.origin==Some(origin))||!self.handles.owner_frames.last().is_some_and(|frame|frame.depth==depth&&frame.locals.contains(&h)&&!frame.shared_move_tickets.contains(&origin)){return Err(invalid("invalid maybe-moved class cleanup origin"));}
+  if !self.handles.retire_shared_slot(h,depth)?{return Err(invalid("missing maybe-moved class owner"));}
+  self.handles.active_owners().locals.remove(&h);Ok(())
  }
  pub(super) fn shared_release(&mut self,method:usize,pc:usize,h:u64,ty:TypeHandle)->Result<(),VmError>{
   let(_,ns)=self.shared_site(method,pc,super::super::bytecode::Op::ReleaseSharedClass,ty.0)?;
-  self.handles.exact_shared_cell(h,ty,&ns)?;let depth=self.handles.owner_depth;
-  if !self.handles.shared_classes.tags.get(&h).is_some_and(|tag|tag.depth==depth&&tag.bound)||!self.handles.owner_frames.last_mut().is_some_and(|f|f.depth==depth&&f.locals.remove(&h)){return Err(invalid("borrowed, temporary or duplicate release"));}
-  if !self.handles.retire_shared_slot(h,depth)?{return Err(invalid("missing shared owner"));}Ok(())
+  self.handles.exact_shared_cell(h,ty,&ns)?;let depth=self.handles.owner_depth;let origin=self.shared_binding_origin(method,pc)?;
+  if !self.handles.shared_classes.tags.get(&h).is_some_and(|tag|tag.depth==depth&&tag.bound&&tag.origin==Some(origin))||!self.handles.owner_frames.last().is_some_and(|f|f.depth==depth&&f.locals.contains(&h)&&!f.shared_move_tickets.contains(&origin)){return Err(invalid("borrowed, temporary, foreign-origin or duplicate release"));}
+  if !self.handles.retire_shared_slot(h,depth)?{return Err(invalid("missing shared owner"));}self.handles.active_owners().locals.remove(&h);Ok(())
  }
  pub(super) fn shared_get_field(&mut self,method:usize,pc:usize,h:u64,field:FieldHandle)->Result<u64,VmError>{
   let(ty,ns)=self.shared_site(method,pc,super::super::bytecode::Op::GetSharedClassField,field.0)?;
@@ -222,4 +243,39 @@ mod tests{
   let result=host.finish_using_owner_frame(Ok(BcValue::I64(0)));assert!(result.is_ok());host.leave_owner_frame(&result);
   assert_eq!(host.handles.live(),1,"only interned operation name remains");
  }
+}
+
+#[cfg(test)]
+#[test]
+fn class_move_wrong_origin_and_one_shot_cleanup_ticket(){
+ use crate::{driver::build_sources,hybrid::{build::build_lib2_project,container::Lib2Image,bytecode::{Op,VmHost}}};
+ let source=r#"
+ class Child { value:int32; }
+ class Holder { child:Option<Rc<Child>>; }
+ fn Read(h:Holder)->int32{return match(h.child){Option.Some(x)=>x.Get().value,Option.None()=>-1};}
+ pub fn MoveProof(w:Weak<Child>)->int32{
+  const wrapper=Rc.New(new Holder{child:Option.None()});const other=wrapper.Get();
+  {const a=new Holder{child:w.Upgrade()};
+   {const b=a;AssertEq(Read(b),7);}}
+  return Read(other);
+ }
+ "#;
+ let project=build_sources("Main.wang",&[("Main.wang".into(),source.into())]).unwrap();let(_,bytes,report)=build_lib2_project(project,"direct-shared-move").unwrap();assert!(report.aot_only.is_empty(),"{report:?}");
+ let lib=Lib2Image::decode(&bytes).unwrap();let mut symbols=LoadedSymbols::from_image(&lib.image);symbols.shared_class_owner=lib.validate_shared_class_owners().unwrap();
+ let method=lib.image.methods.iter().find(|m|m.name=="MoveProof").unwrap().code.unwrap().method as usize;let body=&lib.code.methods[method].code;
+ let(move_pc,move_ins)=body.iter().enumerate().find(|(_,i)|i.op==Op::MoveSharedClass).unwrap();let ty=TypeHandle(move_ins.imm);let origin=symbols.shared_class_owner.as_ref().unwrap().binding_origin(method,move_pc).unwrap();
+ let other_bind=body.iter().enumerate().find(|(pc,i)|*pc!=origin&&i.op==Op::BindSharedClass&&i.imm==ty.0).unwrap().0;
+ let new_pc=body.iter().enumerate().find(|(_,i)|i.op==Op::NewSharedClass&&i.imm==ty.0).unwrap().0;
+ let release_pc=body.iter().enumerate().find(|(_,i)|i.op==Op::ReleaseMaybeMovedClass&&i.imm==ty.0).unwrap().0;
+ let field=*symbols.field_names.iter().find(|(_, (owner,name))|*owner==ty&&name=="child").unwrap().0;
+ let mut handles=HostHandleTable::new();let mut host=HybridHost::new(&mut handles,None,Some(&symbols));host.enter_owner_frame(false);
+ let none=host.handles.insert(HostValue::LocalRcOption(LocalRcOption::None),TypeHandle(0));
+ let first=host.shared_new(method,new_pc,ty).unwrap();host.set_field(first,field,BcValue::Ref(none)).unwrap();let first=host.shared_bind(method,origin,first,ty).unwrap();
+ let other=host.shared_new(method,new_pc,ty).unwrap();host.set_field(other,field,BcValue::Ref(none)).unwrap();let other=host.shared_bind(method,other_bind,other,ty).unwrap();
+ let live=host.handles.live();assert!(matches!(host.shared_move(method,move_pc,other,ty),Err(VmError::Native(text)) if text.contains("invalid or already moved")));assert_eq!(host.handles.live(),live);
+ assert!(host.shared_release_maybe(method,release_pc,0,ty).is_err(),"arbitrary null is not a move ticket");
+ let moved=host.shared_move(method,move_pc,first,ty).unwrap();assert_ne!(moved,first);assert!(host.handles.resolve(first).is_none());assert!(host.handles.resolve(moved).is_some());assert_eq!(host.handles.live(),live);
+ assert!(host.shared_release_maybe(method,release_pc,other,ty).is_err(),"different same-nominal bound slot cannot satisfy origin");
+ host.shared_release_maybe(method,release_pc,0,ty).unwrap();assert!(host.shared_release_maybe(method,release_pc,0,ty).is_err(),"ticket consumed exactly once");
+ let result=host.finish_using_owner_frame(Ok(BcValue::I64(0)));assert!(result.is_ok());host.leave_owner_frame(&result);assert_eq!(host.handles.live(),0);
 }

@@ -2069,16 +2069,18 @@ impl<'a> AotCompiler<'a> {
         f: &FnDef,
         resume: Option<(Option<wang_core::ir::ResumePc>, &wang_core::ir::ContinuationPlan)>,
     ) -> Result<(), String> {
-        let scalar = if self.has_typed_owner()||self.has_private_wide_call(f) { None } else {
+        let has_class_move=wang_core::ir::ScopedClassPlan::has_checked_native_move(self.program,f);
+        let scalar = if self.has_typed_owner()||self.has_private_wide_call(f)||has_class_move { None } else {
             self.scalar_register_plan(f, &builder.func.signature, resume.is_some())
         };
         state.source_module = Some(f.module);
+        if has_class_move&&!matches!(state.typed_phase,typed_root::Phase::Outside){return Err("AOT checked class move requires ordinary source lowering".into());}
         if resume.is_none() && self.runtime.plugin.is_none()
             && self.module.target_config().pointer_type()==types::I64
             && self.program.continuation(&f.key).is_none()
         {
-            state.scoped_classes=wang_core::ir::ScopedClassPlan::checked(self.program,f);
-        }
+            state.scoped_classes=wang_core::ir::ScopedClassPlan::checked_native(self.program,f).map_err(str::to_owned)?;
+        }else if has_class_move{return Err("AOT checked class move requires supported synchronous native scope".into());}
         if let Some(plan) = scalar {
             return self.emit_scalar_register_graph(builder, state, plan);
         }
@@ -3614,6 +3616,26 @@ impl<'a> AotCompiler<'a> {
                 if !matches!(state.typed_phase, typed_root::Phase::Outside) {
                     return self.typed_bind(builder, state, name, init);
                 }
+                if let Some(movement)=state.scoped_classes.moves.get(&init.id).cloned(){
+                    let ty=self.expr_type(init.id)?;if ty!=Type::Struct(movement.owner.clone()){return Err("native class move nominal changed".into());}
+                    let ExprKind::Ident(source)=&init.kind else{return Err("native class move requires exact source binding".into());};
+                    if source!=&movement.source{return Err("native class move source changed".into());}
+                    let source_var=state.lookup(source).ok_or("missing native class move source")?;
+                    let value=builder.use_var(source_var);
+                    let owners:Vec<_>=state.drops.iter().filter_map(|entry|match *entry{Cleanup::ScopedClass{object,constructor,active:Some(flag)} if movement.constructors.contains(&constructor)=>Some((object,constructor,flag)),_=>None}).collect();
+                    if owners.len()!=movement.constructors.len()||!owners.iter().any(|(_,id,_)|*id==movement.root){return Err("missing or ambiguous native class move ownership".into());}
+                    // Each old cleanup flag is path-sensitive. On an untaken
+                    // branch it stays active; the selected move clears it and
+                    // gives the exact tree's cleanup to the destination scope.
+                    let destination=state.bind_typed(builder,name,ClTy::I64,ty);builder.def_var(destination,value);
+                    let zero=builder.ins().iconst(types::I64,0);builder.def_var(source_var,zero);
+                    for(object,constructor,old)in owners{
+                        let inactive=builder.ins().iconst(types::I8,0);builder.def_var(old,inactive);
+                        let active=builder.declare_var(types::I8);let one=builder.ins().iconst(types::I8,1);builder.def_var(active,one);
+                        state.drops.push(Cleanup::ScopedClass{object,constructor,active:Some(active)});
+                    }
+                    return Ok(());
+                }
                 let wide_type = self.expr_type(init.id)?;
                 if let Some(words) = self.wide_local_words(&wide_type) {
                     let source = self.expr(builder, state, init)?;
@@ -4772,7 +4794,8 @@ impl<'a> AotCompiler<'a> {
         for index in 0..row.field_count{builder.ins().stack_store(types::I64,zero,storage,(24+8*index) as i32);}
         // Register before evaluating the first possibly fallible initializer;
         // all unacquired owned slots contain the canonical null Rc option.
-        state.drops.push(Cleanup::ScopedClass{object,constructor:id});
+        let active=state.scoped_classes.move_nodes.contains(&id).then(||{let flag=builder.declare_var(types::I8);let one=builder.ins().iconst(types::I8,1);builder.def_var(flag,one);flag});
+        state.drops.push(Cleanup::ScopedClass{object,constructor:id,active});
         for field in plan.initializers(){
             let field=field?;
             let mut value=self.expr(builder,state,field.expression)?;

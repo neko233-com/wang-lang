@@ -638,6 +638,7 @@ struct OwnerFrame {
     locals: HashSet<u64>,
     scoped_callables:Vec<u64>,
     wide_pod_records:Vec<u64>,
+    shared_move_tickets:std::collections::BTreeSet<(usize,usize)>,
     using_leases:Vec<u64>,
     using_failures:Vec<String>,
     packed:Option<Rc<std::cell::RefCell<packed_wbc::Frame>>>,
@@ -3881,7 +3882,7 @@ impl VmHost for HybridHost<'_> {
         self.reject_scoped_callable_escape(value)?;
         Ok(value)
     }
-    fn reject_scoped_callable_suspend(&mut self)->Result<(),VmError>{if self.handles.shared_classes.active(){return Err(VmError::Native("E_WBC_SHARED_CLASS: shared slot suspension not admitted".into()));}if self.handles.class_scope.active(){return Err(VmError::Native("E_WBC_CLASS_OWNER: lexical class cannot suspend".into()));}if self.packed_live(){return Err(VmError::Native("E_PACKED_ESCAPE: packed owner cannot cross suspension".into()));}if !self.handles.using_leases.is_empty(){return Err(VmError::Native("E_RESOURCE_ESCAPE: using owner cannot cross suspension".into()));}if !self.handles.scoped_callables.is_empty()||self.handles.owner_frames.iter().any(|frame|!frame.wide_pod_records.is_empty()){return Err(VmError::Native("E_SCOPED_CALLABLE_ESCAPE: borrowed callable cannot cross suspension".into()));}Ok(())}
+    fn reject_scoped_callable_suspend(&mut self)->Result<(),VmError>{if (self.handles.shared_classes.active()||self.handles.owner_frames.iter().any(|f|!f.shared_move_tickets.is_empty())){return Err(VmError::Native("E_WBC_SHARED_CLASS: shared slot suspension not admitted".into()));}if self.handles.class_scope.active(){return Err(VmError::Native("E_WBC_CLASS_OWNER: lexical class cannot suspend".into()));}if self.packed_live(){return Err(VmError::Native("E_PACKED_ESCAPE: packed owner cannot cross suspension".into()));}if !self.handles.using_leases.is_empty(){return Err(VmError::Native("E_RESOURCE_ESCAPE: using owner cannot cross suspension".into()));}if !self.handles.scoped_callables.is_empty()||self.handles.owner_frames.iter().any(|frame|!frame.wide_pod_records.is_empty()){return Err(VmError::Native("E_SCOPED_CALLABLE_ESCAPE: borrowed callable cannot cross suspension".into()));}Ok(())}
     fn reject_shared_class_boundary(&self,args:&[BcValue])->Result<(),VmError>{self.reject_shared_escape_args(args)}
     fn reject_using_value(&self,value:BcValue)->Result<(),VmError>{self.reject_class_escape(value)?;self.reject_using_escape(value)}
     fn finish_using_owner_frame(&mut self,result:Result<BcValue,VmError>)->Result<BcValue,VmError>{let result=self.finish_class_owner_frame(result);let result=if matches!(&result,Ok(value) if self.is_task_list(*value)){Err(VmError::Native("E_TASK_LIST_ESCAPE: local Task list cannot return".into()))}else if matches!(&result,Ok(value) if packed_wbc::is_private(*value)){Err(VmError::Native("E_PACKED_ESCAPE: packed carrier cannot return".into()))}else{result};self.finish_packed_frame();let result=self.finish_using_owners(result);self.finish_shared_class_frame(result)}
@@ -4149,6 +4150,8 @@ impl VmHost for HybridHost<'_> {
         self.authorize_class_field(method,object,field)
     }
 
+    fn move_shared_class(&mut self,method:usize,pc:usize,source:u64,ty:TypeHandle)->Result<u64,VmError>{self.shared_move(method,pc,source,ty)}
+    fn release_maybe_moved_class(&mut self,method:usize,pc:usize,source:u64,ty:TypeHandle)->Result<(),VmError>{self.shared_release_maybe(method,pc,source,ty)}
     fn new_shared_class(&mut self,method:usize,pc:usize,ty:TypeHandle)->Result<u64,VmError>{self.shared_new(method,pc,ty)}
     fn bind_shared_class(&mut self,method:usize,pc:usize,source:u64,ty:TypeHandle)->Result<u64,VmError>{self.shared_bind(method,pc,source,ty)}
     fn release_shared_class(&mut self,method:usize,pc:usize,source:u64,ty:TypeHandle)->Result<(),VmError>{self.shared_release(method,pc,source,ty)}
@@ -9044,7 +9047,7 @@ impl HybridRegistry {
         // Reuse the exact validated decoded signed image instead of decoding
         // the entire payload a second time before preparation.
         let lib=LoadedLib::from_image(image)?;
-        if self.handles.shared_classes.any(){return Err(VmModuleError::BadImage("E_WBC_SHARED_CLASS: live shared class slots cannot enter reload snapshot".into()));}if self.handles.class_scope.active(){return Err(VmModuleError::BadImage("E_WBC_CLASS_OWNER: active lexical class cannot enter reload snapshot".into()));}
+        if (self.handles.shared_classes.any()||self.handles.owner_frames.iter().any(|f|!f.shared_move_tickets.is_empty())){return Err(VmModuleError::BadImage("E_WBC_SHARED_CLASS: live shared class slots cannot enter reload snapshot".into()));}if self.handles.class_scope.active(){return Err(VmModuleError::BadImage("E_WBC_CLASS_OWNER: active lexical class cannot enter reload snapshot".into()));}
         let handles_before = self.handles.clone();
         let prepared = match self.prepare_load_inner(lib,true,self.natives.clone()) {
             Ok(prepared) => prepared,
@@ -9095,7 +9098,7 @@ impl HybridRegistry {
         }
         let published = Arc::new(Mutex::new(published));
         let initializers = if preserve_hot { Arc::new(Mutex::new(provisional)) } else { published.clone() };
-        if self.handles.shared_classes.any(){return Err(VmModuleError::BadImage("E_WBC_SHARED_CLASS: live shared class slots cannot enter reload snapshot".into()));}if self.handles.class_scope.active(){return Err(VmModuleError::BadImage("E_WBC_CLASS_OWNER: active lexical class cannot enter reload snapshot".into()));}
+        if (self.handles.shared_classes.any()||self.handles.owner_frames.iter().any(|f|!f.shared_move_tickets.is_empty())){return Err(VmModuleError::BadImage("E_WBC_SHARED_CLASS: live shared class slots cannot enter reload snapshot".into()));}if self.handles.class_scope.active(){return Err(VmModuleError::BadImage("E_WBC_CLASS_OWNER: active lexical class cannot enter reload snapshot".into()));}
         let handles_before = self.handles.clone();
         let result = self.prepare_load_inner(lib, preserve_hot, initializers)
             .and_then(|prepared| self.install_prepared(prepared));
@@ -9283,7 +9286,7 @@ impl HybridRegistry {
 
     fn load_unsigned(&mut self,bytes:&[u8],preserve_hot:bool)->Result<LoadSummary,VmModuleError>{
         let lib=LoadedLib::decode(bytes)?;
-        if self.handles.shared_classes.any(){return Err(VmModuleError::BadImage("E_WBC_SHARED_CLASS: live shared class slots cannot enter reload snapshot".into()));}if self.handles.class_scope.active(){return Err(VmModuleError::BadImage("E_WBC_CLASS_OWNER: active lexical class cannot enter reload snapshot".into()));}
+        if (self.handles.shared_classes.any()||self.handles.owner_frames.iter().any(|f|!f.shared_move_tickets.is_empty())){return Err(VmModuleError::BadImage("E_WBC_SHARED_CLASS: live shared class slots cannot enter reload snapshot".into()));}if self.handles.class_scope.active(){return Err(VmModuleError::BadImage("E_WBC_CLASS_OWNER: active lexical class cannot enter reload snapshot".into()));}
         let handles_before=self.handles.clone();
         let result=self.prepare_load_inner(lib,preserve_hot,self.natives.clone())
             .and_then(|prepared|self.install_prepared(prepared));

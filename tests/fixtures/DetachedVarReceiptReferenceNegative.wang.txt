@@ -1,0 +1,3 @@
+class BadReceipt{data:bytes;}
+fn Bad(var dst:bytes)->BadReceipt{return new BadReceipt{data:Bytes.New(0)};}
+fn main(){}

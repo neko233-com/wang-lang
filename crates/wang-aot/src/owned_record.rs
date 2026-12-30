@@ -21,7 +21,7 @@ pub(super) enum Cleanup {
     /// A lexical binding can hold different owners on different exit edges.
     LocalOwner { variable: Variable, op: i64 },
     /// Actual private stack class with checked lexical owned-field cleanup.
-    ScopedClass{object:Value,constructor:wang_core::ast::ExprId},
+    ScopedClass{object:Value,constructor:wang_core::ast::ExprId,active:Option<Variable>},
     /// Previously evaluated, still-owned text while a later operand may fail.
     TemporaryText(Value),
     PackedList { owner: PackedPlace, handle: Value },
@@ -115,7 +115,13 @@ impl AotCompiler<'_> {
                     let current = builder.use_var(variable);
                     self.own(builder, op, current, None);
                 }
-                Cleanup::ScopedClass{object,constructor}=>{
+                Cleanup::ScopedClass{object,constructor,active}=>{
+                    let done=active.map(|flag|{
+                        let drop_block=builder.create_block();let done=builder.create_block();
+                        let current=builder.use_var(flag);builder.ins().brif(current,drop_block,&[],done,&[]);
+                        builder.switch_to_block(drop_block);builder.seal_block(drop_block);
+                        let inactive=builder.ins().iconst(types::I8,0);builder.def_var(flag,inactive);done
+                    });
                     let row=state.scoped_classes.constructors.get(&constructor).expect("checked scoped class cleanup");
                     let zero=builder.ins().iconst(types::I64,0);
                     for &index in row.owned_fields.iter().rev(){
@@ -124,6 +130,7 @@ impl AotCompiler<'_> {
                         self.call_runtime(builder,self.runtime.obj_set,&[object,offset,zero]);
                         self.own(builder,222,current,None);
                     }
+                    if let Some(done)=done{builder.ins().jump(done,&[]);builder.switch_to_block(done);builder.seal_block(done);}
                 }
                 Cleanup::LocalArena { handle, .. } => {
                     self.own(builder, local_arena::RELEASE, handle, None);

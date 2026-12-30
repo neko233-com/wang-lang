@@ -11,8 +11,9 @@ const MAX_VISITS:usize=1_048_576;
 
 #[derive(Clone,Debug)]
 pub struct ClassLayout { pub key:String, pub field_count:usize, pub owned_fields:Vec<usize> }
+#[derive(Clone,Debug)]pub struct ClassMoveLayout{pub source:String,pub owner:String,pub root:ExprId,pub constructors:Vec<ExprId>}
 #[derive(Clone,Debug,Default)]
-pub struct ScopedClassPlan { pub constructors:BTreeMap<ExprId,ClassLayout>, pub roots:Vec<ExprId>, pub borrow_params:BTreeMap<(String,usize),String> }
+pub struct ScopedClassPlan { pub constructors:BTreeMap<ExprId,ClassLayout>, pub roots:Vec<ExprId>, pub borrow_params:BTreeMap<(String,usize),String>,pub moves:BTreeMap<ExprId,ClassMoveLayout>,pub move_nodes:std::collections::BTreeSet<ExprId> }
 
 fn scalar(project:&CheckedProject,ty:&Type)->bool{
     match ty {
@@ -57,7 +58,7 @@ fn declaration_candidates<'a>(block:&'a Block,out:&mut Vec<(&'a str,&'a Expr)>,l
 
 #[derive(Clone,Copy)]
 enum Status { Visiting, Accepted, Rejected }
-struct Proof<'p>{project:&'p CheckedProject, memo:HashMap<(String,usize),Status>, visits:usize, source_move:Option<(ExprId,u32)>}
+struct Proof<'p>{project:&'p CheckedProject, memo:HashMap<(String,usize),Status>, visits:usize, source_move:Option<(ExprId,u32)>,native_borrow_alias:bool}
 impl Proof<'_>{
     fn tick(&mut self)->bool{if self.visits>=MAX_VISITS{return false;}self.visits+=1;true}
     fn summary(&mut self,callee:&FnDef,slot:usize)->bool{
@@ -147,7 +148,14 @@ impl Proof<'_>{
         for stmt in &body.stmts{
             if !self.tick(){return false;}
             let ok=match stmt{
-                Stmt::Let{name:binding,init,..}=>(binding!=name||declaration==Some(init.id))&&self.expr(init,name,owner,false),
+                Stmt::Let{name:binding,init,..}=>{
+                    if self.native_borrow_alias&&declaration.is_none()&&binding!=name&&matches!(&init.kind,ExprKind::Ident(source) if source==name)&&self.origin(init,name,owner,0)==Some(owner){
+                        // This is a borrowed formal, never a local owner move.
+                        // Prove the exact alias lexical suffix independently;
+                        // no field/return/container/capture escape or overwrite.
+                        self.block(body,binding,owner,Some(init.id))
+                    }else{(binding!=name||declaration==Some(init.id))&&self.expr(init,name,owner,false)}
+                },
                 Stmt::Assign{target,value,..}=>self.origin(target,name,owner,0).is_none()&&self.expr(target,name,owner,false)&&self.expr(value,name,owner,false),
                 Stmt::Expr(e)=>self.expr(e,name,owner,false),
                 Stmt::If{cond,then_block,else_block,..}=>self.expr(cond,name,owner,false)&&self.block(then_block,name,owner,declaration)&&else_block.as_ref().is_none_or(|b|self.block(b,name,owner,declaration)),
@@ -163,13 +171,28 @@ impl Proof<'_>{
 }
 
 impl ScopedClassPlan{
-    pub fn checked(project:&CheckedProject,function:&FnDef)->Self{
+    pub fn has_checked_native_move(project:&CheckedProject,function:&FnDef)->bool{project.source_class_moves.by_function.contains_key(&function.key)}
+    pub fn checked_native(project:&CheckedProject,function:&FnDef)->Result<Self,&'static str>{
+        let mut result=Self::checked_mode(project,function,true);
+        let Some(moves)=project.source_class_moves.by_function.get(&function.key)else{return Ok(result);};
+        for &site in moves{let movement=project.source_class_moves.by_expr.get(&site).ok_or("missing checked native class move")?;
+            if movement.module!=function.module||!movement.constructors.contains_key(&movement.root)||movement.constructors.keys().any(|id|result.constructors.contains_key(id)){return Err("ambiguous native class move constructor");}
+            let nodes=result.constructors.len().checked_add(movement.constructors.len()).ok_or("native class move node overflow")?;
+            let fields=result.constructors.values().chain(movement.constructors.values()).try_fold(0usize,|n,row|n.checked_add(row.field_count)).ok_or("native class move fields overflow")?;
+            if nodes>MAX_NODES||fields>MAX_FIELDS{return Err("bounded native class move shape exceeded");}
+            let constructors:Vec<_>=movement.constructors.keys().copied().collect();
+            result.move_nodes.extend(constructors.iter().copied());result.roots.push(movement.root);result.constructors.extend(movement.constructors.clone());
+            result.moves.insert(site,ClassMoveLayout{source:movement.source.clone(),owner:movement.owner.clone(),root:movement.root,constructors});
+        }Ok(result)
+    }
+    pub fn checked(project:&CheckedProject,function:&FnDef)->Self{Self::checked_mode(project,function,false)}
+    fn checked_mode(project:&CheckedProject,function:&FnDef,native_borrow_alias:bool)->Self{
         let mut result=Self::default();
         if function.is_async||function.is_extern||!function.type_params.is_empty()||function.generic_instance.is_some(){return result;}
         let Some(body)=&function.body else{return result;};
         let mut candidates=Vec::new();let mut limit=MAX_VISITS;
         if declaration_candidates(body,&mut candidates,&mut limit).is_none(){return result;}
-        let mut proof=Proof{project,memo:HashMap::new(),visits:MAX_VISITS-limit,source_move:None};
+        let mut proof=Proof{project,memo:HashMap::new(),visits:MAX_VISITS-limit,source_move:None,native_borrow_alias};
         for (name,init) in candidates{
             if function.params.iter().any(|(n,_)|n==name){continue;}
             let Some(Type::Struct(owner))=project.types.get(init.id as usize)else{continue;};
@@ -191,9 +214,9 @@ impl ScopedClassPlan{
 // otherwise confined class tree into a new local owner. No general alias,
 // return/assignment escape, loop-carried transfer or coroutine admission.
 #[derive(Clone,Debug)]
-pub(crate) struct SourceClassMove { pub module:usize, pub source:String, pub owner:String }
+pub(crate) struct SourceClassMove { pub module:usize, pub source:String, pub owner:String,pub root:ExprId,pub constructors:BTreeMap<ExprId,ClassLayout> }
 #[derive(Clone,Debug,Default)]
-pub(crate) struct SourceClassMoves { pub by_expr:BTreeMap<ExprId,SourceClassMove>, pub frames:std::collections::BTreeSet<String> }
+pub(crate) struct SourceClassMoves { pub by_expr:BTreeMap<ExprId,SourceClassMove>, pub frames:std::collections::BTreeSet<String>,pub by_function:BTreeMap<String,Vec<ExprId>> }
 
 // Do not admit a root or a move under a loop: one syntax site can be
 // executed many times, and source liveness must not be inferred from order.
@@ -224,7 +247,7 @@ impl SourceClassMoves {
             let Some(body)=&f.body else{continue;};
             let mut declarations=Vec::new();let mut limit=MAX_VISITS;
             if source_declarations(body,&mut declarations,&mut Vec::new(),&mut limit).is_none(){continue;}
-            let mut proof=Proof{project,memo:HashMap::new(),visits:MAX_VISITS-limit,source_move:None};
+            let mut proof=Proof{project,memo:HashMap::new(),visits:MAX_VISITS-limit,source_move:None,native_borrow_alias:false};
             for (source,root,_) in &declarations {
                 if !matches!(root.kind,ExprKind::StructLit{..})||*source=="self"||f.params.iter().any(|(n,_)|n==*source){continue;}
                 let Some(Type::Struct(owner))=project.types.get(root.id as usize) else{continue;};
@@ -245,7 +268,8 @@ impl SourceClassMoves {
                     proof.source_move=None;
                     if !source_ok||!proof.block(body,destination,owner,Some(moved.id)){continue;}
                     if result.by_expr.contains_key(&moved.id){return Self::default();}
-                    result.by_expr.insert(moved.id,SourceClassMove{module:f.module,source:(*source).to_owned(),owner:owner.clone()});
+                    result.by_expr.insert(moved.id,SourceClassMove{module:f.module,source:(*source).to_owned(),owner:owner.clone(),root:root.id,constructors:tree.clone()});
+                    result.by_function.entry(f.key.clone()).or_default().push(moved.id);
                     result.frames.insert(f.key.clone());
                 }
             }

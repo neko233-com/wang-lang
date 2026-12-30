@@ -1,0 +1,41 @@
+class Child { value:int32; }
+class Holder { child:Option<Rc<Child>>; }
+fn ReadChild(h:Holder)->int32{return match(h.child){Option.Some(x)=>x.Get().value,Option.None()=>-1};}
+@Test fn MovedClassRetiresAtNewScope(){
+ const r=Rc.New(new Child{value:7});const w=r.Downgrade();
+ const a=new Holder{child:w.Upgrade()};AssertEq(w.StrongCount(),2);
+ {const b=a; AssertEq(ReadChild(b),7);}
+ AssertEq(w.StrongCount(),1);
+}
+@Test fn MovedVarClassRetiresAtNewScope(){
+ const r=Rc.New(new Child{value:7});const w=r.Downgrade();
+ var a=new Holder{child:w.Upgrade()};AssertEq(w.StrongCount(),2);
+ {var b=a;AssertEq(ReadChild(b),7);}
+ AssertEq(w.StrongCount(),1);
+}
+@Test fn TakenBranchRetiresAndUntakenRetains(){
+ for tick in 0..2 {
+    // Each call to the branch helper has a fresh independent owner.
+    BranchCase(tick==0);
+ }
+}
+fn BranchCase(takeBranch:bool){
+ const r=Rc.New(new Child{value:7});const w=r.Downgrade();
+ const a=new Holder{child:w.Upgrade()};
+ if (takeBranch){ const b=a;AssertEq(ReadChild(b),7); }
+ if (takeBranch){ AssertEq(w.StrongCount(),1); }else{ AssertEq(w.StrongCount(),2); }
+}
+fn BorrowedAlias(h:Holder)->int32 { const b=h;return ReadChild(b); }
+@Test fn BorrowedFormalDoesNotMove(){
+ const r=Rc.New(new Child{value:7});const w=r.Downgrade();
+ {const a=new Holder{child:w.Upgrade()};AssertEq(BorrowedAlias(a),7);AssertEq(ReadChild(a),7);AssertEq(w.StrongCount(),2);}
+ AssertEq(w.StrongCount(),1);
+}
+class NestedHolder { item:Holder; other:Option<Rc<Child>>; }
+@Test fn MovedNestedTreeRetiresAtNewScope(){
+ const r=Rc.New(new Child{value:7});const w=r.Downgrade();
+ const a=new NestedHolder{item:new Holder{child:w.Upgrade()},other:w.Upgrade()};
+ AssertEq(w.StrongCount(),3);
+ {const b=a;AssertEq(ReadChild(b.item),7);AssertEq(w.StrongCount(),3);}
+ AssertEq(w.StrongCount(),1);
+}

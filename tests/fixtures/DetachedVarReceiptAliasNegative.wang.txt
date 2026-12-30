@@ -1,0 +1,3 @@
+class WriteReceipt{ok:bool;code:string;written:int32;}
+fn Write(var dst:bytes,src:bytes)->WriteReceipt{dst[0]=src[0];return new WriteReceipt{ok:true,code:"",written:1};}
+fn main(){const dst=Bytes.New(1);const r=Write(dst,dst);Assert(r.ok);}
