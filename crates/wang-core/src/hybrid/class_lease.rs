@@ -77,7 +77,9 @@ fn window(base:usize,count:usize,regs:usize)->Result<Vec<Reg>>{let end=base.chec
 pub(super) fn reads_and_write(i:Instruction,regs:usize,image:&WangImage)->Result<(Vec<Reg>,Option<Reg>,bool)>{
  use Op::*;
  let (reads,writes,definite)=match i.op{
-  Nop|Jmp|Halt|FinallyEnd=>(vec![],None,true),
+  Nop|Jmp|Halt|FinallyEnd|SpillClear=>(vec![],None,true),
+  SpillLoad=>(vec![],Some(i.a),true),
+  SpillStore=>(vec![i.a],None,true),
   Const32|Const64|NewObj|NewSharedClass|GetGlobalI32|GetGlobalI64|GetGlobalF64|GetGlobalRef|MakeFn|MakeDelegate=>(vec![],Some(i.a),true),
   Mov|BindSharedClass|GetSharedClassRc|MoveSharedClass|NegI32|WrapI32|TruncI64ToI32|WidenI32ToI64|NegF64|ConvertI32ToF64|ConvertI64ToF64|ConvertF64ToI32|ConvertF64ToI64|ConvertU32ToF64|ConvertU64ToF64|ConvertF64ToU32|ConvertF64ToU64|NegI64|NotI64|WrapI64|IsNull|SumVariant|SumPayload=>(vec![i.b],Some(i.a),true),
   IncI32|IncI64=>(vec![i.a],None,true),

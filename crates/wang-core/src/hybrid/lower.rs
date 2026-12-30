@@ -390,6 +390,9 @@ pub fn lower_scalar_graph_mapped(
             ScalarRegisterOp::Statement(_) | ScalarRegisterOp::EndStatement => {
                 emit(&mut code, Op::Nop, 0, 0, 0, 0);
             }
+            ScalarRegisterOp::SpillLoad{dst,slot,kind}=>{emit(&mut code,Op::SpillLoad,dst.index() as u8,crate::ir::register::spill::tag(*kind).ok_or(LowerError::BadShape("spill kind"))?,0,*slot);}
+            ScalarRegisterOp::SpillStore{input,slot,kind}=>{emit(&mut code,Op::SpillStore,input.index() as u8,crate::ir::register::spill::tag(*kind).ok_or(LowerError::BadShape("spill kind"))?,0,*slot);}
+            ScalarRegisterOp::SpillClear{slot,kind}=>{emit(&mut code,Op::SpillClear,0,crate::ir::register::spill::tag(*kind).ok_or(LowerError::BadShape("spill kind"))?,0,*slot);}
             ScalarRegisterOp::Const(dst, bits) => {
                 let kind = kinds[dst.index()];
                 if kind_reg(kind)? == RegType::I32 {

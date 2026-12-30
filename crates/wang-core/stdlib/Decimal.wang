@@ -1,5 +1,5 @@
 // decimal: exact base-ten fixed point. No floats or ambient rounding state.
-import bigint;
+import BigInt;
 
 class Fixed {
     coefficient: string;
@@ -48,7 +48,7 @@ fn parse(s: string) -> Fixed {
     const places = scan(s);
     if (places < 0) { Panic("decimal: expected signed decimal digits"); }
     check_places(places);
-    const coefficient = bigint.normalize(s.Replace(".", ""));
+    const coefficient = BigInt.normalize(s.Replace(".", ""));
     return new Fixed { coefficient: coefficient, places: places };
 }
 
@@ -101,58 +101,52 @@ pub fn normalize(s: string) -> string {
 
 pub fn sign(s: string) -> int32 {
     const n = parse(s);
-    return bigint.sign(n.coefficient);
+    return BigInt.sign(n.coefficient);
 }
 
 pub fn neg(s: string) -> string {
     const n = parse(s);
-    return render(bigint.neg(n.coefficient), n.places, false);
+    return render(BigInt.neg(n.coefficient), n.places, false);
 }
 
 pub fn abs(s: string) -> string {
     const n = parse(s);
-    return render(bigint.abs(n.coefficient), n.places, false);
+    return render(BigInt.abs(n.coefficient), n.places, false);
 }
 
-// Both inputs here are fresh, private parse results.
-fn align(x: Fixed, y: Fixed) -> int32 {
-    if (x.places < y.places) {
-        x.coefficient = extend(x.coefficient, y.places - x.places);
-        x.places = y.places;
-    } else if (y.places < x.places) {
-        y.coefficient = extend(y.coefficient, x.places - y.places);
-        y.places = x.places;
-    }
+// Align without mutating borrowed parse results or creating extra bulk storage.
+fn aligned_places(x: Fixed, y: Fixed) -> int32 {
+    if (x.places < y.places) { return y.places; }
     return x.places;
 }
 
 pub fn compare(a: string, b: string) -> int32 {
     const x = parse(a);
     const y = parse(b);
-    align(x, y);
-    return bigint.compare(x.coefficient, y.coefficient);
+    const scale = aligned_places(x, y);
+    return BigInt.compare(extend(x.coefficient, scale - x.places), extend(y.coefficient, scale - y.places));
 }
 
 pub fn add(a: string, b: string) -> string {
     const x = parse(a);
     const y = parse(b);
-    const scale = align(x, y);
-    return render(bigint.add(x.coefficient, y.coefficient), scale, false);
+    const scale = aligned_places(x, y);
+    return render(BigInt.add(extend(x.coefficient, scale - x.places), extend(y.coefficient, scale - y.places)), scale, false);
 }
 
 pub fn sub(a: string, b: string) -> string {
     const x = parse(a);
     const y = parse(b);
-    const scale = align(x, y);
-    return render(bigint.sub(x.coefficient, y.coefficient), scale, false);
+    const scale = aligned_places(x, y);
+    return render(BigInt.sub(extend(x.coefficient, scale - x.places), extend(y.coefficient, scale - y.places)), scale, false);
 }
 
 pub fn rem(a: string, b: string) -> string {
     const x = parse(a);
     const y = parse(b);
     if (y.coefficient == "0") { Panic("decimal: division by zero"); }
-    const scale = align(x, y);
-    return render(bigint.rem(x.coefficient, y.coefficient), scale, false);
+    const scale = aligned_places(x, y);
+    return render(BigInt.rem(extend(x.coefficient, scale - x.places), extend(y.coefficient, scale - y.places)), scale, false);
 }
 
 pub fn mul(a: string, b: string) -> string {
@@ -160,7 +154,7 @@ pub fn mul(a: string, b: string) -> string {
     const y = parse(b);
     const scale = x.places + y.places;
     check_places(scale);
-    return render(bigint.mul(x.coefficient, y.coefficient), scale, false);
+    return render(BigInt.mul(x.coefficient, y.coefficient), scale, false);
 }
 
 pub fn pow(s: string, exponent: int32) -> string {
@@ -169,7 +163,7 @@ pub fn pow(s: string, exponent: int32) -> string {
     if (n.places > 0 && exponent > 1000000 / n.places) {
         Panic("decimal: places outside 0..1000000");
     }
-    return render(bigint.pow(n.coefficient, exponent as int64), n.places * exponent, false);
+    return render(BigInt.pow(n.coefficient, exponent as int64), n.places * exponent, false);
 }
 
 fn mode_valid(mode: string) -> bool {
@@ -191,7 +185,7 @@ fn increment(q: string, r: string, divisor: string, negative: bool, mode: string
     if (mode == "away_zero") { return true; }
     if (mode == "floor") { return negative; }
     if (mode == "ceiling") { return !negative; }
-    const order = bigint.compare(bigint.add(r, r), divisor);
+    const order = BigInt.compare(BigInt.add(r, r), divisor);
     if (order != 0) { return order > 0; }
     if (mode == "half_up") { return true; }
     if (mode == "half_down") { return false; }
@@ -214,15 +208,15 @@ pub fn divide(a: string, b: string, places: int32, mode: string) -> string {
 fn divide_fixed(x: Fixed, y: Fixed, places: int32, mode: string) -> string {
     if (x.coefficient == "0") { return render("0", places, true); }
     const negative = x.coefficient.StartsWith("-") != y.coefficient.StartsWith("-");
-    var numerator = bigint.abs(x.coefficient);
-    var divisor = bigint.abs(y.coefficient);
+    var numerator = BigInt.abs(x.coefficient);
+    var divisor = BigInt.abs(y.coefficient);
     const shift = places + y.places - x.places;
     if (shift > 0) { numerator = extend(numerator, shift); }
     if (shift < 0) { divisor = extend(divisor, -shift); }
-    const parts = bigint.div_rem(numerator, divisor);
+    const parts = BigInt.div_rem(numerator, divisor);
     if (mode == "exact" && parts.remainder != "0") { return ""; }
     var q = parts.quotient;
-    if (increment(q, parts.remainder, divisor, negative, mode)) { q = bigint.add(q, "1"); }
+    if (increment(q, parts.remainder, divisor, negative, mode)) { q = BigInt.add(q, "1"); }
     if (negative && q != "0") { q = "-" + q; }
     return render(q, places, true);
 }
@@ -270,7 +264,7 @@ fn round_coefficient(coefficient: string, original_places: int32, places: int32,
     // known nonzero coefficient is below the midpoint.
     if (discarded) {
         if (mode == "exact") { return ""; }
-        if (cut_increments(q, midpoint, negative, mode)) { q = bigint.add(q, "1"); }
+        if (cut_increments(q, midpoint, negative, mode)) { q = BigInt.add(q, "1"); }
     }
     if (negative && q != "0") { q = "-" + q; }
     return render(q, places, true);
@@ -301,7 +295,7 @@ pub fn try_round(s: string, places: int32, mode: string) -> Rounded {
     const original_places = scan(s);
     if (original_places < 0) { return round_error("invalid_number"); }
     if (!places_valid(original_places)) { return round_error("source_places_out_of_range"); }
-    const coefficient = bigint.normalize(s.Replace(".", ""));
+    const coefficient = BigInt.normalize(s.Replace(".", ""));
     const rounded = round_coefficient(coefficient, original_places, places, mode);
     if (rounded == "") { return round_error("rounding_required"); }
     return new Rounded { ok: true, code: "", value: rounded };
@@ -319,12 +313,12 @@ pub fn try_divide_limited(a: string, b: string, places: int32, mode: string, max
     const x_places = scan(a);
     const y_places = scan(b);
     if (x_places < 0 || y_places < 0) { return round_error("invalid_number"); }
-    const x = new Fixed { coefficient: bigint.normalize(a.Replace(".", "")), places: x_places };
-    const y = new Fixed { coefficient: bigint.normalize(b.Replace(".", "")), places: y_places };
+    const x = new Fixed { coefficient: BigInt.normalize(a.Replace(".", "")), places: x_places };
+    const y = new Fixed { coefficient: BigInt.normalize(b.Replace(".", "")), places: y_places };
     if (y.coefficient == "0") { return round_error("division_by_zero"); }
     if (x.coefficient != "0") {
-        var numerator_digits = bigint.abs(x.coefficient).Len();
-        var divisor_digits = bigint.abs(y.coefficient).Len();
+        var numerator_digits = BigInt.abs(x.coefficient).Len();
+        var divisor_digits = BigInt.abs(y.coefficient).Len();
         const shift = places + y.places - x.places;
         if (shift > 0) { numerator_digits += shift; }
         if (shift < 0) { divisor_digits -= shift; }

@@ -1,20 +1,20 @@
 // csvbytes: bounded UTF-8 byte windows into a CSV reader.
-import utf8;
-import csvstream;
+import Utf8;
+import CsvStream;
 
 pub class Chunk {
     ok: bool;
     stage: string;
     code: string;
     byte_at: int64;
-    batch: csvstream.Batch;
+    batch: CsvStream.Batch;
 }
 
-fn no_rows() -> csvstream.Batch {
-    return new csvstream.Batch { ok: true, code: "", record: 0, column: 0, rows: List.New() };
+fn no_rows() -> CsvStream.Batch {
+    return new CsvStream.Batch { ok: true, code: "", record: 0, column: 0, rows: List.New() };
 }
 
-fn decode_failure(decoded: utf8.Decoded) -> Chunk {
+fn decode_failure(decoded: Utf8.Decoded) -> Chunk {
     var stage = "input";
     if (decoded.code == "invalid_utf8") { stage = "utf8"; }
     if (decoded.code == "finished") { stage = "lifecycle"; }
@@ -22,11 +22,11 @@ fn decode_failure(decoded: utf8.Decoded) -> Chunk {
 }
 
 pub class Reader {
-    decoder: utf8.Decoder;
-    records: csvstream.Reader;
+    decoder: Utf8.Decoder;
+    records: CsvStream.Reader;
     csv_failed: bool;
 
-    fn csv_stage(batch: csvstream.Batch) -> string {
+    fn csv_stage(batch: CsvStream.Batch) -> string {
         if (!batch.ok) {
             self.csv_failed = true;
             return "csv";
@@ -70,7 +70,7 @@ pub class Reader {
 
 pub fn reader(delimiter: string, max_columns: int32, max_chars: int32, max_records: int32) -> Reader {
     return new Reader {
-        decoder: utf8.decoder(), records: csvstream.reader(delimiter, max_columns, max_chars, max_records),
+        decoder: Utf8.decoder(), records: CsvStream.reader(delimiter, max_columns, max_chars, max_records),
         csv_failed: false
     };
 }
@@ -115,7 +115,7 @@ fn captured_rows(rows: ReadOnlyList<ByteRow>, delimiter: bytes, max_rows: int32,
     const dl = delimiter.Len();
     if (dl < 1 || dl > 4) { return invalid_write("invalid_delimiter", 0, 0); }
     const sep = delimiter.Slice(0, dl);
-    const scalar = utf8.read_window(sep, 0, dl);
+    const scalar = Utf8.read_window(sep, 0, dl);
     const point = scalar.point;
     if (scalar.size != dl || point == 34 || point == 13 || point == 10 || point == 65279) {
         return invalid_write("invalid_delimiter", 0, 0);
@@ -145,7 +145,7 @@ fn captured_rows(rows: ReadOnlyList<ByteRow>, delimiter: bytes, max_rows: int32,
             if (n > remaining) { return invalid_write("byte_limit", r + 1, c + 1); }
             remaining -= n;
             const field = original.Slice(0, n);
-            if (!utf8.valid(field)) { return invalid_write("invalid_utf8", r + 1, c + 1); }
+            if (!Utf8.valid(field)) { return invalid_write("invalid_utf8", r + 1, c + 1); }
             var i: int32 = 0;
             while (i < n) {
                 if (field[i] == 34) {
@@ -166,7 +166,7 @@ fn captured_rows(rows: ReadOnlyList<ByteRow>, delimiter: bytes, max_rows: int32,
 // The private plan contains only independently owned, checked field bytes.
 // All geometry was admitted before emission; no signal or failure follows
 // the first write. The caller may not concurrently modify its destination.
-fn emit(plan: WritePlan, dst: bytes, offset: int32) {
+fn emit(plan: WritePlan, var dst: bytes, offset: int32) {
     var cursor = offset;
     var r: int32 = 0;
     while (r < plan.rows.Len()) {
@@ -216,7 +216,7 @@ pub fn encode_rows(rows: ReadOnlyList<ByteRow>, delimiter: bytes, max_rows: int3
     return new EncodedRows { ok: true, code: "", row: 0, column: 0, data: data };
 }
 
-pub fn encode_rows_into(dst: bytes, offset: int32, capacity: int32, rows: ReadOnlyList<ByteRow>, delimiter: bytes, max_rows: int32, max_columns: int32, max_bytes: int32) -> WriteResult {
+pub fn encode_rows_into(var dst: bytes, offset: int32, capacity: int32, rows: ReadOnlyList<ByteRow>, delimiter: bytes, max_rows: int32, max_columns: int32, max_bytes: int32) -> WriteResult {
     if (offset < 0 || capacity < 0 || offset > dst.Len() - capacity) {
         return new WriteResult { ok: false, code: "invalid_destination", row: 0, column: 0, written: 0 };
     }

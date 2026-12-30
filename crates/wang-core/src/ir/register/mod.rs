@@ -1,6 +1,7 @@
 //! Private, checked register programs; none of these instructions are a wire ABI.
 mod lower;
 mod verify;
+pub(crate) mod spill;
 
 pub(crate) use lower::compile_global_inits;
 
@@ -161,6 +162,10 @@ impl Reg {
 pub enum Op {
     Statement(Span),
     EndStatement,
+    // Private WBC-only scalar lexical slots; never source/native register ABI.
+    SpillLoad { dst:Reg, slot:u32, kind:Kind },
+    SpillStore { input:Reg, slot:u32, kind:Kind },
+    SpillClear { slot:u32, kind:Kind },
     Const(Reg, i64),
     /// 字符串字面量（仅纯文本段；插值由各自 lowering 处理或拒绝）。
     StrConst(Reg, Box<str>),

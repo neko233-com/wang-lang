@@ -1,6 +1,6 @@
-import jsonwire;
+import JsonWire;
 
-fn lexeme(scan: jsonwire.Scan, index: int32) -> string {
+fn lexeme(scan: JsonWire.Scan, index: int32) -> string {
     const token = scan.tokens.Get(index);
     return scan.data.Slice(token.start, token.end).AsString();
 }
@@ -11,7 +11,7 @@ fn scan_bounded_jsonwire_exact_order_duplicates_and_numeric_lexemes() {
     const window = Bytes.New(86);
     var at: int32 = 0;
     while (at < source.Len()) { window[at + 2] = source[at]; at += 1; }
-    const ok = jsonwire.scan_window(window, 2, 82, 82, 2, 21);
+    const ok = JsonWire.scan_window(window, 2, 82, 82, 2, 21);
     Assert(ok.ok);
     AssertEq(ok.tokens.Len(), 21);
     AssertEq(ok.tokens.Get(0).kind, "object_start");
@@ -34,7 +34,7 @@ fn scan_bounded_jsonwire_exact_order_duplicates_and_numeric_lexemes() {
 }
 
 fn integer(spelling: bytes, expected: int64) {
-    const result = jsonwire.read_i64_window(spelling, 0, spelling.Len());
+    const result = JsonWire.read_i64_window(spelling, 0, spelling.Len());
     Assert(result.ok);
     AssertEq(result.value, expected);
 }
@@ -46,39 +46,39 @@ fn scan_bounded_jsonwire_int64_identity_boundaries_and_refusals() {
     integer(b"9007199254740993", 9007199254740993);
     integer(b"-0", 0);
     const outside = b"x-9007199254740993y";
-    const selected = jsonwire.read_i64_window(outside, 1, 17);
+    const selected = JsonWire.read_i64_window(outside, 1, 17);
     Assert(selected.ok);
     AssertEq(selected.value, -9007199254740993);
-    AssertEq(jsonwire.read_i64_window(b"9223372036854775808", 0, 19).code, "integer_range");
-    AssertEq(jsonwire.read_i64_window(b"-9223372036854775809", 0, 20).code, "integer_range");
-    AssertEq(jsonwire.read_i64_window(b"184467440737095516160", 0, 21).code, "integer_width");
-    AssertEq(jsonwire.read_i64_window(b"1e0", 0, 3).code, "invalid_integer");
-    AssertEq(jsonwire.read_i64_window(b"1.0", 0, 3).code, "invalid_integer");
-    AssertEq(jsonwire.read_i64_window(b"-01", 0, 3).code, "invalid_integer");
-    AssertEq(jsonwire.read_i64_window(b"+1", 0, 2).code, "invalid_integer");
-    AssertEq(jsonwire.read_i64_window(b"-", 0, 1).code, "invalid_integer");
-    AssertEq(jsonwire.read_i64_window(b"1", 0, 2).code, "invalid_window");
+    AssertEq(JsonWire.read_i64_window(b"9223372036854775808", 0, 19).code, "integer_range");
+    AssertEq(JsonWire.read_i64_window(b"-9223372036854775809", 0, 20).code, "integer_range");
+    AssertEq(JsonWire.read_i64_window(b"184467440737095516160", 0, 21).code, "integer_width");
+    AssertEq(JsonWire.read_i64_window(b"1e0", 0, 3).code, "invalid_integer");
+    AssertEq(JsonWire.read_i64_window(b"1.0", 0, 3).code, "invalid_integer");
+    AssertEq(JsonWire.read_i64_window(b"-01", 0, 3).code, "invalid_integer");
+    AssertEq(JsonWire.read_i64_window(b"+1", 0, 2).code, "invalid_integer");
+    AssertEq(JsonWire.read_i64_window(b"-", 0, 1).code, "invalid_integer");
+    AssertEq(JsonWire.read_i64_window(b"1", 0, 2).code, "invalid_window");
 }
 
 @Test
 fn jsonwire_checks_all_bounded_integer_digits_before_range() {
-    const exact = jsonwire.read_i64_window(b"x9223372036854775807e", 1, 19);
+    const exact = JsonWire.read_i64_window(b"x9223372036854775807e", 1, 19);
     Assert(exact.ok);
     AssertEq(exact.value, 9223372036854775807);
     const outside = b"x9223372036854775808ey";
-    const digits = jsonwire.read_i64_window(outside, 1, 19);
+    const digits = JsonWire.read_i64_window(outside, 1, 19);
     Assert(!digits.ok);
     AssertEq(digits.code, "integer_range");
-    const malformed = jsonwire.read_i64_window(outside, 1, 20);
+    const malformed = JsonWire.read_i64_window(outside, 1, 20);
     Assert(!malformed.ok);
     AssertEq(malformed.code, "invalid_integer");
     AssertEq(malformed.value, 0);
-    AssertEq(jsonwire.read_i64_window(b"92233720368547758080", 0, 20).code, "integer_range");
-    AssertEq(jsonwire.read_i64_window(b"922337203685477580800", 0, 21).code, "integer_width");
+    AssertEq(JsonWire.read_i64_window(b"92233720368547758080", 0, 20).code, "integer_range");
+    AssertEq(JsonWire.read_i64_window(b"922337203685477580800", 0, 21).code, "integer_width");
 }
 
 fn rejected(wire: bytes, code: string, at: int32) {
-    const scan = jsonwire.scan_window(wire, 0, wire.Len(), wire.Len(), 6, 64);
+    const scan = JsonWire.scan_window(wire, 0, wire.Len(), wire.Len(), 6, 64);
     Assert(!scan.ok);
     AssertEq(scan.code, code);
     AssertEq(scan.at, at);
@@ -90,7 +90,7 @@ fn rejected(wire: bytes, code: string, at: int32) {
 fn JsonWireNumberRunsRespectWindowAndSeparators() {
     const wire = b"x-12345.67890E+012349";
     const n = wire.Len() - 2;
-    const number = jsonwire.scan_window(wire, 1, n, n, 0, 1);
+    const number = JsonWire.scan_window(wire, 1, n, n, 0, 1);
     Assert(number.ok);
     AssertEq(number.tokens.Len(), 1);
     AssertEq(number.tokens.Get(0).start, 0);
@@ -98,7 +98,7 @@ fn JsonWireNumberRunsRespectWindowAndSeparators() {
     AssertEq(lexeme(number, 0), "-12345.67890E+01234");
 
     const array = b"[120,3.45,6e-78]";
-    const items = jsonwire.scan_window(array, 0, array.Len(), array.Len(), 1, 7);
+    const items = JsonWire.scan_window(array, 0, array.Len(), array.Len(), 1, 7);
     Assert(items.ok);
     AssertEq(items.tokens.Len(), 7);
     AssertEq(lexeme(items, 1), "120");
@@ -125,14 +125,14 @@ fn scan_bounded_jsonwire_strict_unicode_grammar_and_budget_edges() {
     rejected(b"{\"a\":0,}", "expected_key", 7);
     rejected(b"true false", "trailing_input", 5);
     const tiny = b" [{}] ";
-    Assert(jsonwire.scan_window(tiny, 0, 6, 6, 2, 4).ok);
-    const token = jsonwire.scan_window(tiny, 0, 6, 6, 2, 3);
+    Assert(JsonWire.scan_window(tiny, 0, 6, 6, 2, 4).ok);
+    const token = JsonWire.scan_window(tiny, 0, 6, 6, 2, 3);
     AssertEq(token.code, "token_limit");
     AssertEq(token.at, 4);
     AssertEq(token.tokens.Len(), 0);
-    AssertEq(jsonwire.scan_window(tiny, 0, 6, 5, 2, 4).code, "input_limit");
-    AssertEq(jsonwire.scan_window(tiny, 0, 6, 6, 1, 4).code, "depth_limit");
-    AssertEq(jsonwire.scan_window(tiny, 0, 6, 6, 257, 4).code, "invalid_limit");
+    AssertEq(JsonWire.scan_window(tiny, 0, 6, 5, 2, 4).code, "input_limit");
+    AssertEq(JsonWire.scan_window(tiny, 0, 6, 6, 1, 4).code, "depth_limit");
+    AssertEq(JsonWire.scan_window(tiny, 0, 6, 6, 257, 4).code, "invalid_limit");
 
     const deep = Bytes.New(513);
     var n: int32 = 0;
@@ -142,10 +142,10 @@ fn scan_bounded_jsonwire_strict_unicode_grammar_and_budget_edges() {
         n += 1;
     }
     deep[256] = 48;
-    const exact = jsonwire.scan_window(deep, 0, 513, 513, 256, 513);
+    const exact = JsonWire.scan_window(deep, 0, 513, 513, 256, 513);
     Assert(exact.ok);
     AssertEq(exact.tokens.Len(), 513);
-    const depth = jsonwire.scan_window(deep, 0, 513, 513, 255, 513);
+    const depth = JsonWire.scan_window(deep, 0, 513, 513, 255, 513);
     AssertEq(depth.code, "depth_limit");
     AssertEq(depth.at, 255);
     AssertEq(depth.tokens.Len(), 0);
@@ -161,7 +161,7 @@ fn decode_jsonwire_string_exact_mixed_escapes_and_owned_output() {
     window[57] = 255;
     var j: int32 = 0;
     while (j < literal.Len()) { window[j + 2] = literal[j]; j += 1; }
-    const result = jsonwire.decode_string_window(window, 2, 55, 55, 26);
+    const result = JsonWire.decode_string_window(window, 2, 55, 55, 26);
     Assert(result.ok);
     AssertEq(result.at, -1);
     AssertEq(Crypto.HexEncode(result.data), "225c2f080c0a0d0900efbbbfe6b189f09f9880e6b189f09f9880");
@@ -174,28 +174,28 @@ fn decode_jsonwire_string_exact_mixed_escapes_and_owned_output() {
 
 @Test
 fn decode_jsonwire_string_exact_input_and_output_byte_budgets() {
-    const empty = jsonwire.decode_string_window(b"\"\"", 0, 2, 2, 0);
+    const empty = JsonWire.decode_string_window(b"\"\"", 0, 2, 2, 0);
     Assert(empty.ok);
     AssertEq(empty.data.Len(), 0);
     const pair = b"\"\\uD83D\\uDE00\"";
-    const cap = jsonwire.decode_string_window(pair, 0, pair.Len(), pair.Len(), 4);
+    const cap = JsonWire.decode_string_window(pair, 0, pair.Len(), pair.Len(), 4);
     Assert(cap.ok);
     AssertEq(Crypto.HexEncode(cap.data), "f09f9880");
-    const short = jsonwire.decode_string_window(pair, 0, pair.Len(), pair.Len(), 3);
+    const short = JsonWire.decode_string_window(pair, 0, pair.Len(), pair.Len(), 3);
     Assert(!short.ok);
     AssertEq(short.code, "output_limit");
     AssertEq(short.at, 1);
     AssertEq(short.data.Len(), 0);
-    const too_long = jsonwire.decode_string_window(pair, 0, pair.Len(), pair.Len() - 1, 4);
+    const too_long = JsonWire.decode_string_window(pair, 0, pair.Len(), pair.Len() - 1, 4);
     AssertEq(too_long.code, "input_limit");
     AssertEq(too_long.at, -1);
     AssertEq(too_long.data.Len(), 0);
-    AssertEq(jsonwire.decode_string_window(pair, 1, pair.Len(), pair.Len(), 4).code, "invalid_window");
-    AssertEq(jsonwire.decode_string_window(pair, 0, pair.Len(), pair.Len(), -1).code, "invalid_limit");
+    AssertEq(JsonWire.decode_string_window(pair, 1, pair.Len(), pair.Len(), 4).code, "invalid_window");
+    AssertEq(JsonWire.decode_string_window(pair, 0, pair.Len(), pair.Len(), -1).code, "invalid_limit");
 }
 
 fn refused_string(literal: bytes, code: string, at: int32) {
-    const result = jsonwire.decode_string_window(literal, 0, literal.Len(), literal.Len(), 64);
+    const result = JsonWire.decode_string_window(literal, 0, literal.Len(), literal.Len(), 64);
     Assert(!result.ok);
     AssertEq(result.code, code);
     AssertEq(result.at, at);
@@ -221,22 +221,22 @@ fn decode_jsonwire_string_refuses_framing_controls_and_invalid_unicode() {
 @Test
 fn emit_bounded_jsonwire_quote_utf8_control_and_escape_bytes() {
     const raw = Crypto.HexDecodeBytes("222f5c08090a0c0d001fefbbbfe6b189f09f9880");
-    const result = jsonwire.quote_string_window(raw, 0, 20, 20, 39);
+    const result = JsonWire.quote_string_window(raw, 0, 20, 20, 39);
     Assert(result.ok);
     AssertEq(result.at, -1);
     AssertEq(Crypto.HexEncode(result.data), "225c222f5c5c5c625c745c6e5c665c725c75303030305c7530303166efbbbfe6b189f09f988022");
-    const back = jsonwire.decode_string_window(result.data, 0, 39, 39, 20);
+    const back = JsonWire.decode_string_window(result.data, 0, 39, 39, 20);
     Assert(back.ok);
     AssertEq(back.data, raw);
     AssertEq(Crypto.HexEncode(raw), "222f5c08090a0c0d001fefbbbfe6b189f09f9880");
-    const cap = jsonwire.quote_string_window(raw, 0, 20, 20, 38);
+    const cap = JsonWire.quote_string_window(raw, 0, 20, 20, 38);
     AssertEq(cap.code, "output_limit");
     AssertEq(cap.data.Len(), 0);
-    AssertEq(jsonwire.quote_string_window(raw, 0, 20, 19, 39).code, "input_limit");
-    const empty = jsonwire.quote_string_window(raw, 0, 0, 0, 2);
+    AssertEq(JsonWire.quote_string_window(raw, 0, 20, 19, 39).code, "input_limit");
+    const empty = JsonWire.quote_string_window(raw, 0, 0, 0, 2);
     Assert(empty.ok);
     AssertEq(empty.data, b"\"\"");
-    AssertEq(jsonwire.quote_string_window(raw, 0, 0, 0, 1).code, "output_limit");
+    AssertEq(JsonWire.quote_string_window(raw, 0, 0, 0, 1).code, "output_limit");
 }
 
 @Test
@@ -248,22 +248,22 @@ fn emit_bounded_jsonwire_quote_into_alias_and_atomic_refusal() {
     buffer[5] = 34;
     buffer[6] = 10;
     const before = buffer.Slice(0, 16);
-    const cap = jsonwire.quote_string_into(buffer, 2, 6, buffer, 4, 3, 3, 8);
+    const cap = JsonWire.quote_string_in_place(buffer, 2, 6, 4, 3, 3, 8);
     Assert(!cap.ok);
     AssertEq(cap.code, "output_limit");
     AssertEq(cap.written, 0);
-    AssertEq(buffer, before);
+    i=0; while(i<buffer.Len()){ AssertEq(buffer[i],before[i]); i+=1; }
     const malformed = Crypto.HexDecodeBytes("41c080");
-    const utf = jsonwire.quote_string_into(buffer, 2, 8, malformed, 0, 3, 3, 8);
+    const utf = JsonWire.quote_string_into(buffer, 2, 8, malformed, 0, 3, 3, 8);
     AssertEq(utf.code, "invalid_utf8");
     AssertEq(utf.at, 1);
     AssertEq(utf.written, 0);
-    AssertEq(buffer, before);
-    const bad_dst = jsonwire.quote_string_into(buffer, 11, 6, buffer, 4, 3, 3, 8);
+    i=0; while(i<buffer.Len()){ AssertEq(buffer[i],before[i]); i+=1; }
+    const bad_dst = JsonWire.quote_string_in_place(buffer, 11, 6, 4, 3, 3, 8);
     AssertEq(bad_dst.code, "invalid_destination");
-    AssertEq(buffer, before);
+    i=0; while(i<buffer.Len()){ AssertEq(buffer[i],before[i]); i+=1; }
 
-    const write = jsonwire.quote_string_into(buffer, 2, 8, buffer, 4, 3, 3, 8);
+    const write = JsonWire.quote_string_in_place(buffer, 2, 8, 4, 3, 3, 8);
     Assert(write.ok);
     AssertEq(write.written, 7);
     AssertEq(Crypto.HexEncode(buffer), "a5a522415c225c6e22a5a5a5a5a5a5a5");
@@ -273,21 +273,21 @@ fn emit_bounded_jsonwire_quote_into_alias_and_atomic_refusal() {
 fn emit_bounded_jsonwire_compact_keeps_tokens_lexemes_and_order() {
     const raw = Crypto.HexDecodeBytes("20207b20227a22203a20313834343637343430373337303935353136313630202c20226122203a20222078205c75303036312022202c20227a22203a205b202d302e3030452b303030202c2074727565205d207d2020");
     const expected = Crypto.HexDecodeBytes("7b227a223a3138343436373434303733373039353531363136302c2261223a222078205c753030363120222c227a223a5b2d302e3030452b3030302c747275655d7d");
-    const result = jsonwire.compact_window(raw, 0, 86, 86, 2, 17, 66);
+    const result = JsonWire.compact_window(raw, 0, 86, 86, 2, 17, 66);
     Assert(result.ok);
     AssertEq(result.data, expected);
-    const already = jsonwire.compact_window(expected, 0, 66, 66, 2, 17, 66);
+    const already = JsonWire.compact_window(expected, 0, 66, 66, 2, 17, 66);
     Assert(already.ok);
     expected[0] = 91;
     AssertEq(already.data, result.data);
     AssertEq(Crypto.HexEncode(already.data), "7b227a223a3138343436373434303733373039353531363136302c2261223a222078205c753030363120222c227a223a5b2d302e3030452b3030302c747275655d7d");
-    const cap = jsonwire.compact_window(raw, 0, 86, 86, 2, 17, 65);
+    const cap = JsonWire.compact_window(raw, 0, 86, 86, 2, 17, 65);
     AssertEq(cap.code, "output_limit");
     AssertEq(cap.data.Len(), 0);
-    AssertEq(jsonwire.compact_window(raw, 0, 86, 86, 2, 16, 66).code, "token_limit");
-    AssertEq(jsonwire.compact_window(raw, 0, 86, 86, 1, 17, 66).code, "depth_limit");
-    AssertEq(jsonwire.compact_window(raw, 0, 86, 85, 2, 17, 66).code, "input_limit");
-    const malformed = jsonwire.compact_window(b"[1,]", 0, 4, 4, 1, 8, 20);
+    AssertEq(JsonWire.compact_window(raw, 0, 86, 86, 2, 16, 66).code, "token_limit");
+    AssertEq(JsonWire.compact_window(raw, 0, 86, 86, 1, 17, 66).code, "depth_limit");
+    AssertEq(JsonWire.compact_window(raw, 0, 86, 85, 2, 17, 66).code, "input_limit");
+    const malformed = JsonWire.compact_window(b"[1,]", 0, 4, 4, 1, 8, 20);
     AssertEq(malformed.code, "expected_value");
     AssertEq(malformed.data.Len(), 0);
 }
@@ -295,33 +295,33 @@ fn emit_bounded_jsonwire_compact_keeps_tokens_lexemes_and_order() {
 @Test
 fn jsonwire_refuses_negative_limits_and_empty_depth_budget_for_containers() {
     const raw = b"[{}]";
-    AssertEq(jsonwire.scan_window(raw, 0, 4, -1, 2, 4).code, "invalid_limit");
-    AssertEq(jsonwire.scan_window(raw, 0, 4, 4, -1, 4).code, "invalid_limit");
-    AssertEq(jsonwire.scan_window(raw, 0, 4, 4, 2, -1).code, "invalid_limit");
-    AssertEq(jsonwire.scan_window(raw, -1, 4, 4, 2, 4).code, "invalid_window");
-    AssertEq(jsonwire.scan_window(raw, 0, -1, 4, 2, 4).code, "invalid_window");
-    AssertEq(jsonwire.scan_window(raw, 0, 4, 4, 0, 4).code, "depth_limit");
-    Assert(jsonwire.scan_window(b"42", 0, 2, 2, 0, 1).ok);
-    AssertEq(jsonwire.decode_string_window(b"\"\"", 0, 2, -1, 2).code, "invalid_limit");
-    AssertEq(jsonwire.quote_string_window(b"a", 0, 1, 1, -1).code, "invalid_limit");
-    AssertEq(jsonwire.compact_window(b"42", 0, 2, 2, 0, 1, -1).code, "invalid_limit");
+    AssertEq(JsonWire.scan_window(raw, 0, 4, -1, 2, 4).code, "invalid_limit");
+    AssertEq(JsonWire.scan_window(raw, 0, 4, 4, -1, 4).code, "invalid_limit");
+    AssertEq(JsonWire.scan_window(raw, 0, 4, 4, 2, -1).code, "invalid_limit");
+    AssertEq(JsonWire.scan_window(raw, -1, 4, 4, 2, 4).code, "invalid_window");
+    AssertEq(JsonWire.scan_window(raw, 0, -1, 4, 2, 4).code, "invalid_window");
+    AssertEq(JsonWire.scan_window(raw, 0, 4, 4, 0, 4).code, "depth_limit");
+    Assert(JsonWire.scan_window(b"42", 0, 2, 2, 0, 1).ok);
+    AssertEq(JsonWire.decode_string_window(b"\"\"", 0, 2, -1, 2).code, "invalid_limit");
+    AssertEq(JsonWire.quote_string_window(b"a", 0, 1, 1, -1).code, "invalid_limit");
+    AssertEq(JsonWire.compact_window(b"42", 0, 2, 2, 0, 1, -1).code, "invalid_limit");
 }
 
 @Test
 fn JsonWireUnsignedIntegerExactIdentityAndBounds() {
-    const zero = jsonwire.read_u64_window(b"0", 0, 1);
+    const zero = JsonWire.read_u64_window(b"0", 0, 1);
     Assert(zero.ok);
     AssertEq(zero.value, 0 as uint64);
-    const beyondFloat = jsonwire.read_u64_window(b"9007199254740993", 0, 16);
+    const beyondFloat = JsonWire.read_u64_window(b"9007199254740993", 0, 16);
     Assert(beyondFloat.ok);
     AssertEq(beyondFloat.value, 9007199254740993 as uint64);
-    const signedBoundary = jsonwire.read_u64_window(b"9223372036854775808", 0, 19);
+    const signedBoundary = JsonWire.read_u64_window(b"9223372036854775808", 0, 19);
     Assert(signedBoundary.ok);
     AssertEq(signedBoundary.value, (9223372036854775807 as uint64) + (1 as uint64));
-    const maximum = jsonwire.read_u64_window(b"x18446744073709551615y", 1, 20);
+    const maximum = JsonWire.read_u64_window(b"x18446744073709551615y", 1, 20);
     Assert(maximum.ok);
     AssertEq(maximum.value, (-1) as uint64);
-    const overflow = jsonwire.read_u64_window(b"18446744073709551616", 0, 20);
+    const overflow = JsonWire.read_u64_window(b"18446744073709551616", 0, 20);
     Assert(!overflow.ok);
     AssertEq(overflow.code, "integer_range");
     AssertEq(overflow.value, 0 as uint64);
@@ -329,22 +329,22 @@ fn JsonWireUnsignedIntegerExactIdentityAndBounds() {
 
 @Test
 fn JsonWireUnsignedIntegerRejectsInvalidSpellingAndWindows() {
-    AssertEq(jsonwire.read_u64_window(b"", 0, 0).code, "invalid_integer");
-    AssertEq(jsonwire.read_u64_window(b"0", -1, 1).code, "invalid_window");
-    AssertEq(jsonwire.read_u64_window(b"0", 0, 2).code, "invalid_window");
-    AssertEq(jsonwire.read_u64_window(b"-0", 0, 2).code, "invalid_integer");
-    AssertEq(jsonwire.read_u64_window(b"-1", 0, 2).code, "invalid_integer");
-    AssertEq(jsonwire.read_u64_window(b"+1", 0, 2).code, "invalid_integer");
-    AssertEq(jsonwire.read_u64_window(b"01", 0, 2).code, "invalid_integer");
-    AssertEq(jsonwire.read_u64_window(b"1e0", 0, 3).code, "invalid_integer");
-    AssertEq(jsonwire.read_u64_window(b"1.0", 0, 3).code, "invalid_integer");
-    AssertEq(jsonwire.read_u64_window(b"9999999999999999999e", 0, 20).code, "invalid_integer");
-    AssertEq(jsonwire.read_u64_window(b"99999999999999999999", 0, 20).code, "integer_range");
-    AssertEq(jsonwire.read_u64_window(b"184467440737095516150", 0, 21).code, "integer_width");
+    AssertEq(JsonWire.read_u64_window(b"", 0, 0).code, "invalid_integer");
+    AssertEq(JsonWire.read_u64_window(b"0", -1, 1).code, "invalid_window");
+    AssertEq(JsonWire.read_u64_window(b"0", 0, 2).code, "invalid_window");
+    AssertEq(JsonWire.read_u64_window(b"-0", 0, 2).code, "invalid_integer");
+    AssertEq(JsonWire.read_u64_window(b"-1", 0, 2).code, "invalid_integer");
+    AssertEq(JsonWire.read_u64_window(b"+1", 0, 2).code, "invalid_integer");
+    AssertEq(JsonWire.read_u64_window(b"01", 0, 2).code, "invalid_integer");
+    AssertEq(JsonWire.read_u64_window(b"1e0", 0, 3).code, "invalid_integer");
+    AssertEq(JsonWire.read_u64_window(b"1.0", 0, 3).code, "invalid_integer");
+    AssertEq(JsonWire.read_u64_window(b"9999999999999999999e", 0, 20).code, "invalid_integer");
+    AssertEq(JsonWire.read_u64_window(b"99999999999999999999", 0, 20).code, "integer_range");
+    AssertEq(JsonWire.read_u64_window(b"184467440737095516150", 0, 21).code, "integer_width");
 }
 
-fn unique_keys(wire: bytes, max_keys: int32) -> jsonwire.Scan {
-    return jsonwire.scan_unique_keys_window(wire, 0, wire.Len(), wire.Len(), 8, 128, max_keys);
+fn unique_keys(wire: bytes, max_keys: int32) -> JsonWire.Scan {
+    return JsonWire.scan_unique_keys_window(wire, 0, wire.Len(), wire.Len(), 8, 128, max_keys);
 }
 
 @Test
@@ -356,7 +356,7 @@ fn JsonWireRejectsDecodedDuplicateKeysInOneObject() {
     AssertEq(scan.at, 7);
     AssertEq(scan.data.Len(), 0);
     AssertEq(scan.tokens.Len(), 0);
-    const original = jsonwire.scan_window(wire, 0, wire.Len(), wire.Len(), 8, 128);
+    const original = JsonWire.scan_window(wire, 0, wire.Len(), wire.Len(), 8, 128);
     Assert(original.ok);
     const astral = Bytes.FromString(r##"{"🍵":0,"\uD83C\uDF75":1}"##);
     AssertEq(unique_keys(astral, 4).code, "duplicate_key");
@@ -364,7 +364,7 @@ fn JsonWireRejectsDecodedDuplicateKeysInOneObject() {
     AssertEq(unique_keys(nul, 4).code, "duplicate_key");
     AssertEq(unique_keys(b"{\"\":0,\"\":1}", 4).code, "duplicate_key");
     const selected = b"x{\"z\":1,\"z\":2}y";
-    const relative = jsonwire.scan_unique_keys_window(selected, 1, selected.Len() - 2, 30, 4, 32, 4);
+    const relative = JsonWire.scan_unique_keys_window(selected, 1, selected.Len() - 2, 30, 4, 32, 4);
     AssertEq(relative.code, "duplicate_key");
     AssertEq(relative.at, 7);
 }
@@ -387,12 +387,12 @@ fn JsonWireChecksIndependentObjectScopesAndKeyBudgets() {
     AssertEq(unique_keys(b"{}", -1).code, "invalid_limit");
     const malformed = b"{\"x\":0,\"x\":1,}";
     AssertEq(unique_keys(malformed, 4).code, "expected_key");
-    AssertEq(jsonwire.scan_unique_keys_window(nested, 0, nested.Len(), 1, 8, 128, 4).code, "input_limit");
-    AssertEq(jsonwire.scan_unique_keys_window(nested, 0, nested.Len(), nested.Len(), 1, 128, 4).code, "depth_limit");
-    AssertEq(jsonwire.scan_unique_keys_window(nested, 0, nested.Len(), nested.Len(), 8, 1, 4).code, "token_limit");
+    AssertEq(JsonWire.scan_unique_keys_window(nested, 0, nested.Len(), 1, 8, 128, 4).code, "input_limit");
+    AssertEq(JsonWire.scan_unique_keys_window(nested, 0, nested.Len(), nested.Len(), 1, 128, 4).code, "depth_limit");
+    AssertEq(JsonWire.scan_unique_keys_window(nested, 0, nested.Len(), nested.Len(), 8, 1, 4).code, "token_limit");
 }
 
-fn log_line_refusal(result: jsonwire.LogLineScan, code: string, at: int32, line: int32) {
+fn log_line_refusal(result: JsonWire.LogLineScan, code: string, at: int32, line: int32) {
     Assert(!result.ok);
     AssertEq(result.code, code);
     AssertEq(result.at, at);
@@ -406,7 +406,7 @@ fn log_line_refusal(result: jsonwire.LogLineScan, code: string, at: int32, line:
 fn JsonWireLogLinesKeepExactWindowAndRawNumericBytes() {
     const source = b"x{}\r\n{\"id\":18446744073709551615}\ny";
     const length = source.Len() - 2;
-    const scan = jsonwire.scan_log_lines_window(source, 1, length, length, 40, 2, 4, 7, 4);
+    const scan = JsonWire.scan_log_lines_window(source, 1, length, length, 40, 2, 4, 7, 4);
     Assert(scan.ok);
     AssertEq(scan.records.Len(), 2);
     AssertEq(scan.token_count, 7);
@@ -421,36 +421,36 @@ fn JsonWireLogLinesKeepExactWindowAndRawNumericBytes() {
     AssertEq(scan.data.Slice(second.start, second.end), b"{\"id\":18446744073709551615}");
     source[1] = 91;
     AssertEq(scan.data.Slice(0, 2), b"{}");
-    const empty = jsonwire.scan_log_lines_window(b"", 0, 0, 0, 0, 0, 0, 0, 0);
+    const empty = JsonWire.scan_log_lines_window(b"", 0, 0, 0, 0, 0, 0, 0, 0);
     Assert(empty.ok && empty.records.Len() == 0);
 }
 
 @Test
 fn JsonWireLogLinesRefuseTornRecordsDuplicatesAndBudgets() {
     const valid = b"{}\n{}\n";
-    log_line_refusal(jsonwire.scan_log_lines_window(valid, 0, valid.Len(), 5, 4, 2, 2, 4, 4), "input_limit", -1, 0);
-    log_line_refusal(jsonwire.scan_log_lines_window(valid, -1, 2, 6, 4, 2, 2, 4, 4), "invalid_window", -1, 0);
-    log_line_refusal(jsonwire.scan_log_lines_window(valid, 0, valid.Len(), 6, 4, 65537, 2, 4, 4), "invalid_limit", -1, 0);
-    log_line_refusal(jsonwire.scan_log_lines_window(valid, 0, valid.Len(), 6, 4, 1, 2, 4, 4), "record_limit", 3, 2);
-    log_line_refusal(jsonwire.scan_log_lines_window(valid, 0, valid.Len(), 6, 1, 2, 2, 4, 4), "line_limit", 1, 1);
-    const limited = jsonwire.scan_log_lines_window(valid, 0, valid.Len(), 6, 4, 2, 2, 3, 4);
+    log_line_refusal(JsonWire.scan_log_lines_window(valid, 0, valid.Len(), 5, 4, 2, 2, 4, 4), "input_limit", -1, 0);
+    log_line_refusal(JsonWire.scan_log_lines_window(valid, -1, 2, 6, 4, 2, 2, 4, 4), "invalid_window", -1, 0);
+    log_line_refusal(JsonWire.scan_log_lines_window(valid, 0, valid.Len(), 6, 4, 65537, 2, 4, 4), "invalid_limit", -1, 0);
+    log_line_refusal(JsonWire.scan_log_lines_window(valid, 0, valid.Len(), 6, 4, 1, 2, 4, 4), "record_limit", 3, 2);
+    log_line_refusal(JsonWire.scan_log_lines_window(valid, 0, valid.Len(), 6, 1, 2, 2, 4, 4), "line_limit", 1, 1);
+    const limited = JsonWire.scan_log_lines_window(valid, 0, valid.Len(), 6, 4, 2, 2, 3, 4);
     Assert(!limited.ok);
     AssertEq(limited.code, "token_limit");
     AssertEq(limited.line, 2);
     AssertEq(limited.records.Len(), 0);
-    log_line_refusal(jsonwire.scan_log_lines_window(b"{}\n{}", 0, 5, 5, 4, 3, 2, 6, 4), "unterminated_line", 5, 2);
-    log_line_refusal(jsonwire.scan_log_lines_window(b"{}\n\r\n", 0, 5, 5, 4, 3, 2, 6, 4), "empty_line", 3, 2);
-    log_line_refusal(jsonwire.scan_log_lines_window(b"{\r}\n", 0, 4, 4, 4, 2, 2, 6, 4), "embedded_carriage_return", 1, 1);
-    log_line_refusal(jsonwire.scan_log_lines_window(b" []\n", 0, 4, 4, 4, 2, 2, 6, 4), "expected_object", 1, 1);
+    log_line_refusal(JsonWire.scan_log_lines_window(b"{}\n{}", 0, 5, 5, 4, 3, 2, 6, 4), "unterminated_line", 5, 2);
+    log_line_refusal(JsonWire.scan_log_lines_window(b"{}\n\r\n", 0, 5, 5, 4, 3, 2, 6, 4), "empty_line", 3, 2);
+    log_line_refusal(JsonWire.scan_log_lines_window(b"{\r}\n", 0, 4, 4, 4, 2, 2, 6, 4), "embedded_carriage_return", 1, 1);
+    log_line_refusal(JsonWire.scan_log_lines_window(b" []\n", 0, 4, 4, 4, 2, 2, 6, 4), "expected_object", 1, 1);
     const duplicate = b"{}\n{\"x\":0,\"\\u0078\":1}\n";
-    const denied = jsonwire.scan_log_lines_window(duplicate, 0, duplicate.Len(), duplicate.Len(), 40, 2, 4, 30, 8);
+    const denied = JsonWire.scan_log_lines_window(duplicate, 0, duplicate.Len(), duplicate.Len(), 40, 2, 4, 30, 8);
     Assert(!denied.ok);
     AssertEq(denied.code, "duplicate_key");
     AssertEq(denied.line, 2);
     AssertEq(denied.at, 10);
     AssertEq(denied.records.Len(), 0);
     const bad = b"{}\n{\"x\":}\n";
-    const invalid = jsonwire.scan_log_lines_window(bad, 0, bad.Len(), bad.Len(), 30, 2, 4, 30, 8);
+    const invalid = JsonWire.scan_log_lines_window(bad, 0, bad.Len(), bad.Len(), 30, 2, 4, 30, 8);
     Assert(!invalid.ok);
     AssertEq(invalid.line, 2);
     AssertEq(invalid.records.Len(), 0);

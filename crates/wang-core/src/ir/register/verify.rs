@@ -1030,8 +1030,11 @@ impl Program {
     }
 
     fn verify_inner(&self, project: &CheckedProject) -> Option<()> {
+        let has_spill=self.ops.iter().any(|op|matches!(op,Op::SpillLoad{..}|Op::SpillStore{..}|Op::SpillClear{..}));
+        if has_spill&&(!self.wbc_annotations||self.kinds.iter().any(|kind|super::spill::tag(*kind).is_none())
+            ||self.ops.iter().any(|op|!matches!(op,Op::Statement(_)|Op::EndStatement|Op::Const(..)|Op::Copy(..)|Op::CastInteger{..}|Op::Unary{..}|Op::Binary{..}|Op::IntegerShift{..}|Op::If{..}|Op::Jump(_)|Op::Call{..}|Op::Return(_)|Op::ReturnVoid|Op::SpillLoad{..}|Op::SpillStore{..}|Op::SpillClear{..}))){return None;}
         if self.ops.is_empty()
-            || self.ops.len() > MAX_OPS
+            || self.ops.len() > if has_spill{super::spill::MAX_IR_OPS}else{MAX_OPS}
             || self.kinds.len() > MAX_REGISTERS
             || self.params > MAX_ARGS
             || self.params > self.kinds.len()
@@ -1080,6 +1083,10 @@ impl Program {
             steps.push(step);
         }
 
+        if has_spill{
+            let mut types=std::collections::BTreeMap::new();for op in self.ops.iter(){let(slot,kind)=match *op{Op::SpillLoad{slot,kind,..}|Op::SpillStore{slot,kind,..}|Op::SpillClear{slot,kind}=>(slot,kind),_=>continue};if types.insert(slot,kind).is_some_and(|old|old!=kind){return None;}}
+            super::spill::prove(self.ops.len(),|pc|super::spill::ir_event(&self.ops[pc]),|pc|[steps[pc].target,steps[pc].fallthrough.then_some(pc+1)]).ok()??;
+        }
         let mut incoming = vec![None; self.ops.len()];
         incoming[0] = Some(params);
         let mut queued = vec![false; self.ops.len()];
@@ -1258,6 +1265,9 @@ impl Program {
         let mut kills = Mask::empty();
         let wrote = match self.ops[pc] {
             Op::Statement(_) | Op::EndStatement => None,
+            Op::SpillLoad{dst,kind:slot_kind,..}=>{if !self.wbc_annotations||super::spill::tag(slot_kind).is_none()||kind(dst)?!=slot_kind{return None;}Some(dst)},
+            Op::SpillStore{input,kind:slot_kind,..}=>{if !self.wbc_annotations||super::spill::tag(slot_kind).is_none()||read(input)?!=slot_kind{return None;}None},
+            Op::SpillClear{kind:slot_kind,..}=>{if !self.wbc_annotations||super::spill::tag(slot_kind).is_none(){return None;}None},
             Op::Const(dst, bits) => {
                 if !kind(dst)?.canonical(bits) {
                     return None;

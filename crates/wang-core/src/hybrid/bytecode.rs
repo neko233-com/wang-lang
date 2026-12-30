@@ -290,6 +290,9 @@ pub enum Op {
     ReleaseOwnedObj=117,
     NewSharedClass=118, BindSharedClass=119, ReleaseSharedClass=120, GetSharedClassField=121, GetSharedClassRc=122,
     MoveSharedClass=123,ReleaseMaybeMovedClass=124,
+    SpillLoad=125,
+    SpillStore=126,
+    SpillClear=127,
 }
 
 /// 宿主内置（字符串/集合等）静态签名，供验证器检查调用点。
@@ -1739,6 +1742,9 @@ impl Op {
             116=>Op::NewOwnedObj,
             117=>Op::ReleaseOwnedObj,
             118=>Op::NewSharedClass,119=>Op::BindSharedClass,120=>Op::ReleaseSharedClass,121=>Op::GetSharedClassField,122=>Op::GetSharedClassRc,123=>Op::MoveSharedClass,124=>Op::ReleaseMaybeMovedClass,
+            125=>Op::SpillLoad,
+            126=>Op::SpillStore,
+            127=>Op::SpillClear,
             _ => return None,
         })
     }
@@ -1981,6 +1987,7 @@ pub trait VmHost {
     fn get_shared_class_field(&mut self,_method:usize,_pc:usize,_source:u64,_field:FieldHandle)->Result<u64,VmError>{Err(VmError::Native("shared class host unsupported".into()))}
     fn get_shared_class_rc(&mut self,_method:usize,_pc:usize,_source:u64,_ty:TypeHandle)->Result<u64,VmError>{Err(VmError::Native("shared class host unsupported".into()))}
     fn new_object(&mut self, ty: TypeHandle) -> Result<u64, VmError>;
+    fn scalar_spill_layout(&self,_method:usize)->Option<std::sync::Arc<[u8]>>{None}
     fn new_class_owner(&mut self,_method:usize,_pc:usize,_ty:TypeHandle)->Result<u64,VmError>{Err(VmError::Native("E_WBC_CLASS_OWNER: missing pinned class authority".into()))}
     fn release_lexical_class(&mut self,_handle:u64)->Result<(),VmError>{Err(VmError::Native("E_WBC_CLASS_OWNER: missing pinned class authority".into()))}
     fn validate_field_input(&mut self,_object:u64,_field:FieldHandle,value:Value)->Result<(),VmError>{self.reject_callable_escape_args(&[value])}
@@ -2261,6 +2268,10 @@ pub fn verify_method_types(
             }
             Op::NewSharedClass|Op::ReleaseSharedClass|Op::ReleaseMaybeMovedClass=>{reg(ins.a,pc)?;if ins.b!=0||ins.c!=0||ins.imm==0{return Err(BytecodeError::BadTag(ins.op as u8));}}
             Op::BindSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc|Op::MoveSharedClass=>{reg(ins.a,pc)?;reg(ins.b,pc)?;if ins.c!=0||(ins.op!=Op::GetSharedClassField&&ins.imm==0)||(ins.op==Op::MoveSharedClass&&ins.a==ins.b){return Err(BytecodeError::BadTag(ins.op as u8));}}
+            Op::SpillLoad|Op::SpillStore|Op::SpillClear=>{
+                if ins.op==Op::SpillClear {if ins.a!=0{return Err(BytecodeError::BadTag(ins.op as u8));}}else{reg(ins.a,pc)?;}
+                if !matches!(ins.b,1..=3)||ins.c!=0||ins.imm as usize>=crate::ir::register::spill::MAX_SLOTS{return Err(BytecodeError::BadTag(ins.op as u8));}
+            }
             Op::NewOwnedObj|Op::ReleaseOwnedObj=>{reg(ins.a,pc)?;if ins.b!=0||ins.c!=0||(ins.op==Op::ReleaseOwnedObj&&ins.imm!=0){return Err(BytecodeError::BadTag(ins.op as u8));}}
             Op::Const32 | Op::NewObj | Op::GetGlobalI32 | Op::GetGlobalI64
             | Op::GetGlobalF64 | Op::GetGlobalRef => reg(ins.a, pc)?,
@@ -2712,6 +2723,9 @@ pub fn verify_method_types(
             Op::NewObj|Op::NewOwnedObj|Op::NewSharedClass => write(&mut out, ins.a, RegType::Ref),
             Op::BindSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc|Op::MoveSharedClass=>{read(&state,ins.b,RegType::Ref,pc)?;write(&mut out,ins.a,RegType::Ref);}
             Op::ReleaseOwnedObj|Op::ReleaseSharedClass|Op::ReleaseMaybeMovedClass=>read(&state,ins.a,RegType::Ref,pc)?,
+            Op::SpillLoad=>write(&mut out,ins.a,RegType::from_tag(ins.b).ok_or(BytecodeError::BadTag(ins.b))?),
+            Op::SpillStore=>read(&state,ins.a,RegType::from_tag(ins.b).ok_or(BytecodeError::BadTag(ins.b))?,pc)?,
+            Op::SpillClear=>{},
             Op::MakeFn | Op::MakeDelegate => write(&mut out, ins.a, RegType::Ref),
             Op::MakeScopedCallable=>{
                 let sig=&ctx.natives[&MethodHandle(ins.imm)];
@@ -2936,8 +2950,9 @@ pub fn verify_method_types(
                     check(ins.a)?;
                 }
             }
-            Op::ReleaseOwnedObj|Op::ReleaseSharedClass|Op::ReleaseMaybeMovedClass=>check(ins.a)?,
+            Op::SpillStore|Op::ReleaseOwnedObj|Op::ReleaseSharedClass|Op::ReleaseMaybeMovedClass=>check(ins.a)?,
             Op::BindSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc|Op::MoveSharedClass=>check(ins.b)?,
+            Op::SpillLoad|Op::SpillClear=>{},
             Op::GetField | Op::IsNull => check(ins.b)?,
             Op::SetGlobalI32 | Op::SetGlobalI64 | Op::SetGlobalF64 | Op::SetGlobalRef => {
                 check(ins.a)?
@@ -3048,7 +3063,7 @@ fn writes_reg(ins: Instruction) -> Option<u8> {
         | Op::EqI32 | Op::NeI32 | Op::LtI32 | Op::LeI32 | Op::GtI32 | Op::GeI32
         | Op::LtU32 | Op::LeU32 | Op::GtU32 | Op::GeU32
         | Op::LtU64 | Op::LeU64 | Op::GtU64 | Op::GeU64
-        | Op::NewObj | Op::NewOwnedObj | Op::NewSharedClass | Op::BindSharedClass | Op::GetSharedClassField | Op::GetSharedClassRc | Op::MoveSharedClass | Op::MakeFn | Op::MakeDelegate | Op::MakeScopedCallable | Op::TaskLaunch | Op::TaskLaunchWith | Op::TaskLaunchAsync
+        | Op::SpillLoad | Op::NewObj | Op::NewOwnedObj | Op::NewSharedClass | Op::BindSharedClass | Op::GetSharedClassField | Op::GetSharedClassRc | Op::MoveSharedClass | Op::MakeFn | Op::MakeDelegate | Op::MakeScopedCallable | Op::TaskLaunch | Op::TaskLaunchWith | Op::TaskLaunchAsync
         | Op::GetGlobalI32 | Op::GetGlobalI64 | Op::GetGlobalF64
         | Op::GetGlobalRef | Op::GetField | Op::IsNull
         | Op::CallLocal | Op::CallNative | Op::CallIndirect | Op::CallDelegate | Op::CallScopedCallable | Op::CallBuiltin | Op::CallVirtual
@@ -3332,8 +3347,25 @@ pub fn run_with_methods(
     ctx: &VerifyContext,
     method_codes: &HashMap<MethodHandle, u32>,
 ) -> Result<Value, VmError> {
+    run_with_pinned_methods(unit,entry,args,host,ctx,method_codes,None)
+}
+/// Only a verified LoadedLib supplies the independently recomputed layouts.
+pub(crate) fn run_with_pinned_methods(
+    unit:&CodeUnit, entry:usize,args:&[Value],host:&mut dyn VmHost,ctx:&VerifyContext,
+    method_codes:&HashMap<MethodHandle,u32>,layouts:Option<&super::scalar_spill::Layouts>,
+)->Result<Value,VmError>{
     let _transfer = resource::TransferScope::enter();
     verify_unit(&unit.methods, ctx)?;
+    // Verified LoadedLib already inspected every method and matched the
+    // exact marker. Ordinary pinned images incur no second method scan.
+    // A foreign raw host cannot mint authority by merely returning a layout.
+    if let Some(layouts)=layouts{
+        for (&i,expected) in layouts{
+            if host.scalar_spill_layout(i).as_deref()!=Some(expected.as_ref()){return Err(VmError::Native("E_WBC_SCALAR_SPILL: foreign pinned layout".into()));}
+        }
+    }else if unit.methods.iter().any(|method|method.code.iter().any(|v|matches!(v.op,Op::SpillLoad|Op::SpillStore|Op::SpillClear))){
+        return Err(VmError::Native("E_WBC_SCALAR_SPILL: missing pinned layout".into()));
+    }
     let method = unit.methods.get(entry).ok_or(VmError::EntryOutOfRange(entry))?;
     if args.len() != method.sig.params.len() {
         return Err(VmError::ArgCountMismatch {
@@ -5242,6 +5274,14 @@ fn run_body(
     if wbc_current_task_cancelled() {
         return Err(VmError::Native("operation cancelled".into()));
     }
+    let spill_layout=host.scalar_spill_layout(method_index);
+    let mut spills=Vec::<Option<Value>>::new();
+    if let Some(layout)=spill_layout.as_ref(){
+        if resumed.is_some()||coroutine::active()||layout.len()>crate::ir::register::spill::MAX_SLOTS
+            ||layout.len().checked_mul(std::mem::size_of::<Option<Value>>()).is_none_or(|n|n>crate::ir::register::spill::FRAME_BYTES){return Err(VmError::Native("E_WBC_SCALAR_SPILL: unsupported activation or frame budget".into()));}
+        spills.try_reserve_exact(layout.len()).map_err(|_|VmError::Native("E_WBC_SCALAR_SPILL: frame allocation refused".into()))?;
+        spills.resize(layout.len(),None);
+    }
     let mut resume_skip = resumed.as_ref().map(|(_, pc)| *pc);
     let (mut regs, mut pc) = match resumed {
         Some((regs, pc)) => (regs, pc),
@@ -5800,6 +5840,19 @@ fn run_body(
             Op::ReleaseSharedClass=>{let h=expect_ref(regs[a])?;host.release_shared_class(method_index,pc,h,TypeHandle(ins.imm))?;}
             Op::GetSharedClassField=>{let h=expect_ref(regs[b])?;let field=FieldHandle(ins.imm);host.authorize_field(method_index,h,field)?;regs[a]=Value::Ref(host.get_shared_class_field(method_index,pc,h,field)?);}
             Op::GetSharedClassRc=>{let h=expect_ref(regs[b])?;regs[a]=Value::Ref(host.get_shared_class_rc(method_index,pc,h,TypeHandle(ins.imm))?);}
+            Op::SpillLoad|Op::SpillStore|Op::SpillClear=>{
+                let slot=ins.imm as usize;
+                let fault=||VmError::Native("E_WBC_SCALAR_SPILL: wrong or uninitialized slot".into());
+                if spill_layout.as_ref().and_then(|layout|layout.get(slot)).copied()!=Some(ins.b){return Err(fault());}
+                let cell=spills.get_mut(slot).ok_or_else(fault)?;
+                let kind=RegType::from_tag(ins.b).ok_or_else(fault)?;
+                match ins.op{
+                    Op::SpillLoad=>{let v=cell.ok_or_else(fault)?;if v.reg_type()!=kind{return Err(fault());}regs[a]=v;}
+                    Op::SpillStore=>{if regs[a].reg_type()!=kind{return Err(fault());}*cell=Some(regs[a]);}
+                    Op::SpillClear=>{if cell.take().is_none(){return Err(fault());}}
+                    _=>unreachable!(),
+                }
+            }
             Op::NewOwnedObj=>{let ty=TypeHandle(ins.imm);host.authorize_new_object(method_index,ty)?;regs[a]=Value::Ref(host.new_class_owner(method_index,pc,ty)?);}
             Op::ReleaseOwnedObj=>{let handle=expect_ref(regs[a])?;host.release_lexical_class(handle)?;}
             Op::NewObj => {

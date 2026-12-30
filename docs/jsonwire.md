@@ -1,19 +1,20 @@
 # jsonwire：受限 JSON 字节线格式扫描
 
-`import jsonwire;` 是纯 Wang 的字节接口，用于网络/日志/配置边界上的有界 JSON 词法与整数窗口读取；它不构建 JSON DOM、不做重复键消解，也不替代标准 `Json` 值 API。依赖内置 `utf8`。
+`import JsonWire;` 是纯 Wang 的字节接口，用于网络/日志/配置边界上的有界 JSON 词法与整数窗口读取；它不构建 JSON DOM、不做重复键消解，也不替代标准 `Json` 值 API。依赖内置 `Utf8`。
 
 ## 接口
 
 | API | 参数 | 结果/说明 |
 |---|---|---|
-| `jsonwire.scan_window` | `data: bytes, offset: int32, length: int32, max_input: int32, max_depth: int32, max_tokens: int32` | 返回 `Scan { ok, code, at, data, tokens }`；只扫描给定窗口，保留有序 `Token { kind, start, end }` 原始字节区间（`start/end` 相对窗口/数据） |
-| `jsonwire.scan_unique_keys_window` | 扫描窗口参数同上，另有 `max_object_keys: int32` | 完整扫描后按每个对象的解码键检查重复和预算，成功仍返回保留原始字节/顺序的 `Scan` |
-| `jsonwire.read_i64_window` | `data: bytes, offset: int32, length: int32` | 返回 `Integer { ok, code, value }`；只接受一个规范十进制 `int64`（可带 `-`/`+` 前后分隔检查由窗口决定），按精确数学值检查范围 |
-| `jsonwire.read_u64_window` | `data: bytes, offset: int32, length: int32` | 返回 `UnsignedInteger { ok, code, value: uint64 }`；无符号十进制窗口，精确支持 0 至 18446744073709551615 |
-| `jsonwire.decode_string_window` | `data: bytes, offset: int32, length: int32, max_input: int32, max_output: int32` | 返回 `DecodedString { ok, code, at, data }`；只接受恰好一个带引号 JSON 字符串并解码转义，输出为独立字节 |
-| `jsonwire.quote_string_window` | `data: bytes, offset: int32, length: int32, max_input: int32, max_output: int32` | 返回 `EncodedJson { ok, code, at, data }`；输出 JSON 字符串转义后的独立字节 |
-| `jsonwire.quote_string_into` | `dst: bytes, offset: int32, capacity: int32, data: bytes, start: int32, length: int32, max_input: int32, max_output: int32` | 返回 `QuoteWrite { ok, code, at, written }`；支持同缓冲区重叠窗口写入，失败保持目标不变 |
-| `jsonwire.compact_window` | `data: bytes, offset: int32, length: int32, max_input: int32, max_depth: int32, max_tokens: int32, max_output: int32` | 返回 `EncodedJson`；只删除词法单元外的空白，保持数字、转义、键顺序和重复键原始拼写，不交付部分输出 |
+| `JsonWire.scan_window` | `data: bytes, offset: int32, length: int32, max_input: int32, max_depth: int32, max_tokens: int32` | 返回 `Scan { ok, code, at, data, tokens }`；只扫描给定窗口，保留有序 `Token { kind, start, end }` 原始字节区间（`start/end` 相对窗口/数据） |
+| `JsonWire.scan_unique_keys_window` | 扫描窗口参数同上，另有 `max_object_keys: int32` | 完整扫描后按每个对象的解码键检查重复和预算，成功仍返回保留原始字节/顺序的 `Scan` |
+| `JsonWire.read_i64_window` | `data: bytes, offset: int32, length: int32` | 返回 `Integer { ok, code, value }`；只接受一个规范十进制 `int64`（可带 `-`/`+` 前后分隔检查由窗口决定），按精确数学值检查范围 |
+| `JsonWire.read_u64_window` | `data: bytes, offset: int32, length: int32` | 返回 `UnsignedInteger { ok, code, value: uint64 }`；无符号十进制窗口，精确支持 0 至 18446744073709551615 |
+| `JsonWire.decode_string_window` | `data: bytes, offset: int32, length: int32, max_input: int32, max_output: int32` | 返回 `DecodedString { ok, code, at, data }`；只接受恰好一个带引号 JSON 字符串并解码转义，输出为独立字节 |
+| `JsonWire.quote_string_window` | `data: bytes, offset: int32, length: int32, max_input: int32, max_output: int32` | 返回 `EncodedJson { ok, code, at, data }`；输出 JSON 字符串转义后的独立字节 |
+| `JsonWire.quote_string_into` | `var dst: bytes, offset: int32, capacity: int32, data: bytes, start: int32, length: int32, max_input: int32, max_output: int32` | 返回 `QuoteWrite { ok, code, at, written }`；目标独占、来源独立，失败保持目标不变 |
+| `JsonWire.quote_string_in_place` | `var buffer: bytes, offset: int32, capacity: int32, start: int32, length: int32, max_input: int32, max_output: int32` | 对单一独占缓冲区内可能重叠的窗口执行编码；写前仅复制有界输入窗口一次，失败不修改缓冲 |
+| `JsonWire.compact_window` | `data: bytes, offset: int32, length: int32, max_input: int32, max_depth: int32, max_tokens: int32, max_output: int32` | 返回 `EncodedJson`；只删除词法单元外的空白，保持数字、转义、键顺序和重复键原始拼写，不交付部分输出 |
 
 ## 边界与拒绝
 
@@ -27,14 +28,14 @@
 ## 示例
 
 ```wang
-import jsonwire;
+import JsonWire;
 
 fn main() {
     const wire = b"{\"z\":184467440737095516160}";
-    const scan = jsonwire.scan_window(wire, 0, wire.Len(), wire.Len(), 2, 8);
+    const scan = JsonWire.scan_window(wire, 0, wire.Len(), wire.Len(), 2, 8);
     Assert(scan.ok);
     AssertEq(scan.tokens.Get(1).kind, "key");
-    const n = jsonwire.read_i64_window(b"x-42y", 1, 3);
+    const n = JsonWire.read_i64_window(b"x-42y", 1, 3);
     Assert(n.ok);
     AssertEq(n.value, -42);
     Io.Println("jsonwire ok");
@@ -53,3 +54,21 @@ fn main() {
 - Caller-controlled streaming must keep an unfinished trailing fragment separately and submit only complete newline-delimited pages; the scanner does not retain a partial tail or load a whole log file. It is a bounded record index, not evidence of durable logger flush or OS-level log delivery.
 
 2026-12-29 scoped receipt: the embedded `JsonWire.test.wang` passed source VM and macOS native 18/18 each. A separate actual structured logger file consumer passed 1/1 in each mode using `fs.read_byte_buf_limited`; the CLI integration passed source VM, executable WBC archive and native with real JSON logger output, raw record indexing and torn final-line refusal. All fixtures were disposable and no real application logs were read. This does not establish logger filesystem durability or other platform execution.
+
+### Exclusive writer ownership receipt
+
+The corrected standard-library cohort (`CsvBytes`, `Decimal`, `JsonWire`,
+`Uri`, `Utf8`) uses canonical imports and explicit ownership. The exact Stock0
+Mac arm64 compiler `138392bb11927d9037cab651cb7a2bd99eb59f09dc63cb1fcfa288c863dd7c64`
+checked all five complete test files with zero ownership errors and ran the
+12 affected cases in source VM, WBC and native, 12/12 each.
+`JsonWireAliasNegative.wang.txt` rejects duplicate destination/source owner
+with `E_VAR_EXCLUSIVE`. The private measurement helper reuses the detached
+receipt internally as a candidate count only (never a completed write);
+its final equivalent local source ran 2/2 quote cases in all three lanes.
+The final embedded stock0 compiler
+`8acd3c126e81a8e58906d514225b50c7be0bf4cc15e28a9f90a7b71a03c42656`
+checked the complete JsonWire test file with zero ownership errors, ran the
+two affected source VM quote cases 2/2, retained the exact alias refusal,
+and inventoried 36 built-ins / 1,359 declarations without a new helper type.
+These are targeted receipts, not a broad cross-platform release gate.

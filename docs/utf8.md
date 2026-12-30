@@ -3,14 +3,14 @@
 [Windows x64 局部验证](../openspec/changes/utf8-buffer-windows/verification.md)已通过，未完成跨平台签收。 用于文件、协议或分块输入。在将外部字节交给 `AsString()` 之前，可以先检查它们是否为 UTF-8，并给出精确的错误位置。这里数的是标量，不是屏幕宽度、字素或 UTF-16 码元。
 
 ```wang
-import utf8;
+import Utf8;
 
 fn main() {
     const data = "A茶".AsBytes();
-    const item = utf8.read(data, 1);
+    const item = Utf8.read(data, 1);
     AssertEq(item.point, 33590);
     AssertEq(item.size, 3);
-    const stream = utf8.validator();
+    const stream = Utf8.validator();
     Assert(stream.feed(data.Slice(0, 2)));
     AssertEq(stream.completed(), 1);
     Assert(stream.feed(data.Slice(2, 4)));
@@ -29,7 +29,7 @@ fn main() {
 
 ## 复用已有缓冲
 
-- `put_scalar(data, offset, point) -> int32`：从 offset 开始写一个标量，返回实际占用的 1–4 字节，窗口外不变。非标量、偏移非法或容量不足返回 0，原缓冲完整保留。写入 U+0000 成功时返回 1。
+- `put_scalar(var data: bytes, offset: int32, point: int32) -> int32`：在调用期间独占调用者的写入缓冲区；从 offset 开始写一个标量，返回实际占用的 1–4 字节，窗口外不变。非标量、偏移非法或容量不足返回 0，原缓冲完整保留。写入 U+0000 成功时返回 1。
 - `read_window(data, offset, length) -> Scalar`：只解码这段窗口的第一个标量。空窗、非法窗口、无效或截断的序列都返回 `point = -1, size = 0`，不会把下一字段的字节借来补齐。
 - `validator().feed_window(chunk, offset, length) -> bool`：按字节数选择输入，不复制切片。打开且未失败的流接受末尾空窗；负偏移、负长度或超出缓冲的窗口返回 false，不移动流位置、不丢失未完序列，可修正参数重试。窗口内的非法 UTF-8 会让流永久失败。调用方须检查返回值，不能只看 `finish()`。错误位置只按已提交的流内字节计数，不含首尾的包头或填充。
 
@@ -51,12 +51,12 @@ fn main() {
 四者都接收 `(data: bytes, offset: int32, length: int32, max_bytes: int32)`。offset、length 是原缓冲区中从零开始的偏移和长度，max_bytes 是**输出**预算，三个值的单位都是字节。可以从奇数下标开始；UTF-16 字段本身必须包含完整的双字节码元。允许在缓冲末尾指定空窗口，预算 0 即可。
 
 ```wang
-import utf8;
+import Utf8;
 
 fn main() {
     // 只取中间的 8 字节：A、茶和一个由代理对表示的茶杯。
     const packet = Crypto.HexDecodeBytes("ff410036833cd875dfff");
-    const result = utf8.from_utf16_le(packet, 1, 8, 8);
+    const result = Utf8.from_utf16_le(packet, 1, 8, 8);
     if (!result.ok) { Panic(result.code); }
     AssertEq(result.data.AsString(), "A茶🍵");
 }
@@ -77,13 +77,13 @@ fn main() {
 
 ## 从原始字节块得到完整文本
 
-`utf8.decoder()` 创建一条流。若上游按字节把一个字符分开，调用 `feed_window(data, offset, length, max_chunk_bytes)`，再把成功返回的 `text` 交给 [csvstream](csvstream.md) 等文本读取器。**必须先检查 ok**：空串可能是正常的空输入，也可能是还差几个字节。最后先结束解码，再结束文本读取。
+`Utf8.decoder()` 创建一条流。若上游按字节把一个字符分开，调用 `feed_window(data, offset, length, max_chunk_bytes)`，再把成功返回的 `text` 交给 [csvstream](csvstream.md) 等文本读取器。**必须先检查 ok**：空串可能是正常的空输入，也可能是还差几个字节。最后先结束解码，再结束文本读取。
 
 ```wang
-import utf8;
+import Utf8;
 
 fn main() {
-    const d = utf8.decoder();
+    const d = Utf8.decoder();
     const packet = Crypto.HexDecodeBytes("ff41f09f8db5ff");
     const a = d.feed_window(packet, 1, 4, 4);
     Assert(a.ok);

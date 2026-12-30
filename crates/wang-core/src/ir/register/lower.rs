@@ -379,11 +379,11 @@ pub(super) fn compile(
     let is_method = is_class_method(f);
     let mut scope = HashMap::new();
     if is_method {
-        scope.insert("self".to_owned(), Reg(0));
+        scope.insert("self".to_owned(), LocalBinding::Register(Reg(0)));
     }
     let offset = u8::from(is_method);
     for (i, (name, _)) in f.params.iter().enumerate() {
-        scope.insert(name.clone(), Reg(i as u8 + offset));
+        scope.insert(name.clone(), LocalBinding::Register(Reg(i as u8 + offset)));
     }
     let mut lower = Lower {
         project,
@@ -391,6 +391,7 @@ pub(super) fn compile(
         kinds: params,
         result,
         scopes: vec![scope],
+        spills:lexical_spill_plan(project,f,is_method,wbc_annotations).then(||LexicalSpills{next:0,scopes:vec![Vec::new()]}),
         packed_rows: HashMap::new(),
         scope_pinned: vec![Vec::new()],
         owners:vec![Vec::new()],
@@ -481,12 +482,33 @@ fn reflect_new_table_json(project: &CheckedProject) -> String {
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum LexicalOwner{Strong,Scalar,Class,Shared,SharedMaybeMoved}
 
+#[derive(Clone,Copy)]enum LocalBinding{Register(Reg),Spill{slot:u32,kind:Kind}}
+/// Only activated for a checked forward scalar method at lexical pressure.
+struct LexicalSpills{next:u32,scopes:Vec<Vec<(u32,Kind)>>}
+fn lexical_spill_plan(project:&CheckedProject,f:&FnDef,is_method:bool,wbc:bool)->bool{
+    if !wbc||is_method||f.is_async||f.is_extern||project.continuation(&f.key).is_some()
+        ||f.params.iter().any(|(_,ty)|!super::spill::source_primitive(ty))
+        ||!(f.ret==Type::Void||super::spill::source_primitive(&f.ret)){return false;}
+    let Some(body)=f.body.as_ref()else{return false};let mut todo=vec![(body,f.params.len())];let(mut peak,mut work)=(f.params.len(),0usize);
+    while let Some((block,mut live))=todo.pop(){for stmt in &block.stmts{let Some(next)=work.checked_add(1)else{return false};work=next;if work>super::spill::MAX_IR_OPS{return false;}
+        match stmt{
+          crate::ast::Stmt::Let{init,using_resource,..}=>{if *using_resource||!project.types.get(init.id as usize).is_some_and(super::spill::source_primitive){return false;}let Some(next)=live.checked_add(1)else{return false};live=next;peak=peak.max(live);},
+          crate::ast::Stmt::If{then_block,else_block,..}=>{todo.push((then_block,live));if let Some(child)=else_block{todo.push((child,live));}},
+          crate::ast::Stmt::Block(child)=>todo.push((child,live)),
+          crate::ast::Stmt::Assign{..}|crate::ast::Stmt::Expr(_)|crate::ast::Stmt::Return{..}=>{},
+          _=>return false,
+        }
+    }}
+    peak>MAX_REGISTERS-MAX_ARGS-16
+}
+
 struct Lower<'a> {
     project: &'a CheckedProject,
     module: usize,
     kinds: Vec<Kind>,
     result: Kind,
-    scopes: Vec<HashMap<String, Reg>>,
+    scopes: Vec<HashMap<String, LocalBinding>>,
+    spills:Option<LexicalSpills>,
     // Each checked local POD row has a lexical register. No public array
     // or mutable collection alias is created for the packed binding.
     packed_rows: HashMap<crate::ast::ExprId, Vec<Reg>>,
@@ -575,6 +597,7 @@ pub(crate) fn compile_global_inits(
         kinds: Vec::new(),
         result: Kind::SIGNED64,
         scopes: vec![HashMap::new()],
+        spills:None,
         packed_rows: HashMap::new(),
         scope_pinned: vec![Vec::new()],
         owners:vec![Vec::new()],
@@ -692,6 +715,7 @@ impl Lower<'_> {
 
     fn push_scope(&mut self) {
         self.scopes.push(HashMap::new());
+        if let Some(spills)=self.spills.as_mut(){spills.scopes.push(Vec::new());}
         self.scope_pinned.push(Vec::new());
         self.owners.push(Vec::new());
         self.using_scopes.push(Vec::new());
@@ -700,6 +724,7 @@ impl Lower<'_> {
 
     fn pop_scope(&mut self) -> Option<()> {
         self.scopes.pop()?;
+        if let Some(spills)=self.spills.as_mut(){spills.scopes.pop()?;}
         self.owners.pop()?;
         self.using_scopes.pop()?;
         for (site,_) in self.packed_loan_scopes.pop()?{self.packed_loans.remove(&site);}
@@ -731,6 +756,7 @@ impl Lower<'_> {
 
     fn end_scopes(&mut self, from: usize, span: Span) -> Option<()> {
         for i in (from..self.owners.len()).rev(){
+            if let Some(spills)=self.spills.as_ref(){let count=spills.scopes.get(i)?.len();for j in (0..count).rev(){let(slot,kind)=self.spills.as_ref()?.scopes[i][j];self.emit(Op::SpillClear{slot,kind})?;}}
             for j in (0..self.packed_loan_scopes[i].len()).rev(){self.owner_op(crate::ir::packed_wbc::Op::End.id(),self.packed_loan_scopes[i][j].1,span)?;}
             for j in (0..self.using_scopes[i].len()).rev(){self.owner_op(BUILTIN_USING_RELEASE,self.using_scopes[i][j],span)?;}
             for j in (0..self.owners[i].len()).rev(){
@@ -806,7 +832,7 @@ impl Lower<'_> {
 
     fn emit(&mut self, op: Op) -> Option<usize> {
         let at = self.ops.len();
-        if at == MAX_OPS {
+        if at >= if self.spills.is_some(){super::spill::MAX_IR_OPS}else{MAX_OPS} {
             return None;
         }
         self.ops.push(op);
@@ -862,6 +888,16 @@ impl Lower<'_> {
                 Statement::Bind { name, init } => {
                     let reg = self.expr(init)?;
                     let ty=self.project.types.get(init.id as usize)?;
+                    if self.spills.is_some(){
+                        if !super::spill::source_primitive(ty){return None;}
+                        let kind=self.kinds[reg.index()];super::spill::tag(kind)?;
+                        let spills=self.spills.as_mut()?;let slot=spills.next;if slot as usize>=super::spill::MAX_SLOTS{return None;}spills.next=slot.checked_add(1)?;
+                        spills.scopes.last_mut()?.push((slot,kind));
+                        self.emit(Op::SpillStore{input:reg,slot,kind})?;
+                        if self.scopes.last_mut()?.insert(name.clone(),LocalBinding::Spill{slot,kind}).is_some(){return None;}
+                        // No pin: the initializer is an ordinary expression temporary.
+                        true
+                    }else{
                     let scalar=self.wbc_annotations&&scalar_sum_owner_type(ty);
                     if self.scoped_classes.roots.contains(&init.id){self.owners.last_mut()?.push((reg,LexicalOwner::Class));}
                     else if let Some(key)=self.shared_key(ty){
@@ -882,8 +918,9 @@ impl Lower<'_> {
                     }
                     self.pin(reg);
                     self.scope_pinned.last_mut()?.push(reg);
-                    self.scopes.last_mut()?.insert(name.clone(), reg);
+                    self.scopes.last_mut()?.insert(name.clone(), LocalBinding::Register(reg));
                     true
+                    }
                 }
                 Statement::Assign(store) => {
                     self.store(store, stmt.span)?;
@@ -1024,11 +1061,20 @@ impl Lower<'_> {
         Some(live)
     }
 
-    fn local(&self, name: &str) -> Option<Reg> {
-        self.scopes
-            .iter()
-            .rev()
-            .find_map(|scope| scope.get(name).copied())
+    fn binding(&self,name:&str)->Option<LocalBinding>{self.scopes.iter().rev().find_map(|scope|scope.get(name).copied())}
+    fn local(&self,name:&str)->Option<Reg>{match self.binding(name)?{LocalBinding::Register(reg)=>Some(reg),LocalBinding::Spill{..}=>None}}
+    fn read_local(&mut self,name:&str)->Option<Reg>{match self.binding(name)?{LocalBinding::Register(reg)=>Some(reg),LocalBinding::Spill{slot,kind}=>{let dst=self.reg(kind)?;self.emit(Op::SpillLoad{dst,slot,kind})?;Some(dst)}}}
+    fn store_spill(&mut self,slot:u32,dst_kind:Kind,store:&Store,span:Span)->Option<()>{
+        let src=match store.value_plan(){
+          StoreValue::Set(rhs)=>{let src=self.expr(rhs)?;if matches!(self.project.resolutions.get(rhs.id as usize),Some(Res::Global{..}))&&!kind_same(self.kinds[src.index()],dst_kind){self.coerce_global_widen(src,dst_kind)?}else{self.coerce_kind(src,dst_kind)?}},
+          StoreValue::Compound{read,operator,rhs}=>{
+              let left=self.expr(read)?;let right=self.expr(rhs)?;let kind=Kind::of(&store.ty)?;super::spill::tag(kind)?;
+              let tmp=self.reg(kind)?;
+              if dst_kind==kind&&matches!(kind,Kind::Integer(_)|Kind::Float(_)){self.wbc_numeric_update(tmp,left,right,operator,span)?;}
+              else{let left=self.coerce_kind(left,kind)?;let right=self.coerce_kind(right,kind)?;self.emit(Op::Binary{dst:tmp,operator,left,right,width:kind.integer(),span})?;}
+              self.coerce_kind(tmp,dst_kind)?
+          }
+        };self.emit(Op::SpillStore{input:src,slot,kind:dst_kind})?;Some(())
     }
 
     // Select a checked POD row without truncating a wide index. Reads
@@ -1132,6 +1178,7 @@ impl Lower<'_> {
                 Some(())
             }
             Place::Local(name) => {
+                if let LocalBinding::Spill{slot,kind}=self.binding(name)?{return self.store_spill(slot,kind,store,span);}
                 let dst = self.local(name)?;
                 if self.owners.iter().flatten().any(|(r,owner)|*r==dst&&*owner==LexicalOwner::Class){return None;}
                 let dst_kind = self.kinds[dst.index()];
@@ -1460,7 +1507,7 @@ impl Lower<'_> {
         self.push_scope();
         self.scopes
             .last_mut()?
-            .insert(binding.to_owned(), cursor);
+            .insert(binding.to_owned(), LocalBinding::Register(cursor));
         let breaks = self.loop_body(id, header, body)?;
         self.pop_scope()?;
         self.patch_loop_exit(header, breaks);
@@ -1668,7 +1715,7 @@ impl Lower<'_> {
             let has_binding = binding_reg.is_some();
             if let Some((name, reg)) = binding_reg {
                 self.push_scope();
-                self.scopes.last_mut()?.insert(name, reg);
+                self.scopes.last_mut()?.insert(name, LocalBinding::Register(reg));
             }
             let misses_guard = if let Some(guard) = arm.guard {
                 let input = self.expr(guard)?;
@@ -2349,7 +2396,7 @@ impl Lower<'_> {
             let has_binding = binding_reg.is_some();
             if let Some((name, reg)) = binding_reg {
                 self.push_scope();
-                self.scopes.last_mut()?.insert(name, reg);
+                self.scopes.last_mut()?.insert(name, LocalBinding::Register(reg));
             }
             let misses_guard = if let Some(guard) = arm.guard {
                 let input = self.expr(guard)?;
@@ -2398,7 +2445,7 @@ impl Lower<'_> {
         let err_jump=self.emit(Op::If{input:test,equals:false,target:usize::MAX})?;
         self.pin(outcome);self.scope_pinned.last_mut()?.push(outcome);
         self.using_scopes.last_mut()?.push(outcome);
-        self.scopes.last_mut()?.insert(name.to_owned(),outcome);
+        self.scopes.last_mut()?.insert(name.to_owned(),LocalBinding::Register(outcome));
         let join=self.emit(Op::Jump(usize::MAX))?;
         self.patch(err_jump);
         let error=self.reg(Kind::Str)?;
@@ -2450,7 +2497,7 @@ impl Lower<'_> {
                     span,
                 })?;
                 self.pin(payload);
-                self.scopes.last_mut()?.insert(name.clone(), payload);
+                self.scopes.last_mut()?.insert(name.clone(), LocalBinding::Register(payload));
                 join = Some(self.emit(Op::Jump(usize::MAX))?);
                 true
             }
@@ -2564,7 +2611,7 @@ impl Lower<'_> {
                 self.emit(Op::Const(dst, i64::from(*value)))?;
                 Some(dst)
             }
-            ExprKind::Ident(name) => self.local(name),
+            ExprKind::Ident(name) => self.read_local(name),
             _ => self.expr(expr),
         }
     }
@@ -3029,7 +3076,7 @@ impl Lower<'_> {
         };
         if let Res::None = resolution {
             if let ExprKind::Ident(name) = &expr.kind {
-                let src = self.local(name)?;
+                let src = self.read_local(name)?;
                 let src_kind = self.kinds[src.index()];
                 // Expressions capture a value, not the binding's mutable slot.
                 // Bind can therefore safely own this expression register. A

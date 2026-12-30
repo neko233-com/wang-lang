@@ -1,0 +1,2 @@
+import JsonWire;
+fn main(){const data=Bytes.New(8);const result=JsonWire.quote_string_into(data,0,8,data,2,1,1,8);Assert(result.ok);}

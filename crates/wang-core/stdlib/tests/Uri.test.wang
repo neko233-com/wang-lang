@@ -1,26 +1,26 @@
-import uri;
+import Uri;
 
 @Test
 fn uri_escape_modes() {
-    AssertEq(uri.escape("A-._~ */+?%茶"), "A-._~%20%2A%2F%2B%3F%25%E8%8C%B6");
-    AssertEq(uri.form_escape("A-._~ */+?%茶"), "A-._%7E+*%2F%2B%3F%25%E8%8C%B6");
-    AssertEq(uri.unescape("%e8%8c%b6+%2b").value, "茶++");
-    AssertEq(uri.form_unescape("茶+%2B").value, "茶 +");
-    AssertEq(uri.unescape("%252F").value, "%2F");
-    AssertEq(uri.unescape("%00").value.AsBytes().Len(), 1);
-    AssertEq(uri.unescape("%F0%9F%8D%B5").value, "🍵");
-    Assert(uri.unescape("").ok);
-    AssertEq(uri.unescape("ok%").code, "bad_escape");
-    AssertEq(uri.unescape("%2").code, "bad_escape");
-    AssertEq(uri.unescape("%g4").code, "bad_escape");
-    AssertEq(uri.unescape("%4z").code, "bad_escape");
-    AssertEq(uri.unescape("%C0%80").code, "invalid_utf8");
-    AssertEq(uri.unescape("%E2%82").code, "invalid_utf8");
+    AssertEq(Uri.escape("A-._~ */+?%茶"), "A-._~%20%2A%2F%2B%3F%25%E8%8C%B6");
+    AssertEq(Uri.form_escape("A-._~ */+?%茶"), "A-._%7E+*%2F%2B%3F%25%E8%8C%B6");
+    AssertEq(Uri.unescape("%e8%8c%b6+%2b").value, "茶++");
+    AssertEq(Uri.form_unescape("茶+%2B").value, "茶 +");
+    AssertEq(Uri.unescape("%252F").value, "%2F");
+    AssertEq(Uri.unescape("%00").value.AsBytes().Len(), 1);
+    AssertEq(Uri.unescape("%F0%9F%8D%B5").value, "🍵");
+    Assert(Uri.unescape("").ok);
+    AssertEq(Uri.unescape("ok%").code, "bad_escape");
+    AssertEq(Uri.unescape("%2").code, "bad_escape");
+    AssertEq(Uri.unescape("%g4").code, "bad_escape");
+    AssertEq(Uri.unescape("%4z").code, "bad_escape");
+    AssertEq(Uri.unescape("%C0%80").code, "invalid_utf8");
+    AssertEq(Uri.unescape("%E2%82").code, "invalid_utf8");
 }
 
 @Test
 fn uri_ordered_form() {
-    const params = uri.form("&tag=a%26b&&tag=+&empty=&flag&=v&x%3Dy=a=b&", 6);
+    const params = Uri.form("&tag=a%26b&&tag=+&empty=&flag&=v&x%3Dy=a=b&", 6);
     Assert(params.ok);
     AssertEq(params.pairs.Len(), 6);
     AssertEq(params.values("tag").Join("|"), "a&b| ");
@@ -32,20 +32,20 @@ fn uri_ordered_form() {
     params.values("tag").Clear();
     params.add("tag", "C++");
     AssertEq(params.text(), "tag=a%26b&tag=+&empty=&flag&=v&x%3Dy=a%3Db&tag=C%2B%2B");
-    AssertEq(uri.form(params.text(), 7).values("tag").Join("|"), "a&b| |C++");
-    Assert(uri.form("&&", 0).ok);
-    AssertEq(uri.form("", -1).code, "invalid_limit");
-    AssertEq(uri.form("a&b", 1).code, "too_many_pairs");
-    AssertEq(uri.form("a&b", 1).pairs.Len(), 0);
-    AssertEq(uri.form("a&%=1", 2).code, "bad_escape");
-    const bad = uri.form("ok=yes&name=%ED%A0%80", 2);
+    AssertEq(Uri.form(params.text(), 7).values("tag").Join("|"), "a&b| |C++");
+    Assert(Uri.form("&&", 0).ok);
+    AssertEq(Uri.form("", -1).code, "invalid_limit");
+    AssertEq(Uri.form("a&b", 1).code, "too_many_pairs");
+    AssertEq(Uri.form("a&b", 1).pairs.Len(), 0);
+    AssertEq(Uri.form("a&%=1", 2).code, "bad_escape");
+    const bad = Uri.form("ok=yes&name=%ED%A0%80", 2);
     Assert(!bad.ok);
     AssertEq(bad.code, "invalid_utf8");
     AssertEq(bad.pairs.Len(), 0);
 }
 
 fn roundtrip(raw: string) {
-    const ref = uri.parse(raw);
+    const ref = Uri.parse(raw);
     Assert(ref.ok);
     AssertEq(ref.text(), raw);
 }
@@ -60,7 +60,7 @@ fn uri_preserves_spelling_and_empty_parts() {
     roundtrip("https://[::ffff:192.0.2.1]/");
     roundtrip("https://[1:2:3:4:5:6:7:8]:65535/");
     roundtrip("//127.0.0.1/hello");
-    const ref = uri.parse("//[2001:db8::1]:8080/path?#");
+    const ref = Uri.parse("//[2001:db8::1]:8080/path?#");
     Assert(ref.ok);
     AssertEq(ref.host, "[2001:db8::1]");
     AssertEq(ref.port, "8080");
@@ -72,7 +72,7 @@ fn uri_preserves_spelling_and_empty_parts() {
 }
 
 fn rejects(raw: string, reason: string) {
-    const ref = uri.parse(raw);
+    const ref = Uri.parse(raw);
     Assert(!ref.ok);
     AssertEq(ref.code, reason);
     AssertEq(ref.text(), "");
@@ -109,7 +109,7 @@ fn uri_rejects_invalid_inputs() {
 }
 
 fn resolved(ref: string, expected: string) {
-    const link = uri.resolve("https://shop.test:443/a/b/c?q=1#old", ref);
+    const link = Uri.resolve("https://shop.test:443/a/b/c?q=1#old", ref);
     Assert(link.ok);
     AssertEq(link.text(), expected);
 }
@@ -128,46 +128,46 @@ fn uri_merge_and_dot_segments() {
     resolved("%2e%2e/%2F", "https://shop.test:443/a/b/%2e%2e/%2F");
     resolved("//other.test:80/a/./x", "https://other.test:80/a/x");
     resolved("http://remote.test/one/../two", "http://remote.test/two");
-    AssertEq(uri.resolve("https://example.test", "x").path, "/x");
-    AssertEq(uri.resolve("a/b", "c").code, "bad_base");
-    AssertEq(uri.resolve("https://a", "%").code, "bad_escape");
+    AssertEq(Uri.resolve("https://example.test", "x").path, "/x");
+    AssertEq(Uri.resolve("a/b", "c").code, "bad_base");
+    AssertEq(Uri.resolve("https://a", "%").code, "bad_escape");
 }
 
 @Test
 fn UriOriginCanonicalizesAsciiSchemeHostAndEffectivePort() {
-    const first = uri.origin("HTTPS://Example.Test:00443/a?b=c#d", 128);
+    const first = Uri.origin("HTTPS://Example.Test:00443/a?b=c#d", 128);
     Assert(first.ok);
     AssertEq(first.scheme, "https");
     AssertEq(first.host, "example.test");
     AssertEq(first.port, 443);
     AssertEq(first.key, "https://example.test:443");
-    Assert(uri.same_origin("http://Example.Test:00080/a", "HTTP://example.test/b", 128));
-    Assert(uri.same_origin("https://example.test", "https://EXAMPLE.TEST:443", 128));
-    Assert(!uri.same_origin("http://example.test", "https://example.test", 128));
-    Assert(!uri.same_origin("http://example.test:81", "http://example.test", 128));
-    Assert(!uri.same_origin("http://example.test.", "http://example.test", 128));
-    AssertEq(uri.origin("http://EXAMPLE.TEST.", 128).key, "http://example.test.:80");
-    AssertEq(uri.origin("http://127.0.0.1:000", 128).key, "http://127.0.0.1:0");
-    AssertEq(uri.parse("HTTPS://Example.Test:00443/a?b=c#d").text(), "HTTPS://Example.Test:00443/a?b=c#d");
+    Assert(Uri.same_origin("http://Example.Test:00080/a", "HTTP://example.test/b", 128));
+    Assert(Uri.same_origin("https://example.test", "https://EXAMPLE.TEST:443", 128));
+    Assert(!Uri.same_origin("http://example.test", "https://example.test", 128));
+    Assert(!Uri.same_origin("http://example.test:81", "http://example.test", 128));
+    Assert(!Uri.same_origin("http://example.test.", "http://example.test", 128));
+    AssertEq(Uri.origin("http://EXAMPLE.TEST.", 128).key, "http://example.test.:80");
+    AssertEq(Uri.origin("http://127.0.0.1:000", 128).key, "http://127.0.0.1:0");
+    AssertEq(Uri.parse("HTTPS://Example.Test:00443/a?b=c#d").text(), "HTTPS://Example.Test:00443/a?b=c#d");
 }
 
 @Test
 fn UriOriginNormalizesEquivalentBracketedIPv6AndIPv4Tail() {
-    const a = uri.origin("https://[2001:DB8::1]", 128);
+    const a = Uri.origin("https://[2001:DB8::1]", 128);
     Assert(a.ok);
     AssertEq(a.host, "[2001:0db8:0000:0000:0000:0000:0000:0001]");
     AssertEq(a.key, "https://[2001:0db8:0000:0000:0000:0000:0000:0001]:443");
-    Assert(uri.same_origin("https://[2001:DB8::1]", "https://[2001:0db8:0:0:0:0:0:1]:0443", 128));
-    Assert(uri.same_origin("http://[::]", "http://[0:0:0:0:0:0:0:0]", 128));
-    Assert(uri.same_origin("http://[1:2:3:4:5:6:7::]", "http://[1:2:3:4:5:6:7:0]", 128));
-    Assert(uri.same_origin("http://[::ffff:192.0.2.1]", "http://[0:0:0:0:0:FFFF:c000:0201]", 128));
-    AssertEq(uri.origin("http://[2001:db8::192.0.2.1]", 128).host, "[2001:0db8:0000:0000:0000:0000:c000:0201]");
-    Assert(!uri.same_origin("http://[::ffff:192.0.2.1]", "http://192.0.2.1", 128));
-    Assert(!uri.same_origin("https://[::1]", "https://[::2]", 128));
+    Assert(Uri.same_origin("https://[2001:DB8::1]", "https://[2001:0db8:0:0:0:0:0:1]:0443", 128));
+    Assert(Uri.same_origin("http://[::]", "http://[0:0:0:0:0:0:0:0]", 128));
+    Assert(Uri.same_origin("http://[1:2:3:4:5:6:7::]", "http://[1:2:3:4:5:6:7:0]", 128));
+    Assert(Uri.same_origin("http://[::ffff:192.0.2.1]", "http://[0:0:0:0:0:FFFF:c000:0201]", 128));
+    AssertEq(Uri.origin("http://[2001:db8::192.0.2.1]", 128).host, "[2001:0db8:0000:0000:0000:0000:c000:0201]");
+    Assert(!Uri.same_origin("http://[::ffff:192.0.2.1]", "http://192.0.2.1", 128));
+    Assert(!Uri.same_origin("https://[::1]", "https://[::2]", 128));
 }
 
 fn origin_rejected(raw: string, code: string) {
-    const result = uri.origin(raw, 128);
+    const result = Uri.origin(raw, 128);
     Assert(!result.ok);
     AssertEq(result.code, code);
     AssertEq(result.key, "");
@@ -194,15 +194,15 @@ fn UriOriginRejectsAmbiguityAndMalformedInputWithoutChangingParse() {
     origin_rejected("http://0X7F.0x0.0x0.0x1", "ambiguous_numeric_host");
     origin_rejected("http://example.123", "ambiguous_numeric_host");
     origin_rejected("http://example.0x1.", "ambiguous_numeric_host");
-    Assert(uri.parse("http://0x7f000001").ok);
-    Assert(uri.parse("http://example.123").ok);
-    Assert(uri.origin("http://0x7f.example", 128).ok);
-    Assert(uri.origin("http://xn--bcher-kva.test", 128).ok);
-    Assert(!uri.same_origin("http://example.test:65536", "http://example.test:65536", 128));
-    AssertEq(uri.origin("", -1).code, "invalid_limit");
+    Assert(Uri.parse("http://0x7f000001").ok);
+    Assert(Uri.parse("http://example.123").ok);
+    Assert(Uri.origin("http://0x7f.example", 128).ok);
+    Assert(Uri.origin("http://xn--bcher-kva.test", 128).ok);
+    Assert(!Uri.same_origin("http://example.test:65536", "http://example.test:65536", 128));
+    AssertEq(Uri.origin("", -1).code, "invalid_limit");
     const raw = "https://example.test";
-    Assert(uri.origin(raw, raw.Len()).ok);
-    AssertEq(uri.origin(raw, raw.Len() - 1).code, "input_limit");
+    Assert(Uri.origin(raw, raw.Len()).ok);
+    AssertEq(Uri.origin(raw, raw.Len() - 1).code, "input_limit");
     const unicode = "http://茶.test";
-    AssertEq(uri.origin(unicode, unicode.Len()).code, "input_limit");
+    AssertEq(Uri.origin(unicode, unicode.Len()).code, "input_limit");
 }

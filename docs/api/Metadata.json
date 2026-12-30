@@ -5967,11 +5967,11 @@
       "id": "JsonWire::QuoteWrite",
       "en": {
         "summary": "Recoverable in-place quote operation result.",
-        "details": "Use quote_string_into; no destination mutation on validation/capacity failure."
+        "details": "Use quote_string_into or quote_string_in_place; receipt contains no borrowed destination reference; validation/capacity failure does not mutate destination."
       },
       "zh-CN": {
         "summary": "可恢复原地引用编码结果。",
-        "details": "使用 quote_string_into；验证/容量失败不修改目标。"
+        "details": "使用 quote_string_into 或 quote_string_in_place；回执不持有目标借用引用；验证/容量失败不修改目标。"
       }
     },
     {
@@ -6250,14 +6250,25 @@
       }
     },
     {
-      "id": "JsonWire::quote_string_into(bytes,int32,int32,bytes,int32,int32,int32,int32)",
+      "id": "JsonWire::quote_string_into(var bytes,int32,int32,bytes,int32,int32,int32,int32)",
       "en": {
         "summary": "Quote a validated UTF-8 window into a caller buffer.",
-        "details": "Snapshot source first even when aliasing destination; validate destination/caps and escaping size before writing; failure leaves whole destination unchanged."
+        "details": "Requires exclusive destination and distinct readable source. Validate destination/caps and exact escaping size before writing; failure leaves whole destination unchanged. For overlapping ranges use quote_string_in_place."
       },
       "zh-CN": {
         "summary": "将已验证 UTF-8 窗口引用编码进调用者缓冲。",
-        "details": "即使来源与目标别名也先捕获；写前验证目标、限额及转义大小；失败保持整个目标不变。"
+        "details": "目标须独占且来源独立；写前验证目标、限额及精确转义大小；失败保持整个目标不变。重叠窗口使用 quote_string_in_place。"
+      }
+    },
+    {
+      "id": "JsonWire::quote_string_in_place(var bytes,int32,int32,int32,int32,int32,int32)",
+      "en": {
+        "summary": "Quote within one exclusively borrowed byte buffer.",
+        "details": "Validates both ranges and limits; captures only the bounded input range once, including overlap; writes only after exact escaping size is known. Failure leaves all bytes unchanged."
+      },
+      "zh-CN": {
+        "summary": "在单一独占借用的字节缓冲内引用编码。",
+        "details": "验证两个窗口与限额；即使重叠也只捕获一次有界输入；确定精确转义大小后才写入。失败保持全部字节不变。"
       }
     },
     {
@@ -6745,14 +6756,14 @@
       }
     },
     {
-      "id": "Utf8::put_scalar(bytes,int32,int32)",
+      "id": "Utf8::put_scalar(var bytes,int32,int32)",
       "en": {
         "summary": "Encode one scalar into an existing byte buffer.",
-        "details": "Preflight the whole window and valid scalar; returns written bytes 1–4 or zero with destination unchanged."
+        "details": "Requires a caller-owned exclusive destination. Preflight the whole window and valid scalar; returns written bytes 1–4 or zero with destination unchanged."
       },
       "zh-CN": {
         "summary": "在既有字节缓冲中编码单一标量。",
-        "details": "预检完整窗口和合法标量；返回写入1–4字节，失败0且目标不变。"
+        "details": "目标须为调用者独占缓冲；预检完整窗口和合法标量；返回写入1–4字节，失败0且目标不变。"
       }
     },
     {

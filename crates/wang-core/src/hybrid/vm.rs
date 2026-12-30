@@ -372,6 +372,7 @@ pub struct LoadedSymbols {
     scalar_sum_owners_enabled:bool,
     class_owner:Option<super::class_lease::Authority>,
     shared_class_owner:Option<super::shared_class::Authority>,
+    scalar_spills:super::scalar_spill::Layouts,
     scoped_callable_boundaries:HashMap<usize,Vec<(usize,crate::ir::scoped_callable::ScopedCallableSig)>>,
     owned_callable_results:HashMap<usize,crate::ir::scoped_callable::ScopedCallableSig>,
     wide_pod_boundaries:HashMap<usize,(Vec<(usize,TypeHandle,[u8;32])>,Option<(TypeHandle,[u8;32])>)>,
@@ -505,6 +506,7 @@ impl LoadedSymbols {
             scalar_sum_owners_enabled:false,
             class_owner:None,
             shared_class_owner:None,
+            scalar_spills:Default::default(),
             scoped_callable_boundaries,
             owned_callable_results,
             wide_pod_boundaries,
@@ -2254,6 +2256,7 @@ impl LoadedLib {
         symbols.scalar_sum_owners_enabled=lib.validate_scalar_sum_owners().map_err(VmModuleError::Load)?;
         symbols.class_owner=lib.validate_class_owners().map_err(VmModuleError::Load)?;
         symbols.shared_class_owner=lib.validate_shared_class_owners().map_err(VmModuleError::Load)?;
+        symbols.scalar_spills=lib.validate_scalar_spills().map_err(VmModuleError::Load)?;
         symbols.virtual_plan=virtual_plan;
         // Reject malformed bytecode before any install/activation. Previously
         // verification only ran on the first call, so a bad candidate could
@@ -2502,13 +2505,14 @@ impl LoadedLib {
             .iter()
             .filter_map(|m| m.code.map(|c| (m.handle, c.method)))
             .collect();
-        crate::hybrid::bytecode::run_with_methods(
+        crate::hybrid::bytecode::run_with_pinned_methods(
             &self.code,
             method_index,
             args,
             host,
             &ctx,
             &method_codes,
+            Some(&self.symbols.scalar_spills),
         )
         .map_err(map_run_err)
     }
@@ -4157,6 +4161,7 @@ impl VmHost for HybridHost<'_> {
     fn release_shared_class(&mut self,method:usize,pc:usize,source:u64,ty:TypeHandle)->Result<(),VmError>{self.shared_release(method,pc,source,ty)}
     fn get_shared_class_field(&mut self,method:usize,pc:usize,source:u64,field:FieldHandle)->Result<u64,VmError>{self.shared_get_field(method,pc,source,field)}
     fn get_shared_class_rc(&mut self,method:usize,pc:usize,source:u64,ty:TypeHandle)->Result<u64,VmError>{self.shared_get_rc(method,pc,source,ty)}
+    fn scalar_spill_layout(&self,method:usize)->Option<Arc<[u8]>>{self.symbols?.scalar_spills.get(&method).cloned()}
     fn new_class_owner(&mut self,method:usize,pc:usize,ty:TypeHandle)->Result<u64,VmError>{self.create_class_owner(method,pc,ty)}
     fn release_lexical_class(&mut self,handle:u64)->Result<(),VmError>{self.release_class_owner(handle)}
     fn validate_field_input(&mut self,object:u64,field:FieldHandle,value:BcValue)->Result<(),VmError>{self.validate_class_field_input(object,field,value)}

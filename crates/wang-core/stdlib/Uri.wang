@@ -1,5 +1,5 @@
 // uri: split structural delimiters before decoding any escaped content.
-import utf8;
+import Utf8;
 
 fn digit(c: int32) -> bool { return c >= 48 && c <= 57; }
 
@@ -106,7 +106,7 @@ fn decode(data: bytes, start: int32, end: int32, plus: bool) -> Decoded {
         j += 1;
         i += 1;
     }
-    if (!utf8.valid(result)) {
+    if (!Utf8.valid(result)) {
         return new Decoded { ok: false, code: "invalid_utf8", value: "" };
     }
     return new Decoded { ok: true, code: "", value: result.AsString() };
@@ -319,33 +319,32 @@ fn address(code: string) -> Address {
     };
 }
 
-fn authority(result: Address, data: bytes, start: int32, end: int32) -> string {
-    if (start == end) { return "bad_host"; }
-    if (find(data, start, end, 64) < end) { return "userinfo"; }
+// Validated host end (absolute byte offset); negative values identify exact refusal.
+fn authority_end(data: bytes, start: int32, end: int32) -> int32 {
+    if (start == end) { return -1; }
+    if (find(data, start, end, 64) < end) { return -2; }
     var stop = end;
     if ((data[start] as int32) == 91) {
         const close = find(data, start + 1, end, 93);
-        if (close == end || !ipv6(data, start + 1, close)) { return "bad_host"; }
+        if (close == end || !ipv6(data, start + 1, close)) { return -1; }
         stop = close + 1;
-        if (stop < end && (data[stop] as int32) != 58) { return "bad_host"; }
+        if (stop < end && (data[stop] as int32) != 58) { return -1; }
     } else {
         stop = find(data, start, end, 58);
-        if (!hostname(data, start, stop)) { return "bad_host"; }
+        if (!hostname(data, start, stop)) { return -1; }
     }
-    result.host = data.Slice(start, stop).AsString();
-    if (stop == end) { return ""; }
+    if (stop == end) { return stop; }
     var i = stop + 1;
-    if (i == end) { return "bad_port"; }
+    if (i == end) { return -3; }
     var port: int32 = 0;
     while (i < end) {
         const c = data[i] as int32;
-        if (!digit(c)) { return "bad_port"; }
+        if (!digit(c)) { return -3; }
         port = port * 10 + c - 48;
-        if (port > 65535) { return "bad_port"; }
+        if (port > 65535) { return -3; }
         i += 1;
     }
-    result.port = data.Slice(stop + 1, end).AsString();
-    return "";
+    return stop;
 }
 
 // pchar, slash, and (only in query/fragment) question mark.
@@ -372,7 +371,7 @@ pub fn parse(raw: string) -> Address {
     const end = data.Len();
     const hash = find(data, 0, end, 35);
     const query = find(data, 0, hash, 63);
-    const result = address("");
+    const result = new Address { ok:true, code:"", scheme:"", host:"", port:"", path:"", has_query:false, query:"", has_fragment:false, fragment:"" };
     const slash = find(data, 0, query, 47);
     const colon = find(data, 0, slash, 58);
     var start: int32 = 0;
@@ -386,8 +385,12 @@ pub fn parse(raw: string) -> Address {
     }
     if (query - start >= 2 && (data[start] as int32) == 47 && (data[start + 1] as int32) == 47) {
         const path = find(data, start + 2, query, 47);
-        const error = authority(result, data, start + 2, path);
-        if (error != "") { return address(error); }
+        const hostEnd = authority_end(data, start + 2, path);
+        if (hostEnd == -1) { return address("bad_host"); }
+        if (hostEnd == -2) { return address("userinfo"); }
+        if (hostEnd == -3) { return address("bad_port"); }
+        result.host = data.Slice(start + 2, hostEnd).AsString();
+        if (hostEnd < path) { result.port = data.Slice(hostEnd + 1, path).AsString(); }
         start = path;
     } else if (result.scheme != "") {
         return address("missing_authority");
@@ -506,7 +509,8 @@ fn ambiguous_numeric_host(host: string) -> bool {
     return false;
 }
 
-fn append_ipv4_groups(data: bytes, start: int32, end: int32, groups: List<int32>) {
+fn ipv4_groups(data: bytes, start: int32, end: int32) -> List<int32> {
+    const groups:List<int32> = List.New();
     var pos = start;
     var index: int32 = 0;
     var word: int32 = 0;
@@ -524,6 +528,7 @@ fn append_ipv4_groups(data: bytes, start: int32, end: int32, groups: List<int32>
         if (pos == end) { break; }
         pos += 1;
     }
+    return groups;
 }
 
 fn hex_group(value: int32) -> string {
@@ -551,7 +556,7 @@ fn canonical_ipv6(host: string) -> string {
     while (pos < end) {
         const stop = find(data, pos, end, 58);
         if (stop == end && find(data, pos, end, 46) < end) {
-            append_ipv4_groups(data, pos, end, groups);
+            groups.AddRange(ipv4_groups(data, pos, end));
             break;
         }
         var value: int32 = 0;

@@ -13,7 +13,7 @@ fn fits(data: bytes, offset: int32, length: int32) -> bool {
 }
 
 // The caller has checked both the scalar and the entire output window.
-fn write_scalar(data: bytes, offset: int32, point: int32, n: int32) {
+fn write_scalar(var data: bytes, offset: int32, point: int32, n: int32) {
     var i = n - 1;
     var rest = point;
     while (i > 0) {
@@ -27,9 +27,9 @@ fn write_scalar(data: bytes, offset: int32, point: int32, n: int32) {
     data[offset] = rest;
 }
 
-pub fn put_scalar(data: bytes, offset: int32, point: int32) -> int32 {
+pub fn put_scalar(var data: bytes, offset: int32, point: int32) -> int32 {
     const n = width(point);
-    if (n == 0 || !fits(data, offset, n)) { return 0; }
+    if (n == 0 || offset < 0 || offset > data.Len() || n > data.Len() - offset) { return 0; }
     write_scalar(data, offset, point, n);
     return n;
 }
@@ -215,7 +215,7 @@ fn field_width(point: int32, wide: bool) -> int32 {
     return 4;
 }
 
-fn write_unit(data: bytes, pos: int32, unit: int32, little: bool) {
+fn write_unit(var data: bytes, pos: int32, unit: int32, little: bool) {
     if (little) {
         data[pos] = unit % 256;
         data[pos + 1] = unit / 256;
@@ -225,7 +225,7 @@ fn write_unit(data: bytes, pos: int32, unit: int32, little: bool) {
     }
 }
 
-fn write_wide(data: bytes, pos: int32, point: int32, little: bool) {
+fn write_wide(var data: bytes, pos: int32, point: int32, little: bool) {
     if (point < 0x10000) {
         write_unit(data, pos, point, little);
         return;

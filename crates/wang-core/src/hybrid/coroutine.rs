@@ -356,7 +356,7 @@ fn permitted_instruction(ins:Instruction)->bool {
         // RegisteredNative/dynamic dispatch and arbitrary shared global
         // effects do not enter the checked cooperative domain.
         Op::CallNative | Op::CallIndirect | Op::CallDelegate | Op::CallScopedCallable
-        | Op::TaskLaunch | Op::TaskLaunchWith
+        | Op::TaskLaunch | Op::TaskLaunchWith | Op::SpillLoad | Op::SpillStore | Op::SpillClear
         | Op::GetGlobalI32 | Op::GetGlobalI64 | Op::GetGlobalF64 | Op::GetGlobalRef
         | Op::SetGlobalI32 | Op::SetGlobalI64 | Op::SetGlobalF64 | Op::SetGlobalRef => false,
         _ => true,
