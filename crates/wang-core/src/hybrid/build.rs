@@ -743,12 +743,62 @@ pub fn build_lib2_checked_local(
     build_lib2_inner(build, target, false, Some(readset.schema_namespace(build)?), true)
 }
 
+// A selected test archive is an ephemeral execution product, not a release
+// library. Its exact test roots are determined from checked discovery.
+mod selected_test;
+
+#[doc(hidden)]
+pub fn build_wbc_test_executable(
+    build: &Build,
+    roots: &[String],
+) -> Result<(Lib2Image, Vec<u8>, BuildReport), String> {
+    let selected: std::collections::BTreeSet<String> = roots.iter().cloned().collect();
+    if selected.is_empty() || selected.len() != roots.len() {
+        return Err("E_WBC_TEST_SELECTION: missing or duplicate test identity".into());
+    }
+    for key in &selected {
+        let f = build.program.functions.get(key).ok_or("E_WBC_TEST_SELECTION: missing checked test")?;
+        if f.key != *key || !f.params.is_empty() || f.is_extern || f.body.is_none()
+            || !f.annotations.iter().any(|a| a.name == crate::ast::test_annotation::TEST)
+        { return Err("E_WBC_TEST_SELECTION: invalid checked test root".into()); }
+    }
+    // Keep the whole-image strict lane as the default. In particular, never
+    // discard a builder error (including mandatory global-init errors).
+    let whole = build_lib2_with_test_roots(build, ArchiveTarget::Server, true, None, true, Some(&selected), None)?;
+    if super::ExecutionContract::for_wbc_build(&whole.2, ArchiveTarget::Server).require_strict_wbc().is_ok() {
+        return Ok(whole);
+    }
+    let Ok(proof)=selected_test::selected_direct_closure(&build.program,roots) else { return Ok(whole); };
+    if proof.selected != selected { return Err("E_WBC_TEST_SELECTION: inconsistent proof roots".into()); }
+    // Never publish a partial proof or treat verification failure as a pass.
+    // Re-lower selected methods against freshly assigned handles only.
+    let narrow=build_lib2_with_test_roots(build, ArchiveTarget::Server, false, None, false, Some(&selected), Some(&proof))?;
+    super::ExecutionContract::for_wbc_build(&narrow.2, ArchiveTarget::Server).require_strict_wbc()?;
+    if narrow.0.native_slab.is_some() || narrow.0.source.is_some() {
+        return Err("E_WBC_TEST_SELECTION: unexpected source/native carrier".into());
+    }
+    super::vm::LoadedLib::decode(&narrow.1).map_err(|e|format!("E_WBC_TEST_SELECTION: final verifier: {e}"))?;
+    Ok(narrow)
+}
+
 fn build_lib2_inner(
     build: &Build,
     target: ArchiveTarget,
     include_main: bool,
     consumed: Option<Option<&str>>,
     reuse_scalar: bool,
+) -> Result<(Lib2Image, Vec<u8>, BuildReport), String> {
+    build_lib2_with_test_roots(build, target, include_main, consumed, reuse_scalar, None, None)
+}
+
+fn build_lib2_with_test_roots(
+    build: &Build,
+    target: ArchiveTarget,
+    include_main: bool,
+    consumed: Option<Option<&str>>,
+    reuse_scalar: bool,
+    test_roots: Option<&std::collections::BTreeSet<String>>,
+    selection: Option<&selected_test::DirectClosure>,
 ) -> Result<(Lib2Image, Vec<u8>, BuildReport), String> {
     let project = build.program.as_ref();
     project.wbc_shared_class_candidates.get_or_init(||crate::ir::shared_class_owner::candidates(project)).as_ref().map_err(Clone::clone)?;
@@ -1012,7 +1062,8 @@ fn build_lib2_inner(
         // never executable methods. Their concrete clones are separate
         // ordinary functions; only genuinely unlowered executable methods
         // count against strict WBC completeness.
-        .filter(|f| top_level_key(f) && !f.is_specialization_template())
+        .filter(|f| top_level_key(f) && !f.is_specialization_template()
+            && selection.is_none_or(|proof|proof.methods.contains(&f.key)))
         .map(|f| f.key.clone())
         .collect();
     top_keys.sort();
@@ -1031,7 +1082,7 @@ fn build_lib2_inner(
                     MethodFlags(MethodFlags::STATIC).with(MethodFlags::SOURCE_ONLY)
                 } else if f.is_extern {
                     MethodFlags(MethodFlags::STATIC).with(MethodFlags::NATIVE)
-                } else if f.is_pub {
+                } else if selection.map_or(f.is_pub || test_roots.is_some_and(|roots|roots.contains(key)), |proof|proof.selected.contains(key)) {
                     MethodFlags(MethodFlags::STATIC)
                         .with(MethodFlags::EXPORTED)
                         .with(MethodFlags::HOT_UPDATABLE)
@@ -1322,6 +1373,11 @@ fn build_lib2_inner(
         global_init_handle = handle.0;
     }
     report.lowered = lowered_keys.clone();
+    if let Some(proof)=selection {
+        if report.skipped_functions != 0 || lowered_keys.iter().cloned().collect::<std::collections::BTreeSet<_>>() != proof.methods {
+            return Err("E_WBC_INCOMPLETE: selected verified closure did not lower completely".into());
+        }
+    }
     for (i, key) in lowered_keys.iter().enumerate() {
         let handle = method_handles[key];
         let method = image
@@ -1347,7 +1403,8 @@ fn build_lib2_inner(
         let Some(key) = &plan.source_key else { continue };
         let f = &project.functions[key];
         let entry = include_main && f.name == "main" && f.module == project.entry;
-        if (!f.is_pub && !entry) || plan.flags.contains(MethodFlags::SOURCE_ONLY) || !provision.contains(key) {
+        let exported = selection.map_or(f.is_pub || entry || test_roots.is_some_and(|roots|roots.contains(key)), |proof|proof.selected.contains(key));
+        if !exported || plan.flags.contains(MethodFlags::SOURCE_ONLY) || !provision.contains(key) {
             continue;
         }
         let module_name = logical_module_path(build, &project.modules[f.module], checked_paths);

@@ -214,3 +214,41 @@ class RefBox { Text:string; }
     assert!(!String::from_utf8_lossy(&refs.stderr).contains("pure-batch executing="),"{refs:?}");
     let doc:Value=serde_json::from_slice(&refs.stdout).unwrap();assert_eq!(doc["counts"]["passed"],2);
 }
+
+#[test]
+fn direct_selected_archive_keeps_unread_imported_initializers_and_reachable_refusals() {
+    let suite=Suite::new();
+    suite.write("Shared.wang",r#"
+fn Init()->int64 { Io.Println("IMPORTED"); return Recur(2); }
+const Unread:int64=Init();
+pub fn Recur(n:int64)->int64 { if(n<1){return 0;}return Recur(n-1)+1; }
+"#);
+    suite.write("Selected.test.wang",r#"
+import "Shared.wang" as Shared;
+fn Init()->int64 { Io.Println("ENTRY"); return Shared.Recur(1); }
+const Unread:int64=Init();
+fn Unsupported(){const p=Ptr.Alloc(8);Ptr.Free(p);}
+@Test fn ChosenA(){AssertEq(Shared.Recur(3),3);Io.Println("CASE-A");}
+@Test fn ChosenB(){AssertEq(Shared.Recur(4),4);Io.Println("CASE-B");}
+@Test fn Rejected(){Unsupported();}
+fn main(){Unsupported();}
+"#);
+    let doc=suite.result(&["Selected.test.wang","Chosen","--wbc","--strict","--result-json","-j","1"],true);
+    assert_eq!(doc["counts"],json!({"files":1,"passed":2,"failed":0,"skipped":0,"unsupported":0,"total":2}));
+    for row in doc["files"][0]["cases"].as_array().unwrap(){
+        let out=row["output"].as_str().unwrap();
+        let expected=if row["name"]=="ChosenA"{"CASE-A"}else{"CASE-B"};
+        assert_eq!(out.lines().collect::<Vec<_>>(),vec!["IMPORTED","ENTRY",expected],"{row:#}");
+    }
+    let rejected=suite.result(&["Selected.test.wang","Rejected","--exact","--wbc","--strict","--result-json","-j","1"],false);
+    assert_eq!(rejected["counts"]["passed"],0);
+    assert_eq!(rejected["counts"]["unsupported"],1);
+    suite.write("InvalidInit.test.wang",r#"
+const Unread:ptr=Ptr.Null();
+@Test fn Chosen(){Assert(true);}
+fn main(){const p=Ptr.Alloc(8);Ptr.Free(p);}
+"#);
+    let invalid=suite.result(&["InvalidInit.test.wang","Chosen","--exact","--wbc","--strict","--result-json","-j","1"],false);
+    assert_eq!(invalid["counts"]["passed"],0);
+    assert!(invalid.to_string().contains("mandatory module global"),"{invalid:#}");
+}

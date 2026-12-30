@@ -8,7 +8,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use wang_core::driver::Build;
-use wang_core::hybrid::{build::build_wbc_executable, image::ExportKind, ExecutionContract, Lib2Image, TypeHandle};
+use wang_core::hybrid::{build::build_wbc_test_executable, image::ExportKind, ExecutionContract, Lib2Image, TypeHandle};
 use wang_core::testing::TestCase;
 use wang_core::wanglib::ArchiveTarget;
 use wang_core::{host::StdHost, Diagnostic, Vm};
@@ -75,16 +75,17 @@ pub struct Prepared {
 }
 impl Prepared {
     pub fn build(build: &mut Build, cases: &[TestCase]) -> Result<Self, PrepareError> {
-        // Publish only selected runnable test functions in this ephemeral
-        // image, never the user's module declaration.
+        // Resolve the exact already-checked test identities. The builder
+        // receives roots separately; never rewrite shared source visibility.
+        let mut roots=Vec::new();
         for case in cases.iter().filter(|case| case.skip_reason.is_none()) {
-            let mut matched = std::sync::Arc::make_mut(&mut build.program).functions.values_mut()
+            let mut matched = build.program.functions.values()
                 .filter(|f| f.module == case.module && f.name == case.name && f.params.is_empty());
             let f = matched.next().ok_or_else(|| PrepareError::failed("checked test function disappeared"))?;
-            f.is_pub = true;
             if matched.next().is_some() { return Err(PrepareError::failed("ambiguous checked test function")); }
+            roots.push(f.key.clone());
         }
-        let (lib, bytes, report) = build_wbc_executable(build, ArchiveTarget::Server)
+        let (lib, bytes, report) = build_wbc_test_executable(build, &roots)
             .map_err(PrepareError::failed)?;
         let contract = ExecutionContract::for_wbc_build(&report, ArchiveTarget::Server);
         contract.require_strict_wbc().map_err(|mut message| {
