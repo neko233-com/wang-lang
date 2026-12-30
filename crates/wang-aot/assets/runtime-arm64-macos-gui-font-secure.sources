@@ -1,8 +1,8 @@
 87beca26fe32aab3f58a3bac3aa1c8e44bc2c04d216f7632039297a5a8f6a67c  LICENSE
-f272b2bc68faf2a99fdc34c37713640d4f3cbf2bc9f423ce2c294d28df14eed4  crates/wang-aot/assets/runtime-arm64-macos-gui-font.macho
-f13bd41d3c9b2a659a838054351fbcbe04a1aff9226b0d561f096f9ec14a2201  crates/wang-aot/assets/runtime-arm64-macos-gui-font.release.json
-fd91877287a81110efc663bbb43667854e4a6a73502a9d264b8816289afba4fc  crates/wang-aot/assets/runtime-arm64-macos-gui-font.sha256
-957cb8afdca0624e64cdd4c782755ee023e1c939ca1a76152f89959450df6b2f  crates/wang-aot/assets/runtime-arm64-macos-gui-font.sources
+9f6bf691655b54633dab56df4696879dbcbeca1d115bfd45539aa0727283ac99  crates/wang-aot/assets/runtime-arm64-macos-gui-font.macho
+966c3011aa0805ad962a564ea39c76fc6bbef996179569d5a5705b1bf1265497  crates/wang-aot/assets/runtime-arm64-macos-gui-font.release.json
+251a8e6daf63e968fe17f0de7c7b6639aeed17400336bd6facca956d846b981c  crates/wang-aot/assets/runtime-arm64-macos-gui-font.sha256
+9be83557083c932682738fef6d89b8caad3ec908f8bab34cdc1a21404b996cdd  crates/wang-aot/assets/runtime-arm64-macos-gui-font.sources
 efb8050dc1ae4948a0ee9f589bd447ac7e743ae7bfc34a1491343ddcd1652d4a  crates/wang-aot/assets/runtime-arm64-macos-secure.macho
 527d31db7170c2a5a8d1ecc12675c589a2286e9421642e5110773b59a6240a9d  crates/wang-aot/assets/runtime-arm64-macos-secure.release.json
 2e8edd55eb3776054a6ae6f8b5b4e945575d6a73230587efc574d38597445a53  crates/wang-aot/assets/runtime-arm64-macos-secure.sha256
@@ -14,9 +14,9 @@ db722d26de85de793daa2c125b85c3ee576df6ee1ad3728d3b009396f03ac518  crates/wang-ao
 43330e2385dfeb2b0eb9056889ffee7346dedfa6a990b813ee94857452b11b32  crates/wang-aot/assets/stock-apple-NOTICES.txt
 fdd7f18348f0210b41f1ed7fc8d82197457bf2bb70b7e12a6ebb910f4028698f  crates/wang-aot/assets/stock-apple-gui-font-NOTICES.txt
 30f71f4f3264c470f8d383d38129a367d6324dd81f1b6714af7af9b520140a58  crates/wang-aot/assets/stock-apple-secure-NOTICES.txt
-90150d8caa1a35f364adc7f9654125cf611b1b0f7535be7d885efeffd3cb4f92  crates/wang-aot/src/FontProvider.c
-611e7589809a7d18584f67ad60bd1161adc612463dbdefbf45652dfe34185f93  crates/wang-aot/src/FontProvider.h
-a5f43bc37d847a1de65c100660f67b682cc5fb63e06bc1970852586c2f11bbeb  crates/wang-aot/src/FontRuntime.inc
+d2db264d1acfacd7c87e2cbc4f4c5518fea21a6be32b54c8fe6f4889a9ba5007  crates/wang-aot/src/FontProvider.c
+eb245adc6c60b812406d754d5f609786c992560f97af1c39e8d83f369d4d3d1b  crates/wang-aot/src/FontProvider.h
+f9965da0da61498e1223fc915c56ec6271c2c103b09bb07b8bf6c482a1b613c1  crates/wang-aot/src/FontRuntime.inc
 0501dbabe4ba63ca10054b53fe770bef7891cb43aa7a8e49fc5bac3768095ac8  crates/wang-aot/src/GuiMetalProvider.h
 f6dfa066c9ac83101ce4196e46e41f0ffe48540df14404a2d7d9679883d47e9e  crates/wang-aot/src/GuiMetalProvider.m
 2989fd075650a012c9d87c34e22ae443474107fd4e53bfe1f21ee62db074e3f5  crates/wang-aot/src/GuiSurfaceRuntime.inc
@@ -28,7 +28,7 @@ d5e5d4a7e563c1fd0d2840316dd4f53dede8d61a5c42474dc0daa2c01a670c4a  crates/wang-ao
 d9e68faff2bde64f7744b1487f56d555e6ad2e58198f8bad4921251635f6d17e  crates/wang-aot/src/deadline_queue.inc
 57d2d507ef22c733a2d705db595d89a3ef0da9b21fac419abbca0565701d5f15  crates/wang-aot/src/deadline_runtime_fs.inc
 41a59b40502ebec31dcc2acc4d31c5c89b671b225aea73de5306a2029536dd20  crates/wang-aot/src/dense_list_runtime.inc
-a205507a876ac8deace39f0b86bab68a42ac2fb7fcc333ba30a50edd30a7c3f6  crates/wang-aot/src/font_stock_abi.txt
+106c875dbd6c363d97240ac2decb27057a0ea19f119af234c833e1d81f25e240  crates/wang-aot/src/font_stock_abi.txt
 5a56d21bef993f123d5d9e29ef73d9ff58c92be059ed8c8d775653320a26b803  crates/wang-aot/src/gui_stock_abi.txt
 8df42cfcabdfda9cfbb41932754bc8e46cff149a3704f3f81d4e2d583671f127  crates/wang-aot/src/h2_runtime.inc
 778f711d25a8ba7f54ddec893861c217bebb4b21a894549a084b16fee811e3e9  crates/wang-aot/src/h3_runtime.inc
@@ -71,8 +71,8 @@ c800053b8d19792e9845116cf5d80ca94c8f040924ec750b3a6d868a7d980b67  crates/wang-se
 77241896085d6c5267079833e7448aa824d5fc27b45f08db316a5ac1ce4002cf  crates/wang-tls-runtime/Cargo.lock
 372c28d47d5cb81a055520dcb082865c40a5a3109432c4ed0f6d742444160f49  crates/wang-tls-runtime/Cargo.toml
 1cb965446d9f7fee5cb9dc4781081e5a04ad103b5877831920b0de5bf5514b88  crates/wang-tls-runtime/src/lib.rs
-378f1c9a466cc35f91276f38c49598e898f15b4da810fa82029b17f84b93da12  scripts/build-aot-apple-font-secure-stock.py
-95c98974f6c248f65bedfe6009fe1c9f92ec068a6f696506072fed0763e69bea  scripts/build-aot-apple-font-stock.py
+c3e9d472dd2b5300ce70a0dc7824a9427fd7b4ecf12ca378847942de20a40041  scripts/build-aot-apple-font-secure-stock.py
+2da35a1825d19a0f537d18f2a0a36d47ec32080aaa4d51bf6a535df1c15ee1b0  scripts/build-aot-apple-font-stock.py
 75c00571b3ddda07b7a785636d43da31798d3ecbff3c69df3d90fc2bf5645473  scripts/build-aot-apple-gui-stock.py
 fcb8056762139d26466b88f203c1e78cd3724cf7726fe05d97410e66a25d4029  scripts/build-aot-apple-secure-stock.py
 2be35f6a5cc6ac3b87a16a7199d4362c7b56f47065f6bdb0ab4aff28456b03cb  scripts/build-aot-apple-stock.py

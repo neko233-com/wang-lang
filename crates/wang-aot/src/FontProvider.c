@@ -281,3 +281,99 @@ int32_t wg_font_outline(int64_t handle,int32_t glyph,uint8_t*out,size_t cap,size
     u32(out+68,(uint32_t)(int32_t)box.xMax);u32(out+72,(uint32_t)(int32_t)box.yMax);
     u16(out+76,WF_OUTLINE_RECORD);u16(out+78,0);*got=bytes;return WF_OK;
 }
+
+
+/* WFR1 independently clipped, phase-correct destination grayscale. The
+ * callback cannot extend the crop, rewrite a previously supplied pixel, or
+ * expose partial results. Bounds are conservative control-box, not ink. */
+#define WF_REGION_COORD INT32_C(16384)
+#define WF_REGION_EXTENT INT32_C(4096)
+/* FreeType NORMAL rendering oversamples outlines marked OVERLAP at 4x.
+ * Keep separate subpixel coverage custody and reproduce its rounded/clamped
+ * accumulation; ordinary outlines retain one direct grayscale sample. */
+#define WF_REGION_SAMPLE_MAX (128u*4u)
+typedef struct {
+    int32_t left,top,width,height,scale;
+    uint8_t *pixels;
+    uint8_t visited[WF_REGION_SAMPLE_MAX*WF_REGION_SAMPLE_MAX/8u];
+    bool right_empty[WF_REGION_SAMPLE_MAX];
+    size_t count;
+    bool failed;
+} RegionWire;
+static void region_spans(int y,int count,const FT_Span*spans,void*user){
+    RegionWire*w=user;if(w->failed)return;
+    int64_t row=-(int64_t)y-1-w->top;
+    if((w->scale!=1&&w->scale!=4)||w->width<1||w->height<1||w->width>128||w->height>128){w->failed=true;return;}
+    int32_t sw=w->width*w->scale,sh=w->height*w->scale;
+    if(row<0||row>=sh||count<0||count>sw+1||(count&&!spans)){w->failed=true;return;}
+    for(int i=0;i<count;++i){
+        int64_t x=(int64_t)spans[i].x-w->left,n=spans[i].len;
+        /* Pinned FT gray_sweep_direct can emit one empty terminal crop
+         * span when ras.max_ex == x. No pixel, count or overlap changes. */
+        if(n==0&&x==sw&&!w->right_empty[row]){w->right_empty[row]=true;continue;}
+        if(w->right_empty[row]||x<0||x>=sw||n<=0||n>sw-x){w->failed=true;return;}
+        size_t at=(size_t)row*(size_t)sw+(size_t)x,total=(size_t)sw*(size_t)sh;
+        if(at>=total||(size_t)n>total-at||(size_t)n>total-w->count){w->failed=true;return;}
+        for(size_t j=at;j<at+(size_t)n;++j){
+            uint8_t bit=(uint8_t)(1u<<(j&7u));
+            if(w->visited[j>>3]&bit){w->failed=true;return;}
+            w->visited[j>>3]|=bit;
+            size_t pixel=(size_t)(row/w->scale)*(size_t)w->width+(j%(size_t)sw)/(size_t)w->scale;
+            if(pixel>=(size_t)w->width*(size_t)w->height){w->failed=true;return;}
+            if(w->scale==1)w->pixels[pixel]=spans[i].coverage;
+            else{
+                unsigned sum=(unsigned)w->pixels[pixel]+((unsigned)spans[i].coverage+8u)/16u;
+                if(sum>256u){w->failed=true;return;}
+                w->pixels[pixel]=(uint8_t)(sum-(sum>>8));
+            }
+        }
+        w->count+=(size_t)n;
+    }
+}
+static bool region_coord(int64_t n){return n>=-WF_REGION_COORD&&n<=WF_REGION_COORD;}
+int32_t wg_font_raster_region(int64_t handle,int32_t glyph,int32_t ppem,int32_t px,int32_t py,int32_t hint,int32_t left,int32_t top,int32_t width,int32_t height,uint8_t*out,size_t cap,size_t*got){
+    if(!got)return WF_INVALID;*got=0;
+    int64_t right=(int64_t)left+width,bottom=(int64_t)top+height;
+    if(!out||cap<WF_REGION_HEADER||glyph<1||ppem<32||ppem>2048||px<0||px>3||py<0||py>3||hint<0||hint>3||width<1||width>128||height<1||height>128||!region_coord(left)||!region_coord(top)||!region_coord(right)||!region_coord(bottom))return WF_INVALID;
+    size_t n=(size_t)width*(size_t)height;if(n>cap-WF_REGION_HEADER)return WF_LIMIT;
+    Slot*s;int32_t code=lookup(handle,2,&s);if(code)return code;
+    if(glyph>=s->face->num_glyphs)return WF_MISSING;
+    if(!set_size(s,ppem,hint))return WF_RASTER;
+    FT_Vector delta={px*16,-py*16};FT_Set_Transform(s->face,NULL,&delta);
+    FT_Error err=FT_Load_Glyph(s->face,(FT_UInt)glyph,load_flags(hint));
+    FT_GlyphSlot g=s->face->glyph;FT_Outline*o=&g->outline;
+    code=WF_RASTER;
+    if(err||g->format!=FT_GLYPH_FORMAT_OUTLINE||o->n_points<0||o->n_contours<0||o->n_points>4096||o->n_contours>128||(o->n_points&&(!o->points||!o->tags||!o->contours))||FT_Outline_Check(o)||(o->n_points==0)!=(o->n_contours==0))goto finish;
+    FT_BBox box={0,0,0,0};if(o->n_points)FT_Outline_Get_CBox(o,&box);
+    if(box.xMin < -WF_REGION_COORD*64L||box.xMax>WF_REGION_COORD*64L||box.yMin < -WF_REGION_COORD*64L||box.yMax>WF_REGION_COORD*64L||box.xMin>box.xMax||box.yMin>box.yMax||g->advance.x < -16777216||g->advance.x>16777216||g->advance.y < -16777216||g->advance.y>16777216){code=WF_LIMIT;goto finish;}
+    long cl=floor64(box.xMin),ct=-ceil64(box.yMax),cr=ceil64(box.xMax),cb=-floor64(box.yMin);
+    if(!region_coord(cl)||!region_coord(ct)||!region_coord(cr)||!region_coord(cb)||cr-cl>WF_REGION_EXTENT||cb-ct>WF_REGION_EXTENT){code=WF_LIMIT;goto finish;}
+    /* Validate original control points before rasterizer work. */
+    for(int i=0;i<o->n_points;++i){FT_Vector p=o->points[i];if(p.x<box.xMin||p.x>box.xMax||p.y<box.yMin||p.y>box.yMax){code=WF_LIMIT;goto finish;}}
+    int32_t scale=(o->flags&FT_OUTLINE_OVERLAP)?4:1;
+    /* Same integer lower-left origin as the pinned NORMAL bitmap renderer,
+     * but allocate only requested output tile. Intersection + extent bounds
+     * keep translated/oversampled FT_Span coordinates in signed16 range. */
+    int64_t sl=((int64_t)left-cl)*scale,st=((int64_t)top-cb)*scale;
+    int64_t sr=sl+(int64_t)width*scale,sb=st+(int64_t)height*scale;
+    bool intersects=o->n_points&&cl<right&&cr>left&&ct<bottom&&cb>top;
+    if(intersects&&(sl<INT16_MIN||sr>INT16_MAX||-sb<INT16_MIN||-st>INT16_MAX)){code=WF_LIMIT;goto finish;}
+    RegionWire wire={.left=(int32_t)sl,.top=(int32_t)st,.width=width,.height=height,.scale=scale,.pixels=out+WF_REGION_HEADER};
+    memset(wire.pixels,0,n);
+    if(intersects){
+        FT_Outline_Translate(o,-cl*64,cb*64);
+        if(scale==4)for(int i=0;i<o->n_points;++i){o->points[i].x*=4;o->points[i].y*=4;}
+        FT_Raster_Params params={0};params.source=o;params.flags=FT_RASTER_FLAG_AA|FT_RASTER_FLAG_DIRECT|FT_RASTER_FLAG_CLIP;
+        params.gray_spans=region_spans;params.user=&wire;params.clip_box=(FT_BBox){(FT_Pos)sl,(FT_Pos)-sb,(FT_Pos)sr,(FT_Pos)-st};
+        err=FT_Outline_Render(s->lib,o,&params);
+        if(scale==4)for(int i=0;i<o->n_points;++i){o->points[i].x/=4;o->points[i].y/=4;}
+        FT_Outline_Translate(o,cl*64,-cb*64);
+        if(err||wire.failed){memset(out,0,WF_REGION_HEADER+n);goto finish;}
+    }
+    memcpy(out,"WFR1",4);memcpy(out+4,s->digest,32);u32(out+36,(uint32_t)s->index);u32(out+40,(uint32_t)glyph);u32(out+44,(uint32_t)ppem);
+    u32(out+48,(uint32_t)px);u32(out+52,(uint32_t)py);u32(out+56,(uint32_t)hint);u32(out+60,(uint32_t)left);u32(out+64,(uint32_t)top);u32(out+68,(uint32_t)width);u32(out+72,(uint32_t)height);
+    u32(out+76,(uint32_t)(int32_t)cl);u32(out+80,(uint32_t)(int32_t)ct);u32(out+84,(uint32_t)(int32_t)cr);u32(out+88,(uint32_t)(int32_t)cb);
+    u32(out+92,(uint32_t)(int32_t)g->advance.x);u32(out+96,(uint32_t)(int32_t)g->advance.y);u32(out+100,(uint32_t)n);u32(out+104,0);*got=WF_REGION_HEADER+n;code=WF_OK;
+finish:
+    FT_Set_Transform(s->face,NULL,NULL);return code;
+}

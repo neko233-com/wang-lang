@@ -10,9 +10,23 @@ fn OpenHeld()->int64{
     const data=Result.UnwrapOr(Sys.FsReadByteReaderRange(r,0,size),Bytes.New(0));AssertEq(data.Len() as int64,size);Assert(Result.UnwrapOr(Sys.FontFaceAppend(up,0,data),false));Assert(Result.UnwrapOr(Sys.FsCloseByteReader(r),false));
     const face=Result.UnwrapOr(Sys.FontFaceFinish(up),0 as int64);Assert(face>0);return face;
 }
-fn foreign(face:int64){AssertEq(Result.ErrorOr(Sys.FontFaceOutline(face,1),""),"WrongOwner");AssertEq(Result.ErrorOr(Sys.FontFaceClose(face),""),"WrongOwner");}
+fn RegionGolden(face:int64,glyph:int32,px:int32,py:int32,left:int32,top:int32,width:int32,height:int32,expected:string){
+    const tile=Result.UnwrapOr(Sys.FontFaceRasterRegion(face,glyph,2048,px,py,0,left,top,width,height),Bytes.New(0));
+    AssertEq(tile.Len(),108+width*height);AssertEq(u32(tile,0),827475543);AssertEq(u32(tile,44),2048);AssertEq(I32(tile,60),left as int64);AssertEq(I32(tile,64),top as int64);AssertEq(u32(tile,68),width as int64);AssertEq(u32(tile,72),height as int64);AssertEq(u32(tile,100),(width*height) as int64);AssertEq(u32(tile,104),0);
+    AssertEq(Crypto.Sha256Hex(Crypto.HexEncode(tile)),expected);
+    const again=Result.UnwrapOr(Sys.FontFaceRasterRegion(face,glyph,2048,px,py,0,left,top,width,height),Bytes.New(0));AssertEq(Crypto.Sha256Hex(Crypto.HexEncode(again)),expected);
+}
+fn RegionInvalid(face:int64){
+    AssertEq(Result.ErrorOr(Sys.FontFaceRasterRegion(face,1,2049,0,0,0,0,0,1,1),""),"InvalidFontArgument");
+    AssertEq(Result.ErrorOr(Sys.FontFaceRasterRegion(face,1,384,4,0,0,0,0,1,1),""),"InvalidFontArgument");
+    AssertEq(Result.ErrorOr(Sys.FontFaceRasterRegion(face,1,384,0,0,0,0,0,129,1),""),"InvalidFontArgument");
+    AssertEq(Result.ErrorOr(Sys.FontFaceRasterRegion(face,1,384,0,0,0,2147483647,0,1,1),""),"InvalidFontArgument");
+    AssertEq(Result.ErrorOr(Sys.FontFaceRasterRegion(face,0,384,0,0,0,0,0,1,1),""),"InvalidFontArgument");
+    AssertEq(Result.ErrorOr(Sys.FontFaceRasterRegion(face,2147483647,384,0,0,0,0,0,1,1),""),"MissingFontGlyph");
+}
+fn foreign(face:int64){AssertEq(Result.ErrorOr(Sys.FontFaceRasterRegion(face,1,384,0,0,0,0,0,1,1),""),"WrongOwner");AssertEq(Result.ErrorOr(Sys.FontFaceOutline(face,1),""),"WrongOwner");AssertEq(Result.ErrorOr(Sys.FontFaceClose(face),""),"WrongOwner");}
 fn Ttf(){
-    const face=OpenHeld();const q=Result.UnwrapOr(Sys.FontFaceOutline(face,1),Bytes.New(0));AssertEq(q.Len(),192);AssertEq(u32(q,52),1);AssertEq(u32(q,56),4);
+    const face=OpenHeld();RegionGolden(face,1,3,2,-3,-361,73,61,"40983796a9f7eb6cc65bff7f7fa8e1126813dfa58857d9cb2826ea806f5fd0b9");RegionGolden(face,3,2,2,-3,-3,6,6,"fdc13647e837a79d9fb953b76f3931dfef9cee64f42dc392401094ac85fe648a");RegionInvalid(face);const q=Result.UnwrapOr(Sys.FontFaceOutline(face,1),Bytes.New(0));AssertEq(q.Len(),192);AssertEq(u32(q,52),1);AssertEq(u32(q,56),4);
     row(q,0,1,0,0,0,0,0,0);row(q,1,3,250,700,500,0,0,0);row(q,2,2,0,0,0,0,0,0);row(q,3,5,0,0,0,0,0,0);
     const c=Result.UnwrapOr(Sys.FontFaceOutline(face,2),Bytes.New(0));AssertEq(c.Len(),192);AssertEq(I32(c,60),100);AssertEq(I32(c,64),-50);AssertEq(I32(c,68),600);AssertEq(I32(c,72),650);
     row(c,0,1,100,-50,0,0,0,0);row(c,1,3,350,650,600,-50,0,0);row(c,2,2,100,-50,0,0,0,0);row(c,3,5,0,0,0,0,0,0);
@@ -22,15 +36,19 @@ fn Ttf(){
     row(two,6,1,100,100,0,0,0,0);row(two,7,2,400,100,0,0,0,0);row(two,8,2,400,400,0,0,0,0);row(two,9,2,100,400,0,0,0,0);row(two,10,2,100,100,0,0,0,0);row(two,11,5,0,0,0,0,0,0);
     AssertEq(Result.ErrorOr(Sys.FontFaceOutline(face,5),""),"FontCapacityExceeded");AssertEq(Result.ErrorOr(Sys.FontFaceOutline(face,6),""),"FontCapacityExceeded");AssertEq(Result.ErrorOr(Sys.FontFaceOutline(face,0),""),"InvalidFontArgument");AssertEq(Result.ErrorOr(Sys.FontFaceOutline(face,2147483647),""),"MissingFontGlyph");
     const worker=Task.Launch(foreign,face);Assert(worker.Join());const again=Result.UnwrapOr(Sys.FontFaceOutline(face,1),Bytes.New(0));AssertEq(again.Len(),q.Len());for i in 0..q.Len(){AssertEq(q[i],again[i]);}
-    Assert(Result.UnwrapOr(Sys.FontFaceClose(face),false));AssertEq(Result.ErrorOr(Sys.FontFaceOutline(face,1),""),"InvalidFontHandle");
+    Assert(Result.UnwrapOr(Sys.FontFaceClose(face),false));AssertEq(Result.ErrorOr(Sys.FontFaceOutline(face,1),""),"InvalidFontHandle");AssertEq(Result.ErrorOr(Sys.FontFaceRasterRegion(face,1,384,0,0,0,0,0,1,1),""),"InvalidFontHandle");
 }
 fn main(){
     const raw=Crypto.HexDecodeBytes("4f54544f00090080000300104346462027b238860000009c000000474f532f3205fd05c0000000e40000004e636d6170000c0074000001340000002c68656164616b4275000001600000003668686561064201f70000019800000024686d747805780064000001bc000000086d61787000025000000001c4000000066e616d651032207f000001cc000000d4706f737400030000000002a00000002001000404000101010f57616e674f75746c696e65434646000101010d1d0000002c0f1d0000002f11000000000000220002010102130eef8b158b1c01901c01908b8b1cfe70080e00000002bc019000050000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002000430384ff380000038400c8000000000001000300010000000c00040020000000040004000100000041ffff00000041ffffffc0000100000000000100000001000090abf7cc5f0f3cf5000003e8000000000000000000000000000000000064000001f40190000000080002000000000000000100000384ff38000002bc0000000002bc00010000000000000000000000000000000202bc000002bc006400005000000200000000000400360003000104090001002c00000003000104090002000e002c0003000104090004003c003a00030001040900060028007600570061006e00670020004f00750074006c0069006e0065002000530079006e0074006800650074006900630052006500670075006c0061007200570061006e00670020004f00750074006c0069006e0065002000530079006e00740068006500740069006300200052006500670075006c0061007200570061006e0067004f00750074006c0069006e006500530079006e0074006800650074006900630003000000000000000000000000000000000000000000000000000000000000");const pin="ccf0855b4a5c8e78b63e9df9ed02b7787b81a48002bf42864bf885fd9bf6c317";AssertEq(raw.Len(),704);
     const u=Result.UnwrapOr(Sys.FontFaceBegin(704,pin,0),0 as int64);Assert(u>0);Assert(Result.UnwrapOr(Sys.FontFaceAppend(u,0,raw),false));const f=Result.UnwrapOr(Sys.FontFaceFinish(u),0 as int64);Assert(f>0);
     const before=Result.UnwrapOr(Sys.FontFaceRaster(f,1,80,1,2,0),Bytes.New(0));Assert(before.Len()>28);
+    const width=before[4]+before[5]*256;const height=before[6]+before[7]*256;
+    const small=Result.UnwrapOr(Sys.FontFaceRasterRegion(f,1,80,1,2,0,I32(before,8) as int32,I32(before,12) as int32,width,height),Bytes.New(0));AssertEq(small.Len(),108+width*height);AssertEq(I32(small,92),I32(before,16));AssertEq(I32(small,96),I32(before,20));for i in 0..(width*height){AssertEq(small[108+i],before[28+i]);}
+    RegionGolden(f,1,3,2,48,-208,73,61,"afdbf1027697ef7cdf8f787d7535db9760fb087a21677090b7a1133881860cc2");
+
     const path=Result.UnwrapOr(Sys.FontFaceOutline(f,1),Bytes.New(0));AssertEq(path.Len(),192);AssertEq(u32(path,0),827278935);AssertEq(Crypto.HexEncode(path.Slice(4,36)),pin);AssertEq(u32(path,36),0);AssertEq(u32(path,40),1);AssertEq(u32(path,44),1000);Assert(u32(path,48)<=3);AssertEq(u32(path,52),1);AssertEq(u32(path,56),4);AssertEq(u32(path,60),100);AssertEq(u32(path,64),0);AssertEq(u32(path,68),500);AssertEq(u32(path,72),400);AssertEq(u32(path,76),28);
     row(path,0,1,100,0,0,0,0,0);row(path,1,4,100,400,500,400,500,0);row(path,2,2,100,0,0,0,0,0);row(path,3,5,0,0,0,0,0,0);
     const second=Result.UnwrapOr(Sys.FontFaceOutline(f,1),Bytes.New(0));AssertEq(second.Len(),path.Len());for i in 0..path.Len(){AssertEq(path[i],second[i]);}
     const after=Result.UnwrapOr(Sys.FontFaceRaster(f,1,80,1,2,0),Bytes.New(0));AssertEq(after.Len(),before.Len());for i in 0..before.Len(){AssertEq(before[i],after[i]);}
-    Assert(!Result.IsOk(Sys.FontFaceOutline(f,0)));Assert(Result.UnwrapOr(Sys.FontFaceClose(f),false));Assert(!Result.IsOk(Sys.FontFaceOutline(f,1)));Ttf();Io.Println("stock0 synthetic TTF/CFF WFO1 exact quadratic/composite/cubic/empty/bounds/owner PASS");
+    Assert(!Result.IsOk(Sys.FontFaceOutline(f,0)));Assert(Result.UnwrapOr(Sys.FontFaceClose(f),false));Assert(!Result.IsOk(Sys.FontFaceOutline(f,1)));Ttf();Io.Println("stock0 synthetic TTF/CFF WFO1/WFR1 exact quadratic/composite/cubic/empty/bounds/owner/pixels PASS");
 }

@@ -21,6 +21,7 @@ SDK/CC/library/archives/system font lookup.
 | `FontFaceShape` | `int64, int32, int32, int32, string, bytes, string, int32` | `bytes` |
 | `FontFaceRaster` | `int64, int32, int32, int32, int32, int32` | `bytes` |
 | `FontFaceOutline` (next maintenance source) | `int64, int32` | `bytes` |
+| `FontFaceRasterRegion` (next maintenance source) | `int64`, nine `int32` | `bytes` |
 
 All errors are typed strings. Begin(byteCount, expected lowercase raw-byte
 SHA256, faceIndex) admits 12 bytes..32MiB, face0..63. Exact sequential
@@ -273,6 +274,67 @@ TTF quadratic/composite/empty/multiple contours, CFF cubic, bounds and exact
 owner refusal. Source VM/WBC actual typed unavailable and archive/carrier
 negative controls passed. Raw build/test log SHA256
 `6d29c79f827ac7c82ede82ef6a64ac0bc5f8a9fabe20fafd6b5b7baefbe41bde`.
+Additional actual AOT Mach-O selectors8/8 and append-only WBC builtin ID1/1
+passed on exact WFO development source (raw SHA `ec570be1131adf5bd5eb31c8908ffa71ef43135fa8902e61c469bb3c8a730338` /
+`bcb90dd0c3ae09149629e9c86049d02bd65d2d7100a57091dbb6c4786d7f43b4`).
 No released 1.0.11 binary is replaced; next-version full platform/runtime
 qualification and destination-scale region raster/vector integration remain
 separate.
+
+
+### Next maintenance: clipped destination alpha (WFR1)
+
+Separate builtin 931, `Sys.FontFaceRasterRegion(face:int64,glyph:int32,
+ppemQuarter:int32,phaseX:int32,phaseY:int32,hint:int32,left:int32,top:int32,
+width:int32,height:int32)->Result<bytes,string>`. Apple arm64 stock0 native
+font-containing profiles only; source VM/WBC typed `Unsupported`. Existing
+WFM1 and WFS1 endpoints retain quarter-ppem32..256. WFR1 independently
+admits 32..2048 quarter (8..512 physical px), hint0..3, phases0..3. No
+bitmap stretching, whole-glyph output allocation, raw pointer or font path.
+Large-size shaping/layout remains a separate endpoint and verification task.
+
+Canonical LE header108 bytes: magic4, digest32, face index36, glyph40,
+quarter ppem44, phases48/52, hint56, signed baseline-relative left60/top64,
+width68/height72, signed controlLeft76/controlTop80/controlRight84/
+controlBottom88, signed advanceXQ6/advanceYQ6 at92/96, alphaLength100,
+reserved104 zero. Followed by exactly width*height bytes (row-major,
+x-right/y-down, zero outside coverage). Tile1..128 each, signed crop and
+glyph control coordinates within ±16384px, conservative control extent
+≤4096px and existing 4096 points/128 contours; control bounds are not
+tight ink. Maximum returned bytes=16492. Same advance/control identity
+across tiles. Normalize FT outline to the exact integral lower-left
+bitmap origin, clip direct gray spans, and restore geometry/phase.
+For pinned FT overlap-marked outlines, reproduce its 4× gray sample
+rounding/saturation with max512² unique subpixel custody (32KiB bitset),
+not a huge bitmap; zero-length terminal crop span is admitted only at
+exclusive right edge once per row, no writes, later/duplicate/other
+span out-of-bounds reject. Header last; no partial success.
+
+Actual direct maintainer independent full FT bitmap oracle: synthetic
+TTF quadratic/composite/empty/two contours, CFF cubic, exact authorized
+OFL Noto Sans SC and Serif SC Han 中 and Latin A at selected 96,128,256,512
+physical ppem and varied phase/hint (also small old WFM parity). 317 odd
+clipped tiles / 1,124,425 byte-exact alpha pixels, 318,194 nonzero, repeated
+exact output, old WFS/WFM state and owner/bounds/forged span controls.
+Raw stdout SHA256 `30862928b875f3af1f9281aaa75f6b3609ea056a41d81600d6e401f5c3d6d61b`
+and provider probe `eac2de2a7b628f89b87a5f607ceb0e70373300769ee9e8ee2435759f7a0bdbe2`.
+Observed real pinned FT empty terminal span was corrected without writing;
+Noto overlap 108 vs109 initial alpha mismatch was corrected to exact
+FT supersampled semantics, no tolerance or fallback. Independent synthetic
+complete 512px WFR1 tile SHA goldens verified in actual typed Wang.
+
+Four independently rendered v3 stock profiles retain exact base273 and
+font10 exports, optional GUI6/secure9; notices unchanged. Corrected
+integration manifest `057b1bb6d71d1f73358cd94050b259743774774a1c19fd21a4606fdc82ffae24`.
+Actual scoped CLI3/3 four profiles, old WFO/raster/shape behavior, exact
+synthetic 512px tile golden hashes, small WFM alpha/advance, wrong
+owner/bounds and typed missing/forged WBC capability or wrong carriers.
+Raw CLI proof `8dfa9fa7e6614b808465dd1b111bb1a3b52e7509e6d1717a4ddbf78fc406a756`.
+Initial mixed ABI validator correctly refused new 10-arg row under old
+1–8 rule; exact named WFR10 exception only, all others unchanged.
+Actual AOT Mach-O selectors8/8 and append-only numeric ID1/1
+(raw SHA `be0468f98e3c1fcb46a55bc48e1494178a571aeedbf70ba23fdbe37b1780c836` /
+`136c99f2dbbbd6c4d295a9fc35d1340f32c72680f670929c1542455639f41605`).
+No physical GUI, Windows/Linux native font support, or published 1.0.11
+mutation. These are source development gates before independent next
+release/large-size shaping/renderer integration.

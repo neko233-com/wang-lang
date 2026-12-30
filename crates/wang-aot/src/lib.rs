@@ -8761,7 +8761,7 @@ fn map_method(
             let entry=self.hosted_import("wang_msi_authoring_database",&[types::I64;2],&[types::I64])?;
             return self.call_runtime(builder,entry,&values).ok_or_else(||"invalid MSI provider result".into());
         }
-        if matches!(name,"Sys.FontFaceBegin"|"Sys.FontFaceAppend"|"Sys.FontFaceFinish"|"Sys.FontFaceAbort"|"Sys.FontFaceClose"|"Sys.FontFaceInfo"|"Sys.FontFaceShape"|"Sys.FontFaceRaster"|"Sys.FontFaceOutline") {
+        if matches!(name,"Sys.FontFaceBegin"|"Sys.FontFaceAppend"|"Sys.FontFaceFinish"|"Sys.FontFaceAbort"|"Sys.FontFaceClose"|"Sys.FontFaceInfo"|"Sys.FontFaceShape"|"Sys.FontFaceRaster"|"Sys.FontFaceOutline"|"Sys.FontFaceRasterRegion") {
             if !self.stock_no_external_ffi||!targets::is_stock_apple(self.module.isa().triple()){return Err(FONT_NATIVE_UNSUPPORTED.into());}
             let i32ty=Type::Int(wang_core::types::IntTy::I32);let i64ty=Type::Int(wang_core::types::IntTy::I64);
             let (symbol,expected)=match name{
@@ -8774,6 +8774,7 @@ fn map_method(
                 "Sys.FontFaceShape"=>("wang_font_face_shape",vec![i64ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),Type::Str,Type::Bytes,Type::Str,i32ty.clone()]),
                 "Sys.FontFaceRaster"=>("wang_font_face_raster",vec![i64ty,i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty]),
                 "Sys.FontFaceOutline"=>("wang_font_face_outline",vec![i64ty,i32ty]),
+                "Sys.FontFaceRasterRegion"=>("wang_font_face_raster_region",vec![i64ty,i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty]),
                 _=>unreachable!(),
             };
             if args.len()!=expected.len(){return Err("invalid font provider arity".into());}

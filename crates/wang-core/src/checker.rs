@@ -8490,7 +8490,7 @@ impl Checker {
                     if valid{Type::InlineSum(InlineSum::Result(SumPayload::OwnedBytes,SumPayload::OwnedStr))}else{Type::Error}
                 }
             }
-            "Sys.FontFaceBegin" | "Sys.FontFaceAppend" | "Sys.FontFaceFinish" | "Sys.FontFaceAbort" | "Sys.FontFaceClose" | "Sys.FontFaceInfo" | "Sys.FontFaceShape" | "Sys.FontFaceRaster" | "Sys.FontFaceOutline" => {
+            "Sys.FontFaceBegin" | "Sys.FontFaceAppend" | "Sys.FontFaceFinish" | "Sys.FontFaceAbort" | "Sys.FontFaceClose" | "Sys.FontFaceInfo" | "Sys.FontFaceShape" | "Sys.FontFaceRaster" | "Sys.FontFaceOutline" | "Sys.FontFaceRasterRegion" => {
                 let i32ty=Type::Int(IntTy::I32);let i64ty=Type::Int(IntTy::I64);
                 let (expected,payload)=match name {
                     "Sys.FontFaceBegin"=>(vec![i64ty.clone(),Type::Str,i32ty.clone()],SumPayload::Signed(SumWidth::W64)),
@@ -8502,6 +8502,7 @@ impl Checker {
                     "Sys.FontFaceShape"=>(vec![i64ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),Type::Str,Type::Bytes,Type::Str,i32ty.clone()],SumPayload::OwnedBytes),
                     "Sys.FontFaceRaster"=>(vec![i64ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone()],SumPayload::OwnedBytes),
                     "Sys.FontFaceOutline"=>(vec![i64ty.clone(),i32ty.clone()],SumPayload::OwnedBytes),
+                    "Sys.FontFaceRasterRegion"=>(vec![i64ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone()],SumPayload::OwnedBytes),
                     _=>unreachable!(),
                 };
                 if args.len()!=expected.len(){simple(self,args,&expected,Type::Error)}else{

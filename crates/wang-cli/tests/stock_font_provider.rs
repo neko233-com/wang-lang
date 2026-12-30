@@ -16,6 +16,7 @@ const UNAVAILABLE:&str=r#"fn main(){
     AssertEq(Result.ErrorOr(Sys.FontFaceShape(1,48,1,1281455214,"en",Bytes.New(0),"A",0),""),"Unsupported");
     AssertEq(Result.ErrorOr(Sys.FontFaceRaster(1,1,48,0,0,0),""),"Unsupported");
     AssertEq(Result.ErrorOr(Sys.FontFaceOutline(1,1),""),"Unsupported");
+    AssertEq(Result.ErrorOr(Sys.FontFaceRasterRegion(1,1,384,0,0,0,0,0,1,1),""),"Unsupported");
     Io.Println("font-provider-unavailable");
 }"#;
 #[test]fn font_vm_wbc_and_wrong_types_fail_closed(){
@@ -24,11 +25,12 @@ const UNAVAILABLE:&str=r#"fn main(){
     support::wbc_archive(d,"Main.wang","probe.wanglib");let wbc=cli(d,&["run","probe.wanglib"]);assert!(wbc.status.success(),"{wbc:?}");assert_eq!(wbc.stdout,vm.stdout);
     use wang_core::hybrid::{Lib2Image,Lib2Error,Op,bytecode::*,vm::HybridRegistry};
     let bytes=fs::read(d.join("probe.wanglib")).unwrap();let image=Lib2Image::decode(&bytes).unwrap();let ids:std::collections::BTreeSet<_>=image.code.methods.iter().flat_map(|m|&m.code).filter(|i|i.op==Op::CallBuiltin).map(|i|i.imm).collect();
-    assert!((852..=859).all(|id|ids.contains(&id)&&builtin_sig(id).is_some()));assert_eq!(BUILTIN_FONT_FACE_BEGIN,852);assert_eq!(BUILTIN_FONT_FACE_RASTER,859);assert_eq!(BUILTIN_FONT_FACE_OUTLINE,930);assert!(ids.contains(&BUILTIN_FONT_FACE_OUTLINE)&&builtin_sig(BUILTIN_FONT_FACE_OUTLINE).is_some());
+    assert!((852..=859).all(|id|ids.contains(&id)&&builtin_sig(id).is_some()));assert_eq!(BUILTIN_FONT_FACE_BEGIN,852);assert_eq!(BUILTIN_FONT_FACE_RASTER,859);assert_eq!(BUILTIN_FONT_FACE_OUTLINE,930);assert!(ids.contains(&BUILTIN_FONT_FACE_OUTLINE)&&builtin_sig(BUILTIN_FONT_FACE_OUTLINE).is_some());assert_eq!(BUILTIN_FONT_FACE_RASTER_REGION,931);assert!(ids.contains(&BUILTIN_FONT_FACE_RASTER_REGION)&&builtin_sig(BUILTIN_FONT_FACE_RASTER_REGION).is_some());
     let mut missing=Lib2Image::decode(&bytes).unwrap();missing.required_capabilities.retain(|cap|cap!="Sys");assert!(matches!(Lib2Image::decode(&missing.encode().unwrap()),Err(Lib2Error::InvalidCapabilities(_))));
     let mut forged=Lib2Image::decode(&bytes).unwrap();forged.code.methods.iter_mut().flat_map(|m|&mut m.code).find(|i|i.op==Op::CallBuiltin&&i.imm==BUILTIN_FONT_FACE_BEGIN).unwrap().imm=BUILTIN_FONT_FACE_RASTER;assert!(HybridRegistry::new().load(&forged.encode().unwrap()).is_err());
     let mut forged_outline=Lib2Image::decode(&bytes).unwrap();forged_outline.code.methods.iter_mut().flat_map(|m|&mut m.code).find(|i|i.op==Op::CallBuiltin&&i.imm==BUILTIN_FONT_FACE_BEGIN).unwrap().imm=BUILTIN_FONT_FACE_OUTLINE;assert!(HybridRegistry::new().load(&forged_outline.encode().unwrap()).is_err());
-    for(i,bad)in ["fn main(){const n:int32=12;Sys.FontFaceBegin(n,\"\",0);}","fn main(){Sys.FontFaceAppend(1,0,\"bytes\");}","fn main(){const b=Bytes.New(8);const v=b.View();Sys.FontFaceAppend(1,0,v);}","fn main(){Sys.FontFaceShape(1,48,1,0,Bytes.New(0),Bytes.New(0),\"A\",0);}","fn main(){const n:int64=48;Sys.FontFaceRaster(1,1,n,0,0,0);}","fn main(){const g:int64=1;Sys.FontFaceOutline(1,g);}","fn main(){const f:int32=1;Sys.FontFaceOutline(f,1);}"].iter().enumerate(){let path=format!("Bad{i}.wang");fs::write(d.join(&path),bad).unwrap();assert!(!cli(d,&["check",&path]).status.success());}
+    let mut forged_region=Lib2Image::decode(&bytes).unwrap();forged_region.code.methods.iter_mut().flat_map(|m|&mut m.code).find(|i|i.op==Op::CallBuiltin&&i.imm==BUILTIN_FONT_FACE_OUTLINE).unwrap().imm=BUILTIN_FONT_FACE_RASTER_REGION;assert!(HybridRegistry::new().load(&forged_region.encode().unwrap()).is_err());
+    for(i,bad)in ["fn main(){const n:int32=12;Sys.FontFaceBegin(n,\"\",0);}","fn main(){Sys.FontFaceAppend(1,0,\"bytes\");}","fn main(){const b=Bytes.New(8);const v=b.View();Sys.FontFaceAppend(1,0,v);}","fn main(){Sys.FontFaceShape(1,48,1,0,Bytes.New(0),Bytes.New(0),\"A\",0);}","fn main(){const n:int64=48;Sys.FontFaceRaster(1,1,n,0,0,0);}","fn main(){const g:int64=1;Sys.FontFaceOutline(1,g);}","fn main(){const f:int32=1;Sys.FontFaceOutline(f,1);}","fn main(){const f:int32=1;Sys.FontFaceRasterRegion(f,1,384,0,0,0,0,0,1,1);}","fn main(){const n:int64=1;Sys.FontFaceRasterRegion(1,1,384,0,0,0,0,0,n,1);}"].iter().enumerate(){let path=format!("Bad{i}.wang");fs::write(d.join(&path),bad).unwrap();assert!(!cli(d,&["check",&path]).status.success());}
     for(target,out)in [("x86_64-unknown-linux-musl","linux"),("x86_64-pc-windows-msvc","win")]{let denied=cli(d,&["build","Main.wang","--target",target,"-o",out]);assert!(!denied.status.success(),"{denied:?}");assert!(!d.join(out).exists());}
     let denied=cli_mode(d,&["build","Main.wang","--target","aarch64-apple-darwin","-o","external"],"1");assert!(!denied.status.success(),"{denied:?}");assert!(!d.join("external").exists());
 }
@@ -63,6 +65,6 @@ const UNAVAILABLE:&str=r#"fn main(){
         let check=cli(d,&["check",&file]);assert!(check.status.success(),"{check:?}");
         let build=cli(d,&["build",&file,"--no-plugins","-o",&out]);assert!(build.status.success(),"{build:?}");
         let actual=Command::new(d.join(out).join(name)).current_dir(d).env_clear().env("HOME",d.join("home")).env("PATH","").env("CWANG","0").output().unwrap();
-        assert!(actual.status.success(),"{actual:?}");assert_eq!(actual.stdout,b"stock0 synthetic TTF/CFF WFO1 exact quadratic/composite/cubic/empty/bounds/owner PASS\n");
+        assert!(actual.status.success(),"{actual:?}");assert_eq!(actual.stdout,b"stock0 synthetic TTF/CFF WFO1/WFR1 exact quadratic/composite/cubic/empty/bounds/owner/pixels PASS\n");
     }
 }

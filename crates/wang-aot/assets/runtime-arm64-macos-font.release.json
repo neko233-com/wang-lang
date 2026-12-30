@@ -1,10 +1,10 @@
 {
-  "asset_bytes": 1879400,
-  "asset_sha256": "b5f1720e27e6e9330b2a309dc4373dd8329f4761297e34c2ff318db2aa855769",
+  "asset_bytes": 1879480,
+  "asset_sha256": "02710e5874cc63dfe4d4478941e27e5623b85daed83474b71f3c9d3e831e9240",
   "base_asset_sha256": "a64a41a283a791126a3d07486ee038a49002b69eb30c118e279a66e2a2638084",
   "base_renderer_sha256": "2be35f6a5cc6ac3b87a16a7199d4362c7b56f47065f6bdb0ab4aff28456b03cb",
-  "exact_export_count": 282,
-  "exact_export_names_sha256": "a0359eb7820b233adf39a7417d16b35f028fdcf2903eba4cb56266437123ac62",
+  "exact_export_count": 283,
+  "exact_export_names_sha256": "0efd3b7492b8b03c5c78aa5af46725b6a1bc762020e1b9a95726e9cba826aec8",
   "format": "wang-stock-apple-font-release/1",
   "freetype_archive_sha256": "7e60da25e8a3662dfc535628a9f48833c286c1ac772613ac7ecfe132bf2dc609",
   "harfbuzz_archive_sha256": "dfef7f48bedf628c397fdf83290fc0f788d5f9f908af95721c5857cfa60e0dfc",
@@ -17,8 +17,8 @@
   "maintainer_exact_cache_reused": true,
   "minimum_macos": "12.0 declaration only",
   "notices_sha256": "d8775e9b20641a6e346965d16b0bcb6ebb5deea7808a5b404facb8a0701f65a0",
-  "provider_abi": "wang-font-stock-v2",
-  "provider_signature_sha256": "a205507a876ac8deace39f0b86bab68a42ac2fb7fcc333ba30a50edd30a7c3f6",
+  "provider_abi": "wang-font-stock-v3",
+  "provider_signature_sha256": "106c875dbd6c363d97240ac2decb27057a0ea19f119af234c833e1d81f25e240",
   "provider_symbols": [
     "wang_font_face_abort",
     "wang_font_face_append",
@@ -28,10 +28,11 @@
     "wang_font_face_info",
     "wang_font_face_outline",
     "wang_font_face_raster",
+    "wang_font_face_raster_region",
     "wang_font_face_shape"
   ],
   "remapped_build_paths": true,
-  "renderer_sha256": "95c98974f6c248f65bedfe6009fe1c9f92ec068a6f696506072fed0763e69bea",
+  "renderer_sha256": "2da35a1825d19a0f537d18f2a0a36d47ec32080aaa4d51bf6a535df1c15ee1b0",
   "repeat_link_equal": true,
   "restricted_ft_options": {
     "ftmodule.h": [
@@ -50,7 +51,7 @@
     "freetype-2.15.0.tar.xz": "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5",
     "harfbuzz-15.2.0.tar.xz": "e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb"
   },
-  "source_manifest_sha256": "80aa05938013b8e1bf1ea5fd870ce2b371f47c1dcc10c8f83ced44bb185b8e64",
+  "source_manifest_sha256": "bca6805aa4a0ef3c5b6c6586c5ff58036c8191782ec7a8d80485e1171216bffe",
   "system_imports": [
     "/usr/lib/libc++.1.dylib",
     "/usr/lib/libSystem.B.dylib"

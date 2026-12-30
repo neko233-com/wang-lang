@@ -35,3 +35,9 @@ int64_t wang_font_face_outline(int64_t face,int64_t glyph){
     size_t got=0;int32_t code=wg_font_outline(face,(int32_t)glyph,(uint8_t*)b->data,b->cap,&got);
     return font_output_done(b,code,got);
 }
+
+/* WFR1 owned destination alpha tile, no raw data/outline pointer ABI. */
+int64_t wang_font_face_raster_region(int64_t face,int64_t glyph,int64_t ppem,int64_t px,int64_t py,int64_t hint,int64_t left,int64_t top,int64_t width,int64_t height){
+    if(!font_i32(glyph)||!font_i32(ppem)||!font_i32(px)||!font_i32(py)||!font_i32(hint)||!font_i32(left)||!font_i32(top)||!font_i32(width)||!font_i32(height))return font_error(WF_INVALID);
+    TWangStr*b=font_output(WF_REGION_CAP);if(!b)return font_error(WF_LIMIT);size_t got=0;int32_t code=wg_font_raster_region(face,(int32_t)glyph,(int32_t)ppem,(int32_t)px,(int32_t)py,(int32_t)hint,(int32_t)left,(int32_t)top,(int32_t)width,(int32_t)height,(uint8_t*)b->data,b->cap,&got);return font_output_done(b,code,got);
+}

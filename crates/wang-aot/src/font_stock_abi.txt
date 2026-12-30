@@ -6,4 +6,5 @@ wang_font_face_finish 1 i64 i64
 wang_font_face_info 1 i64 i64
 wang_font_face_outline 2 i64 i64
 wang_font_face_raster 6 i64 i64
+wang_font_face_raster_region 10 i64 i64
 wang_font_face_shape 8 i64 i64

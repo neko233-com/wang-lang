@@ -952,6 +952,7 @@ pub const BUILTIN_LOCAL_RC_LIST_RELEASE:u32=924;
 pub const BUILTIN_LOCAL_RC_LIST_SET:u32=925;
 // 926..929 held for separate typed class owner work.
 pub const BUILTIN_FONT_FACE_OUTLINE:u32=930;
+pub const BUILTIN_FONT_FACE_RASTER_REGION:u32=931;
 const _:()=assert!(BUILTIN_NET_TLS_RAW_CLIENT_CONFIG==BUILTIN_SCALAR_SUM_END_TEMPS+1);
 pub(crate) fn raw_tls_builtin(name:&str)->Option<(u32,bool)>{
     Some(match name{
@@ -1396,6 +1397,7 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_FONT_FACE_SHAPE => BuiltinSig {params:&[I64,I32,I32,I32,R,R,R,I32],ret:R},
         BUILTIN_FONT_FACE_RASTER => BuiltinSig {params:&[I64,I32,I32,I32,I32,I32],ret:R},
         BUILTIN_FONT_FACE_OUTLINE => BuiltinSig {params:&[I64,I32],ret:R},
+        BUILTIN_FONT_FACE_RASTER_REGION => BuiltinSig {params:&[I64,I32,I32,I32,I32,I32,I32,I32,I32,I32],ret:R},
         BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC => BuiltinSig { params: R2, ret: R },
         BUILTIN_FS_OPEN_NEW_BYTE_WRITER|BUILTIN_FS_OPEN_COOPERATING_BYTE_WRITER => BuiltinSig { params: &[R,I64], ret:R },
         BUILTIN_CRYPTO_SHA256_BEGIN|BUILTIN_CRYPTO_SHA256_FINISH|BUILTIN_CRYPTO_SHA256_ABORT=>BuiltinSig{params:&[I64],ret:R},
