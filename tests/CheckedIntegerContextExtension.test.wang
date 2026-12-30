@@ -1,0 +1,42 @@
+fn staged(value: int8, other: int8) -> int64 {
+    const sum = value + other;
+    return sum;
+}
+
+fn asymmetric(value: int8, other: int16) -> int64 {
+    return value + other;
+}
+
+fn contextual(value: int8) -> int64 {
+    return value + 1;
+}
+
+fn explicit_wide(value: int8, other: int8) -> int64 {
+    return (value as int64) + other;
+}
+
+fn high_word(value: uint8) -> uint64 {
+    return value + 18446744073709551615;
+}
+
+fn unsigned_staged(value: uint8, other: uint8) -> uint64 {
+    const sum = value + other;
+    return sum;
+}
+
+@Test
+fn contextual_extension_keeps_checked_operation_and_cast_lanes() {
+    AssertEq(staged(127, 1), -128);
+    AssertEq(staged(-128, -1), 127);
+    AssertEq(asymmetric(1, 32767), -32768);
+    AssertEq(asymmetric(-1, -32768), 32767);
+    AssertEq(contextual(127), 128);
+    AssertEq(explicit_wide(127, 1), 128);
+    AssertEq(high_word(1), 0);
+    AssertEq(high_word(0), 18446744073709551615);
+    AssertEq(unsigned_staged(255, 1), 0);
+    AssertEq(unsigned_staged(200, 1), 201);
+    const source: int64 = 255;
+    AssertEq((source as int8) as int64, -1);
+    AssertEq(((-1) as uint8) as uint64, 255);
+}

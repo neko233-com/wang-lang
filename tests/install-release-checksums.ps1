@@ -48,26 +48,29 @@ if ($stage.Count -ne 1 -or $earlySwitch.Count -ne 1 -or $earlyReturn.Count -ne 1
     throw 'Explicit local -Use must still return before a required top-level release gate.'
 }
 $switches = @(Calls $ast 'Switch-Current')
-if ($switches.Count -ne 3 -or
-    @($switches | Where-Object { $_.Extent.StartOffset -gt $gate[0].Extent.EndOffset }).Count -ne 2) {
-    throw 'Both release-driven current/PATH paths must follow the checksum table gate.'
+if ($switches.Count -ne 2 -or
+    @($switches | Where-Object { $_.Extent.StartOffset -gt $gate[0].Extent.EndOffset }).Count -ne 1) {
+    throw 'One local and one fully verified release-driven path are required.'
 }
 $extract = @(Calls $ast 'Expand-Archive') + @(Calls $ast 'Start-Process')
 $packageDownload = @(Calls $ast 'Download-File' | Where-Object { $_.Extent.Text.Contains('$asset.browser_download_url') })
 $targetSwitch = @($switches | Where-Object { $_.Extent.StartOffset -gt $verify[0].Extent.EndOffset })
-if ($extract.Count -ne 2 -or $packageDownload.Count -ne 1 -or
+$publish = @(Calls $ast 'Publish-VerifiedPayload')
+if ($extract.Count -ne 1 -or $publish.Count -ne 1 -or $packageDownload.Count -ne 1 -or
     $packageDownload[0].Extent.EndOffset -ge $verify[0].Extent.StartOffset -or
     $targetSwitch.Count -ne 1 -or
+    $publish[0].Extent.StartOffset -le $extract[0].Extent.EndOffset -or
+    $targetSwitch[0].Extent.StartOffset -le $publish[0].Extent.EndOffset -or
     @($extract | Where-Object { $_.Extent.StartOffset -le $verify[0].Extent.EndOffset }).Count -ne 0) {
     throw 'The downloaded-package digest must be checked before extraction and the fresh install switch.'
 }
-"PASS source order, cached/current gate, distinct local -Use and source mirror"
+"PASS source order, no unverified cached shortcut, distinct local -Use and source mirror"
 
 $helpers = @($top | Where-Object {
     $_ -is [Management.Automation.Language.FunctionDefinitionAst] -and
-    $_.Name -in @('Get-ReleaseChecksum', 'Verify-PackageChecksum')
+    $_.Name -in @('Get-ReleaseChecksum', 'Verify-PackageChecksum', 'Get-OfflineChecksumEntry')
 })
-if ($helpers.Count -ne 2) { throw 'Expected two actual installer checksum helpers.' }
+if ($helpers.Count -ne 3) { throw 'Expected actual shared installer checksum helpers.' }
 # Load only these exact functions; do not execute any installer entrypoint.
 . ([scriptblock]::Create(($helpers.Extent.Text -join [Environment]::NewLine)))
 
@@ -135,7 +138,7 @@ try {
     $script:checksumText = "$hash  different-file.msi"
     Refuses 'no selected entry' "SHA256SUMS 中没有 $assetName" { Get-ReleaseChecksum $assetName $present $sumFile }
     $script:checksumText = "not-hex  $assetName"
-    Refuses 'invalid selected digest' '摘要格式无效' { Get-ReleaseChecksum $assetName $present $sumFile }
+    Refuses 'invalid selected digest' '格式无效' { Get-ReleaseChecksum $assetName $present $sumFile }
     $script:checksumText = "$hash  $assetName" + [Environment]::NewLine + "$other  $assetName"
     Refuses 'conflicting duplicate hashes' '摘要冲突' { Get-ReleaseChecksum $assetName $present $sumFile }
 

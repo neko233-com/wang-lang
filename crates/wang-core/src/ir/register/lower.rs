@@ -1012,6 +1012,10 @@ impl Lower<'_> {
                     };
                     let reg = if self.wbc_annotations && matches!(self.result, Kind::Float(_)) {
                         self.coerce_kind(reg, self.result)?
+                    } else if self.wbc_annotations && self.result.integer().is_some() && self.kinds[reg.index()].integer().is_some() {
+                        // A return can contextually extend a narrow binding.
+                        // Do not use the legacy generic narrowing path.
+                        self.coerce_global_widen(reg, self.result)?
                     } else {
                         reg
                     };
@@ -1509,7 +1513,7 @@ impl Lower<'_> {
         body: &Body,
         span: Span,
     ) -> Option<()> {
-        if !matches!(
+        if !self.wbc_annotations && !matches!(
             bounds.integer,
             Integer::Signed(IntTy::I32 | IntTy::I64)
         ) {
@@ -2731,6 +2735,12 @@ impl Lower<'_> {
             let dst = self.reg(want)?;
             self.emit(Op::FloatWiden { dst, input: reg })?;
             return Some(dst);
+        }
+        // The checker can contextualize a narrow local or operand to a
+        // wider same-sign lane. Preserve its already-evaluated canonical
+        // bits; this is an extension only, never an implicit narrowing.
+        if self.wbc_annotations && have.integer().zip(want.integer()).is_some_and(|(from,to)| integer_widens(from,to)) {
+            return self.coerce_global_widen(reg, want);
         }
         let i32k = Kind::Integer(Integer::Signed(IntTy::I32));
         let u32k = Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U32));
@@ -4240,9 +4250,11 @@ impl Lower<'_> {
                     return Some(dst);
                 }
                 Inputs::BooleanToInteger(input) => {
-                    let to = kind.integer()?;
-                    if op.integer != Some(to)
-                        || Integer::of(ty) != Some(to)
+                    let to = op.integer?;
+                    let contextual = kind.integer()?;
+                    let promote = to != contextual;
+                    if (promote && (!self.wbc_annotations || !integer_widens(to, contextual)))
+                        || Integer::of(ty) != Some(contextual)
                         || project.types.get(input.id as usize) != Some(&crate::Type::Bool)
                     {
                         return None;
@@ -4253,14 +4265,18 @@ impl Lower<'_> {
                     }
                     // Evaluate the checked operand once. Both outgoing paths
                     // define the same exact-width result, one as 0 and one as 1.
-                    self.emit(Op::Const(dst, 0))?;
+                    let result = if promote { self.reg(Kind::Integer(to))? } else { dst };
+                    self.emit(Op::Const(result, 0))?;
                     let when_false = self.emit(Op::If {
                         input,
                         equals: false,
                         target: usize::MAX,
                     })?;
-                    self.emit(Op::Const(dst, 1))?;
+                    self.emit(Op::Const(result, 1))?;
                     self.patch(when_false);
+                    if promote {
+                        self.emit(Op::CastInteger { dst, input: result })?;
+                    }
                     return Some(dst);
                 }
                 Inputs::IntegerToBoolean(from, input) => {

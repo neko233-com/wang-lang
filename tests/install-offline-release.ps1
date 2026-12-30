@@ -26,7 +26,7 @@ $release = @($top | Where-Object { $_ -is [Management.Automation.Language.IfStat
 $copy = @(Calls $ast 'Copy-OfflineReleaseFile' | Where-Object { $_.Extent.Text.Contains('$asset.local_file') })
 $verify = @(Calls $ast 'Verify-PackageChecksum')
 $msi = @(Calls $ast 'Start-Process')
-$publish = @(Calls $ast 'Publish-OfflinePayload')
+$publish = @(Calls $ast 'Publish-VerifiedPayload')
 $current = @(Calls $ast 'Switch-Current' | Sort-Object { $_.Extent.StartOffset })
 $n = @($current | Where-Object { $_.Extent.StartOffset -gt $publish[0].Extent.EndOffset })
 if ($release.Count -ne 1 -or $copy.Count -ne 1 -or $verify.Count -ne 1 -or
@@ -50,7 +50,7 @@ if ($stage.Count -ne 1 -or $stage[0].Extent.EndOffset -ge $copy[0].Extent.StartO
 'PASS tracked mirror and offline resolve/copy/verify/extract/publish/activate order'
 
 $names = @('Get-OfflineEntry','Resolve-OfflineRelease','Copy-OfflineReleaseFile','Get-OfflineChecksumEntry',
-    'Get-ReleaseChecksum','Verify-PackageChecksum','Publish-OfflinePayload')
+    'Get-ReleaseChecksum','Verify-PackageChecksum','Publish-VerifiedPayload','Get-WangPathItem','Assert-WangGenerationReceipt')
 $defs = @($top | Where-Object { $_ -is [Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -cin $names })
 if ($defs.Count -ne $names.Count) { throw 'Expected exact production helper definitions only.' }
 . ([scriptblock]::Create(($defs.Extent.Text -join [Environment]::NewLine)))
@@ -143,22 +143,41 @@ try {
     $anchor = Join-Path $work 'current-untouched.txt'
     OwnText $anchor 'original selection sentinel'
     $before = Sha $anchor
-    Refuses 'missing extracted host prevents publication' '离线解包 wang_host.dll' {
-        Publish-OfflinePayload $extract $versions $dest
+    $probe = { param($path) if ([IO.File]::ReadAllText($path) -cne 'ordinary inert app-label data') { throw 'unexpected inert fixture' }; 'wang 1.2.3' }
+    Refuses 'missing extracted host prevents publication' '解包 wang_host.dll' {
+        Publish-VerifiedPayload $extract $versions $dest '1.2.3' $target $h1 $true $probe
     }
     if ([IO.Directory]::Exists($versions)) { throw 'Missing payload should not create a managed directory.' }
     OwnText $dll 'ordinary inert host-label data'
-    $dirs.Add($versions);$dirs.Add($dest)
+    $null = OwnDir $versions
+    $dirs.Add($dest)
     $destExe = Join-Path $dest 'wang.exe'
     $destDll = Join-Path $dest 'wang_host.dll'
-    $files.Add($destExe);$files.Add($destDll)
-    Publish-OfflinePayload $extract $versions $dest
+    $receipt = Join-Path $dest '.wang-release-receipt'
+    $files.Add($destExe);$files.Add($destDll);$files.Add($receipt)
+    Publish-VerifiedPayload $extract $versions $dest '1.2.3' $target $h1 $true $probe
+    Assert-WangGenerationReceipt $dest '1.2.3' $target
     if ((Sha $destExe) -cne (Sha $exe) -or (Sha $destDll) -cne (Sha $dll) -or (Sha $anchor) -cne $before) {
         throw 'Staged pair publication must not alter the old selection sentinel.'
     }
     'PASS both extracted files copied together in private workspace without activation'
-    Refuses 'previous version is never overwritten' '不会覆盖' { Publish-OfflinePayload $extract $versions $dest }
+    Refuses 'previous version is never overwritten' '不会覆盖' { Publish-VerifiedPayload $extract $versions $dest '1.2.3' $target $h1 $true $probe }
     if ((Sha $destExe) -cne (Sha $exe) -or (Sha $anchor) -cne $before) { throw 'Existing files changed.' }
+    Publish-VerifiedPayload $extract $versions $dest '1.2.3' $target $h1 $false $probe
+    OwnText $destExe 'foreign modified payload'
+    Refuses 'tampered receipt-bearing local rollback' '不匹配' { Assert-WangGenerationReceipt $dest '1.2.3' $target }
+    Refuses 'tampered generation cannot be overwritten' '不匹配' { Publish-VerifiedPayload $extract $versions $dest '1.2.3' $target $h1 $false $probe }
+    if ([IO.File]::ReadAllText($destExe) -cne 'foreign modified payload') { throw 'Tampered file overwritten.' }
+    OwnText $destExe 'ordinary inert app-label data'
+    $extra = Join-Path $dest 'foreign.dll'; OwnText $extra 'unowned extra'
+    Refuses 'extra files deny verified rollback' '未知文件' { Assert-WangGenerationReceipt $dest '1.2.3' $target }
+    Refuses 'extra files deny same-release publication' '未知文件' { Publish-VerifiedPayload $extract $versions $dest '1.2.3' $target $h1 $false $probe }
+    [IO.File]::Delete($extra)
+    $goodReceipt = [IO.File]::ReadAllBytes($receipt)
+    [IO.File]::WriteAllBytes($receipt, [byte[]](@(239,187,191) + @($goodReceipt)))
+    Refuses 'ordinal receipt rejects BOM' '不匹配' { Assert-WangGenerationReceipt $dest '1.2.3' $target }
+    [IO.File]::WriteAllBytes($receipt, $goodReceipt)
+    Assert-WangGenerationReceipt $dest '1.2.3' $target
 } finally {
     foreach ($file in $files) { [IO.File]::Delete($file) }
     for ($i = $dirs.Count - 1; $i -ge 0; $i--) {

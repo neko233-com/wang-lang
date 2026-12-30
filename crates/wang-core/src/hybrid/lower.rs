@@ -1633,9 +1633,11 @@ pub fn lower_scalar_graph_mapped(
                 ..
             } => {
                 let kind = kinds[cursor.index()];
-                let cmp = match signed_width(kind) {
-                    Some(IntTy::I32) => Op::LtI32,
-                    Some(IntTy::I64) => Op::LtI64,
+                let cmp = match kind {
+                    ScalarRegisterKind::Integer(Integer::Signed(IntTy::I8 | IntTy::I16 | IntTy::I32)) => Op::LtI32,
+                    ScalarRegisterKind::Integer(Integer::Signed(IntTy::I64)) => Op::LtI64,
+                    ScalarRegisterKind::Integer(Integer::Unsigned(UIntTy::U8 | UIntTy::U16 | UIntTy::U32)) => Op::LtU32,
+                    ScalarRegisterKind::Integer(Integer::Unsigned(UIntTy::U64)) => Op::LtU64,
                     _ => return Err(LowerError::UnsupportedKind("range cursor")),
                 };
                 emit(
@@ -1668,9 +1670,12 @@ pub fn lower_scalar_graph_mapped(
             }
             ScalarRegisterOp::LoopNext { header } => match ops.get(*header) {
                 Some(ScalarRegisterOp::RangeCheck { cursor, .. }) => {
-                    let inc = match signed_width(kinds[cursor.index()]) {
-                        Some(IntTy::I32) => Op::IncI32,
-                        Some(IntTy::I64) => Op::IncI64,
+                    // The verified hidden cursor reaches this latch only after
+                    // cursor < limit in its own lane. Since limit is canonical,
+                    // cursor + 1 cannot overflow that same lane, even at its max.
+                    let inc = match kinds[cursor.index()] {
+                        ScalarRegisterKind::Integer(Integer::Signed(IntTy::I8 | IntTy::I16 | IntTy::I32) | Integer::Unsigned(UIntTy::U8 | UIntTy::U16 | UIntTy::U32)) => Op::IncI32,
+                        ScalarRegisterKind::Integer(Integer::Signed(IntTy::I64) | Integer::Unsigned(UIntTy::U64)) => Op::IncI64,
                         _ => return Err(LowerError::UnsupportedKind("range cursor")),
                     };
                     emit(&mut code, inc, cursor.index() as u8, 0, 0, 0);

@@ -697,7 +697,7 @@ enum Command {
     },
     /// Update the managed Wang installation or roll back to an installed version.
     Update {
-        /// Install or switch to this version (default latest).
+        /// Verify and install this release (default latest); use --rollback for local selection.
         #[arg(long, value_name = "VERSION", conflicts_with_all = ["rollback", "list"])]
         version: Option<String>,
         /// Switch to an installed version (no value: previous installed version).

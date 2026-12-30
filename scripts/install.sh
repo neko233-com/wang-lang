@@ -11,6 +11,12 @@ VERSION="latest"
 MIRROR="auto"
 PREFIX="${WANG_PREFIX:-$HOME/.local/share/wang}"
 ACTION="install"
+LOCK_PREFIX=""
+LOCK_USER=""
+STAGE=""
+LINK_STAGE=""
+SHIM_CREATED=""
+TMP=""
 USE_VERSION=""
 
 usage() {
@@ -75,17 +81,140 @@ list_versions() {
   echo "使用 --use / --rollback vX.Y.Z 切换版本。"
 }
 
+# Only cooperating installers are serialized; a stale lock is a hard refusal
+# (never reclaim or delete another writer's lock automatically).
+cleanup() {
+  if [ -n "$SHIM_CREATED" ] && [ -L "$SHIM_CREATED" ] &&
+     [ "$(readlink "$SHIM_CREATED")" = "$PREFIX/current/wang" ]; then
+    # After successful rename, keep the shim even if interrupted just before
+    # clearing the local receipt. Otherwise undo only our exact newly-created link.
+    if [ ! -L "$PREFIX/current" ] || [ "$(readlink "$PREFIX/current")" != "${SHIM_TARGET:-}" ]; then
+      rm -f "$SHIM_CREATED"
+    fi
+  fi
+  [ -z "$LINK_STAGE" ] || { rm -f "$LINK_STAGE/current"; rmdir "$LINK_STAGE"; } || :
+  [ -z "$STAGE" ] || { rm -f "$STAGE/wang" "$STAGE/libwang_host.so" "$STAGE/libwang_host.dylib" "$STAGE/.wang-release-receipt"; rmdir "$STAGE"; } || :
+  [ -z "$TMP" ] || rm -rf "$TMP"
+  [ -z "$LOCK_PREFIX" ] || rmdir "$LOCK_PREFIX" || :
+  [ -z "$LOCK_USER" ] || rmdir "$LOCK_USER" || :
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+absolute_path() (
+  case "$1" in /) return 0;; /*) ;; *) echo "Wang paths must be absolute: $1" >&2; return 1;; esac
+  # Check ancestors before creating any descendant (cooperating writers;
+  # no promise against a noncooperating same-user path-race attacker).
+  case "$1" in *//*|*'/../'*|*'/./'*|*/..|*/.|*/) echo "Invalid Wang directory: $1" >&2; return 1;; esac
+  absolute_path "$(dirname "$1")" || return 1
+  [ ! -L "$1" ] || { echo "Refusing redirected Wang directory: $1" >&2; return 1; }
+  if [ ! -d "$1" ]; then
+    mkdir "$1" || return 1
+  fi
+  [ "$(cd "$1" && pwd -P)" = "$1" ] || { echo "Refusing redirected Wang directory: $1" >&2; return 1; }
+)
+lock_install() {
+  absolute_path "$HOME/.local/bin"
+  absolute_path "$PREFIX"
+  absolute_path "$PREFIX/versions"
+  # Global user shim before prefix, consistent order for concurrent prefixes.
+  mkdir "$HOME/.local/bin/.wang-install.lock" || { echo "Another Wang installation or stale user lock" >&2; return 1; }
+  LOCK_USER="$HOME/.local/bin/.wang-install.lock"
+  mkdir "$PREFIX/.wang-install.lock" || { echo "Another Wang installation or stale prefix lock" >&2; return 1; }
+  LOCK_PREFIX="$PREFIX/.wang-install.lock"
+}
+owned_version() {
+  [ -d "$1" ] && [ ! -L "$1" ] && [ -f "$1/wang" ] && [ ! -L "$1/wang" ] && [ -x "$1/wang" ]
+}
+hash_file() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum < "$1"; else shasum -a 256 < "$1"; fi
+}
+# Receipt-less old generations are only an explicitly selected local use.
+# Any receipt-bearing generation must match its complete immutable payload.
+verify_installed_receipt() (
+  selected_dir="$1"; selected_version="$2"
+  receipt="$selected_dir/.wang-release-receipt"
+  if [ ! -e "$receipt" ] && [ ! -L "$receipt" ]; then return 0; fi
+  [ -f "$receipt" ] && [ ! -L "$receipt" ] && [ "$(wc -c < "$receipt")" -le 4096 ] ||
+    { echo "Invalid installed generation receipt" >&2; return 1; }
+  case "$TARGET" in *-apple-darwin) selected_host=libwang_host.dylib;; *) selected_host=libwang_host.so;; esac
+  {
+    IFS= read -r schema &&
+    IFS= read -r tag &&
+    IFS= read -r platform &&
+    IFS= read -r archive &&
+    IFS= read -r exe &&
+    IFS= read -r host &&
+    ! IFS= read -r extra && [ -z "${extra:-}" ]
+  } < "$receipt" || { echo "Invalid installed generation receipt fields" >&2; return 1; }
+  [ "$schema" = "wang-release/1" ] && [ "$tag" = "tag=v$selected_version" ] && [ "$platform" = "target=$TARGET" ] ||
+    { echo "Installed generation identity mismatch" >&2; return 1; }
+  case "$archive" in archive-sha256=*) archive_digest=${archive#archive-sha256=};; *) return 1;; esac
+  case "$archive_digest" in *[!0-9a-f]*) return 1;; esac
+  [ "${#archive_digest}" -eq 64 ] || return 1
+  actual="$(hash_file "$selected_dir/wang")"
+  [ "$exe" = "wang=${actual%% *}" ] || { echo "Installed executable hash mismatch" >&2; return 1; }
+  expected_count=2
+  if [ -e "$selected_dir/$selected_host" ] || [ -L "$selected_dir/$selected_host" ]; then
+    [ -f "$selected_dir/$selected_host" ] && [ ! -L "$selected_dir/$selected_host" ] || return 1
+    actual="$(hash_file "$selected_dir/$selected_host")"
+    [ "$host" = "$selected_host=${actual%% *}" ] || { echo "Installed host library hash mismatch" >&2; return 1; }
+    expected_count=3
+  else
+    [ "$host" = "$selected_host=absent" ] || return 1
+  fi
+  count=0
+  for member in "$selected_dir"/* "$selected_dir"/.[!.]* "$selected_dir"/..?*; do
+    [ -e "$member" ] || [ -L "$member" ] || continue
+    case "$member" in
+      "$selected_dir/wang"|"$receipt") ;;
+      "$selected_dir/$selected_host") [ "$expected_count" -eq 3 ] || return 1 ;;
+      *) echo "Unexpected immutable generation member" >&2; return 1 ;;
+    esac
+    [ -f "$member" ] && [ ! -L "$member" ] || return 1
+    count=$((count+1))
+  done
+  [ "$count" -eq "$expected_count" ]
+)
 switch_current() {
   v="$(normalize "$1")"
   dir="$PREFIX/versions/v$v"
-  if [ ! -x "$dir/wang" ]; then
-    echo "版本 v$v 未安装：$dir" >&2
-    exit 1
+  owned_version "$dir" || { echo "Refusing absent or redirected Wang version: $dir" >&2; return 1; }
+  verify_installed_receipt "$dir" "$v" || return 1
+  # Validate the selected executable before changing the active generation.
+  [ "$("$dir/wang" version)" = "wang $v" ] || { echo "Wrong Wang executable version in $dir" >&2; return 1; }
+  if [ -L "$PREFIX/current" ]; then
+    old="$(readlink "$PREFIX/current")"
+    case "$old" in "$PREFIX/versions/v"*) ;; *) echo "Refusing foreign current link" >&2; return 1;; esac
+    old_version="$(normalize "${old#"$PREFIX/versions/v"}")" || return 1
+    [ "$old" = "$PREFIX/versions/v$old_version" ] && owned_version "$old" ||
+      { echo "Refusing foreign current link" >&2; return 1; }
+  elif [ -e "$PREFIX/current" ]; then
+    echo "Refusing non-link current path" >&2; return 1
   fi
-  mkdir -p "$PREFIX"
-  ln -sfn "$dir" "$PREFIX/current"
-  mkdir -p "$HOME/.local/bin"
-  ln -sfn "$PREFIX/current/wang" "$HOME/.local/bin/wang"
+  shim="$HOME/.local/bin/wang"
+  if [ -L "$shim" ]; then
+    [ "$(readlink "$shim")" = "$PREFIX/current/wang" ] || { echo "Refusing foreign wang command link" >&2; return 1; }
+  elif [ -e "$shim" ]; then
+    echo "Refusing foreign wang command path" >&2; return 1
+  else
+    # A first install creates an exact shim, never force-overwrites a file.
+    ln -s "$PREFIX/current/wang" "$shim" || return 1
+    SHIM_CREATED="$shim"
+    SHIM_TARGET="$dir"
+  fi
+  LINK_STAGE="$(mktemp -d "$PREFIX/.wang-link.XXXXXX")"
+  ln -s "$dir" "$LINK_STAGE/current"
+  # A single same-filesystem rename, not unlink + symlink, and never treat
+  # a current symlink-to-directory as a destination directory.
+  case "$TARGET" in
+    *-apple-darwin) mv -fh "$LINK_STAGE/current" "$PREFIX/current" ;;
+    *-linux-musl) mv -fT "$LINK_STAGE/current" "$PREFIX/current" ;;
+    *) return 1 ;;
+  esac
+  SHIM_CREATED=""
+  rmdir "$LINK_STAGE"
+  LINK_STAGE=""
   echo "[wang] current -> v$v"
   case ":$PATH:" in
     *":$HOME/.local/bin:"*) ;;
@@ -126,6 +255,7 @@ fi
 if [ "$ACTION" = "list" ]; then list_versions; exit 0; fi
 if [ "$ACTION" = "use" ]; then
   [ -n "$USE_VERSION" ] || { echo "--use requires a version" >&2; exit 2; }
+  lock_install
   switch_current "$USE_VERSION"
   "$PREFIX/current/wang" version
   exit 0
@@ -137,8 +267,6 @@ need curl
 need tar
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/wang-install.XXXXXX")"
-trap 'rm -rf "$TMP"' EXIT
-trap 'exit 1' HUP INT TERM
 
 fetch() {
   # A transport can report exit status zero after an HTTP error on retry.
@@ -254,16 +382,61 @@ fi
 [ "${actual%% *}" = "$expected" ] || { echo "SHA256 mismatch for $ASSET" >&2; exit 1; }
 echo "[wang] sha256 ok"
 
-mkdir -p "$TMP/extract"
+# The checksum-approved release has an exact flat payload, not arbitrary
+# extracted paths, links, duplicate names or archive-selected destinations.
+case "$TARGET" in *-apple-darwin) HOST_NAME=libwang_host.dylib;; *) HOST_NAME=libwang_host.so;; esac
+tar -tzf "$ARCHIVE" > "$TMP/members"
+LC_ALL=C awk -v host="$HOST_NAME" '
+  $0=="wang" { if (++bin!=1) exit 1; next }
+  $0==host { if (++lib!=1) exit 1; next }
+  { exit 1 }
+  END { if (bin!=1) exit 1 }
+' "$TMP/members" || { echo "Unexpected archive members" >&2; exit 1; }
+LC_ALL=C tar -tvzf "$ARCHIVE" > "$TMP/member-types"
+LC_ALL=C awk 'substr($0,1,1)!="-" {exit 1} END {if(NR==0)exit 1}' "$TMP/member-types" ||
+  { echo "Archive must contain only regular files" >&2; exit 1; }
+[ "$(wc -l < "$TMP/members" | tr -d ' ')" = "$(wc -l < "$TMP/member-types" | tr -d ' ')" ] ||
+  { echo "Archive inventory mismatch" >&2; exit 1; }
+mkdir "$TMP/extract"
 tar -xzf "$ARCHIVE" -C "$TMP/extract"
-BIN="$(find "$TMP/extract" -type f -name wang | head -n1)"
-[ -n "$BIN" ] || { echo "归档中没有 wang" >&2; exit 1; }
-mkdir -p "$PREFIX/versions/v$VER"
-cp "$BIN" "$PREFIX/versions/v$VER/wang"
-chmod +x "$PREFIX/versions/v$VER/wang"
-HOST_LIB="$(find "$TMP/extract" -type f \( -name 'libwang_host.so' -o -name 'libwang_host.dylib' \) | head -n1)"
-if [ -n "$HOST_LIB" ]; then
-  cp "$HOST_LIB" "$PREFIX/versions/v$VER/$(basename "$HOST_LIB")"
+[ -f "$TMP/extract/wang" ] && [ ! -L "$TMP/extract/wang" ] ||
+  { echo "Invalid extracted executable" >&2; exit 1; }
+
+lock_install
+STAGE="$(mktemp -d "$PREFIX/versions/.wang-stage.XXXXXX")"
+cp "$TMP/extract/wang" "$STAGE/wang"
+chmod +x "$STAGE/wang"
+if [ -e "$TMP/extract/$HOST_NAME" ]; then
+  [ -f "$TMP/extract/$HOST_NAME" ] && [ ! -L "$TMP/extract/$HOST_NAME" ] ||
+    { echo "Invalid extracted host library" >&2; exit 1; }
+  cp "$TMP/extract/$HOST_NAME" "$STAGE/$HOST_NAME"
+fi
+exe_digest="$(hash_file "$STAGE/wang")"
+host_digest=absent
+if [ -f "$STAGE/$HOST_NAME" ]; then
+  host_digest="$(hash_file "$STAGE/$HOST_NAME")"
+fi
+printf 'wang-release/1\ntag=%s\ntarget=%s\narchive-sha256=%s\nwang=%s\n%s=%s\n' "$TAG" "$TARGET" "$expected" "${exe_digest%% *}" "$HOST_NAME" "${host_digest%% *}" > "$STAGE/.wang-release-receipt"
+[ "$("$STAGE/wang" version)" = "wang $VER" ] || { echo "Wrong staged Wang version" >&2; exit 1; }
+dest="$PREFIX/versions/v$VER"
+if [ -e "$dest" ] || [ -L "$dest" ]; then
+  owned_version "$dest" && verify_installed_receipt "$dest" "$VER" && [ -f "$dest/.wang-release-receipt" ] && [ ! -L "$dest/.wang-release-receipt" ] &&
+    cmp -s "$STAGE/.wang-release-receipt" "$dest/.wang-release-receipt" &&
+    cmp -s "$STAGE/wang" "$dest/wang" || { echo "Existing generation differs or is not receipt-verified; refusing overwrite" >&2; exit 1; }
+  for member in libwang_host.so libwang_host.dylib; do
+    if [ -e "$STAGE/$member" ]; then
+      [ -f "$dest/$member" ] && [ ! -L "$dest/$member" ] && cmp -s "$STAGE/$member" "$dest/$member" ||
+        { echo "Existing host library differs; refusing overwrite" >&2; exit 1; }
+    else
+      [ ! -e "$dest/$member" ] && [ ! -L "$dest/$member" ] ||
+        { echo "Unexpected existing host library; refusing overwrite" >&2; exit 1; }
+    fi
+  done
+else
+  # Same-parent staging, no active generation mutation. Cooperating installers
+  # hold both locks; no overwrite of any preexisting managed generation.
+  mv "$STAGE" "$dest"
+  STAGE=""
 fi
 switch_current "$VER"
 echo "[wang] installed v$VER to $PREFIX/versions/v$VER"

@@ -1025,6 +1025,13 @@ fn fixed_field_kind(
 }
 
 impl Program {
+    /// Ordinary native scalar lowering still admits only signed 32/64 loops.
+    /// WBC retains all fixed integer lanes and their signedness.
+    fn range_kind_admitted(&self, kind: Kind) -> bool {
+        matches!(kind, Kind::Integer(Integer::Signed(IntTy::I32 | IntTy::I64)))
+            || (self.wbc_annotations && matches!(kind, Kind::Integer(_)))
+    }
+
     fn target_signature(&self, target: &FnDef) -> Option<(Vec<Kind>, Kind)> {
         super::signature_with_annotations(target, self.wbc_annotations)
     }
@@ -1130,10 +1137,7 @@ impl Program {
             let (check, exit, range) = match *op {
                 Op::RangeStart { cursor, limit, .. } => {
                     let cursor_kind = self.kinds.get(cursor.index()).copied();
-                    let range_ok = matches!(
-                        cursor_kind,
-                        Some(Kind::Integer(Integer::Signed(IntTy::I32 | IntTy::I64)))
-                    );
+                    let range_ok = cursor_kind.is_some_and(|kind| self.range_kind_admitted(kind));
                     if !range_ok
                         || self.kinds.get(limit.index()) != cursor_kind.as_ref()
                         || cursor == limit
@@ -1932,10 +1936,7 @@ impl Program {
                 end,
             } => {
                 let expected = kind(cursor)?;
-                if !matches!(
-                    expected,
-                    Kind::Integer(Integer::Signed(IntTy::I32 | IntTy::I64))
-                ) || kind(limit)? != expected
+                if !self.range_kind_admitted(expected) || kind(limit)? != expected
                     || read(start)? != expected
                     || read(end)? != expected
                 {
@@ -1951,10 +1952,7 @@ impl Program {
                 ..
             } => {
                 let expected = read(cursor)?;
-                if !matches!(
-                    expected,
-                    Kind::Integer(Integer::Signed(IntTy::I32 | IntTy::I64))
-                ) || read(limit)? != expected
+                if !self.range_kind_admitted(expected) || read(limit)? != expected
                 {
                     return None;
                 }
@@ -1987,10 +1985,7 @@ impl Program {
                 match *self.ops.get(header)? {
                     Op::RangeCheck { cursor, .. } => {
                         let expected = read(cursor)?;
-                        if !matches!(
-                            expected,
-                            Kind::Integer(Integer::Signed(IntTy::I32 | IntTy::I64))
-                        ) {
+                        if !self.range_kind_admitted(expected) {
                             return None;
                         }
                         range_writes = bit(cursor);

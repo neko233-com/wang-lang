@@ -9,10 +9,16 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn temp_root(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("wang-update-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
+    use std::sync::atomic::{AtomicU64,Ordering};
+    static NEXT:AtomicU64=AtomicU64::new(0);
+    loop{
+        let dir=std::env::temp_dir().join(format!("wang-update-{name}-{}-{}",std::process::id(),NEXT.fetch_add(1,Ordering::Relaxed)));
+        match fs::create_dir(&dir){
+            Ok(())=>return dir.canonicalize().unwrap(),
+            Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>continue,
+            Err(e)=>panic!("fixture temporary directory: {e}"),
+        }
+    }
 }
 
 fn host_target() -> &'static str {
@@ -90,7 +96,7 @@ fn unix_offline_activation_preserves_minimal_path_without_download_tools() {
     let root = temp_root("offline-path");
     let bin = root.join("bin");
     fs::create_dir(&bin).unwrap();
-    for name in ["sed", "readlink", "basename", "mkdir", "ln"] {
+    for name in ["sed", "readlink", "basename", "mkdir", "ln", "dirname", "mktemp", "mv", "rm", "rmdir"] {
         let source = ["/bin", "/usr/bin"].map(|p| Path::new(p).join(name))
             .into_iter().find(|p| p.is_file()).unwrap();
         symlink(source, bin.join(name)).unwrap();
@@ -99,7 +105,7 @@ fn unix_offline_activation_preserves_minimal_path_without_download_tools() {
     let version = prefix.join("versions/v1.2.3");
     fs::create_dir_all(&version).unwrap();
     let exe = version.join("wang");
-    fs::write(&exe, "#!/bin/sh\n[ \"$PATH\" = \"$HOME/bin\" ]\n").unwrap();
+    fs::write(&exe, "#!/bin/sh\n[ \"$PATH\" = \"$HOME/bin\" ] || exit 1\necho wang 1.2.3\n").unwrap();
     fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
     for action in ["--use", "--rollback", "--list"] {
         let mut command = Command::new("/bin/sh");
@@ -181,6 +187,8 @@ fn make_install(root: &Path, version: &str, content: &str) {
     let dir = root.join("versions").join(format!("v{version}"));
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("wang"), content).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(dir.join("wang"),fs::Permissions::from_mode(0o755)).unwrap();
     let current = root.join("current");
     let _ = fs::remove_file(&current);
     std::os::unix::fs::symlink(&dir, current).unwrap();
@@ -374,12 +382,12 @@ fn update_installs_verified_source_release_and_switches_atomically() {
     assert!(list_text.contains("* v1.2.0"), "{list_text}");
     assert!(list_text.contains("  v1.0.0"), "{list_text}");
 
-    // Explicit switch to an already installed version needs no release source.
+    // Explicit local rollback needs no release source; --version is a verified release request.
     let switch = run(&[
         "update",
         "--prefix",
         prefix.to_str().unwrap(),
-        "--version",
+        "--rollback",
         "v1.0.0",
     ]);
     assert!(switch.status.success(), "{}", text(&switch.stderr));
@@ -483,4 +491,96 @@ fn rollback_switches_versions_and_rejects_unknown_or_unsafe_links() {
     assert!(text(&refused.stderr).contains("refusing to replace non-symlink"));
     assert!(current.join("keep.txt").is_file());
     let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn verified_update_refuses_same_tag_drift_foreign_links_and_locked_prefix() {
+    let root=temp_root("immutable");let prefix=root.join("prefix");let source=root.join("source");
+    make_install(&prefix,"1.0.0","old");
+    write_release(&source,"1.2.0",b"new-binary",b"new-host");
+    fs::write(source.join("latest"),"v1.2.0").unwrap();
+    let update=||run(&["update","--prefix",prefix.to_str().unwrap(),"--source-dir",source.to_str().unwrap()]);
+    assert!(update().status.success());
+    assert!(update().status.success());
+    let current=prefix.join("current");let candidate=prefix.join("versions/v1.2.0");
+    assert!(candidate.join(".wang-release-receipt").is_file());
+    fs::write(candidate.join("wang"),b"tampered").unwrap();
+    let result=update();assert!(!result.status.success());
+    assert_eq!(fs::read(candidate.join("wang")).unwrap(),b"tampered");
+    assert_eq!(current_target(&prefix),"v1.2.0");
+    let rollback=|version|run(&["update","--prefix",prefix.to_str().unwrap(),"--rollback",version]);
+    assert!(rollback("v1.0.0").status.success());
+    assert!(!rollback("v1.2.0").status.success());
+    assert_eq!(current_target(&prefix),"v1.0.0");
+    fs::write(candidate.join("wang"),b"new-binary").unwrap();
+    assert!(rollback("v1.2.0").status.success());
+    let extra=candidate.join("foreign.dll");fs::write(&extra,b"foreign").unwrap();
+    assert!(rollback("v1.0.0").status.success());
+    assert!(!update().status.success());
+    assert!(!rollback("v1.2.0").status.success());
+    assert_eq!(current_target(&prefix),"v1.0.0");
+    assert_eq!(fs::read(&extra).unwrap(),b"foreign");fs::remove_file(extra).unwrap();
+    assert!(rollback("v1.2.0").status.success());
+    let lock=prefix.join(".wang-install.lock");fs::create_dir(&lock).unwrap();
+    assert!(!update().status.success());assert!(lock.is_dir());fs::remove_dir(&lock).unwrap();
+    let foreign=root.join("foreign");fs::create_dir(&foreign).unwrap();fs::write(foreign.join("wang"),b"foreign").unwrap();
+    fs::remove_file(&current).unwrap();std::os::unix::fs::symlink(&foreign,&current).unwrap();
+    assert!(!update().status.success());assert_eq!(fs::read_link(&current).unwrap(),foreign);
+    assert_eq!(fs::read(foreign.join("wang")).unwrap(),b"foreign");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn verified_update_refuses_duplicate_links_truncated_and_unbounded_tar_members() {
+    let root=temp_root("archive-shape");let prefix=root.join("prefix");let source=root.join("source");
+    make_install(&prefix,"1.0.0","old");
+    let version="1.2.0";let release=source.join("v1.2.0");fs::create_dir_all(&release).unwrap();
+    let name=format!("wang-{version}-{}.tar.gz",host_target());
+    let mutate_header=|name:&str,size:usize,kind:u8|{
+        let mut h=tar_header(name,size);h[156]=kind;h[148..156].fill(b' ');
+        let sum:u32=h.iter().map(|x|u32::from(*x)).sum();h[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());h
+    };
+    let mut valid=Vec::new();valid.extend(tar_header("wang",1));valid.extend([1]);valid.extend([0;511]);
+    let mut duplicate=valid.clone();duplicate.extend(valid.clone());duplicate.extend([0;1024]);
+    let mut symlink=Vec::new();symlink.extend(mutate_header("wang",0,b'2'));symlink.extend([0;1024]);
+    let mut unsafe_name=Vec::new();unsafe_name.extend(tar_header("../wang",1));unsafe_name.extend([1]);unsafe_name.extend([0;1535]);
+    let mut too_large=Vec::new();too_large.extend(tar_header("wang",268_435_457));too_large.extend([0;1024]);
+    let mut truncated=Vec::new();truncated.extend(tar_header("wang",3));truncated.extend([1]);
+    for bytes in [duplicate,symlink,unsafe_name,too_large,truncated]{
+        let mut encoder=GzEncoder::new(Vec::new(),Compression::default());encoder.write_all(&bytes).unwrap();
+        let archive=encoder.finish().unwrap();
+        fs::write(release.join(&name),&archive).unwrap();
+        fs::write(release.join("SHA256SUMS"),format!("{:x}  {name}\n",Sha256::digest(&archive))).unwrap();
+        let result=run(&["update","--version",version,"--prefix",prefix.to_str().unwrap(),"--source-dir",source.to_str().unwrap()]);
+        assert!(!result.status.success(),"{}",text(&result.stdout));
+        assert_eq!(current_target(&prefix),"v1.0.0");assert!(!prefix.join("versions/v1.2.0").exists());
+        assert!(!prefix.join(".wang-install.lock").exists());
+        assert!(!fs::read_dir(prefix.join("versions")).unwrap().any(|e|e.unwrap().file_name().to_string_lossy().starts_with(".wang-")));
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn unix_installer_receipt_rollback_refuses_tampered_and_unknown_files() {
+    use std::os::unix::fs::PermissionsExt;
+    if host_target()=="unsupported"{return;}
+    let root=temp_root("receipt-rollback");let prefix=root.join("prefix");
+    make_install(&prefix,"1.0.0","#!/bin/sh\necho wang 1.0.0\n");
+    let candidate=prefix.join("versions/v1.2.0");fs::create_dir(&candidate).unwrap();
+    let exe=candidate.join("wang");let bytes=b"#!/bin/sh\necho wang 1.2.0\n";
+    fs::write(&exe,bytes).unwrap();fs::set_permissions(&exe,fs::Permissions::from_mode(0o755)).unwrap();
+    let digest=format!("{:x}",Sha256::digest(bytes));
+    fs::write(candidate.join(".wang-release-receipt"),format!("wang-release/1\ntag=v1.2.0\ntarget={}\narchive-sha256={}\nwang={digest}\n{}=absent\n",host_target(),"a".repeat(64),host_lib_name())).unwrap();
+    let install=|version:&str|Command::new("/bin/sh").arg(concat!(env!("CARGO_MANIFEST_DIR"),"/../../scripts/install.sh"))
+        .args(["--rollback",version]).env("HOME",&root).env("WANG_PREFIX",&prefix).env("CWANG","0").output().unwrap();
+    assert!(install("v1.2.0").status.success());assert_eq!(current_target(&prefix),"v1.2.0");
+    assert!(install("v1.0.0").status.success());
+    fs::write(&exe,b"#!/bin/sh\necho wang 1.2.0\n# drift\n").unwrap();
+    assert!(!install("v1.2.0").status.success());assert_eq!(current_target(&prefix),"v1.0.0");
+    fs::write(&exe,bytes).unwrap();
+    let extra=candidate.join("foreign.dylib");fs::write(&extra,b"foreign").unwrap();
+    assert!(!install("v1.2.0").status.success());assert_eq!(current_target(&prefix),"v1.0.0");
+    assert_eq!(fs::read(&extra).unwrap(),b"foreign");fs::remove_file(extra).unwrap();
+    assert!(install("v1.2.0").status.success());assert_eq!(current_target(&prefix),"v1.2.0");
+    fs::remove_dir_all(root).unwrap();
 }

@@ -480,7 +480,7 @@ jobs:
             if [ -f dist/libwang_host.dylib ]; then
               files+=(libwang_host.dylib)
             fi
-            tar -czf "${name}.tar.gz" -C dist "${files[@]}"
+            COPYFILE_DISABLE=1 tar --format ustar -czf "${name}.tar.gz" -C dist "${files[@]}"
             ls -la "${name}.tar.gz"
           fi
 

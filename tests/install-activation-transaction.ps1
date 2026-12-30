@@ -22,15 +22,15 @@ $entry = @($top | Where-Object { $_ -is [Management.Automation.Language.Function
 $pathWrites = @(Calls $ast 'Write-WangUserPath')
 $activation = @(Calls $entry[0] 'Invoke-WangActivation')
 $notify = @(Calls $entry[0] 'Send-WangPathNotification')
-if ($entry.Count -ne 1 -or @(Calls $ast 'Switch-Current').Count -ne 3 -or $pathWrites.Count -ne 1 -or
+if ($entry.Count -ne 1 -or @(Calls $ast 'Switch-Current').Count -ne 2 -or $pathWrites.Count -ne 1 -or
     $activation.Count -ne 1 -or $notify.Count -ne 1 -or $activation[0].Extent.EndOffset -ge $notify[0].Extent.StartOffset) {
-    throw 'Expected three ordinary entrypoints and the private activation adapter before notification.'
+    throw 'Expected two ordinary entrypoints and the private activation adapter before notification.'
 }
-'PASS mirror and three shared activation call sites; notification follows activation'
+'PASS mirror and two shared activation call sites; notification follows activation'
 
 $names = @('Get-OfflineEntry','Get-WangPathItem','Resolve-WangActivationDirectory','Enter-WangActivationLock',
     'Resolve-WangInstalledTarget','Get-WangOwnedJunction','Remove-WangOwnedJunction',
-    'Test-WangPathState','Test-WangPathEntry','Invoke-WangActivation')
+    'Test-WangPathState','Test-WangPathEntry','Invoke-WangActivation','Assert-WangGenerationReceipt')
 $defs = @($top | Where-Object { $_ -is [Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -cin $names })
 if ($defs.Count -ne $names.Count) { throw 'Expected only production filesystem and transaction functions.' }
 . ([scriptblock]::Create(($defs.Extent.Text -join [Environment]::NewLine)))
@@ -209,3 +209,19 @@ try {
     $after.Dispose()
     'PASS scratch lock refuses competing lease and reopens after release'
 } finally { End-Case $c }
+
+$c = Fresh-Case $true
+try {
+    $receipt=Join-Path $c.B '.wang-release-receipt'
+    [IO.File]::WriteAllText($receipt, "corrupt receipt")
+    $before=New-State $true $string 'old path'
+    $script:path=$before
+    $null=FailAs '无效安装版本收据' { Attempt-Test $c 'none' }
+    Check ($script:writes -eq 0 -and $script:moves -eq 0) 'Invalid receipt entered activation.'
+    Restore-Control $c $c.A $before
+    [IO.File]::Delete($receipt)
+    'PASS invalid candidate receipt cannot reach junction or PATH mutation'
+} finally {
+    if ($receipt) { [IO.File]::Delete($receipt) }
+    End-Case $c
+}

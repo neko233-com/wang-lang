@@ -911,6 +911,39 @@ mod tests {
     }
 
     #[test]
+    fn wbc_range_lanes_keep_exact_hidden_pair_and_backend_admission() {
+        use crate::types::UIntTy;
+        let project = build_sources("main.wang", &[("main.wang".into(), "fn main() {}".into())]).unwrap();
+        for lane in [
+            Integer::Signed(IntTy::I8), Integer::Signed(IntTy::I16),
+            Integer::Unsigned(UIntTy::U8), Integer::Unsigned(UIntTy::U16),
+            Integer::Unsigned(UIntTy::U32), Integer::Unsigned(UIntTy::U64),
+        ] {
+            let kind = Kind::Integer(lane);
+            let make = || Program {
+                direct_leaf:false, wbc_annotations:true, params:2,
+                kinds:Box::new([kind;5]), result:kind,
+                ops:Box::new([
+                    Op::RangeStart { cursor:Reg(2),limit:Reg(3),start:Reg(0),end:Reg(1) },
+                    Op::RangeCheck { cursor:Reg(2),limit:Reg(3),exit:4,span:Span::default() },
+                    Op::Copy(Reg(4),Reg(2)),
+                    Op::LoopNext { header:1 },
+                    Op::Return(Reg(0)),
+                ]),
+            };
+            assert!(make().verify(&project));
+            let mut ordinary = make(); ordinary.wbc_annotations=false;
+            assert!(!ordinary.verify(&project));
+            let mut wrong_limit = make(); wrong_limit.kinds[1]=Kind::Bool;
+            assert!(!wrong_limit.verify(&project));
+            let mut cursor_reset = make(); cursor_reset.ops[2]=Op::Const(Reg(2),0);
+            assert!(!cursor_reset.verify(&project));
+            let mut bypass = make(); bypass.ops[2]=Op::Jump(1);
+            assert!(!bypass.verify(&project));
+        }
+    }
+
+    #[test]
     fn range_verification_rejects_unguarded_edges_and_missing_incoming_writes() {
         let project =
             build_sources("main.wang", &[("main.wang".into(), "fn main() {}".into())]).unwrap();

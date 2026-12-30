@@ -108,6 +108,23 @@ function Resolve-WangActivationDirectory([string]$Path) {
     return $cursor.FullName
 }
 
+function New-WangOwnedDirectory([string]$Path) {
+    if ($Path -notmatch '\A[A-Za-z]:[\\/]' -or $Path -match '[%;"\r\n]' -or $Path.IndexOf(':', 2) -ge 0) {
+        throw "安装目录须为本机绝对目录。"
+    }
+    $full = [IO.Path]::GetFullPath($Path)
+    $root = [IO.Path]::GetPathRoot($full)
+    if ([IO.DriveInfo]::new($root).DriveType -ne [IO.DriveType]::Fixed) { throw "安装目录须位于本机固定磁盘。" }
+    $cursor = Get-OfflineEntry $root $true "安装根"
+    foreach ($part in ($full.Substring($root.Length) -split '[\\/]')) {
+        if (!$part) { continue }
+        $child = Join-Path $cursor.FullName $part
+        if (-not (Get-WangPathItem $child)) { New-Item -ItemType Directory -Path $child -ErrorAction Stop | Out-Null }
+        $cursor = Get-OfflineEntry $child $true "安装目录"
+    }
+    return $cursor.FullName
+}
+
 function Enter-WangActivationLock([string]$File) {
     $item = Get-WangPathItem $File
     if ($item -and ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
@@ -191,10 +208,38 @@ function Test-WangPathEntry([string]$Text, [string]$Current) {
 
 # Internal adapters: production supplies only fixed operations; the fixture
 # imports this function's AST and supplies scratch-only operations.
+function Assert-WangGenerationReceipt([string]$Target, [string]$Ver, [string]$Platform) {
+    $receiptPath = Join-Path $Target ".wang-release-receipt"
+    if (-not (Get-WangPathItem $receiptPath)) { return } # explicitly selected older local generation only
+    $receipt = Get-OfflineEntry $receiptPath $false "安装版本收据"
+    if ($receipt.Length -gt 4096) { throw "安装版本收据超过大小上限。" }
+    $text = [Text.UTF8Encoding]::new($false, $true).GetString([IO.File]::ReadAllBytes($receipt.FullName))
+    $rows = $text -csplit "`n"
+    if ($rows.Count -ne 7 -or $rows[3] -cnotmatch '\Aarchive-sha256=[0-9a-f]{64}\z' -or $rows[6] -cne '') { throw "无效安装版本收据。" }
+    $exe = Get-OfflineEntry (Join-Path $Target "wang.exe") $false "安装版本 wang.exe"
+    $dll = Get-OfflineEntry (Join-Path $Target "wang_host.dll") $false "安装版本 wang_host.dll"
+    $hashExe = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    $hashDll = (Get-FileHash -LiteralPath $dll.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    $expected = "wang-release/1`ntag=v$Ver`ntarget=$Platform`n$($rows[3])`nwang.exe=$hashExe`nwang_host.dll=$hashDll`n"
+    if (-not [StringComparer]::Ordinal.Equals($text, $expected)) { throw "现有版本收据或文件摘要不匹配。" }
+    $entries = @(Get-ChildItem -LiteralPath $Target -Force)
+    $allowed = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($name in @('wang.exe','wang_host.dll','.wang-release-receipt')) { $null = $allowed.Add($name) }
+    if ($entries.Count -ne 3 -or @($entries | Where-Object { -not $allowed.Contains($_.Name) }).Count) {
+        throw "现有版本目录含未知文件。"
+    }
+}
+
 function Invoke-WangActivation([string]$Root, [string]$Ver, [scriptblock]$ReadPath, [scriptblock]$WritePath, [scriptblock]$MoveLink) {
     $versions = Get-OfflineEntry (Join-Path $Root "versions") $true "安装版本目录"
     if ($Ver -cnotmatch '\A[0-9A-Za-z](?:[0-9A-Za-z.+_-]{0,77}[0-9A-Za-z+_-])?\z') { throw "无效的版本名。" }
     $target = Resolve-WangInstalledTarget $versions.FullName (Join-Path $versions.FullName ("v" + $Ver))
+    $platform = switch ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture) {
+        'Arm64' { 'aarch64-pc-windows-msvc' }
+        'X64' { 'x86_64-pc-windows-msvc' }
+        default { throw "不支持当前 Windows 架构。" }
+    }
+    Assert-WangGenerationReceipt $target $Ver $platform
     $current = Join-Path $Root "current"
     $oldTarget = Get-WangOwnedJunction $current $versions.FullName
     $oldPath = & $ReadPath
@@ -462,34 +507,53 @@ function Get-OfflineChecksumEntry([string]$FileName, [string[]]$Rows) {
 
 # Do not copy into an existing version. The staging directory is a sibling of
 # the destination; only a fully extracted, named pair can become a new version.
-function Publish-OfflinePayload([string]$Extract, [string]$Versions, [string]$Target) {
-    $null = Get-OfflineEntry $Extract $true "离线解包根目录"
-    $null = Get-OfflineEntry (Join-Path $Extract "Languages") $true "离线解包 Languages"
-    $payload = Get-OfflineEntry (Join-Path $Extract "Languages\wang") $true "离线解包 Languages\wang"
-    $exe = Get-OfflineEntry (Join-Path $payload.FullName "wang.exe") $false "离线解包 wang.exe"
-    $dll = Get-OfflineEntry (Join-Path $payload.FullName "wang_host.dll") $false "离线解包 wang_host.dll"
-    if (Get-Item -LiteralPath $Target -Force -ErrorAction SilentlyContinue) {
-        throw "离线版本目录已存在，不会覆盖；请使用 -Use 切换该版本。"
-    }
-    New-Item -ItemType Directory -Force -Path $Versions | Out-Null
+function Publish-VerifiedPayload([string]$Extract, [string]$Versions, [string]$Target, [string]$Ver,
+    [string]$Platform, [string]$Checksum, [bool]$LocalOnly, [scriptblock]$VersionProbe) {
+    $null = Get-OfflineEntry $Extract $true "解包根目录"
+    $null = Get-OfflineEntry (Join-Path $Extract "Languages") $true "解包 Languages"
+    $payload = Get-OfflineEntry (Join-Path (Join-Path $Extract "Languages") "wang") $true "解包 Languages/wang"
+    $exe = Get-OfflineEntry (Join-Path $payload.FullName "wang.exe") $false "解包 wang.exe"
+    $dll = Get-OfflineEntry (Join-Path $payload.FullName "wang_host.dll") $false "解包 wang_host.dll"
     $null = Get-OfflineEntry $Versions $true "安装版本目录"
     $stage = Join-Path $Versions (".wang-stage-" + [guid]::NewGuid().ToString("N"))
-    New-Item -ItemType Directory -Path $stage | Out-Null
+    New-Item -ItemType Directory -Path $stage -ErrorAction Stop | Out-Null
     try {
         [IO.File]::Copy($exe.FullName, (Join-Path $stage "wang.exe"), $false)
         [IO.File]::Copy($dll.FullName, (Join-Path $stage "wang_host.dll"), $false)
+        $hashExe = (Get-FileHash -LiteralPath (Join-Path $stage "wang.exe") -Algorithm SHA256).Hash.ToLowerInvariant()
+        $hashDll = (Get-FileHash -LiteralPath (Join-Path $stage "wang_host.dll") -Algorithm SHA256).Hash.ToLowerInvariant()
+        $receipt = "wang-release/1" + "`n" + "tag=v$Ver`n" + "target=$Platform`n" + "archive-sha256=$Checksum`n" +
+            "wang.exe=$hashExe`n" + "wang_host.dll=$hashDll`n"
+        [IO.File]::WriteAllText((Join-Path $stage ".wang-release-receipt"), $receipt, [Text.UTF8Encoding]::new($false))
+        if ((& $VersionProbe (Join-Path $stage "wang.exe")) -cne "wang $Ver") { throw "暂存 Wang 可执行文件版本不匹配。" }
+        if (Get-WangPathItem $Target) {
+            if ($LocalOnly) { throw "离线版本目录已存在，不会覆盖；请使用 -Use 切换该版本。" }
+            $null = Get-OfflineEntry $Target $true "现有版本目录"
+            Assert-WangGenerationReceipt $Target $Ver $Platform
+            foreach ($name in @('wang.exe','wang_host.dll','.wang-release-receipt')) {
+                $existing = Get-OfflineEntry (Join-Path $Target $name) $false "现有版本文件"
+                $candidate = Join-Path $stage $name
+                if ((Get-FileHash -LiteralPath $existing.FullName -Algorithm SHA256).Hash -cne
+                    (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash) {
+                    throw "现有版本不同或缺少核验收据，拒绝覆盖。"
+                }
+            }
+            # Same exact downloaded and verified generation, even with -Force.
+            return
+        }
         [IO.Directory]::Move($stage, $Target)
     } finally {
         if ([IO.Directory]::Exists($stage)) {
-            [IO.File]::Delete((Join-Path $stage "wang.exe"))
-            [IO.File]::Delete((Join-Path $stage "wang_host.dll"))
+            foreach ($name in @('wang.exe','wang_host.dll','.wang-release-receipt')) {
+                [IO.File]::Delete((Join-Path $stage $name))
+            }
             [IO.Directory]::Delete($stage, $false)
         }
     }
 }
 
 function Get-ReleaseChecksum([string]$FileName, $Release, [string]$SumFile) {
-    $sumAsset = $Release.assets | Where-Object { $_.name -eq "SHA256SUMS" } | Select-Object -First 1
+    $sumAsset = $Release.assets | Where-Object { [StringComparer]::Ordinal.Equals($_.name, "SHA256SUMS") } | Select-Object -First 1
     if (-not $sumAsset -or (-not $Release.is_offline -and [string]::IsNullOrWhiteSpace($sumAsset.browser_download_url))) {
         throw "所选 Release 缺少可下载的 SHA256SUMS，不能安装或切换。请用 -Use 切换已安装版本。"
     }
@@ -505,27 +569,14 @@ function Get-ReleaseChecksum([string]$FileName, $Release, [string]$SumFile) {
             throw "无法下载所选 Release 的 SHA256SUMS：$($_.Exception.Message)"
         }
         try {
+            if ((Get-Item -LiteralPath $SumFile).Length -gt 1MB) { throw "SHA256SUMS exceeds maximum size" }
             $rows = Get-Content -LiteralPath $SumFile -ErrorAction Stop
         } catch {
             if ($Release.is_offline) { throw "无法读取离线 SHA256SUMS：$($_.Exception.Message)" }
             throw "无法读取所选 Release 的 SHA256SUMS：$($_.Exception.Message)"
         }
 
-        if ($Release.is_offline) { return Get-OfflineChecksumEntry $FileName $rows }
-
-        $escaped = [regex]::Escape($FileName)
-        $selected = @($rows | Where-Object { $_ -match "\s$escaped\s*$" })
-        if ($selected.Count -eq 0) { throw "SHA256SUMS 中没有 $FileName" }
-        $digests = @(
-            foreach ($line in $selected) {
-                $entry = [regex]::Match($line, "^(?<hash>[0-9a-f]{64})\s+$escaped\s*$", "IgnoreCase")
-                if (-not $entry.Success) { throw "SHA256SUMS 中 $FileName 的摘要格式无效" }
-                $entry.Groups["hash"].Value.ToLowerInvariant()
-            }
-        )
-        $unique = @($digests | Sort-Object -Unique)
-        if ($unique.Count -ne 1) { throw "SHA256SUMS 中 $FileName 的摘要冲突" }
-        return $unique[0]
+        return Get-OfflineChecksumEntry $FileName $rows
     } finally {
         Remove-Item -LiteralPath $SumFile -Force -ErrorAction SilentlyContinue
     }
@@ -548,35 +599,17 @@ if ($Use) {
 $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
 if ($arch -eq [System.Runtime.InteropServices.Architecture]::Arm64) {
     $target = "aarch64-pc-windows-msvc"
-} else {
+} elseif ($arch -eq [System.Runtime.InteropServices.Architecture]::X64) {
     $target = "x86_64-pc-windows-msvc"
-}
-if ($offline) {
-    if ($arch -ne [System.Runtime.InteropServices.Architecture]::X64 -and
-        $arch -ne [System.Runtime.InteropServices.Architecture]::Arm64) {
-        throw "离线安装不支持当前 Windows 架构。"
-    }
-    $release = Resolve-OfflineRelease $OfflineReleaseRoot $Version $target
 } else {
-    $release = Resolve-Release $Version
+    throw "当前 Windows 架构不受支持。"
 }
+if ($offline) { $release = Resolve-OfflineRelease $OfflineReleaseRoot $Version $target }
+else { $release = Resolve-Release $Version }
 $ver = Normalize-Version $release.tag_name
 if ([string]::IsNullOrWhiteSpace($ver)) { throw "无法解析 Release 版本" }
 $assetName = "wang-$ver-$target.msi"
-$asset = $release.assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
-$assetKind = "msi"
-if (-not $offline -and -not $asset -and $arch -eq [System.Runtime.InteropServices.Architecture]::Arm64) {
-    Write-Host "[wang] 该版本没有 Windows ARM64 资产，回退到 x64（Windows ARM64 通过 x64 仿真运行）。" -ForegroundColor Yellow
-    $target = "x86_64-pc-windows-msvc"
-    $assetName = "wang-$ver-$target.msi"
-    $asset = $release.assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
-}
-if (-not $offline -and -not $asset) {
-    # Historical releases before the MSI switch shipped a zip. Keep them usable.
-    $assetName = "wang-$ver-$target.zip"
-    $asset = $release.assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
-    $assetKind = "zip"
-}
+$asset = $release.assets | Where-Object { [StringComparer]::Ordinal.Equals($_.name, $assetName) } | Select-Object -First 1
 if (-not $asset) {
     $available = ($release.assets | ForEach-Object { $_.name }) -join ", "
     throw "Release v$ver 没有 $assetName。现有文件：$available"
@@ -589,9 +622,9 @@ if (-not $offline) {
         throw "Expected the requested official Wang release tag."
     }
     foreach ($name in @($assetName, "SHA256SUMS")) {
-        $selected = @($release.assets | Where-Object { $_.name -eq $name })
-        if ($selected.Count -ne 1 -or $selected[0].name -cne $name -or
-            $selected[0].browser_download_url -cne "https://github.com/$Repo/releases/download/v$ver/$name") {
+        $selected = @($release.assets | Where-Object { [StringComparer]::Ordinal.Equals($_.name, $name) })
+        if ($selected.Count -ne 1 -or -not [StringComparer]::Ordinal.Equals($selected[0].name, $name) -or
+            -not [StringComparer]::Ordinal.Equals($selected[0].browser_download_url, "https://github.com/$Repo/releases/download/v$ver/$name")) {
             throw "Missing or ambiguous official Wang release asset: $name"
         }
     }
@@ -602,18 +635,12 @@ if (-not $offline) {
 $sumFile = Join-Path ([System.IO.Path]::GetTempPath()) ("wang-sums-" + [guid]::NewGuid().ToString("N") + ".txt")
 $expectedChecksum = Get-ReleaseChecksum $assetName $release $sumFile
 
+$null = New-WangOwnedDirectory $Prefix
+$VersionsDir = New-WangOwnedDirectory $VersionsDir
 $targetDir = Join-Path $VersionsDir ("v" + $ver)
-if ($offline -and (Get-Item -LiteralPath $targetDir -Force -ErrorAction SilentlyContinue)) {
+if ($offline -and (Get-WangPathItem $targetDir)) {
     throw "离线版本目录已存在，不会覆盖；请使用 -Use 切换该版本。"
 }
-if (-not $offline -and (Test-Path -LiteralPath (Join-Path $targetDir "wang.exe")) -and -not $Force) {
-    Write-Host "[wang] v$ver 已安装，切换 current。" -ForegroundColor Yellow
-    Switch-Current $ver
-    & (Join-Path $CurrentLink "wang.exe") version
-    return
-}
-
-if (-not $offline) { New-Item -ItemType Directory -Force -Path $VersionsDir | Out-Null }
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("wang-install-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 try {
@@ -624,32 +651,24 @@ try {
         Download-File $asset.browser_download_url $package | Out-Null
     }
     Verify-PackageChecksum $package $expectedChecksum
-    if ($assetKind -eq "msi") {
-        $extract = Join-Path $tmp "extract"
-        New-Item -ItemType Directory -Force -Path $extract | Out-Null
-        $msiArgs = @("/a", "`"$package`"", "/qn", "TARGETDIR=`"$extract`"")
-        $proc = Start-Process -FilePath "msiexec.exe" -ArgumentList $msiArgs -Wait -PassThru
-        if ($proc.ExitCode -ne 0) {
-            throw "msiexec /a 解包失败，退出码 $($proc.ExitCode)"
+    $extract = Join-Path $tmp "extract"
+    New-Item -ItemType Directory -Path $extract -ErrorAction Stop | Out-Null
+    $msiArgs = @("/a", "`"$package`"", "/qn", "TARGETDIR=`"$extract`"")
+    $proc = Start-Process -FilePath (Join-Path ([Environment]::SystemDirectory) "msiexec.exe") -ArgumentList $msiArgs -Wait -PassThru
+    if ($proc.ExitCode -ne 0) { throw "msiexec /a 解包失败，退出码 $($proc.ExitCode)" }
+    $publicationRoot = Resolve-WangActivationDirectory $Prefix
+    $publicationLock = Enter-WangActivationLock (Join-Path $publicationRoot '.wang-activation.lock')
+    try {
+        Publish-VerifiedPayload $extract $VersionsDir $targetDir $ver $target $expectedChecksum $offline {
+            param($exe)
+            $actual = & $exe version
+            if ($LASTEXITCODE -ne 0) { throw "暂存 Wang 版本命令失败。" }
+            $actual
         }
-    } else {
-        Expand-Archive -LiteralPath $package -DestinationPath $tmp -Force
-    }
-    if ($offline) {
-        Publish-OfflinePayload $extract $VersionsDir $targetDir
-    } else {
-        $exe = Get-ChildItem -LiteralPath $tmp -Filter "wang.exe" -Recurse | Select-Object -First 1
-        if (-not $exe) { throw "安装包中没有 wang.exe" }
-        New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
-        Copy-Item -LiteralPath $exe.FullName -Destination (Join-Path $targetDir "wang.exe") -Force
-        $hostDll = Get-ChildItem -LiteralPath $tmp -Filter "wang_host.dll" -Recurse | Select-Object -First 1
-        if ($hostDll) {
-            Copy-Item -LiteralPath $hostDll.FullName -Destination (Join-Path $targetDir "wang_host.dll") -Force
-        }
-    }
+    } finally { $publicationLock.Dispose() }
     Switch-Current $ver
     Write-Host "[wang] installed v$ver to $targetDir" -ForegroundColor Green
-    if (-not $offline) { & (Join-Path $CurrentLink "wang.exe") version }
+    & (Join-Path $CurrentLink "wang.exe") version
     Write-Host "`n可用版本：`n" -ForegroundColor DarkGray
     Show-Versions
 } finally {

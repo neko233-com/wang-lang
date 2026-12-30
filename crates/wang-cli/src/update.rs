@@ -7,7 +7,7 @@
 //! new version and switch `current`; rollback never touches the network.
 
 use std::fs;
-use std::io::Read;
+use std::io::{self,Read};
 use std::path::{Path, PathBuf};
 
 pub struct UpdateOptions {
@@ -30,21 +30,13 @@ pub fn run(options: UpdateOptions) -> Result<(), String> {
         return switch_to_requested(&prefix, &requested);
     }
     let requested = options.version.as_deref().unwrap_or("latest");
-    if requested != "latest" {
-        let version = normalize_version(requested)?;
-        if installed_versions(&prefix)?.iter().any(|v| v == &version) {
-            activate_version(&prefix, &version)?;
-            println!("[wang] current -> v{version}");
-            return Ok(());
-        }
-    }
     let target = host_target();
     let (version, asset_name, asset_bytes) = resolve_artifact(
         requested,
         target,
         options.source_dir.as_deref(),
     )?;
-    install_release(&prefix, &version, &asset_name, &asset_bytes, &asset_name)?;
+    install_release(&prefix, &version, &asset_name, &asset_bytes)?;
     println!("[wang] updated to v{}", version);
     let exe = prefix.join("current").join(if cfg!(windows) { "wang.exe" } else { "wang" });
     println!("[wang] current -> {}", exe.display());
@@ -102,6 +94,7 @@ fn normalize_prefix(path: &Path) -> Result<PathBuf, String> {
             .join(path)
     };
     if absolute.exists() {
+        plain_directory(&absolute)?;
         absolute
             .canonicalize()
             .map_err(|e| format!("cannot resolve prefix {}: {e}", absolute.display()))
@@ -140,7 +133,7 @@ fn installed_versions(prefix: &Path) -> Result<Vec<String>, String> {
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
         let Some(raw) = name.strip_prefix('v') else { continue };
-        if normalize_version(raw).is_err() || !entry.path().is_dir() {
+        if normalize_version(raw).is_err() || owned_version(&versions,&entry.path()).is_err() {
             continue;
         }
         out.push(raw.to_owned());
@@ -169,11 +162,9 @@ fn version_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 }
 
 fn current_version(prefix: &Path) -> Option<String> {
-    let current = prefix.join("current");
-    let resolved = fs::canonicalize(&current).ok()?;
-    let name = resolved.file_name()?.to_str()?;
-    let version = name.strip_prefix('v')?;
-    normalize_version(version).ok()
+    let resolved=owned_current(prefix).ok()??;
+    let name=resolved.file_name()?.to_str()?;
+    normalize_version(name.strip_prefix('v')?).ok()
 }
 
 fn list_versions(prefix: &Path) -> Result<(), String> {
@@ -218,89 +209,204 @@ fn switch_to_requested(prefix: &Path, requested: &str) -> Result<(), String> {
         }
         version
     };
+    let _lock = install_lock(prefix)?;
     activate_version(prefix, &target)?;
     println!("[wang] current -> v{target}");
     Ok(())
 }
 
-fn activate_version(prefix: &Path, version: &str) -> Result<(), String> {
-    let target = prefix.join("versions").join(format!("v{version}"));
-    let exe_name = if cfg!(windows) { "wang.exe" } else { "wang" };
-    if !target.join(exe_name).is_file() {
-        return Err(format!("version v{version} is missing {} under {}", exe_name, target.display()));
+fn plain_directory(path:&Path)->Result<(),String>{
+    let meta=fs::symlink_metadata(path).map_err(|e|format!("cannot inspect {}: {e}",path.display()))?;
+    if !meta.is_dir()||redirected(&meta){return Err(format!("refusing redirected/non-directory {}",path.display()));}
+    Ok(())
+}
+fn plain_file(path:&Path)->Result<(),String>{
+    let meta=fs::symlink_metadata(path).map_err(|e|format!("cannot inspect {}: {e}",path.display()))?;
+    if !meta.is_file()||redirected(&meta){return Err(format!("refusing redirected/non-regular file {}",path.display()));}
+    Ok(())
+}
+#[cfg(windows)]
+fn redirected(meta:&fs::Metadata)->bool{
+    use std::os::windows::fs::MetadataExt;
+    meta.file_attributes() & 0x400 !=0
+}
+#[cfg(not(windows))]
+fn redirected(meta:&fs::Metadata)->bool{meta.file_type().is_symlink()}
+fn entry_exists(path:&Path)->Result<bool,String>{
+    match fs::symlink_metadata(path){Ok(_)=>Ok(true),Err(e) if e.kind()==io::ErrorKind::NotFound=>Ok(false),Err(e)=>Err(e.to_string())}
+}
+fn ensure_plain_directory(path:&Path)->Result<(),String>{
+    if !entry_exists(path)?{
+        let parent=path.parent().ok_or("missing parent directory")?;
+        if !entry_exists(parent)?{ensure_plain_directory(parent)?;}else{plain_directory(parent)?;}
+        fs::create_dir(path).map_err(|e|format!("cannot create {}: {e}",path.display()))?;
     }
-    let current = prefix.join("current");
-    if current.exists() || fs::symlink_metadata(&current).is_ok() {
-        ensure_replaceable_link(&current)?;
+    plain_directory(path)
+}
+#[cfg(unix)]
+struct InstallLock(PathBuf);
+#[cfg(unix)]
+impl Drop for InstallLock{fn drop(&mut self){let _=fs::remove_dir(&self.0);}}
+#[cfg(unix)]
+fn install_lock(prefix:&Path)->Result<InstallLock,String>{
+    ensure_plain_directory(prefix)?;
+    let path=prefix.join(".wang-install.lock");
+    fs::create_dir(&path).map_err(|e|format!("installation lock {} unavailable: {e}",path.display()))?;
+    Ok(InstallLock(path))
+}
+#[cfg(windows)]
+fn install_lock(prefix:&Path)->Result<fs::File,String>{
+    use std::os::windows::fs::OpenOptionsExt;
+    ensure_plain_directory(prefix)?;
+    let path=prefix.join(".wang-activation.lock");
+    if entry_exists(&path)?{plain_file(&path)?;}
+    use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+    let file=fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).share_mode(0)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(&path)
+        .map_err(|e|format!("installation lock {} unavailable: {e}",path.display()))?;
+    let meta=file.metadata().map_err(|e|e.to_string())?;
+    if !meta.is_file()||redirected(&meta){return Err("refusing redirected installation lock".into());}
+    Ok(file)
+}
+
+// Exclusive creation, not guessed-name cleanup. Drop only the directory this
+// process created. Cooperating installers share the same prefix lock.
+struct OwnedStage{path:PathBuf,active:bool}
+impl OwnedStage{
+    fn new(parent:&Path,role:&str)->Result<Self,String>{
+        use std::sync::atomic::{AtomicU64,Ordering};
+        static NEXT:AtomicU64=AtomicU64::new(0);
+        for _ in 0..64{
+            let path=parent.join(format!(".wang-{role}-{}-{}",std::process::id(),NEXT.fetch_add(1,Ordering::Relaxed)));
+            match fs::create_dir(&path){
+                Ok(())=>return Ok(Self{path,active:true}),
+                Err(e) if e.kind()==io::ErrorKind::AlreadyExists=>continue,
+                Err(e)=>return Err(format!("cannot create owned stage {}: {e}",path.display())),
+            }
+        }
+        Err("cannot allocate exclusive Wang staging directory".into())
     }
+}
+impl Drop for OwnedStage{fn drop(&mut self){if self.active{let _=fs::remove_dir_all(&self.path);}}}
+
+fn owned_version(versions:&Path,target:&Path)->Result<(),String>{
+    plain_directory(versions)?;
+    if target.parent()!=Some(versions) || target.file_name().and_then(|name|name.to_str()).and_then(|name|name.strip_prefix('v')).is_none_or(|name|normalize_version(name).as_deref()!=Ok(name)){
+        return Err("refusing version outside exact managed versions directory".into());
+    }
+    plain_directory(target)?;
+    plain_file(&target.join(if cfg!(windows){"wang.exe"}else{"wang"}))
+}
+#[cfg(windows)]
+fn junction_tag(path:&Path)->Result<(),String>{
+    use std::os::windows::io::AsRawHandle;
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::{FileAttributeTagInfo,GetFileInformationByHandleEx,FILE_ATTRIBUTE_TAG_INFO,FILE_ATTRIBUTE_DIRECTORY,FILE_ATTRIBUTE_REPARSE_POINT,FILE_READ_ATTRIBUTES,FILE_FLAG_BACKUP_SEMANTICS,FILE_FLAG_OPEN_REPARSE_POINT,FILE_SHARE_READ,FILE_SHARE_WRITE,FILE_SHARE_DELETE};
+    let file=fs::OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES).share_mode(FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS|FILE_FLAG_OPEN_REPARSE_POINT).open(path).map_err(|e|e.to_string())?;
+    let mut info=FILE_ATTRIBUTE_TAG_INFO::default();
+    // Microsoft IO_REPARSE_TAG_MOUNT_POINT; accept junctions only.
+    const MOUNT_POINT:u32=0xa0000003;
+    if unsafe{GetFileInformationByHandleEx(file.as_raw_handle(),FileAttributeTagInfo,(&mut info as *mut FILE_ATTRIBUTE_TAG_INFO).cast(),std::mem::size_of::<FILE_ATTRIBUTE_TAG_INFO>() as u32)}==0{
+        return Err(io::Error::last_os_error().to_string());
+    }
+    if info.ReparseTag!=MOUNT_POINT||info.FileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)!=(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT){
+        return Err("refusing non-junction current link".into());
+    }
+    Ok(())
+}
+#[cfg(windows)]
+fn windows_local_key(path:&Path)->Result<Vec<u16>,String>{
+    use std::os::windows::ffi::OsStrExt;
+    let mut wide=path.as_os_str().encode_wide().collect::<Vec<_>>();
+    if wide.starts_with(&[92,92,63,92])||wide.starts_with(&[92,63,63,92]){wide.drain(..4);}
+    if wide.len()<3||!matches!(wide[0],65..=90|97..=122)||wide[1]!=58||wide[2]!=92{
+        return Err("refusing nonlocal junction target".into());
+    }
+    if (97..=122).contains(&wide[0]){wide[0]-=32;}
+    Ok(wide)
+}
+#[cfg(windows)]
+fn system_tool(name:&str)->Result<PathBuf,String>{
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
+    let mut buffer=[0u16;260];
+    let n=unsafe{GetSystemDirectoryW(buffer.as_mut_ptr(),buffer.len() as u32)}as usize;
+    if n==0||n>=buffer.len(){return Err("cannot locate fixed Windows system directory".into());}
+    Ok(PathBuf::from(std::ffi::OsString::from_wide(&buffer[..n])).join(name))
+}
+fn owned_current(prefix:&Path)->Result<Option<PathBuf>,String>{
+    let current=prefix.join("current");
+    if !entry_exists(&current)?{return Ok(None);}
+    let meta=fs::symlink_metadata(&current).map_err(|e|e.to_string())?;
+    if !redirected(&meta){return Err(format!("refusing to replace non-symlink {}",current.display()));}
+    let raw=fs::read_link(&current).map_err(|e|format!("cannot read current link: {e}"))?;
+    // Windows junction paths may carry the canonical extended-path prefix.
+    // Canonicalize the actual destination, then require exact managed direct
+    // directory identity; reject relative/outside redirects on Unix.
+    #[cfg(unix)]
+    {if !raw.is_absolute(){return Err("refusing foreign current link".into());}owned_version(&prefix.join("versions"),&raw)?;Ok(Some(raw))}
+    #[cfg(windows)]
+    {
+        junction_tag(&current)?;
+        let versions_dir=prefix.join("versions");plain_directory(&versions_dir)?;
+        let actual=fs::canonicalize(&current).map_err(|e|format!("cannot resolve current link: {e}"))?;
+        let versions=fs::canonicalize(versions_dir).map_err(|e|e.to_string())?;
+        owned_version(&versions,&actual)?;
+        if windows_local_key(&raw)?!=windows_local_key(&actual)?{return Err("refusing redirected junction target".into());}
+        Ok(Some(actual))
+    }
+}
+fn activate_version(prefix:&Path,version:&str)->Result<(),String>{
+    let versions=prefix.join("versions");
+    let target=versions.join(format!("v{version}"));
+    owned_version(&versions,&target)?;
+    verify_installed_receipt(&target,version)?;
+    let current=prefix.join("current");
+    let prior=owned_current(prefix)?;
+    let stage=OwnedStage::new(prefix,"current")?;
+    let next=stage.path.join("next");
     #[cfg(unix)]
     {
-        let stage = prefix.join(format!(".wang-current-next-{}", std::process::id()));
-        let _ = fs::remove_file(&stage);
-        std::os::unix::fs::symlink(&target, &stage)
-            .map_err(|e| format!("cannot create staging link {}: {e}", stage.display()))?;
-        if let Err(error) = fs::rename(&stage, &current) {
-            let _ = fs::remove_file(&stage);
-            return Err(format!("cannot activate v{version}: {error}"));
-        }
-        Ok(())
+        let _=prior;
+        std::os::unix::fs::symlink(&target,&next).map_err(|e|format!("cannot create staging link: {e}"))?;
+        fs::rename(&next,&current).map_err(|e|format!("cannot activate v{version}: {e}"))
     }
     #[cfg(windows)]
     {
-        let stage = prefix.join(format!(".wang-current-next-{}", std::process::id()));
-        let _ = remove_junction(&stage);
-        run_cmd(&["/C", "mklink", "/J"], &stage, &target)?;
-        let backup = prefix.join(format!(".wang-current-prior-{}", std::process::id()));
-        let _ = remove_junction(&backup);
-        let had_current = current.exists() || fs::symlink_metadata(&current).is_ok();
-        if had_current {
-            if let Err(error) = fs::rename(&current, &backup) {
-                let _ = remove_junction(&stage);
-                return Err(format!("cannot stage previous current link: {error}"));
+        run_cmd(&["/C","mklink","/J"],&next,&target)?;
+        let backup=stage.path.join("prior");
+        if prior.is_some(){
+            if let Err(e)=fs::rename(&current,&backup){
+                let _=remove_junction(&next);
+                return Err(format!("cannot stage previous current link: {e}"));
             }
         }
-        if let Err(error) = fs::rename(&stage, &current) {
-            if had_current {
-                let _ = fs::rename(&backup, &current);
+        if let Err(e)=fs::rename(&next,&current){
+            if prior.is_some(){
+                if let Err(restore)=fs::rename(&backup,&current){
+                    // Preserve the only known rollback link for explicit repair.
+                    std::mem::forget(stage);
+                    return Err(format!("activation failed: {e}; rollback failed: {restore}; prior link at {}",backup.display()));
+                }
             }
-            let _ = remove_junction(&stage);
-            return Err(format!("cannot activate v{version}: {error}"));
+            let _=remove_junction(&next);
+            return Err(format!("cannot activate v{version}: {e}"));
         }
-        if had_current {
-            let _ = remove_junction(&backup);
-        }
+        if prior.is_some(){if let Err(e)=remove_junction(&backup){std::mem::forget(stage);eprintln!("activated v{version}; prior link cleanup failed: {e}");}}
         Ok(())
     }
-}
-
-#[cfg(unix)]
-fn ensure_replaceable_link(current: &Path) -> Result<(), String> {
-    let meta = fs::symlink_metadata(current)
-        .map_err(|e| format!("cannot inspect {}: {e}", current.display()))?;
-    if !meta.file_type().is_symlink() {
-        return Err(format!(
-            "refusing to replace non-symlink {}", current.display()
-        ));
-    }
-    Ok(())
-}
-
-#[cfg(windows)]
-fn ensure_replaceable_link(current: &Path) -> Result<(), String> {
-    use std::os::windows::fs::MetadataExt;
-    let meta = fs::symlink_metadata(current)
-        .map_err(|e| format!("cannot inspect {}: {e}", current.display()))?;
-    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-    if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
-        return Err(format!("refusing to replace non-link {}", current.display()));
-    }
-    Ok(())
 }
 
 #[cfg(windows)]
 fn run_cmd(prefix_args: &[&str], destination: &Path, target: &Path) -> Result<(), String> {
-    let status = std::process::Command::new("cmd")
-        .args(prefix_args)
+    for path in [destination,target]{
+        if path.to_string_lossy().chars().any(|c|matches!(c,'%'|'&'|'|'|'<'|'>'|'^'|'!'|'"'|'\r'|'\n')){
+            return Err("unsafe character in junction path".into());
+        }
+    }
+    let status = std::process::Command::new(system_tool("cmd.exe")?)
+        .args(["/D","/V:OFF"]).args(prefix_args)
         .arg(destination)
         .arg(target)
         .status()
@@ -312,19 +418,10 @@ fn run_cmd(prefix_args: &[&str], destination: &Path, target: &Path) -> Result<()
 }
 
 #[cfg(windows)]
-fn remove_junction(path: &Path) -> Result<(), String> {
-    if fs::symlink_metadata(path).is_err() {
-        return Ok(());
-    }
-    let status = std::process::Command::new("cmd")
-        .args(["/C", "rmdir"])
-        .arg(path)
-        .status()
-        .map_err(|e| format!("cannot run cmd: {e}"))?;
-    if !status.success() {
-        return Err(format!("cannot remove link {}", path.display()));
-    }
-    Ok(())
+fn remove_junction(path:&Path)->Result<(),String>{
+    if !entry_exists(path)?{return Ok(());}
+    junction_tag(path)?;
+    fs::remove_dir(path).map_err(|e|format!("cannot remove owned junction {}: {e}",path.display()))
 }
 
 fn host_target() -> &'static str {
@@ -363,19 +460,20 @@ fn resolve_artifact(
                 .map_err(|e| format!("cannot read current directory: {e}"))?
                 .join(root)
         };
+        plain_directory(&root)?;
         let version = if requested == "latest" {
-            let raw = fs::read_to_string(root.join("latest"))
-                .map_err(|e| format!("cannot read latest version from {}: {e}", root.display()))?;
+            let raw=String::from_utf8(read_local_bounded(&root.join("latest"),128)?)
+                .map_err(|_|"latest version is not UTF-8")?;
             normalize_version(&raw)?
         } else {
             normalize_version(requested)?
         };
         let release_dir = root.join(format!("v{version}"));
         let asset_name = format!("wang-{version}-{target}.{}", asset_suffix());
-        let asset = fs::read(release_dir.join(&asset_name))
-            .map_err(|e| format!("cannot read release asset {}: {e}", asset_name))?;
-        let sums = fs::read_to_string(release_dir.join("SHA256SUMS"))
-            .map_err(|e| format!("cannot read SHA256SUMS for v{version}: {e}"))?;
+        plain_directory(&release_dir)?;
+        let asset=read_local_bounded(&release_dir.join(&asset_name),MAX_ARCHIVE)?;
+        let sums=String::from_utf8(read_local_bounded(&release_dir.join("SHA256SUMS"),MAX_SUMS)?)
+            .map_err(|_|"SHA256SUMS is not UTF-8")?;
         verify_checksum(&asset_name, &asset, &sums)?;
         return Ok((version, asset_name, asset));
     }
@@ -532,14 +630,28 @@ fn http_get_text(url: &str, limit: u64) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| format!("response from {url} is not UTF-8"))
 }
 
-fn read_limited(response: ureq::Response, url: &str, limit: u64) -> Result<Vec<u8>, String> {
-    let mut bytes = Vec::new();
-    response.into_reader().take(limit + 1).read_to_end(&mut bytes)
-        .map_err(|e| format!("cannot read {url}: {e}"))?;
-    if bytes.len() as u64 > limit {
-        return Err(format!("download from {url} exceeds {limit} bytes"));
+fn read_bounded(mut reader:impl Read,limit:u64)->Result<Vec<u8>,String>{
+    let limit=usize::try_from(limit).map_err(|_|"release size limit exceeds address space")?;
+    let mut bytes=Vec::new();
+    let mut buffer=[0u8;32768];
+    loop{
+        let remaining=limit.checked_sub(bytes.len()).ok_or("release size limit exceeded")?;
+        // Ask for at most the remaining bytes plus one sentinel, no growing
+        // destination until the read is checked against the logical cap.
+        let request=remaining.saturating_add(1).min(buffer.len());
+        let n=match reader.read(&mut buffer[..request]){Ok(n)=>n,Err(e) if e.kind()==io::ErrorKind::Interrupted=>continue,Err(e)=>return Err(e.to_string())};
+        if n==0{return Ok(bytes);}
+        if n>remaining{return Err(format!("release input exceeds {limit} bytes"));}
+        let needed=bytes.len().checked_add(n).ok_or("release byte size overflow")?;
+        if needed>bytes.capacity(){
+            let reserve=bytes.capacity().saturating_mul(2).max(needed).min(limit);
+            bytes.try_reserve_exact(reserve-bytes.len()).map_err(|_|"cannot reserve bounded release input")?;
+        }
+        bytes.extend_from_slice(&buffer[..n]);
     }
-    Ok(bytes)
+}
+fn read_limited(response:ureq::Response,url:&str,limit:u64)->Result<Vec<u8>,String>{
+    read_bounded(response.into_reader(),limit).map_err(|e|format!("cannot read {url}: {e}"))
 }
 
 fn http_get_bytes(url: &str, limit: u64) -> Result<Vec<u8>, String> {
@@ -595,206 +707,169 @@ fn verify_checksum(asset_name: &str, bytes: &[u8], sums: &str) -> Result<(), Str
     Ok(())
 }
 
-fn install_release(
-    prefix: &Path,
-    version: &str,
-    asset_name: &str,
-    bytes: &[u8],
-    _original_name: &str,
-) -> Result<(), String> {
-    let versions = prefix.join("versions");
-    fs::create_dir_all(&versions).map_err(|e| format!("cannot create {}: {e}", versions.display()))?;
-    let final_dir = versions.join(format!("v{version}"));
-    let exe_name = if cfg!(windows) { "wang.exe" } else { "wang" };
-    if final_dir.join(exe_name).is_file() {
-        activate_version(prefix, version)?;
+fn read_local_bounded(path:&Path,limit:u64)->Result<Vec<u8>,String>{
+    plain_file(path)?;
+    let file=fs::File::open(path).map_err(|e|format!("cannot read {}: {e}",path.display()))?;
+    if file.metadata().map_err(|e|e.to_string())?.len()>limit{return Err(format!("{} exceeds size limit",path.display()));}
+    read_bounded(file,limit).map_err(|e|format!("cannot read {}: {e}",path.display()))
+}
+fn file_sha256(path:&Path)->Result<String,String>{
+    use sha2::{Digest,Sha256};
+    plain_file(path)?;
+    let mut file=fs::File::open(path).map_err(|e|e.to_string())?;
+    if file.metadata().map_err(|e|e.to_string())?.len()>MAX_ARCHIVE*2{return Err("payload file exceeds size limit".into());}
+    let mut hash=Sha256::new();let mut buffer=[0u8;32768];let mut remain=MAX_ARCHIVE*2;
+    loop{
+        let n=file.read(&mut buffer).map_err(|e|e.to_string())?;
+        if n==0{break;}
+        remain=remain.checked_sub(n as u64).ok_or("payload file exceeds size limit")?;
+        hash.update(&buffer[..n]);
+    }
+    Ok(format!("{:x}",hash.finalize()))
+}
+fn publish_new_directory(from:&Path,to:&Path)->io::Result<()>{
+    #[cfg(any(target_os="linux",target_os="macos"))]
+    {
+        use std::{ffi::CString,os::unix::ffi::OsStrExt};
+        let convert=|p:&Path|CString::new(p.as_os_str().as_bytes()).map_err(|_|io::Error::new(io::ErrorKind::InvalidInput,"NUL path"));
+        let a=convert(from)?;let b=convert(to)?;
+        #[cfg(target_os="macos")]
+        let status=unsafe{libc::renamex_np(a.as_ptr(),b.as_ptr(),libc::RENAME_EXCL)};
+        #[cfg(target_os="linux")]
+        let status=unsafe{libc::syscall(libc::SYS_renameat2,libc::AT_FDCWD as libc::c_long,a.as_ptr(),libc::AT_FDCWD as libc::c_long,b.as_ptr(),libc::RENAME_NOREPLACE as libc::c_long)};
+        if status!=0{return Err(io::Error::last_os_error());}Ok(())
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+        let convert=|p:&Path|->io::Result<Vec<u16>>{let mut w=p.as_os_str().encode_wide().collect::<Vec<_>>();if w.contains(&0){return Err(io::Error::new(io::ErrorKind::InvalidInput,"NUL path"));}w.push(0);Ok(w)};
+        let a=convert(from)?;let b=convert(to)?;
+        if unsafe{MoveFileExW(a.as_ptr(),b.as_ptr(),0)}==0{Err(io::Error::last_os_error())}else{Ok(())}
+    }
+    #[cfg(not(any(windows,target_os="macos",target_os="linux")))]
+    {let _=(from,to);Err(io::Error::new(io::ErrorKind::Unsupported,"unsupported desktop publication"))}
+}
+fn expected_payload_names()->(&'static str,&'static str){
+    (if cfg!(windows){"wang.exe"}else{"wang"},if cfg!(windows){"wang_host.dll"}else if cfg!(target_os="macos"){"libwang_host.dylib"}else{"libwang_host.so"})
+}
+fn verified_generation_inventory(path:&Path,exe:&str,host:&str,host_present:bool)->Result<(),String>{
+    let mut count=0usize;
+    for entry in fs::read_dir(path).map_err(|e|e.to_string())?{
+        let entry=entry.map_err(|e|e.to_string())?;
+        let name=entry.file_name();if name!=exe&&name!=".wang-release-receipt"&&!(host_present&&name==host){
+            return Err(format!("unexpected immutable version entry {}",entry.path().display()));
+        }
+        plain_file(&entry.path())?;count+=1;
+    }
+    if count!=2+usize::from(host_present){return Err("incomplete immutable version directory".into());}Ok(())
+}
+fn verify_installed_receipt(path:&Path,version:&str)->Result<(),String>{
+    let receipt_path=path.join(".wang-release-receipt");
+    if !entry_exists(&receipt_path)?{
+        // Explicit local rollback can select a receipt-less old version. No
+        // same-release verification is implied; install_release never accepts it.
         return Ok(());
     }
-    let stage = versions.join(format!(".wang-update-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&stage);
-    fs::create_dir_all(&stage).map_err(|e| format!("cannot create staging dir: {e}"))?;
-    let result = (|| -> Result<(), String> {
-        if asset_name.ends_with(".tar.gz") {
-            extract_tar_gz(bytes, &stage)?;
-        } else if cfg!(windows) && asset_name.ends_with(".msi") {
-            extract_msi(bytes, &stage)?;
-        } else {
-            return Err(format!("unsupported release asset {asset_name}"));
+    let receipt=read_local_bounded(&receipt_path,4096)?;
+    let text=std::str::from_utf8(&receipt).map_err(|_|"invalid installed receipt UTF-8")?;
+    let rows=text.lines().collect::<Vec<_>>();
+    let archive_sha=rows.get(3).and_then(|s|s.strip_prefix("archive-sha256=")).filter(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))).ok_or("invalid installed archive digest")?;
+    let (exe,host)=expected_payload_names();
+    let exe_sha=file_sha256(&path.join(exe))?;
+    let host_present=entry_exists(&path.join(host))?;
+    let host_sha=if host_present{file_sha256(&path.join(host))?}else{"absent".into()};
+    verified_generation_inventory(path,exe,host,host_present)?;
+    let expected=format!("wang-release/1\ntag=v{version}\ntarget={}\narchive-sha256={archive_sha}\n{exe}={exe_sha}\n{host}={host_sha}\n",host_target());
+    if receipt!=expected.as_bytes(){return Err("installed generation receipt/file hash mismatch".into());}Ok(())
+}
+fn install_release(prefix:&Path,version:&str,asset_name:&str,bytes:&[u8])->Result<(),String>{
+    use sha2::{Digest,Sha256};
+    let _lock=install_lock(prefix)?;
+    let versions=prefix.join("versions");ensure_plain_directory(&versions)?;
+    // A foreign current link cannot even create a new managed generation.
+    owned_current(prefix)?;
+    let final_dir=versions.join(format!("v{version}"));
+    let (exe,host)=expected_payload_names();
+    let mut stage=OwnedStage::new(&versions,"publish")?;
+    if asset_name.ends_with(".tar.gz")&&!cfg!(windows){
+        extract_tar_gz(bytes,&stage.path,host)?;
+    }else if asset_name.ends_with(".msi")&&cfg!(windows){
+        let extract=OwnedStage::new(&versions,"msi")?;
+        extract_msi(bytes,&extract.path)?;
+        for name in [exe,host]{
+            let file=extract.path.join(name);plain_file(&file)?;
+            fs::copy(&file,stage.path.join(name)).map_err(|e|e.to_string())?;
         }
-        let source_exe = find_file(&stage, exe_name)?
-            .ok_or_else(|| format!("archive {asset_name} has no {exe_name}"))?;
-        let final_stage = versions.join(format!(".wang-publish-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&final_stage);
-        fs::create_dir_all(&final_stage).map_err(|e| format!("cannot create publish dir: {e}"))?;
-        fs::copy(&source_exe, final_stage.join(exe_name))
-            .map_err(|e| format!("cannot copy {exe_name}: {e}"))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let path = final_stage.join(exe_name);
-            let mut permissions = fs::metadata(&path).map_err(|e| e.to_string())?.permissions();
-            permissions.set_mode(0o755);
-            fs::set_permissions(&path, permissions).map_err(|e| e.to_string())?;
+    }else{return Err(format!("unsupported release asset {asset_name}"));}
+    plain_file(&stage.path.join(exe))?;
+    #[cfg(unix)]
+    {use std::os::unix::fs::PermissionsExt;fs::set_permissions(stage.path.join(exe),fs::Permissions::from_mode(0o755)).map_err(|e|e.to_string())?;}
+    let archive_sha=format!("{:x}",Sha256::digest(bytes));
+    let exe_sha=file_sha256(&stage.path.join(exe))?;
+    let host_present=entry_exists(&stage.path.join(host))?;
+    let host_sha=if host_present{file_sha256(&stage.path.join(host))?}else{"absent".into()};
+    let receipt=format!("wang-release/1\ntag=v{version}\ntarget={}\narchive-sha256={archive_sha}\n{exe}={exe_sha}\n{host}={host_sha}\n",host_target());
+    fs::write(stage.path.join(".wang-release-receipt"),receipt.as_bytes()).map_err(|e|e.to_string())?;
+    if entry_exists(&final_dir)?{
+        owned_version(&versions,&final_dir)?;
+        verified_generation_inventory(&final_dir,exe,host,host_present)?;
+        if read_local_bounded(&final_dir.join(".wang-release-receipt"),4096)?!=receipt.as_bytes()||
+            file_sha256(&final_dir.join(exe))?!=exe_sha||
+            entry_exists(&final_dir.join(host))?!=host_present||
+            (host_present&&file_sha256(&final_dir.join(host))?!=host_sha){
+            return Err("existing version differs from the verified generation; refusing overwrite".into());
         }
-        let host_names: &[&str] = if cfg!(windows) {
-            &["wang_host.dll"]
-        } else if cfg!(target_os = "macos") {
-            &["libwang_host.dylib"]
-        } else {
-            &["libwang_host.so"]
-        };
-        for host in host_names {
-            if let Some(found) = find_file(&stage, host)? {
-                fs::copy(&found, final_stage.join(host))
-                    .map_err(|e| format!("cannot copy {host}: {e}"))?;
-            }
-        }
-        if final_dir.exists() {
-            // A partial/unknown directory is never removed automatically.
-            let _ = fs::remove_dir_all(&final_stage);
-            return Err(format!(
-                "version directory {} already exists without {exe_name}; refusing to overwrite",
-                final_dir.display()
-            ));
-        }
-        fs::rename(&final_stage, &final_dir).map_err(|e| {
-            let _ = fs::remove_dir_all(&final_stage);
-            format!("cannot publish {}: {e}", final_dir.display())
-        })?;
-        activate_version(prefix, version)?;
-        Ok(())
-    })();
-    let _ = fs::remove_dir_all(&stage);
-    result
+    }else{
+        publish_new_directory(&stage.path,&final_dir).map_err(|e|format!("cannot publish {}: {e}",final_dir.display()))?;
+        stage.active=false;
+    }
+    activate_version(prefix,version)
 }
 
-fn find_file(root: &Path, name: &str) -> Result<Option<PathBuf>, String> {
-    let mut stack = vec![root.to_path_buf()];
-    let mut found: Option<PathBuf> = None;
-    while let Some(dir) = stack.pop() {
-        for entry in fs::read_dir(&dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))? {
-            let entry = entry.map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
-            let path = entry.path();
-            let file_name = entry.file_name();
-            if file_name == name && path.is_file() {
-                if found.is_some() {
-                    return Err(format!("archive contains multiple {name} files"));
-                }
-                found = Some(path);
-            } else if path.is_dir() {
-                stack.push(path);
+// Exact official flat USTAR payload; stream decompression into exclusive
+// files. No long-name/PAX redirection, symlink, duplicate or unexpected entry.
+// The release builder emits this format even on BSD tar.
+fn extract_tar_gz(bytes:&[u8],dest:&Path,host:&str)->Result<(),String>{
+    let mut decoder=flate2::bufread::GzDecoder::new(bytes);
+    let mut total=0u64;let mut seen_bin=false;let mut seen_host=false;
+    let mut header=[0u8;512];
+    let cap=MAX_ARCHIVE*2;
+    loop{
+        decoder.read_exact(&mut header).map_err(|e|format!("invalid gzip/tar header: {e}"))?;
+        total=total.checked_add(512).filter(|n|*n<=cap).ok_or("decompressed archive exceeds size limit")?;
+        if header.iter().all(|b|*b==0){
+            decoder.read_exact(&mut header).map_err(|_|"truncated tar end")?;
+            total=total.checked_add(512).filter(|n|*n<=cap).ok_or("decompressed archive exceeds size limit")?;
+            if !header.iter().all(|b|*b==0){return Err("invalid tar end".into());}
+            loop{
+                let n=decoder.read(&mut header).map_err(|e|format!("invalid gzip trailer: {e}"))?;
+                if n==0{break;}
+                total=total.checked_add(n as u64).filter(|n|*n<=cap).ok_or("decompressed archive exceeds size limit")?;
+                if header[..n].iter().any(|b|*b!=0){return Err("unexpected trailing tar data".into());}
             }
+            if !decoder.into_inner().is_empty(){return Err("unexpected trailing gzip data".into());}
+            return if seen_bin{Ok(())}else{Err("archive has no wang".into())};
         }
+        let stored=parse_octal(&header[148..156]).ok_or("invalid tar checksum")?;
+        let actual:u64=header.iter().enumerate().map(|(i,b)|if (148..156).contains(&i){32}else{u64::from(*b)}).sum();
+        if stored!=actual||&header[257..263]!=b"ustar\0"||!header[345..500].iter().all(|b|*b==0)||
+            !matches!(header[156],0|b'0')||!header[157..257].iter().all(|b|*b==0){return Err("unexpected non-regular or non-USTAR release entry".into());}
+        let name=cstr(&header[..100]);
+        let seen=if name=="wang"{&mut seen_bin}else if name==host{&mut seen_host}else{return Err(format!("unexpected tar member {name}"));};
+        if *seen{return Err(format!("duplicate tar member {name}"));}*seen=true;
+        let size=parse_octal(&header[124..136]).filter(|n|*n>0).ok_or("invalid tar member size")?;
+        let padded=size.checked_add(511).map(|n|n/512*512).ok_or("tar size overflow")?;
+        total=total.checked_add(padded).filter(|n|*n<=cap).ok_or("decompressed archive exceeds size limit")?;
+        let mut file=fs::OpenOptions::new().write(true).create_new(true).open(dest.join(&name)).map_err(|e|e.to_string())?;
+        let copied=io::copy(&mut (&mut decoder).take(size),&mut file).map_err(|e|e.to_string())?;
+        if copied!=size{return Err("truncated tar member".into());}
+        let pad=(padded-size)as usize;decoder.read_exact(&mut header[..pad]).map_err(|_|"truncated tar padding")?;
+        if header[..pad].iter().any(|b|*b!=0){return Err("invalid tar padding".into());}
     }
-    Ok(found)
 }
-
-fn extract_tar_gz(bytes: &[u8], dest: &Path) -> Result<(), String> {
-    let mut decoder = flate2::read::GzDecoder::new(bytes);
-    let mut archive = Vec::new();
-    decoder
-        .read_to_end(&mut archive)
-        .map_err(|e| format!("invalid gzip archive: {e}"))?;
-    if archive.len() > (MAX_ARCHIVE as usize) * 2 {
-        return Err("decompressed archive is too large".into());
-    }
-    let mut offset = 0usize;
-    let mut long_name: Option<String> = None;
-    while offset + 512 <= archive.len() {
-        let header = &archive[offset..offset + 512];
-        if header.iter().all(|b| *b == 0) {
-            break;
-        }
-        let raw_name = cstr(&header[0..100]);
-        let prefix = cstr(&header[345..500]);
-        let mut name = if prefix.is_empty() { raw_name } else { format!("{prefix}/{raw_name}") };
-        let size = parse_octal(&header[124..136])
-            .ok_or_else(|| "invalid tar entry size".to_owned())?;
-        let typeflag = header[156];
-        let data_start = offset + 512;
-        let padded = ((size as usize + 511) / 512) * 512;
-        let data_end = data_start
-            .checked_add(padded)
-            .ok_or_else(|| "tar entry size overflow".to_owned())?;
-        if data_end > archive.len() {
-            return Err("truncated tar archive".into());
-        }
-        if typeflag == b'L' {
-            let content = &archive[data_start..data_start + size as usize];
-            long_name = Some(String::from_utf8_lossy(content).trim_end_matches('\0').to_owned());
-            offset = data_end;
-            continue;
-        }
-        if typeflag == b'x' || typeflag == b'g' {
-            // PAX extended headers: honor `path=` when present.
-            let content = String::from_utf8_lossy(&archive[data_start..data_start + size as usize]);
-            for record in content.split('\n') {
-                if let Some(rest) = record.split_once(" path=").map(|(_, v)| v) {
-                    long_name = Some(rest.to_owned());
-                }
-            }
-            offset = data_end;
-            continue;
-        }
-        if let Some(value) = long_name.take() {
-            name = value;
-        }
-        let relative = sanitize_tar_path(&name)?;
-        let target = dest.join(&relative);
-        match typeflag {
-            b'5' => {
-                fs::create_dir_all(&target).map_err(|e| format!("cannot create {}: {e}", target.display()))?;
-            }
-            b'0' | 0 => {
-                if let Some(parent) = target.parent() {
-                    fs::create_dir_all(parent).map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
-                }
-                fs::write(&target, &archive[data_start..data_start + size as usize])
-                    .map_err(|e| format!("cannot write {}: {e}", target.display()))?;
-            }
-            _ => {
-                // Ignore metadata/symlink entries; release archives carry regular files only.
-            }
-        }
-        offset = data_end;
-    }
-    Ok(())
-}
-
-fn cstr(bytes: &[u8]) -> String {
-    let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
-    String::from_utf8_lossy(&bytes[..end]).into_owned()
-}
-
-fn parse_octal(bytes: &[u8]) -> Option<u64> {
-    let text = cstr(bytes);
-    let text = text.trim();
-    if text.is_empty() {
-        return Some(0);
-    }
-    u64::from_str_radix(text, 8).ok()
-}
-
-fn sanitize_tar_path(name: &str) -> Result<PathBuf, String> {
-    let normalized = name.trim_start_matches("./");
-    if normalized.is_empty() || normalized.starts_with('/') || normalized.contains('\\') {
-        return Err(format!("unsafe tar path `{name}`"));
-    }
-    let mut path = PathBuf::new();
-    for part in normalized.split('/') {
-        if part.is_empty() || part == "." {
-            continue;
-        }
-        if part == ".." {
-            return Err(format!("unsafe tar path `{name}`"));
-        }
-        path.push(part);
-    }
-    if path.as_os_str().is_empty() {
-        return Err(format!("empty tar path `{name}`"));
-    }
-    Ok(path)
-}
+fn cstr(bytes:&[u8])->String{let end=bytes.iter().position(|b|*b==0).unwrap_or(bytes.len());String::from_utf8_lossy(&bytes[..end]).into_owned()}
+fn parse_octal(bytes:&[u8])->Option<u64>{let text=cstr(bytes);let text=text.trim();if text.is_empty(){Some(0)}else{u64::from_str_radix(text,8).ok()}}
 
 #[cfg(windows)]
 fn extract_msi(bytes: &[u8], dest: &Path) -> Result<(), String> {
@@ -802,7 +877,7 @@ fn extract_msi(bytes: &[u8], dest: &Path) -> Result<(), String> {
     fs::write(&msi, bytes).map_err(|e| format!("cannot write staging MSI: {e}"))?;
     let extract = dest.join("msi-extract");
     fs::create_dir_all(&extract).map_err(|e| format!("cannot create MSI extract dir: {e}"))?;
-    let status = std::process::Command::new("msiexec.exe")
+    let status = std::process::Command::new(system_tool("msiexec.exe")?)
         .args(["/a"])
         .arg(&msi)
         .args(["/qn"])
@@ -812,15 +887,11 @@ fn extract_msi(bytes: &[u8], dest: &Path) -> Result<(), String> {
     if !status.success() {
         return Err(format!("msiexec /a failed with status {status}"));
     }
-    // Copy the extracted payload next to msi-extract so find_file sees it.
-    let languages = extract.join("Languages").join("wang");
-    if languages.is_dir() {
-        for entry in fs::read_dir(&languages).map_err(|e| e.to_string())? {
-            let entry = entry.map_err(|e| e.to_string())?;
-            if entry.path().is_file() {
-                fs::copy(entry.path(), dest.join(entry.file_name())).map_err(|e| e.to_string())?;
-            }
-        }
+    let parent=extract.join("Languages");plain_directory(&parent)?;
+    let payload=parent.join("wang");plain_directory(&payload)?;
+    for name in ["wang.exe","wang_host.dll"]{
+        let path=payload.join(name);plain_file(&path)?;
+        fs::copy(&path,dest.join(name)).map_err(|e|e.to_string())?;
     }
     Ok(())
 }
@@ -833,6 +904,29 @@ fn extract_msi(_bytes: &[u8], _dest: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod release_tests {
     use super::*;
+
+    #[cfg(any(target_os="macos",target_os="linux",target_os="windows"))]
+    #[test]
+    fn no_replace_directory_never_overwrites_even_an_empty_incumbent(){
+        let scratch=OwnedStage::new(&std::env::temp_dir(),"no-replace-test").unwrap();
+        let from=scratch.path.join("candidate");let to=scratch.path.join("incumbent");
+        fs::create_dir(&from).unwrap();fs::create_dir(&to).unwrap();
+        fs::write(from.join("marker"),b"candidate").unwrap();
+        assert!(publish_new_directory(&from,&to).is_err());
+        assert!(from.join("marker").is_file());assert_eq!(fs::read_dir(&to).unwrap().count(),0);
+        fs::remove_dir(&to).unwrap();publish_new_directory(&from,&to).unwrap();
+        assert_eq!(fs::read(to.join("marker")).unwrap(),b"candidate");
+        assert!(!from.exists());
+    }
+
+    #[test]
+    fn bounded_release_input_checks_before_growth(){
+        assert_eq!(read_bounded(&b"abc"[..],3).unwrap(),b"abc");
+        assert_eq!(read_bounded(&b""[..],0).unwrap(),b"");
+        assert!(read_bounded(&b"abcd"[..],3).is_err());
+        assert!(read_bounded(&b"x"[..],0).is_err());
+        assert!(read_bounded(io::repeat(0).take(65),64).is_err());
+    }
 
     #[test]
     fn authenticate_only_the_official_release_metadata() {
