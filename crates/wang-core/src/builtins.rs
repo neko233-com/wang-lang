@@ -3555,8 +3555,7 @@ pub fn call_builtin<H: Host>(
             vm.host().args().into_iter().map(Value::str).collect(),
         )),
         "Os.Platform" => Ok(Value::str(std::env::consts::OS)),
-        name if name.starts_with("Net.Tls") => Err(err(module, span,
-            "TLS static transport is currently an explicit native Linux x64 musl capability; VM is unavailable")),
+        name if name.starts_with("Net.Tls") => raw_tls_call(vm,name,&args,module,span),
         name if name.starts_with("Net.H3") => Err(err(module, span,
             "H3 static QUIC transport is currently an explicit native Linux x64 musl capability; VM is unavailable")),
         name if name.starts_with("Net.H2") => Err(err(module, span,
@@ -9155,6 +9154,19 @@ pub(crate) fn net_call_registry(
             format!("unknown network function `{}`", name),
         )),
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn raw_tls_call<H:Host>(vm:&mut Vm<H>,name:&str,args:&[Value],module:usize,span:Span)->R<Value>{
+    use crate::raw_tls_host::RawTlsOp;
+    let op=RawTlsOp::from_name(name).ok_or_else(||err(module,span,"E_TLS_HOST_UNSUPPORTED: ordinary raw TLS client only; H1/H2/server config unavailable"))?;
+    if !vm.raw_tls_owner_allowed(){return Err(err(module,span,"E_TLS_HOST_OWNER: raw TLS currently requires the ordinary root coordinator"));}
+    let create=matches!((op,args),(RawTlsOp::ClientConfig,[Value::Bytes(_)]));
+    Ok(Value::Int(vm.net.raw_tls_host(create).map_or(-2,|host|host.call(op,args))))
+}
+#[cfg(target_arch = "wasm32")]
+fn raw_tls_call<H:Host>(_vm:&mut Vm<H>,_name:&str,_args:&[Value],module:usize,span:Span)->R<Value>{
+    Err(err(module,span,"E_TLS_HOST_UNSUPPORTED: raw TLS unavailable in WebAssembly"))
 }
 
 #[cfg(not(target_arch = "wasm32"))]

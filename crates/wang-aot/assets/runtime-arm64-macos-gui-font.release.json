@@ -1,14 +1,14 @@
 {
-  "asset_bytes": 1881776,
-  "asset_sha256": "902799f970ef9851662ab5e663a931009a3f98d32d5043906808dfd931db041d",
-  "base_asset_sha256": "b29128587f53f9ba6d23f642d29adf1cf2f12df91ab289443b3db1562625199e",
+  "asset_bytes": 1881792,
+  "asset_sha256": "58493dd7a078ce34b57dfe8b4853e9d1ff8948a4d8f8aa29fb6a68ac3d3bd29a",
+  "base_asset_sha256": "423e129350623f41fea40b7684931760c415e199c158d885f4af392079009feb",
   "base_renderer_sha256": "441864e222a207223691b6323fd58a78c3bc25b566a58923a37a9ba8bf423b43",
   "exact_export_count": 284,
   "exact_export_names_sha256": "257fd493679f613ebab90279a7c72ff8127d622f7f37d9749b82a3e1977b8101",
-  "font_asset_sha256": "b795576f51f602f8c4418c516f9b7c8956d0fd9fbd2bfc08f9cde42715ecaee5",
+  "font_asset_sha256": "3ccb7096a0d8baa5ebcbe7f3274f4f6911a51998da4bb32fd78bf29980d44e3e",
   "format": "wang-stock-apple-gui-font-release/1",
   "freetype_archive_sha256": "7e60da25e8a3662dfc535628a9f48833c286c1ac772613ac7ecfe132bf2dc609",
-  "gui_asset_sha256": "a74702bf42bb03eae45db82b3b7ac32b4cfbbeb54ea57252e9a803d60e191944",
+  "gui_asset_sha256": "0b8b118cbb70caa42cf644effd698f5f09ef84314c43fd95a4d4d01c93feab1d",
   "gui_notices_sha256": "7aa07eb5a3fc56907723c06eaa329f5d895d14c2c91678bd425d97ff6a7ca742",
   "gui_provider_signature_sha256": "5a56d21bef993f123d5d9e29ef73d9ff58c92be059ed8c8d775653320a26b803",
   "gui_renderer_sha256": "75c00571b3ddda07b7a785636d43da31798d3ecbff3c69df3d90fc2bf5645473",
@@ -41,7 +41,7 @@
     "wang_gui_texture_upload"
   ],
   "remapped_build_paths": true,
-  "renderer_sha256": "09ceb30eb3051da11dbcc879f0280889681381c501d1da86450e4c3a9ef3fdbd",
+  "renderer_sha256": "f00d62ffde0b9ea8e4bdd0a6b97a7348cd4672e903a215a535495a19d0a7baac",
   "repeat_link_equal": true,
   "restricted_ft_options": {
     "ftmodule.h": [
@@ -60,7 +60,7 @@
     "freetype-2.15.0.tar.xz": "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5",
     "harfbuzz-15.2.0.tar.xz": "e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb"
   },
-  "source_manifest_sha256": "d0e688cb810dc16fffb4574d66494dfbd337a42711014a46c8e6b4a78b4de414",
+  "source_manifest_sha256": "d542eac8a36f86369c0b6633ec7178f4cf549f98e5d30e71bd3a6c4aeed23d6c",
   "system_imports": [
     "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
     "/System/Library/Frameworks/Metal.framework/Versions/A/Metal",

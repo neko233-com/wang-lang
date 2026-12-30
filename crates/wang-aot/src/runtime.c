@@ -3215,6 +3215,12 @@ fs_i32 wang_test_run(const char *name, void (*fn)(void)) {
 WangStr *wang_hex_encode(const WangStr *s) {
     static const char digits[] = "0123456789abcdef";
     fs_size_t len = s == 0 ? 0 : s->len;
+    /* Keep encoded length, terminator, allocator header and alignment within
+     * signed pointer-size arithmetic before reading any input bytes. */
+    if (len > (((~(fs_size_t)0 >> 1) - sizeof(FsHdr) - 16u) / 2u)) {
+        ptr_error("[E_TRAP_BOUNDS] Crypto.HexEncode output length overflow");
+        return 0;
+    }
     WangStr *out = fs_str_alloc(len * 2u);
     if (out == 0) {
         return 0;
@@ -3680,6 +3686,11 @@ WangStr *wang_str_from_bool(int64_t value) {
 
 WangStr *wang_hex_encode(const WangStr *s) {
     size_t len = s == NULL ? 0 : s->len;
+    /* The encoded allocation includes a terminating byte. */
+    if (len > (((~(size_t)0 >> 1) - 1u) / 2u)) {
+        ptr_error("[E_TRAP_BOUNDS] Crypto.HexEncode output length overflow");
+        return NULL;
+    }
     WangStr *out = wang_str_alloc(len * 2);
     static const char digits[] = "0123456789abcdef";
     for (size_t i = 0; i < len; i++) {

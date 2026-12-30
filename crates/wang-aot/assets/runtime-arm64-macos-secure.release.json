@@ -1,6 +1,6 @@
 {
-  "asset_bytes": 5252264,
-  "asset_sha256": "a7daa41d3e1aa4f2c40b0567b2cdd75e2500f297cca413b0923bf2a4207ddbda",
+  "asset_bytes": 5254744,
+  "asset_sha256": "1126e306bedd070dcc90470ede41150d2ed46e857d766aed14399e1396dee29e",
   "format": "wang-stock-apple-secure-release/1",
   "inputs_sha256": {
     "apple-sdk-settings": "b57cfc491bdb4fd38c1c044fa558b2578fb560d630219a82f76b9b181f45789c",
@@ -35,7 +35,7 @@
     "rust-target:libtest-8a659bd7ce308d7c.rlib": "6f6d97290759679b75a1ad4a9c04459f65a91deaeca7ce05656a1fd2ebc84398",
     "rust-target:libunwind-4408af4fe84af0f4.rlib": "6ccd2110c931eb209124bd49b4eea4fdd74d5fa9e5ba0d9aaf0879b14aa00e44",
     "rustc": "e0dcbc50f9763a8e66cc16316bf6d70193897fa7059573f6fbedc5d4fad47359",
-    "secure_archive": "df0034a48712758ccb8f1f4981de94ecf653fed17a512b353337bb85410259ee",
+    "secure_archive": "1fb14e3862ab3d75bbfff8fefb6889e99cf19e3aff46a5891352d4554e835559",
     "unified_cargo_lock": "c800053b8d19792e9845116cf5d80ca94c8f040924ec750b3a6d868a7d980b67"
   },
   "kind": "official-secure-template",
@@ -62,7 +62,7 @@
   "sdk_stubs_redistributed": false,
   "sdk_version": "27.3",
   "slots_bytes_each": 16384,
-  "source_manifest_sha256": "b4069cd44a9d26b8615538767de3800eaa82de825c18642a2ecd4920003edbb4",
+  "source_manifest_sha256": "4f916a29ae63a9ee2d0126e83676f005739d90e49b0cb2a9a74ff8ba650e70c6",
   "system_imports": [
     "/usr/lib/libSystem.B.dylib"
   ],

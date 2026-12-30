@@ -2676,6 +2676,7 @@ dependencies = [
  "ureq",
  "url",
  "wait-timeout",
+ "wang_tls_static_proof",
  "webpki-roots 0.26.11",
  "windows-sys 0.101.0",
  "zip",
@@ -2705,6 +2706,15 @@ dependencies = [
  "serde",
  "serde_json",
  "wang-core",
+]
+
+[[package]]
+name = "wang_tls_static_proof"
+version = "0.1.0"
+dependencies = [
+ "ring",
+ "rustls",
+ "rustls-webpki",
 ]
 
 [[package]]

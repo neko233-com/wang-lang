@@ -175,7 +175,16 @@ impl SocketDomain{
     }
 }
 
+// Shared monotonic namespace for socket and TLS host roots: positive i64
+// handles from different owner kinds cannot collide.
+fn next_registry_generation()->i64 {
+    use std::sync::atomic::{AtomicI64,Ordering};
+    static NEXT_REGISTRY:AtomicI64=AtomicI64::new(1);
+    NEXT_REGISTRY.fetch_update(Ordering::Relaxed,Ordering::Relaxed,|n|(n<=i64::from(i32::MAX)).then_some(n+1)).unwrap_or(0)
+}
+
 pub struct NetRegistry {
+    raw_tls:Option<std::sync::Arc<crate::raw_tls_host::RawTlsHost>>,
     next: i64,
     generation:i64,
     #[cfg(any(unix,windows))]
@@ -199,10 +208,16 @@ impl NetRegistry {
             _ => None,
         }
     }
+    pub(crate) fn raw_tls_host(&mut self, create:bool)->Option<std::sync::Arc<crate::raw_tls_host::RawTlsHost>>{
+        if self.raw_tls.is_none()&&create{
+            self.raw_tls=Some(std::sync::Arc::new(crate::raw_tls_host::RawTlsHost::new(next_registry_generation())?));
+        }
+        self.raw_tls.clone()
+    }
     pub fn new() -> Self {
-        static NEXT_REGISTRY:std::sync::atomic::AtomicI64=std::sync::atomic::AtomicI64::new(1);
-        let generation=NEXT_REGISTRY.fetch_update(std::sync::atomic::Ordering::Relaxed,std::sync::atomic::Ordering::Relaxed,|n|(n<=i32::MAX as i64).then_some(n+1)).unwrap_or(0);
+        let generation=next_registry_generation();
         Self {
+            raw_tls:None,
             next: 1, generation,
             #[cfg(any(unix,windows))]
             socket_domain:std::sync::Arc::new(SocketDomain::default()),

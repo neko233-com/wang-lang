@@ -13,6 +13,7 @@
     exit(1); \
 } } while (0)
 typedef int64_t slot_t;
+typedef struct WangObj { int64_t field_count; slot_t *slots; int64_t type_id; } WangObj;
 extern void AcquireSRWLockExclusive(void *);
 extern void ReleaseSRWLockExclusive(void *);
 extern void *HeapAlloc(void *, unsigned long, uint64_t);

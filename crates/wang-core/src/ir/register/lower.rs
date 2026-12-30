@@ -5060,6 +5060,13 @@ impl Lower<'_> {
                     let regs=call_args.iter().map(|arg|self.expr(arg)).collect::<Option<Vec<_>>>()?;
                     return self.emit_builtin_result(dst,kind,builtin,regs,ret,expr.span);
                 }
+                if let Some((builtin,handle))=crate::hybrid::bytecode::raw_tls_builtin(name.as_str()){
+                    let regs=call_args.iter().map(|arg|self.expr(arg)).collect::<Option<Vec<_>>>()?;
+                    let ret=Kind::Integer(Integer::Signed(if handle{IntTy::I64}else{IntTy::I32}));
+                    return self.emit_builtin_result(dst,kind,builtin,regs,ret,expr.span);
+                }
+                // Never lower unsupported TLS modes as erased host strings.
+                if name.starts_with("Net.Tls"){return None;}
                 // Native-only readiness has no WBC opcode or erased
                 // generic host-call fallback. Unsupported lowering fails closed.
                 if matches!(name.as_str(), "Net.TcpReadyCreate" | "Net.TcpReadySet" | "Net.TcpReadyWait" | "Net.TcpReadyClose") {

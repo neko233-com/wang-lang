@@ -1,12 +1,13 @@
 # Official stock0 Apple font provider
 
-**Current actual scope**: compiler-owned Apple arm64 font-only and exact
-GUI+Font stock0 native AOT. TTF and own synthetic CFF OpenType have actual typed Wang execution;
-TTC face-index actual checked native provider test. This is not a complete
-onscreen GUI renderer, mixed font+secure profile, Windows/Linux font provider,
-variable/color font or all Unicode layout acceptance. VM/WBC return typed
-`Unsupported`; unsupported native targets, CWANG1 and mixed providers fail
-before output except admitted exact Apple GUI+Font. No raw Ptr, user SDK/CC/library/archives/system font lookup.
+**Current actual scope**: compiler-owned Apple arm64 Font, GUI+Font,
+Font+Secure and GUI+Font+Secure stock0 native AOT. TTF and own synthetic CFF
+OpenType have actual typed Wang execution; TTC face-index actual checked
+native provider test. This is not a complete onscreen GUI renderer,
+Windows/Linux font provider, variable/color font or all Unicode layout
+acceptance. VM/WBC return typed `Unsupported`; unavailable native targets,
+CWANG=1 font and unbundled profiles fail before output. No raw Ptr, user
+SDK/CC/library/archives/system font lookup.
 
 ## Exact APIs and custody
 
@@ -146,8 +147,8 @@ new GUI+Font 1,881,776B SHA
 (284 exact ordinary+typed exports, no internal provider exports, six OS
 dylibs/frameworks only, exact FT/HB cache hashes, repeat-link equality and
 strict ad-hoc signing). All six Apple source/notice/hash/import/signature
-checks passed. Mixed font+secure/MSI and all other unavailable profiles
-still fail closed; VM/WBC custom font remains Unsupported.
+checks passed. At that historical wave font+secure was not yet bundled;
+MSI on Apple and VM/WBC custom font remain Unsupported.
 
 Physical Mac actual typed `GuiFontProbe.wang`, frozen compiler
 `b0b70e536c15cfb93a9718e68f0fd65470ee0edc696f9b744ae5f0246e9d0c5e`,
@@ -164,3 +165,56 @@ fixture had mistakenly requested D3D12 backend2 and correctly received
 Unsupported; fixed fixture only, no change to exact compiler/assets.
 This is offscreen actual GPU and lifetime evidence, not onscreen text,
 Windows/Linux, arbitrary shaping/fallback or production GUI signoff.
+
+## Primary Mac wave: eight exact stock0 profiles and mixed app proof
+
+The next frozen Mac source wave regenerated all eight independent provider
+combinations (ordinary, GUI, secure, GUI+secure, font, GUI+font, font+secure,
+GUI+font+secure). Exact 40 asset/source/hash/notice/receipt files, 30,808,102B,
+manifest SHA `5b3a5c7fb5516cc09920079b11d2ad10c1f8e57c224e5b2d55a126f6a1a37e0f`;
+repeat link and independent strict codesign 8/8, complete frozen source and
+constituent hash validation. One exact source-built FT/HB cache (same pinned
+archive/config hashes above), one paired secure archive
+`1fb14e3862ab3d75bbfff8fefb6889e99cf19e3aff46a5891352d4554e835559` reused
+across all four secure profiles. Maintainer-only locked/offline Apple graph
+59/59 official verified archives using a config-free isolated cache subset
+(13,273,027B copied archive/index inputs); empty process-local Rust compiler
+wrapper, no user global configuration or external acquisition at build time.
+The two new exact release receipts bind the constituent signatures and notice
+union, ordinary+typed export sets (287/293), no arbitrary raw ABI or new
+non-system dynamic library:
+
+- [Font+Secure](../crates/wang-aot/assets/runtime-arm64-macos-font-secure.release.json)
+  4,597,872B SHA `55d68188619a594f050f36311e763986b393c6b9f067c5bb6d0b91c01677073b`.
+- [GUI+Font+Secure](../crates/wang-aot/assets/runtime-arm64-macos-gui-font-secure.release.json)
+  4,616,976B SHA `8b88f8781f4ece23679a2fb4e8ee46031eadf42960c207f6b33a895ce53b648b`.
+
+Physical Mac arm64, exact compiler
+`b7c9c8a64b3e59d69c2d40139d49d520bb4056db38e4ac94c7d5b29cd414964b`:
+AOT Mach-O scoped 8/8, native synthetic CFF+RFC8032+optional Metal mixed
+fixture actual pass. The two independent licensed Sans/Serif app probes
+compiled with stock0, fresh HOME, empty PATH, build sandbox denied arbitrary
+external exec and network, strict codesign, only exact system imports. Each
+app ran four actual local synthetic Go peer cases: trusted TLS 1.3 with
+HTTP/1.1 SNI+ALPN and exact 32KiB binary duplex, wrong CA refusal, wrong
+name refusal, trusted recovery; peer independently saw exactly two valid
+requests and zero invalid. RFC8032 correct/wrong message verification while
+faces remained held, old/new hinted masks retained; GUI variant compared
+all 4096 bytes of the accepted 32x32 Metal frame before/after secure
+operations and face/texture generation switch. Original fonts unchanged.
+
+- Font+Secure executable 6,480,240B SHA
+  `d8e5ed072e5844d7ea5a5ea889a6d2788fceda9b15f59fb8a22b8903e3d1558b`,
+  source SHA `ee543330887784493ee6f15f4c209cc2bd9f2b2665aa5219b4d0066db50dc0ea`.
+- GUI+Font+Secure executable 6,532,368B SHA
+  `586689aaf16a65ee6c6c4d91ee878d67fa9cb8416bf5535e8fce1b819fc0398e`,
+  source SHA `b4509249c9fe862d5f7e77fbc177058a8e179113582fdee67cd1c35a1778a5aa`.
+
+Exact scoped result receipt SHA
+`02fabd32e5796f27ac634168947289d807caccdfbffa89cfa06e86b6b597ab2e`.
+This proves Mac AOT provider composition, actual offscreen pixels and
+independent authenticated H1 only; no install/update action, onscreen
+GUI, general VM/WBC font parity, all Unicode shaping, physical macOS12,
+Windows/Linux revalidation or common final release qualification claimed.
+The Mac stock provider remains `in-tree-macho-experimental` until the
+coordinated primary qualification gate, not a metadata-only promotion.

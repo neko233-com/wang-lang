@@ -36,10 +36,19 @@ const GUI_FONT_NOTICES:&[u8]=include_bytes!("../assets/stock-apple-gui-font-NOTI
 const FONT_TEMPLATE:&[u8]=include_bytes!("../assets/runtime-arm64-macos-font.macho");
 const FONT_SHA:&str=include_str!("../assets/runtime-arm64-macos-font.sha256");
 const FONT_NOTICES:&[u8]=include_bytes!("../assets/stock-apple-font-NOTICES.txt");
-#[derive(Clone,Copy)] enum Profile{Ordinary,Gui,Secure,Combined,Font,GuiFont}
+const FONT_SECURE_TEMPLATE:&[u8]=include_bytes!("../assets/runtime-arm64-macos-font-secure.macho");
+const FONT_SECURE_SHA:&str=include_str!("../assets/runtime-arm64-macos-font-secure.sha256");
+const FONT_SECURE_NOTICES:&[u8]=include_bytes!("../assets/stock-apple-font-secure-NOTICES.txt");
+const GUI_FONT_SECURE_TEMPLATE:&[u8]=include_bytes!("../assets/runtime-arm64-macos-gui-font-secure.macho");
+const GUI_FONT_SECURE_SHA:&str=include_str!("../assets/runtime-arm64-macos-gui-font-secure.sha256");
+const GUI_FONT_SECURE_NOTICES:&[u8]=include_bytes!("../assets/stock-apple-gui-font-secure-NOTICES.txt");
+#[derive(Clone,Copy)] enum Profile{Ordinary,Gui,Secure,Combined,Font,GuiFont,FontSecure,GuiFontSecure}
 impl Profile{
- fn notices(self)->&'static[u8]{match self{Self::Ordinary=>NOTICES,Self::Gui=>GUI_NOTICES,Self::Secure=>SECURE_NOTICES,Self::Combined=>COMBINED_NOTICES,Self::Font=>FONT_NOTICES,Self::GuiFont=>GUI_FONT_NOTICES}}
- fn dylibs(self)->&'static[&'static str]{match self{Self::Ordinary|Self::Secure=>&["/usr/lib/libSystem.B.dylib"],Self::Font=>&["/usr/lib/libc++.1.dylib","/usr/lib/libSystem.B.dylib"],Self::GuiFont=>&["/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation","/System/Library/Frameworks/Metal.framework/Versions/A/Metal","/usr/lib/libc++.1.dylib","/usr/lib/libSystem.B.dylib","/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation","/usr/lib/libobjc.A.dylib"],Self::Gui|Self::Combined=>&["/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation","/System/Library/Frameworks/Metal.framework/Versions/A/Metal","/usr/lib/libSystem.B.dylib","/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation","/usr/lib/libobjc.A.dylib"]}}
+ fn gui(self)->bool{matches!(self,Self::Gui|Self::Combined|Self::GuiFont|Self::GuiFontSecure)}
+ fn secure(self)->bool{matches!(self,Self::Secure|Self::Combined|Self::FontSecure|Self::GuiFontSecure)}
+ fn font(self)->bool{matches!(self,Self::Font|Self::GuiFont|Self::FontSecure|Self::GuiFontSecure)}
+ fn notices(self)->&'static[u8]{match self{Self::Ordinary=>NOTICES,Self::Gui=>GUI_NOTICES,Self::Secure=>SECURE_NOTICES,Self::Combined=>COMBINED_NOTICES,Self::Font=>FONT_NOTICES,Self::GuiFont=>GUI_FONT_NOTICES,Self::FontSecure=>FONT_SECURE_NOTICES,Self::GuiFontSecure=>GUI_FONT_SECURE_NOTICES}}
+ fn dylibs(self)->&'static[&'static str]{match self{Self::Ordinary|Self::Secure=>&["/usr/lib/libSystem.B.dylib"],Self::Font|Self::FontSecure=>&["/usr/lib/libc++.1.dylib","/usr/lib/libSystem.B.dylib"],Self::GuiFont|Self::GuiFontSecure=>&["/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation","/System/Library/Frameworks/Metal.framework/Versions/A/Metal","/usr/lib/libc++.1.dylib","/usr/lib/libSystem.B.dylib","/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation","/usr/lib/libobjc.A.dylib"],Self::Gui|Self::Combined=>&["/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation","/System/Library/Frameworks/Metal.framework/Versions/A/Metal","/usr/lib/libSystem.B.dylib","/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation","/usr/lib/libobjc.A.dylib"]}}
 }
 
 fn bad(s: impl std::fmt::Display) -> String { format!("stock Apple Mach-O: {s}") }
@@ -133,6 +142,19 @@ fn sign_expanded(out:&mut[u8],data:ExpandedSignature,profile:Profile)->Result<()
 
 #[derive(Clone,Copy)] struct Place{va:u64,off:usize,source_va:u64,size:usize,kind:usize}
 #[derive(Clone,Copy)] struct RuntimeSymbol{address:u64,executable_instruction:bool}
+// Only exact compiler declarations and target-valid typed dispatchers are
+// admitted to user-object relocation. Global runtime implementation helpers
+// are not an ABI, even when their names begin with wang_.
+fn public_runtime_imports(profile:Profile)->Result<BTreeSet<String>,String>{
+ let catalog=super::Runtime::catalog(cranelift_codegen::ir::types::I64,cranelift_codegen::isa::CallConv::AppleAarch64,false,false)?;
+ let mut names:BTreeSet<String>=catalog.imports.into_iter().map(|i|i.name).collect();
+ names.extend(["wang_capture_args","wang_posix_fs","wang_posix_os","wang_posix_net","wang_posix_recv_into","wang_posix_tcp_ready","wang_posix_udp_window","wang_posix_private_reader","wang_posix_atomic","wang_posix_server","wang_posix_sync","wang_frame_codec","wang_darwin_exec"].into_iter().map(str::to_owned));
+ if profile.secure(){names.extend(super::secure_stock_abi::declarations().map(|(name,_)|name.to_owned()));}
+ if profile.gui(){names.extend(super::gui_stock_abi::declarations().map(|(name,_)|name.to_owned()));}
+ if profile.font(){names.extend(super::font_stock_abi::declarations().map(|(name,_)|name.to_owned()));}
+ names.retain(|n|n.starts_with("wang_")&&!n.starts_with("wang_ffi_resolve")&&n!="wang_ptr_resolve"&&!n.starts_with("wang_plugin"));
+ Ok(names.into_iter().map(|name|format!("_{name}")).collect())
+}
 fn stock_anchor(name:&str)->bool{matches!(name,"_wang_stock_rx_slot"|"_wang_stock_ro_slot"|"_wang_stock_rw_slot")}
 fn symbol_addr(o:&Mach<'_>,places:&BTreeMap<usize,Place>,runtime:&BTreeMap<&str,RuntimeSymbol>,index:usize)->Result<u64,String>{let s=o.symbols.get(index).ok_or_else(||bad("symbol index"))?;let typ=s.typ&0xe;
  ensure(s.typ&0xe0==0,"debug/STAB symbol is not a relocation target")?;
@@ -152,7 +174,8 @@ pub(super) fn prepare(bytes:&[u8])->Result<Vec<u8>,String>{
  let secure=super::elf_stock::official_provider_imports(bytes).map_err(bad)?;
  let font=super::font_stock_abi::provider_imports(bytes).map_err(bad)?;
  if font{
-  ensure(!secure,"font + secure provider profile not bundled")?;
+  if secure&&gui{if let Some(e)=super::linker::APPLE_GUI_FONT_SECURE_STOCK_VALIDATION_ERROR{return Err(bad(e));}ensure(format!("{:x}",Sha256::digest(GUI_FONT_SECURE_TEMPLATE))==GUI_FONT_SECURE_SHA.trim(),"embedded GUI/font/secure runtime digest mismatch")?;return prepare_with_profile(GUI_FONT_SECURE_TEMPLATE,bytes,Profile::GuiFontSecure);}
+  if secure{if let Some(e)=super::linker::APPLE_FONT_SECURE_STOCK_VALIDATION_ERROR{return Err(bad(e));}ensure(format!("{:x}",Sha256::digest(FONT_SECURE_TEMPLATE))==FONT_SECURE_SHA.trim(),"embedded font/secure runtime digest mismatch")?;return prepare_with_profile(FONT_SECURE_TEMPLATE,bytes,Profile::FontSecure);}
   if gui {if let Some(e)=super::linker::APPLE_GUI_FONT_STOCK_VALIDATION_ERROR{return Err(bad(e));}ensure(format!("{:x}",Sha256::digest(GUI_FONT_TEMPLATE))==GUI_FONT_SHA.trim(),"embedded GUI font runtime digest mismatch")?;return prepare_with_profile(GUI_FONT_TEMPLATE,bytes,Profile::GuiFont);}
   if let Some(e)=super::linker::APPLE_FONT_STOCK_VALIDATION_ERROR{return Err(bad(e));}
   ensure(format!("{:x}",Sha256::digest(FONT_TEMPLATE))==FONT_SHA.trim(),"embedded font runtime digest mismatch")?;
@@ -181,20 +204,21 @@ pub(super) fn prepare(bytes:&[u8])->Result<Vec<u8>,String>{
 #[cfg(test)] fn validate_template(t:&Mach<'_>,original:bool)->Result<(),String>{validate_template_profile(t,original,Profile::Ordinary)}
 pub(super) fn prepare_with(template:&[u8],bytes:&[u8])->Result<Vec<u8>,String>{prepare_with_profile(template,bytes,Profile::Ordinary)}
 fn prepare_with_profile(template:&[u8],bytes:&[u8],profile:Profile)->Result<Vec<u8>,String>{
- let imported_gui=super::gui_stock_abi::provider_imports(bytes).map_err(bad)?;ensure(imported_gui==matches!(profile,Profile::Gui|Profile::Combined|Profile::GuiFont),"GUI template/profile mismatch")?;
- let imported_secure=super::elf_stock::official_provider_imports(bytes).map_err(bad)?;ensure(imported_secure==matches!(profile,Profile::Secure|Profile::Combined),"secure template/profile mismatch")?;
- let imported_font=super::font_stock_abi::provider_imports(bytes).map_err(bad)?;ensure(imported_font==matches!(profile,Profile::Font|Profile::GuiFont),"font template/profile mismatch")?;
+ let imported_gui=super::gui_stock_abi::provider_imports(bytes).map_err(bad)?;ensure(imported_gui==profile.gui(),"GUI template/profile mismatch")?;
+ let imported_secure=super::elf_stock::official_provider_imports(bytes).map_err(bad)?;ensure(imported_secure==profile.secure(),"secure template/profile mismatch")?;
+ let imported_font=super::font_stock_abi::provider_imports(bytes).map_err(bad)?;ensure(imported_font==profile.font(),"font template/profile mismatch")?;
  let t=Mach::parse(template,2)?;let o=Mach::parse(bytes,1)?;let sizes=required_sizes_profile(&o,profile)?;let (mut out,signature)=expand(&t,sizes,profile)?;
  let expanded=Mach::parse(&out,2)?;validate_template_profile(&expanded,false,profile)?;let slots=slots(&expanded)?.map(Clone::clone);drop(expanded);
  let mut cursor=[16usize,0,0];let mut places=BTreeMap::new();let mut seen_kind=BTreeSet::new();let mut object_ranges:Vec<(usize,usize)>=Vec::new();
  for (i,s) in o.sections.iter().enumerate(){let kind=match(s.seg.as_str(),s.name.as_str()){("__TEXT","__text")=>0,("__TEXT","__const")=>1,("__DATA","__data")=>2,_=>return Err(bad(format!("unsupported object section {}/{}",s.seg,s.name)))};ensure(seen_kind.insert(kind)&&s.flags==[0x80000400,0,0][kind]&&s.alignment<=14,"duplicate/unsupported object section flags/alignment")?;let end=add(s.off,s.size)?;for (a,b) in &object_ranges{ensure(end<=*a||s.off>=*b,"overlapping object section data")?;}object_ranges.push((s.off,end));let slot=&slots[kind];let pos=align(cursor[kind],1usize<<s.alignment)?;let finish=add(pos,s.size)?;ensure(finish<=slot.size,"fixed slot capacity exceeded")?;let va=va_add(slot.va,pos as u64)?;let off=add(slot.off,pos)?;put(&mut out,off,slice(bytes,s.off,s.size)?)?;places.insert(i+1,Place{va,off,source_va:s.va,size:s.size,kind});cursor[kind]=finish;}
  ensure(seen_kind.contains(&0),"generated text missing")?;
- let ordinary=if matches!(profile,Profile::Gui|Profile::Secure|Profile::Combined|Profile::Font|Profile::GuiFont){Some(Mach::parse(TEMPLATE,2)?)}else{None};
+ let ordinary=if !matches!(profile,Profile::Ordinary){Some(Mach::parse(TEMPLATE,2)?)}else{None};
  let ordinary_exports:BTreeSet<&str>=ordinary.iter().flat_map(|m|m.symbols.iter()).filter(|s|s.typ&0xe==0xe&&s.typ&1!=0).map(|s|s.name.as_str()).collect();
- if matches!(profile,Profile::Font|Profile::GuiFont){
+ if profile.font(){
   let mut expected:BTreeSet<String>=ordinary_exports.iter().map(|n|n.to_string()).collect();
   for (sym,_) in super::font_stock_abi::declarations(){ensure(expected.insert(format!("_{sym}")),"font typed export collides with ordinary")?;}
-  if matches!(profile,Profile::GuiFont){for(sym,_)in super::gui_stock_abi::declarations(){ensure(expected.insert(format!("_{sym}")),"GUI/font typed export collision")?;}}
+  if profile.gui(){for(sym,_)in super::gui_stock_abi::declarations(){ensure(expected.insert(format!("_{sym}")),"GUI/font typed export collision")?;}}
+  if profile.secure(){for(sym,_)in super::secure_stock_abi::declarations(){ensure(expected.insert(format!("_{sym}")),"font/secure typed export collision")?;}}
   let actual:BTreeSet<_>=t.symbols.iter().filter(|s|s.typ&0xe==0xe&&s.typ&1!=0).map(|s|s.name.clone()).collect();ensure(actual==expected,"font profile global export set mismatch")?;
  }
  if matches!(profile,Profile::Combined){
@@ -203,17 +227,22 @@ fn prepare_with_profile(template:&[u8],bytes:&[u8],profile:Profile)->Result<Vec<
   let actual:BTreeSet<_>=t.symbols.iter().filter(|s|s.typ&0xe==0xe&&s.typ&1!=0).map(|s|s.name.clone()).collect();
   ensure(actual==expected,"combined profile global export set mismatch")?;
  }
+ let public=public_runtime_imports(profile)?;
  let mut runtime=BTreeMap::new();for s in &t.symbols{if s.typ&0xe==0xe&&s.typ&1!=0{
   let n=s.name.strip_prefix('_').unwrap_or(&s.name);
-  if !ordinary_exports.contains(s.name.as_str())&&match profile{Profile::Ordinary=>false,Profile::Font=>super::font_stock_abi::expected_arity(n).is_none(),Profile::GuiFont=>super::font_stock_abi::expected_arity(n).is_none()&&super::gui_stock_abi::expected_arity(n).is_none(),Profile::Gui=>super::gui_stock_abi::expected_arity(n).is_none(),Profile::Secure=>super::secure_stock_abi::expected_arity(n).is_none(),Profile::Combined=>super::secure_stock_abi::expected_arity(n).is_none()&&super::gui_stock_abi::expected_arity(n).is_none()}{continue;}
+  if !matches!(profile,Profile::Ordinary)&&!ordinary_exports.contains(s.name.as_str())&&
+    !(profile.font()&&super::font_stock_abi::expected_arity(n).is_some())&&
+    !(profile.gui()&&super::gui_stock_abi::expected_arity(n).is_some())&&
+    !(profile.secure()&&super::secure_stock_abi::expected_arity(n).is_some()){continue;}
   // Only generated Wang ABI names can be resolved; the private segment
   // anchors and Mach-O entry/header names are linker metadata, not imports.
-  if !s.name.starts_with("_wang_")||stock_anchor(&s.name){continue;}
+  if !public.contains(s.name.as_str())||stock_anchor(&s.name){continue;}
   ensure(s.typ&0xe0==0&&s.sec!=0,"runtime symbol metadata")?;
   let section=t.sections.get(s.sec as usize-1).ok_or_else(||bad("runtime symbol section"))?;
   let segment=t.segments.get(section.segment).ok_or_else(||bad("runtime symbol segment"))?;
   ensure(!segment.name.starts_with("__WANG_")&&s.val>=section.va&&s.val.checked_sub(section.va).is_some_and(|d|d<section.size as u64),"runtime symbol outside actual section")?;
   let executable_instruction=segment.prot&4!=0&&section.flags&0x80000400!=0&&s.val%4==0&&s.val-section.va+4<=section.size as u64;
+  ensure(executable_instruction,"public runtime declaration does not map an actual executable instruction")?;
   ensure(runtime.insert(s.name.as_str(),RuntimeSymbol{address:s.val,executable_instruction}).is_none(),"duplicate runtime symbol")?;
  }}
  for (index,p) in &places{let s=&o.sections[*index-1];if s.nrel==0{continue;}ensure(p.kind==0,"non-code relocation unsupported")?;// A compact fallible bounded table: <=1,048,572 entries, 24 bytes
@@ -272,6 +301,12 @@ mod tests {
   let mut common=obj.clone();put(&mut common,symoff+import*16+8,&1u64.to_le_bytes()).unwrap();assert!(prepare(&common).unwrap_err().contains("undefined/common"));
   let oldstroff=u32at(&obj,symcmd.off+16).unwrap() as usize;let oldstrsize=u32at(&obj,symcmd.off+20).unwrap() as usize;
   for name in ["_wang_stock_rx_slot","_wang_stock_ro_slot","_wang_stock_rw_slot"]{let mut forged=obj.clone();let newstroff=forged.len();forged.extend_from_slice(slice(&obj,oldstroff,oldstrsize).unwrap());forged.extend_from_slice(name.as_bytes());forged.push(0);set32(&mut forged,symcmd.off+16,newstroff).unwrap();set32(&mut forged,symcmd.off+20,oldstrsize+name.len()+1).unwrap();set32(&mut forged,symoff+import*16,oldstrsize).unwrap();assert!(prepare(&forged).unwrap_err().contains("private stock anchor"),"{name}");}
+  let public=public_runtime_imports(Profile::Ordinary).unwrap();let runtime=Mach::parse(TEMPLATE,2).unwrap();
+  for name in ["_wang_arena_alloc","_wang_json_set","_wang_rc_new"]{
+   assert!(runtime.symbols.iter().any(|s|s.name==name&&s.typ&0xf==0xf),"actual global {name}");assert!(!public.contains(name));
+   let mut forged=obj.clone();let newstroff=forged.len();forged.extend_from_slice(slice(&obj,oldstroff,oldstrsize).unwrap());forged.extend_from_slice(name.as_bytes());forged.push(0);set32(&mut forged,symcmd.off+16,newstroff).unwrap();set32(&mut forged,symcmd.off+20,oldstrsize+name.len()+1).unwrap();set32(&mut forged,symoff+import*16,oldstrsize).unwrap();assert!(prepare(&forged).unwrap_err().contains("unsupported runtime symbol"),"{name}");
+  }
+  for name in ["_wang_tls_op","_wang_gui_surface_open","_wang_font_face_shape"]{assert!(!public.contains(name),"nonselected provider {name}");}
  }
  #[test]fn apple_stock_capacity_and_template_hash_wx_reject(){let obj=object("fn main(){}");assert!(prepare_with(&TEMPLATE[..32],&obj).is_err());let t=Mach::parse(TEMPLATE,2).unwrap();let rx=t.section("__WANG_RX","__wangrx").unwrap();let mut tamper=TEMPLATE.to_vec();tamper[rx.off+16]^=1;assert!(prepare_with(&tamper,&obj).unwrap_err().contains("CodeDirectory"));let mut wx=TEMPLATE.to_vec();let cmd=t.commands.iter().find(|c|c.cmd==0x19&&str_fixed(TEMPLATE,c.off+8).unwrap()=="__WANG_RX").unwrap();put(&mut wx,cmd.off+56,&7u32.to_le_bytes()).unwrap();assert!(prepare_with(&wx,&obj).unwrap_err().contains("W+X"));let mut o=Mach::parse(&obj,1).unwrap();o.sections.iter_mut().find(|s|s.name=="__text").unwrap().size=MAX_SLOT+1;assert!(required_sizes(&o).unwrap_err().contains("capacity"));}
  #[test]fn apple_stock_actual_large_cranelift_ro_grows_without_padding(){let small=object("fn main(){Io.Println(\"x\");}");let large=object(&format!("fn main(){{Io.Println(\"{}\");}}","a".repeat(5*PAGE+1)));let small=prepare(&small).unwrap();let large=prepare(&large).unwrap();let a=Mach::parse(&small,2).unwrap();let b=Mach::parse(&large,2).unwrap();let ar=slots(&a).unwrap();let br=slots(&b).unwrap();assert_eq!(ar[0].va,br[0].va);assert_eq!(ar[1].va,br[1].va);assert_eq!(ar[2].va,br[2].va);assert!(br[1].size>4*PAGE);assert!(large.len()>small.len()&&large.len()<small.len()+10*PAGE);signature_data(&b).unwrap();}
@@ -290,7 +325,8 @@ mod tests {
   let build=crate::tests::in_memory_build("fn main(){Assert(!Result.IsOk(Sys.FontFaceInfo(0 as int64)));Assert(!Result.IsOk(Sys.GuiSurfaceOpen(24,16,2,0)));}");let mut c=crate::AotCompiler::new(&build,false,Some("aarch64-apple-darwin"),Vec::new(),false).unwrap();c.stock_no_external_ffi=true;let(obj,_,_)=c.compile().unwrap();
   assert!(super::super::font_stock_abi::provider_imports(&obj).unwrap());assert!(super::super::gui_stock_abi::provider_imports(&obj).unwrap());let image=prepare(&obj).unwrap();assert_eq!(image,prepare(&obj).unwrap());assert!(image.windows(GUI_FONT_NOTICES.len()).any(|w|w==GUI_FONT_NOTICES));let m=Mach::parse(&image,2).unwrap();validate_template_profile(&m,false,Profile::GuiFont).unwrap();signature_data(&m).unwrap();
   for(template,profile)in [(FONT_TEMPLATE,Profile::Font),(GUI_TEMPLATE,Profile::Gui),(COMBINED_TEMPLATE,Profile::Combined),(TEMPLATE,Profile::Ordinary)]{assert!(prepare_with_profile(template,&obj,profile).is_err());}
-  let secure=crate::tests::in_memory_build("fn main(){Io.Println(Net.TlsStatus(0 as int64));Assert(!Result.IsOk(Sys.FontFaceInfo(0 as int64)));}");let mut c=crate::AotCompiler::new(&secure,false,Some("aarch64-apple-darwin"),Vec::new(),false).unwrap();c.stock_no_external_ffi=true;let(obj,_,_)=c.compile().unwrap();assert!(prepare(&obj).unwrap_err().contains("font + secure"));
+  let secure=crate::tests::in_memory_build("fn main(){Io.Println(Net.TlsStatus(0 as int64));Assert(!Result.IsOk(Sys.FontFaceInfo(0 as int64)));}");let mut c=crate::AotCompiler::new(&secure,false,Some("aarch64-apple-darwin"),Vec::new(),false).unwrap();c.stock_no_external_ffi=true;let(obj,_,_)=c.compile().unwrap();let image=prepare(&obj).unwrap();assert_eq!(image,prepare(&obj).unwrap());assert!(image.windows(FONT_SECURE_NOTICES.len()).any(|w|w==FONT_SECURE_NOTICES));let m=Mach::parse(&image,2).unwrap();validate_template_profile(&m,false,Profile::FontSecure).unwrap();signature_data(&m).unwrap();assert!(prepare_with_profile(GUI_FONT_SECURE_TEMPLATE,&obj,Profile::GuiFontSecure).is_err());
+  let all=crate::tests::in_memory_build("fn main(){Io.Println(Net.TlsStatus(0 as int64));Assert(!Result.IsOk(Sys.FontFaceInfo(0 as int64)));Assert(!Result.IsOk(Sys.GuiSurfaceOpen(24,16,2,0)));}");let mut c=crate::AotCompiler::new(&all,false,Some("aarch64-apple-darwin"),Vec::new(),false).unwrap();c.stock_no_external_ffi=true;let(obj,_,_)=c.compile().unwrap();let image=prepare(&obj).unwrap();assert_eq!(image,prepare(&obj).unwrap());assert!(image.windows(GUI_FONT_SECURE_NOTICES.len()).any(|w|w==GUI_FONT_SECURE_NOTICES));let m=Mach::parse(&image,2).unwrap();validate_template_profile(&m,false,Profile::GuiFontSecure).unwrap();signature_data(&m).unwrap();assert!(prepare_with_profile(FONT_SECURE_TEMPLATE,&obj,Profile::FontSecure).is_err());
  }
 
  #[test]fn apple_font_stock_exact_dispatcher_and_signed_profile(){

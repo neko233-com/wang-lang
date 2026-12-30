@@ -9,3 +9,5 @@ build-aot-apple-gui-stock.py text eol=lf
 build-aot-apple-gui-secure-stock.py text eol=lf
 
 build-aot-apple-font-stock.py text eol=lf
+
+build-aot-apple-font-secure-stock.py text eol=lf

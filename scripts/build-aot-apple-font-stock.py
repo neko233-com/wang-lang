@@ -72,7 +72,7 @@ def notice_text(repo,ft,hb,source):
   b=(ft/name).read_bytes();comments=re.findall(rb'/\*.*?\*/',b,re.S);notes=[c for c in comments[:8] if b'Copyright' in c or b'Permission' in c];assert notes,name;out+=b'\n--- FreeType bundled source notice '+name.encode()+b' ---\n'+b'\n'.join(notes)+b'\n'
  return bytes(out)
 def main():
- p=argparse.ArgumentParser();p.add_argument('--maintainer',action='store_true',required=True);p.add_argument('--source-archives',type=Path,required=True);p.add_argument('--out-dir',type=Path,required=True);p.add_argument('--log',type=Path,required=True);p.add_argument('--repo',type=Path,default=Path(__file__).resolve().parent.parent);p.add_argument('--verified-library-cache',type=Path);p.add_argument('--gui',action='store_true',help='exact typed Metal + font profile');p.add_argument('--cmake',default='/opt/homebrew/bin/cmake');p.add_argument('--ninja',default='/opt/homebrew/bin/ninja');a=p.parse_args();assert a.maintainer and os.uname().sysname=='Darwin' and os.uname().machine=='arm64';repo=a.repo.resolve();source=a.source_archives.resolve();out=a.out_dir.resolve();assert out.is_dir() and a.log.parent.is_dir();assert not a.log.exists();
+ p=argparse.ArgumentParser();p.add_argument('--maintainer',action='store_true',required=True);p.add_argument('--source-archives',type=Path,required=True);p.add_argument('--out-dir',type=Path,required=True);p.add_argument('--log',type=Path,required=True);p.add_argument('--repo',type=Path,default=Path(__file__).resolve().parent.parent);p.add_argument('--verified-library-cache',type=Path);p.add_argument('--retain-verified-library-cache',type=Path,help='exclusive maintainer cache output for paired current font profiles');p.add_argument('--gui',action='store_true',help='exact typed Metal + font profile');p.add_argument('--cmake',default='/opt/homebrew/bin/cmake');p.add_argument('--ninja',default='/opt/homebrew/bin/ninja');a=p.parse_args();assert a.maintainer and os.uname().sysname=='Darwin' and os.uname().machine=='arm64';repo=a.repo.resolve();source=a.source_archives.resolve();out=a.out_dir.resolve();assert out.is_dir() and a.log.parent.is_dir();assert not a.log.exists();
  for n,h in INPUTS.items():assert sha((source/n).read_bytes())==h,n
  src=repo/'crates/wang-aot/src';base=repo/'scripts/build-aot-apple-stock.py';sources=runpy.run_path(str(base))['sources'](src)
  for n in (*EXTRAS,*(GUI_EXTRAS if a.gui else ())):sources[n]=(src/n).read_bytes()
@@ -83,6 +83,11 @@ def main():
  os.environ['ZERO_AR_DATE']='1';os.environ['SOURCE_DATE_EPOCH']='1791835422'
  with tempfile.TemporaryDirectory(prefix='wang-apple-font-release-') as td:
   root=Path(td);os.chmod(root,0o700);ft,hb,ftlib,hblib=build_libs(root,source,a.cmake,a.ninja,a.log,a.verified_library_cache.resolve() if a.verified_library_cache else None)
+  if a.retain_verified_library_cache:
+   cache=a.retain_verified_library_cache.resolve();assert not a.verified_library_cache and not cache.exists();cache.mkdir(parents=False,mode=0o700)
+   for n,h in LIBRARY_HASHES.items():
+    b=(root/n).read_bytes();assert sha(b)==h;npath=cache/n;npath.parent.mkdir(parents=True,exist_ok=True)
+    with npath.open('xb') as f:f.write(b)
   for n,b in sources.items():(root/n).write_bytes(b)
   (root/'base.c').write_bytes(sources['runtime.c']+b'\n'+sources['log_runtime.c']);(root/'font_types.c').write_bytes(sources['runtime_types.c']+b'\n#include "FontRuntime.inc"\n'+(b'\n#include "GuiSurfaceRuntime.inc"\n' if a.gui else b''))
   common=['-arch','arm64','-mmacosx-version-min=12.0','-O2','-DNDEBUG',f'-ffile-prefix-map={root}=/wang-font-release']

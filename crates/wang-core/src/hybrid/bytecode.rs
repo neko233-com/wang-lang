@@ -911,6 +911,36 @@ pub const BUILTIN_SCALAR_SUM_BIND:u32=891;
 pub const BUILTIN_SCALAR_SUM_RELEASE:u32=892;
 pub const BUILTIN_SCALAR_SUM_END_TEMPS:u32=893;
 const _:()=assert!(BUILTIN_SCALAR_SUM_BIND==BUILTIN_TASK_COMPLETION_CLOSE+1);
+// Reserved contiguous ordinary raw TLS host ABI (no coroutine admission).
+pub const BUILTIN_NET_TLS_RAW_CLIENT_CONFIG:u32=894;
+pub const BUILTIN_NET_TLS_RAW_OPEN_CLIENT:u32=895;
+pub const BUILTIN_NET_TLS_RAW_CLOSE_CONFIG:u32=896;
+pub const BUILTIN_NET_TLS_RAW_STATUS:u32=897;
+pub const BUILTIN_NET_TLS_RAW_FEED:u32=898;
+pub const BUILTIN_NET_TLS_RAW_DRAIN:u32=899;
+pub const BUILTIN_NET_TLS_RAW_WRITE:u32=900;
+pub const BUILTIN_NET_TLS_RAW_READ:u32=901;
+pub const BUILTIN_NET_TLS_RAW_CLOSE_NOTIFY:u32=902;
+pub const BUILTIN_NET_TLS_RAW_TRANSPORT_EOF:u32=903;
+pub const BUILTIN_NET_TLS_RAW_CLOSE_SESSION:u32=904;
+const _:()=assert!(BUILTIN_NET_TLS_RAW_CLIENT_CONFIG==BUILTIN_SCALAR_SUM_END_TEMPS+1);
+pub(crate) fn raw_tls_builtin(name:&str)->Option<(u32,bool)>{
+    Some(match name{
+        "Net.TlsRawClientConfig"=>(BUILTIN_NET_TLS_RAW_CLIENT_CONFIG,true),
+        "Net.TlsOpenClient"=>(BUILTIN_NET_TLS_RAW_OPEN_CLIENT,true),
+        "Net.TlsCloseConfig"=>(BUILTIN_NET_TLS_RAW_CLOSE_CONFIG,false),
+        "Net.TlsStatus"=>(BUILTIN_NET_TLS_RAW_STATUS,false),
+        "Net.TlsFeed"=>(BUILTIN_NET_TLS_RAW_FEED,false),
+        "Net.TlsDrain"=>(BUILTIN_NET_TLS_RAW_DRAIN,false),
+        "Net.TlsWrite"=>(BUILTIN_NET_TLS_RAW_WRITE,false),
+        "Net.TlsRead"=>(BUILTIN_NET_TLS_RAW_READ,false),
+        "Net.TlsCloseNotify"=>(BUILTIN_NET_TLS_RAW_CLOSE_NOTIFY,false),
+        "Net.TlsTransportEof"=>(BUILTIN_NET_TLS_RAW_TRANSPORT_EOF,false),
+        "Net.TlsCloseSession"=>(BUILTIN_NET_TLS_RAW_CLOSE_SESSION,false),
+        _=>return None,
+    })
+}
+
 
 pub const BUILTIN_FS_READ_BYTE_RANGE: u32 = 652;
 // Append-only ordinary conditional Maps. Each family uses key_tag * 5 + value_tag.
@@ -1284,6 +1314,10 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_NET_TCP_OPEN_START=>BuiltinSig{params:&[R,I32],ret:I64},
         BUILTIN_NET_TCP_OPEN_FINISH=>BuiltinSig{params:&[I64],ret:I32},
         BUILTIN_NET_TCP_SEND_WINDOW|BUILTIN_NET_TCP_RECV_INTO=>BuiltinSig{params:&[I64,R,I64,I64],ret:I32},
+        BUILTIN_NET_TLS_RAW_CLIENT_CONFIG=>BuiltinSig{params:R1,ret:I64},
+        BUILTIN_NET_TLS_RAW_OPEN_CLIENT=>BuiltinSig{params:&[I64,R],ret:I64},
+        BUILTIN_NET_TLS_RAW_FEED|BUILTIN_NET_TLS_RAW_DRAIN|BUILTIN_NET_TLS_RAW_WRITE|BUILTIN_NET_TLS_RAW_READ=>BuiltinSig{params:&[I64,R,I64,I64],ret:I32},
+        BUILTIN_NET_TLS_RAW_CLOSE_CONFIG|BUILTIN_NET_TLS_RAW_STATUS|BUILTIN_NET_TLS_RAW_CLOSE_NOTIFY|BUILTIN_NET_TLS_RAW_TRANSPORT_EOF|BUILTIN_NET_TLS_RAW_CLOSE_SESSION=>BuiltinSig{params:&[I64],ret:I32},
         BUILTIN_TASK_LIST_NEW=>BuiltinSig{params:R0,ret:R},
         BUILTIN_TASK_LIST_LEN=>BuiltinSig{params:R1,ret:I32},
         BUILTIN_TASK_LIST_PUSH=>BuiltinSig{params:R2,ret:I64},

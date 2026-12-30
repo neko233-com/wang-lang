@@ -1,0 +1,63 @@
+class Child { value:int32; }
+class Holder { child:Option<Rc<Child>>; }
+class Parent { holder:Holder; }
+fn ReadChild(h:Holder)->int32 {
+ return match(h.child){Option.Some(x)=>x.Get().value,Option.None()=>-1};
+}
+fn AliasOutlivesWrapper(w:Weak<Child>)->Holder {
+ const wrapper=Rc.New(new Holder{child:w.Upgrade()});
+ return wrapper.Get();
+}
+@Test fn LastWrapperRetiresNestedChild() {
+ const root=Rc.New(new Child{value:7});const w=root.Downgrade();
+ {const wrapper=Rc.New(new Parent{holder:new Holder{child:w.Upgrade()}});
+  AssertEq(w.StrongCount(),2);AssertEq(ReadChild(wrapper.Get().holder),7);}
+ AssertEq(w.StrongCount(),1);
+}
+@Test fn IndependentAliasOutlivesWrapperWithoutManualClear() {
+ const root=Rc.New(new Child{value:7});const w=root.Downgrade();
+ {const alias=AliasOutlivesWrapper(w);AssertEq(ReadChild(alias),7);AssertEq(w.StrongCount(),2);}
+ AssertEq(w.StrongCount(),1);
+}
+@Test fn TemporaryWrapperGetKeepsIndependentClass() {
+ const root=Rc.New(new Child{value:7});const w=root.Downgrade();
+ {const alias=Rc.New(new Holder{child:w.Upgrade()}).Get();AssertEq(w.StrongCount(),2);AssertEq(ReadChild(alias),7);}
+ AssertEq(w.StrongCount(),1);
+}
+@Test fn IndependentAliasesRetainOnlyOneObjectField() {
+ const root=Rc.New(new Child{value:7});const w=root.Downgrade();
+ {const wrapper=Rc.New(new Holder{child:w.Upgrade()});
+  const first=wrapper.Get();
+  {const another=wrapper.Get();AssertEq(ReadChild(another),7);AssertEq(w.StrongCount(),2);}
+  AssertEq(ReadChild(first),7);AssertEq(w.StrongCount(),2);}
+ AssertEq(w.StrongCount(),1);
+}
+@Test fn RetainBeforeSelfReplacement() {
+ const root=Rc.New(new Child{value:7});const w=root.Downgrade();
+ {const wrapper=Rc.New(new Holder{child:w.Upgrade()});const alias=wrapper.Get();
+  alias.child=alias.child;AssertEq(ReadChild(alias),7);AssertEq(w.StrongCount(),2);}
+ AssertEq(w.StrongCount(),1);
+}
+
+fn MakeDeadWrapperWeak(w:Weak<Child>)->Weak<Holder> {
+ const wrapper=Rc.New(new Holder{child:w.Upgrade()});return wrapper.Downgrade();
+}
+@Test fn WeakWrapperDoesNotKeepPayloadAlive() {
+ const root=Rc.New(new Child{value:7});const w=root.Downgrade();
+ const dead=MakeDeadWrapperWeak(w);
+ AssertEq(dead.StrongCount(),0);AssertEq(w.StrongCount(),1);
+ AssertEq(match(dead.Upgrade()){Option.Some(h)=>ReadChild(h.Get()),Option.None()=>-1},-1);
+}
+@Test fn NestedClassSelfAndDisplacedOwnerReplacement() {
+ const root=Rc.New(new Child{value:7});const w=root.Downgrade();
+ {const wrapper=Rc.New(new Parent{holder:new Holder{child:w.Upgrade()}});const alias=wrapper.Get();
+  alias.holder=alias.holder;AssertEq(ReadChild(alias.holder),7);AssertEq(w.StrongCount(),2);
+  alias.holder=new Holder{child:Option.None()};AssertEq(ReadChild(alias.holder),-1);AssertEq(w.StrongCount(),1);}
+ AssertEq(w.StrongCount(),1);
+}
+fn ReturnFreshClass(w:Weak<Child>)->Holder {return new Holder{child:w.Upgrade()};}
+@Test fn DirectClassReturnTransfersIndependentOwner() {
+ const root=Rc.New(new Child{value:7});const w=root.Downgrade();
+ {const alias=ReturnFreshClass(w);AssertEq(ReadChild(alias),7);AssertEq(w.StrongCount(),2);}
+ AssertEq(w.StrongCount(),1);
+}

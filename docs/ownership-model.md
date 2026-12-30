@@ -649,3 +649,53 @@ unknown-exposure and aliased-owner negative fixtures reject with
 `E_VAR_OWNER`; the old compiler had refused both positive writes after
 hex observation. Native output-length arithmetic and cross-platform execution
 remain separate gates.
+
+### Checked native escaping class owners and Rc payloads
+
+The primary Mac native backend now has a checked heap-owning cohort for
+actual `Rc<Class>` payload trees with scalar, nested class and local
+`Option<Rc<Class>>` fields. The compiler identifies closed nominal
+dependency components once from checked declarations and uses; a class
+with an unproved collection, global, asynchronous, foreign or opaque
+escape is not admitted. An independent eligible component is unaffected.
+The contextual `Option.None()` is admitted only for the exact checked
+optional-reference layout and zero arguments. The scoped stack-move
+cohort remains separate.
+
+An admitted class has its own reference-counted heap storage and checked
+immutable version-1 field descriptor, rather than relying on the life
+of an `Rc` wrapper. A wrapper owns one class reference. The independent
+owner returned by `Rc.Get()` keeps the class and its child fields alive
+after the wrapper has retired; borrowed field/parameter observations do
+not acquire arbitrary owning authority. Checked stores retain the incoming
+owned edge before releasing the displaced edge, including self-assignment.
+The final strong owner destroys its initialized owned children once; weak
+wrapper cells survive only as required by their weak references. Native
+cleanup uses an iterative intrusive release queue, with nested destruction
+outside the refcount guard. This does not introduce garbage collection or
+collect arbitrary strong cycles.
+
+Actual primary Mac arm64 stock0 compiler SHA-256
+`b7c9c8a64b3e59d69c2d40139d49d520bb4056db38e4ac94c7d5b29cd414964b`:
+`shared_class_heap_native::checked_heap_class_payload_and_alias_native`
+1/1, comprising 8/8 strict native tests. These cover nested final wrapper
+retirement, aliases returned after wrapper exit, a temporary wrapper's
+`Get`, independent alias scopes, retain-before-self-field replacement,
+weak wrapper extinction and failed upgrade, nested self/displaced owner,
+and direct class return. Each applicable child strong-count assertion
+checks the actual 1→2→1 lifecycle. `native_heap_tests` 2/2 verifies exact
+nominal cohort admission and exclusion of an overlapping opaque collection.
+A separate maintainer-only C ABI proof exercised descriptor version
+rejection, 4096-node iterative retirement, and weak-upgrade/release
+coordination; it is not itself a Wang-generated end-to-end test.
+
+This stage qualifies only the above primary native scope: ordinary typed
+collection/global roots, unproved move/escape shapes, the full cycle-policy
+parity across backends, nonprimary native assets and final cross-platform
+regression remain separate work. The runtime assets must match the exact
+compiler/runtime sources; stale nonprimary stock profiles are not qualified.
+
+中文：本阶段实际闭合 Mac arm64 原生 AOT 已检查类树的独立堆引用计数，以及
+`Rc.Get()` 合法别名在包装器释放后仍然存活的生命周期。8/8 原生用例和 2/2
+cohort 证明通过；没有引入 GC，也未宣称未知逃逸、容器/全局根、所有循环策略或
+其他平台全部通过。

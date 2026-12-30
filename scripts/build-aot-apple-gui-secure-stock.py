@@ -79,7 +79,7 @@ def main():
    for path,to in tuple(maps):
     if str(path).startswith('/private/tmp/'):maps.append((Path(str(path)[8:]),to))
    rflags=' '.join('--remap-path-prefix='+str(path)+'='+to for path,to in maps);cflags=' '.join('-ffile-prefix-map='+str(path)+'='+to for path,to in maps)
-   env={k:v for k,v in os.environ.items() if not(k.startswith(('CARGO_TARGET_','CARGO_PROFILE_','RUSTC_','CARGO_BUILD_')) or k in ('RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','CC','AR','CFLAGS'))};env.update({'CARGO_HOME':str(a.cargo_home),'CARGO_NET_OFFLINE':'true','CARGO_TARGET_DIR':str(w/'target'),'RUSTC':str(a.rustc),'CC_aarch64_apple_darwin':str(a.clang),'AR_aarch64_apple_darwin':str(a.ar),'RUSTFLAGS':rflags,'CFLAGS_aarch64_apple_darwin':'-mmacosx-version-min=12.0 '+cflags,'MACOSX_DEPLOYMENT_TARGET':'12.0','SOURCE_DATE_EPOCH':'0'})
+   env={k:v for k,v in os.environ.items() if not(k.startswith(('CARGO_TARGET_','CARGO_PROFILE_','RUSTC_','CARGO_BUILD_')) or k in ('RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','CC','AR','CFLAGS'))};env.update({'CARGO_HOME':str(a.cargo_home),'CARGO_NET_OFFLINE':'true','CARGO_TARGET_DIR':str(w/'target'),'RUSTC':str(a.rustc),'RUSTC_WRAPPER':'','CC_aarch64_apple_darwin':str(a.clang),'AR_aarch64_apple_darwin':str(a.ar),'RUSTFLAGS':rflags,'CFLAGS_aarch64_apple_darwin':'-mmacosx-version-min=12.0 '+cflags,'MACOSX_DEPLOYMENT_TARGET':'12.0','SOURCE_DATE_EPOCH':'0'})
    def run(args,cwd=c):subprocess.run(list(map(str,args)),cwd=cwd,env=env,check=True)
    def report(args,cwd=c):return subprocess.check_output(list(map(str,args)),cwd=cwd,env=env,text=True).strip()
    pkg=source/'crates/wang-secure-stock-runtime';archive=w/'target/aarch64-apple-darwin/release/libwang_secure_stock_runtime.a';paired=None

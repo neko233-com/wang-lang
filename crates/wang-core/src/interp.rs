@@ -834,6 +834,9 @@ impl<H: Host> Vm<H> {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn raw_tls_owner_allowed(&self)->bool{!self.in_worker&&self.current_task.is_none()}
+
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn grow_scheduler(&self) -> Option<crate::scheduler::BlockingWorker> {
         if !self.in_worker { return None; }
         Some(self.scheduler.as_ref()?.queue().blocking())

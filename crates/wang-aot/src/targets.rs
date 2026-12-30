@@ -204,6 +204,10 @@ pub(crate) fn selected_target(raw:Option<&str>, mode:CwangMode)->Result<Triple,S
         None=>Ok(Triple::host()),
     }
 }
+fn stock_win_runtime_ready(error:Option<&str>)->Result<(),String>{
+    if let Some(e)=error{return Err(format!("CWANG=0 stock Windows runtime release asset invalid: {e}"));}
+    Ok(())
+}
 /// Admission only, before user hooks, output creation, or external tool discovery.
 pub fn admit_native(raw:Option<&str>, plugins:bool)->Result<CwangMode,String>{
     let mode=cwang_mode()?;
@@ -214,6 +218,7 @@ pub fn admit_native(raw:Option<&str>, plugins:bool)->Result<CwangMode,String>{
         if !is_win64_msvc(&target) && !is_stock_linux(&target) && !is_stock_apple(&target) {
             return Err(format!("CWANG=0 stock native target {target} is not implemented; CWANG=1 explicitly selects hosted tooling"));
         }
+        if is_win64_msvc(&target){stock_win_runtime_ready(crate::linker::WINDOWS_RUNTIME_VALIDATION_ERROR)?;}
         if is_stock_linux(&target) {if let Some(e)=crate::linker::LINUX_STOCK_VALIDATION_ERROR {return Err(format!("CWANG=0 stock Linux runtime release asset invalid: {e}"));}}
         if is_stock_apple(&target) {if let Some(e)=crate::linker::APPLE_STOCK_VALIDATION_ERROR {return Err(format!("CWANG=0 stock Apple runtime release asset invalid: {e}"));}}
     }
@@ -241,7 +246,7 @@ pub fn target_tooling(raw: &str) -> Result<TargetTooling, String> {
     let host = Triple::host();
     if cwang_mode()?==CwangMode::Stock {
         stock_apple_deployment(&target)?;
-        return Ok(if is_win64_msvc(&target){TargetTooling::InTreePe}
+        return Ok(if is_win64_msvc(&target)&&stock_win_runtime_ready(crate::linker::WINDOWS_RUNTIME_VALIDATION_ERROR).is_ok(){TargetTooling::InTreePe}
             else if is_stock_linux(&target) && crate::linker::LINUX_STOCK_VALIDATION_ERROR.is_none(){TargetTooling::InTreeElfExperimental}
             else if is_stock_apple(&target) && crate::linker::APPLE_STOCK_VALIDATION_ERROR.is_none(){TargetTooling::InTreeMachoExperimental}
             else {TargetTooling::StockUnsupported});
@@ -345,6 +350,12 @@ mod tests {
         for raw in ["macos","aarch64-apple-macosx","aarch64-apple-macosx12.0.0","aarch64-apple-macosx13.0.0","aarch64-apple-darwin21.0.0","aarch64-apple-darwin23.0.0"] {
             let t=parse_target(raw).unwrap();assert!(is_stock_apple(&t),"{raw}");assert!(stock_apple_deployment(&t).is_ok());
         }
+    }
+    #[test]
+    fn stale_win_runtime_is_not_stock_ready(){
+        assert!(stock_win_runtime_ready(None).is_ok());
+        let error=stock_win_runtime_ready(Some("stale or invalid types source marker")).unwrap_err();
+        assert!(error.contains("CWANG=0 stock Windows runtime release asset invalid")&&error.contains("stale or invalid types source marker"));
     }
     #[test]
     fn linux_defaults_to_static_self_contained_targets() {

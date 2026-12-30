@@ -1,7 +1,7 @@
 {
-  "asset_bytes": 1862568,
-  "asset_sha256": "b795576f51f602f8c4418c516f9b7c8956d0fd9fbd2bfc08f9cde42715ecaee5",
-  "base_asset_sha256": "b29128587f53f9ba6d23f642d29adf1cf2f12df91ab289443b3db1562625199e",
+  "asset_bytes": 1862584,
+  "asset_sha256": "3ccb7096a0d8baa5ebcbe7f3274f4f6911a51998da4bb32fd78bf29980d44e3e",
+  "base_asset_sha256": "423e129350623f41fea40b7684931760c415e199c158d885f4af392079009feb",
   "base_renderer_sha256": "441864e222a207223691b6323fd58a78c3bc25b566a58923a37a9ba8bf423b43",
   "exact_export_count": 278,
   "exact_export_names_sha256": "b92cb2de109d199a6fe105aab78b21b1f007a730f292f6c100e67721acd9637e",
@@ -14,7 +14,7 @@
     "ft-final/include/freetype/config/ftconfig.h": "2f8c64d2eaaaff98966291b17fe1ac9c4f286143989c770112d294bee8ae8bda",
     "ft-final/include/freetype/config/ftoption.h": "874f52a5f5de48e51083c3b8cb3df034cef0096d69ae515dde8f12eee9a5cfa1"
   },
-  "maintainer_exact_cache_reused": true,
+  "maintainer_exact_cache_reused": false,
   "minimum_macos": "12.0 declaration only",
   "notices_sha256": "d8775e9b20641a6e346965d16b0bcb6ebb5deea7808a5b404facb8a0701f65a0",
   "provider_abi": "wang-font-stock-v1",
@@ -30,7 +30,7 @@
     "wang_font_face_shape"
   ],
   "remapped_build_paths": true,
-  "renderer_sha256": "09ceb30eb3051da11dbcc879f0280889681381c501d1da86450e4c3a9ef3fdbd",
+  "renderer_sha256": "f00d62ffde0b9ea8e4bdd0a6b97a7348cd4672e903a215a535495a19d0a7baac",
   "repeat_link_equal": true,
   "restricted_ft_options": {
     "ftmodule.h": [
@@ -49,7 +49,7 @@
     "freetype-2.15.0.tar.xz": "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5",
     "harfbuzz-15.2.0.tar.xz": "e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb"
   },
-  "source_manifest_sha256": "1069d94b14ee7b8afe479221f9ea6e97f575a4bc7793755124591df3b7c8de10",
+  "source_manifest_sha256": "5c4870935b1a0aee6be34ecc2661e9dfda222ed839c789edfa5bca4bb26aeb12",
   "system_imports": [
     "/usr/lib/libc++.1.dylib",
     "/usr/lib/libSystem.B.dylib"

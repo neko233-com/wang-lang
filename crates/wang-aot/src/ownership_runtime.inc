@@ -1,8 +1,24 @@
 /* Local integer handles. Strong and weak owners share one control block.
  * Operations serialized by a shared lock are atomic across task workers. */
+/* The view prefix is unchanged. Only statically checked heap-class
+ * carriers enter these operations; ordinary/stack WangObj views never do. */
+typedef struct OwnDropNode {
+    struct OwnDropNode *next;
+    void *owner;
+    slot_t payload;
+    int kind;
+} OwnDropNode;
+typedef struct OwnClass {
+    WangObj view;
+    int64_t strong;
+    uint64_t fields; /* two bits/slot: scalar, Rc option, class */
+    OwnDropNode drop;
+} OwnClass;
 typedef struct OwnCell {
     int64_t strong, weak;
     slot_t value;
+    int class_payload, dropping;
+    OwnDropNode drop;
 } OwnCell;
 typedef struct OwnFrame {
     int64_t owners, refs, len, cap;
@@ -23,6 +39,97 @@ static void own_enter(void) { pthread_mutex_lock(&own_lock); }
 static void own_leave(void) { pthread_mutex_unlock(&own_lock); }
 #endif
 #define OWN_FAIL(msg) wang_fail(msg, sizeof(msg) - 1)
+
+/* Compiler-only ABI: 236 construct, 237 retain, 238 release,
+ * 239 wrap class, 244 acquire independent class from a live Rc wrapper.
+ * Descriptor ABI 1: version in bits 56..63, count in bits 0..7,
+ * two-bit field kinds in bits 8..39, remaining bits reserved zero.
+ * No runtime inference from arbitrary pointer bytes or old view suffix. */
+static void own_drop_push(OwnDropNode **work, OwnDropNode *node, void *owner, int kind, slot_t payload) {
+    node->owner=owner; node->kind=kind; node->payload=payload;
+    node->next=*work; *work=node;
+}
+static int own_class_retain_locked(OwnClass *c) {
+    if (!c || c->strong<=0 || c->strong==INT64_MAX) return 0;
+    ++c->strong; return 1;
+}
+static int own_class_retain(OwnClass *c) {
+    if (!c) return 1;
+    own_enter(); int ok=own_class_retain_locked(c); own_leave();
+    if (!ok) OWN_FAIL("class ownership: invalid retain");
+    return ok;
+}
+static void own_class_release_enqueue(OwnClass *c, OwnDropNode **work) {
+    if (!c) return;
+    own_enter();
+    if (c->strong<=0) { own_leave(); OWN_FAIL("class ownership: invalid release"); return; }
+    if (!--c->strong) own_drop_push(work,&c->drop,c,1,0);
+    own_leave();
+}
+static void own_cell_release_enqueue(OwnCell *c, OwnDropNode **work) {
+    if (!c) return;
+    own_enter();
+    if (c->strong<=0) { own_leave(); OWN_FAIL("ownership: invalid strong release"); return; }
+    if (!--c->strong) {
+        slot_t payload=c->value; c->value=0;
+        if (c->class_payload) {
+            /* Last weak cannot free the block while its detached payload is
+             * still being retired outside this lock. No weak resurrection. */
+            c->dropping=1; own_drop_push(work,&c->drop,c,2,payload);
+        }
+    }
+    int dead=!c->strong&&!c->weak&&!c->dropping;
+    own_leave(); if (dead) t_free(c);
+}
+static void own_drop_drain(OwnDropNode *work) {
+    /* Pending nodes are already dead, intrusive and allocation-free. Each
+     * edge is retired once, even on deeply nested owned class trees. */
+    while (work) {
+        OwnDropNode *node=work; work=node->next;
+        if (node->kind==1) {
+            OwnClass *c=(OwnClass *)node->owner;
+            for (int64_t i=c->view.field_count;i>0;--i) {
+                unsigned kind=(unsigned)((c->fields>>(2*(i-1)))&3u);
+                slot_t value=c->view.slots[i-1]; c->view.slots[i-1]=0;
+                if (kind==1) own_cell_release_enqueue((OwnCell *)(intptr_t)value,&work);
+                else if (kind==2) own_class_release_enqueue((OwnClass *)(intptr_t)value,&work);
+            }
+            if (c->view.slots) t_free(c->view.slots); t_free(c);
+        } else if (node->kind==2) {
+            OwnCell *c=(OwnCell *)node->owner;slot_t payload=node->payload;
+            /* The continuation below all newly detached children preserves
+             * the inflight guard until the complete payload drop finishes. */
+            own_drop_push(&work,node,c,3,0);
+            own_class_release_enqueue((OwnClass *)(intptr_t)payload,&work);
+        } else {
+            OwnCell *c=(OwnCell *)node->owner;
+            own_enter();c->dropping=0;int dead=!c->strong&&!c->weak;own_leave();
+            if (dead) t_free(c);
+        }
+    }
+}
+static slot_t own_class_new(slot_t nominal,slot_t encoded) {
+    uint64_t bits=(uint64_t)encoded; unsigned count=(unsigned)(bits&255u);
+    uint64_t fields=(bits>>8)&0xFFFFFFFFFFFFULL;
+    if ((bits>>56)!=1 || !nominal || !count || count>16 || (fields>>(2*count))) { OWN_FAIL("class ownership: invalid descriptor"); return 0; }
+    for (unsigned i=0;i<count;++i) if (((fields>>(2*i))&3u)==3u) { OWN_FAIL("class ownership: invalid field kind"); return 0; }
+    OwnClass *c=(OwnClass *)t_alloc(sizeof(*c));
+    if (!c) { OWN_FAIL("class ownership: allocation failed"); return 0; }
+    t_zero(c,sizeof(*c)); c->view.slots=(slot_t *)t_alloc((uint64_t)count*sizeof(slot_t));
+    if (!c->view.slots) { t_free(c); OWN_FAIL("class ownership: allocation failed"); return 0; }
+    t_zero(c->view.slots,(uint64_t)count*sizeof(slot_t));
+    c->view.field_count=count; c->view.type_id=nominal; c->fields=fields; c->strong=1;
+    return (intptr_t)c;
+}
+static slot_t own_cell_new(slot_t value,int class_payload) {
+    OwnCell *cell=(OwnCell *)t_alloc(sizeof(*cell));
+    if (!cell) { OWN_FAIL("ownership: allocation failed"); return 0; }
+    t_zero(cell,sizeof(*cell));
+    if (class_payload && !value) { t_free(cell);OWN_FAIL("class ownership: empty payload");return 0; }
+    if (class_payload && !own_class_retain((OwnClass *)(intptr_t)value)) { t_free(cell);return 0; }
+    cell->strong=1;cell->value=value;cell->class_payload=class_payload;
+    return (intptr_t)cell;
+}
 
 /* Only the slot array uses this allocator. The freestanding Wang heap
  * does not recycle large buffers. Keep even the first 16/32 slots on
@@ -60,13 +167,18 @@ static int64_t own_slots_next(int64_t cap) {
 }
 
 slot_t wang_ownership(int64_t op, slot_t a, slot_t b) {
-    if (op == 220) {
-        OwnCell *cell = (OwnCell *)t_alloc(sizeof(OwnCell));
-        if (!cell) { OWN_FAIL("ownership: allocation failed"); return 0; }
-        cell->strong = 1;
-        cell->weak = 0;
-        cell->value = a;
-        return (intptr_t)cell;
+    if (op==236) return own_class_new(a,b);
+    if (op==237) return own_class_retain((OwnClass *)(intptr_t)a)?a:0;
+    if (op==238) { OwnDropNode *work=0;own_class_release_enqueue((OwnClass *)(intptr_t)a,&work);own_drop_drain(work);return 0; }
+    if (op==239) return own_cell_new(a,1);
+    if (op==220) return own_cell_new(a,0);
+    if (op==222) { OwnDropNode *work=0;own_cell_release_enqueue((OwnCell *)(intptr_t)a,&work);own_drop_drain(work);return 0; }
+    if (op==244) {
+        if (!a) { OWN_FAIL("class ownership: empty wrapper"); return 0; }
+        OwnCell *cell=(OwnCell *)(intptr_t)a;slot_t result=0;
+        own_enter();
+        if (cell->strong>0&&cell->class_payload&&own_class_retain_locked((OwnClass *)(intptr_t)cell->value)) result=cell->value;
+        own_leave();if (!result) OWN_FAIL("class ownership: invalid wrapper projection");return result;
     }
     if (op == 228) {
         OwnFrame *frame = (OwnFrame *)t_alloc(sizeof(OwnFrame));
@@ -83,18 +195,20 @@ slot_t wang_ownership(int64_t op, slot_t a, slot_t b) {
         OwnCell *cell = (OwnCell *)(intptr_t)a;
         slot_t result = 0;
         own_enter();
+        int bad=0;
         switch (op) {
             case 221: case 225: /* clone / weak upgrade */
-                if (cell->strong) { ++cell->strong; result = a; }
+                if (cell->strong>0) { if (cell->strong==INT64_MAX) bad=1; else { ++cell->strong; result=a; } }
                 break;
-            case 222: if (!--cell->strong) cell->value = 0; break;
-            case 223: ++cell->weak; result = a; break;
-            case 224: --cell->weak; break;
-            case 226: result = cell->strong; break;
-            case 227: result = cell->value; break;
+            case 223: if (cell->weak==INT64_MAX) bad=1; else { ++cell->weak;result=a; } break;
+            case 224: if (cell->weak<=0) bad=1; else --cell->weak; break;
+            case 226: result=cell->strong; break;
+            case 227: if (cell->class_payload) bad=1; else result=cell->value; break;
+            default: bad=1; break;
         }
-        int dead = !cell->strong && !cell->weak;
+        int dead=!bad&&!cell->strong&&!cell->weak&&!cell->dropping;
         own_leave();
+        if (bad) { OWN_FAIL("ownership: invalid control operation");return 0; }
         if (dead) t_free(cell);
         return result;
     }

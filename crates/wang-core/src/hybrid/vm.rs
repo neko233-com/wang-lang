@@ -4494,6 +4494,41 @@ impl VmHost for HybridHost<'_> {
             if builtin==BUILTIN_BYTES_FROM_STRING&&!matches!(args,[BcValue::Ref(h)] if matches!(self.handles.resolve(*h),Some(HostValue::Str(s)) if s.len()<=1_048_576)){return Err(VmError::Native("E_WBC_COROUTINE_FUEL: byte conversion exceeds bounded step admission".into()));}
         }
 
+        if (super::bytecode::BUILTIN_NET_TLS_RAW_CLIENT_CONFIG..=super::bytecode::BUILTIN_NET_TLS_RAW_CLOSE_SESSION).contains(&builtin){
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                use crate::raw_tls_host::RawTlsOp;
+                use RawTlsOp::*;
+                let bad=||VmError::Native("E_TLS_HOST_ARGUMENT: invalid typed raw TLS operation arguments".into());
+                if super::bytecode::in_task(){return Err(VmError::Native("E_TLS_HOST_OWNER: raw TLS currently requires the ordinary root coordinator".into()));}
+                let op=RawTlsOp::from_builtin(builtin).ok_or_else(bad)?;
+                // Only exact carriers, never generic bc_to_host or arbitrary Ref.
+                let values=match (op,args){
+                    (ClientConfig,[BcValue::Ref(h)])=>{
+                        let Some(HostValue::Bytes(owner))=self.handles.resolve(*h)else{return Err(bad());};
+                        vec![HostValue::Bytes(owner.clone())]
+                    }
+                    (OpenClient,[BcValue::I64(id),BcValue::Ref(h)])=>{
+                        let Some(HostValue::Str(name))=self.handles.resolve(*h)else{return Err(bad());};
+                        vec![HostValue::Int(*id),HostValue::Str(name.clone())]
+                    }
+                    (Feed|Drain|Write|Read,[BcValue::I64(id),BcValue::Ref(h),BcValue::I64(offset),BcValue::I64(count)])=>{
+                        let Some(HostValue::Bytes(owner))=self.handles.resolve(*h)else{return Err(bad());};
+                        vec![HostValue::Int(*id),HostValue::Bytes(owner.clone()),HostValue::Int(*offset),HostValue::Int(*count)]
+                    }
+                    (CloseConfig|Status|CloseNotify|TransportEof|CloseSession,[BcValue::I64(id)])=>vec![HostValue::Int(*id)],
+                    _=>return Err(bad()),
+                };
+                let net=self.net.as_ref().ok_or_else(||VmError::Native("E_TLS_HOST_OWNER: network registry unavailable".into()))?;
+                // Arc clone ends the shared network lock before any provider work.
+                let raw={net.lock().map_err(|_|bad())?.raw_tls_host(op==ClientConfig)};
+                let result=raw.map_or(-2,|host|host.call(op,&values));
+                return if op.returns_handle(){Ok(BcValue::I64(result))}else{Ok(BcValue::I32(i32::try_from(result).map_err(|_|bad())?))};
+            }
+            #[cfg(target_arch = "wasm32")]
+            {return Err(VmError::Native("E_TLS_HOST_UNSUPPORTED: raw TLS unavailable in WebAssembly".into()));}
+        }
+
         use super::bytecode::{BUILTIN_NET_MONOTONIC_MS,BUILTIN_NET_TCP_AWAIT_READY,BUILTIN_NET_TCP_OPEN_START,BUILTIN_NET_TCP_OPEN_FINISH,BUILTIN_NET_TCP_SEND_WINDOW,BUILTIN_NET_TCP_RECV_INTO};
         if (BUILTIN_NET_MONOTONIC_MS..=BUILTIN_NET_TCP_RECV_INTO).contains(&builtin) {
             #[cfg(any(unix,windows))]
@@ -10139,6 +10174,64 @@ pub fn run() -> bool { const task = observe(); return task.Join(); }
         assert!(matches!(host.inline_sum_payload(result, correct.code(), 1).unwrap(), BcValue::Ref(_)));
         assert!(host.inline_sum_variant(result, wrong.code()).is_err());
         assert!(host.inline_sum_payload(result, correct.code(), 0).is_err());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn checked_raw_tls_host_rejects_forged_capabilities_carriers_and_foreign_roots(){
+        use super::super::bytecode::*;
+        let source=r#"pub fn run()->int64{return Net.TlsRawClientConfig(Bytes.New(1));}"#;
+        let project=crate::driver::build_sources("main.wang", &[("main.wang".into(),source.into())]).unwrap();
+        let (_,archive,report)=crate::hybrid::build::build_lib2_project(project,"RawTlsHostGate").unwrap();
+        assert!(report.aot_only.is_empty(),"{report:?}");
+        let mut registry=HybridRegistry::new();let summary=registry.load(&archive).unwrap();
+        let export=summary.exports.iter().find(|n|n.ends_with(".run")).unwrap();
+        assert_eq!(registry.call_export(export,&[]).unwrap(),BcValue::I64(-2));
+        let image=Lib2Image::decode(&archive).unwrap();
+        assert!(image.required_capabilities.iter().any(|c|c=="Net"));
+        let mut missing=image.clone();missing.required_capabilities.retain(|c|c!="Net");
+        assert!(matches!(Lib2Image::decode(&missing.encode().unwrap()),Err(crate::hybrid::Lib2Error::InvalidCapabilities(_))));
+        let mut forged=image;let call=forged.code.methods.iter_mut().flat_map(|m|&mut m.code).find(|i|i.op==Op::CallBuiltin&&i.imm==BUILTIN_NET_TLS_RAW_CLIENT_CONFIG).unwrap();
+        call.imm=BUILTIN_NET_TLS_RAW_OPEN_CLIENT;assert!(registry.load(&forged.encode().unwrap()).is_err());
+        let mut ca=rcgen::CertificateParams::default();ca.is_ca=rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        ca.key_usages=vec![rcgen::KeyUsagePurpose::KeyCertSign];let key=rcgen::KeyPair::generate().unwrap();
+        let cert=ca.self_signed(&key).unwrap();
+        let mut table=HostHandleTable::new();
+        let owner=HostValue::bytes(cert.der().to_vec());let HostValue::Bytes(cell)=&owner else{unreachable!()};
+        let ca_id=table.insert(owner.clone(),TypeHandle(0));let name=table.insert(HostValue::str("localhost"),TypeHandle(0));
+        let bad=table.insert(HostValue::Int(1),TypeHandle(0));let before=std::rc::Rc::strong_count(cell);
+        let net=Arc::new(Mutex::new(crate::net::NetRegistry::new()));
+        let other_net=Arc::new(Mutex::new(crate::net::NetRegistry::new()));
+        let (config,session)={
+            let mut host=HybridHost::new(&mut table,None,None).with_net(Some(net.clone()));
+            for forged in [BcValue::Ref(bad),BcValue::Ref(0),BcValue::I64(0)]{assert!(host.call_builtin(BUILTIN_NET_TLS_RAW_CLIENT_CONFIG,&[forged]).is_err());}
+            let BcValue::I64(config)=host.call_builtin(BUILTIN_NET_TLS_RAW_CLIENT_CONFIG,&[BcValue::Ref(ca_id)]).unwrap() else{panic!()};assert!(config>0);
+            assert!(host.call_builtin(BUILTIN_NET_TLS_RAW_OPEN_CLIENT,&[BcValue::I64(config),BcValue::Ref(ca_id)]).is_err());
+            let BcValue::I64(session)=host.call_builtin(BUILTIN_NET_TLS_RAW_OPEN_CLIENT,&[BcValue::I64(config),BcValue::Ref(name)]).unwrap() else{panic!()};assert!(session>0);
+            for id in [BUILTIN_NET_TLS_RAW_FEED,BUILTIN_NET_TLS_RAW_DRAIN,BUILTIN_NET_TLS_RAW_WRITE,BUILTIN_NET_TLS_RAW_READ]{
+                let saved=cell.borrow().clone();
+                assert_eq!(host.call_builtin(id,&[BcValue::I64(session),BcValue::Ref(ca_id),BcValue::I64(i64::MAX),BcValue::I64(2)]).unwrap(),BcValue::I32(-2));
+                assert_eq!(&*cell.borrow(),&saved);
+                assert!(host.call_builtin(id,&[BcValue::I64(session),BcValue::Ref(name),BcValue::I64(0),BcValue::I64(1)]).is_err());
+            }
+            assert_eq!(host.call_builtin(BUILTIN_NET_TLS_RAW_WRITE,&[BcValue::I64(session),BcValue::Ref(ca_id),BcValue::I64(0),BcValue::I64(1)]).unwrap(),BcValue::I32(-1));
+            (config,session)
+        };
+        {let mut other=HybridHost::new(&mut table,None,None).with_net(Some(other_net.clone()));
+            assert_eq!(other.call_builtin(BUILTIN_NET_TLS_RAW_STATUS,&[BcValue::I64(session)]).unwrap(),BcValue::I32(-2));
+            let BcValue::I64(other_config)=other.call_builtin(BUILTIN_NET_TLS_RAW_CLIENT_CONFIG,&[BcValue::Ref(ca_id)]).unwrap() else{panic!()};
+            assert_ne!(other_config,config);assert_eq!(other.call_builtin(BUILTIN_NET_TLS_RAW_OPEN_CLIENT,&[BcValue::I64(config),BcValue::Ref(name)]).unwrap(),BcValue::I64(-2));
+            assert_eq!(other.call_builtin(BUILTIN_NET_TLS_RAW_CLOSE_CONFIG,&[BcValue::I64(other_config)]).unwrap(),BcValue::I32(1));
+        }
+        {let mut host=HybridHost::new(&mut table,None,None).with_net(Some(net.clone()));
+            assert_eq!(host.call_builtin(BUILTIN_NET_TLS_RAW_CLOSE_CONFIG,&[BcValue::I64(session)]).unwrap(),BcValue::I32(-2));
+            assert_eq!(host.call_builtin(BUILTIN_NET_TLS_RAW_TRANSPORT_EOF,&[BcValue::I64(session)]).unwrap(),BcValue::I32(-2));
+            assert_eq!(host.call_builtin(BUILTIN_NET_TLS_RAW_STATUS,&[BcValue::I64(session)]).unwrap(),BcValue::I32(16));
+            assert_eq!(host.call_builtin(BUILTIN_NET_TLS_RAW_CLOSE_SESSION,&[BcValue::I64(session)]).unwrap(),BcValue::I32(1));
+            assert_eq!(host.call_builtin(BUILTIN_NET_TLS_RAW_STATUS,&[BcValue::I64(session)]).unwrap(),BcValue::I32(-2));
+            assert_eq!(host.call_builtin(BUILTIN_NET_TLS_RAW_CLOSE_CONFIG,&[BcValue::I64(config)]).unwrap(),BcValue::I32(1));
+        }
+        assert_eq!(std::rc::Rc::strong_count(cell),before);
     }
 
     #[cfg(not(target_arch = "wasm32"))]

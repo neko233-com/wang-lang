@@ -1492,6 +1492,7 @@ impl NativeBuild {
 struct AotCompiler<'a> {
     retained_by: BTreeMap<String, RetainedBy>,
     program: &'a CheckedProject,
+    native_heap_classes: HashSet<String>,
     trap_labels: Vec<String>,
     checked_leaf_workers: HashSet<&'a str>,
     checked_leaf_frames: HashSet<&'a str>,
@@ -1734,8 +1735,11 @@ impl<'a> AotCompiler<'a> {
         let runtime = Runtime::catalog(
             module.target_config().pointer_type(), call_conv, plugins, in_tree_win64,
         )?;
+        let native_heap_classes=if !plugins&&module.target_config().pointer_type()==types::I64 {
+            wang_core::ir::native_heap_class_candidates(program)
+        }else{HashSet::new()};
         let mut compiler = Self {
-            program,
+            program,native_heap_classes,
             trap_labels: program.modules.iter().map(|module| {
                 diagnostic_label::native_source_label(
                     &module.source.path, &module.package_root, module.id, module.is_dep,
@@ -2556,6 +2560,8 @@ impl<'a> AotCompiler<'a> {
         Ok(())
     }
 
+    fn heap_class(&self,ty:&Type)->bool { matches!(ty,Type::Struct(key) if self.native_heap_classes.contains(key)) }
+    fn heap_class_drop(&self,ty:&Type)->Option<i64>{self.heap_class(ty).then_some(238).or_else(||drop_op(ty))}
     fn own(&mut self, builder: &mut FunctionBuilder, op: i64, handle: Value, arg: Option<Value>) -> Value {
         let zero = builder.ins().iconst(types::I64, 0);
         if op == 240 {
@@ -2596,6 +2602,9 @@ impl<'a> AotCompiler<'a> {
     // Calls produce owned results; reading an existing local borrows it.
     fn own_result(&mut self, builder: &mut FunctionBuilder, expr: &Expr, value: Value, op: i64) -> Result<Value, String> {
         use wang_core::ir::OptionReferenceOrigin;
+        // Every admitted class expression has an independent temporary owner
+        // until its enclosing statement/arm. Acquire the target edge now.
+        if op==238{return Ok(self.own(builder,237,value,None));}
         if op == 222 && matches!(expr.kind, ExprKind::Cast { .. }) {
             if let Some(origin) = self.option_reference_cast_origin(expr, &self.expr_type(expr.id)?)? {
                 return Ok(match origin {
@@ -2633,7 +2642,9 @@ impl<'a> AotCompiler<'a> {
                 break;
             }
             state.temps.clear();
+            let heap_from=state.drops.len();
             self.compile_stmt(builder, state, &instruction.op)?;
+            if !is_terminated(builder){self.finish_heap_class_temps(builder,state,heap_from);}
             self.track_scoped_resource(state, block, position);
         }
         if !is_terminated(builder) { self.cleanup(builder, state, start); }
@@ -3361,7 +3372,7 @@ impl<'a> AotCompiler<'a> {
         {
             return self.replace_local_strong(builder, state, store);
         }
-        let owned_store = drop_op(&store.ty);
+        let owned_store = self.heap_class_drop(&store.ty);
         match store.destination() {
             Place::Local(name) => {
                 let var = state
@@ -3441,6 +3452,8 @@ impl<'a> AotCompiler<'a> {
                     Some(drop) => self.own_result(builder, &store.rhs, raw, drop)?,
                     None => raw,
                 };
+                let managed_parent=self.heap_class(&self.expr_type(base.id)?);
+                let pending=if managed_parent{owned_store.map(|drop|{let index=state.drops.len();state.drops.push(Cleanup::Fixed(value,drop));index})}else{None};
                 let object = self.expr(builder, state, base)?;
                 let Type::Struct(key) = self.expr_type(base.id)? else {
                     return Err("AOT field write requires a class".into());
@@ -3451,13 +3464,12 @@ impl<'a> AotCompiler<'a> {
                 let field = self.struct_field_index(&key, name)?;
                 Self::check_class_slot(&store.ty, Some(builder.func.dfg.value_type(value)))?;
                 let offset = builder.ins().iconst(types::I64, field as i64);
-                if let Some(drop) = owned_store {
-                    let previous = self.call_runtime(builder, self.runtime.obj_get, &[object, offset])
-                        .ok_or("AOT obj_get returned no slot")?;
-                    self.own(builder, drop, previous, None);
-                }
+                let previous=if let Some(drop)=owned_store{Some((drop,self.call_runtime(builder,self.runtime.obj_get,&[object,offset]).ok_or("AOT obj_get returned no slot")?))}else{None};
+                if !managed_parent{if let Some((drop,previous))=previous{self.own(builder,drop,previous,None);}}
                 let slot = self.slot_from_value(builder, value, &store.ty);
                 self.call_runtime(builder, self.runtime.obj_set, &[object, offset, slot]);
+                if let Some(index)=pending{state.drops.remove(index);}
+                if managed_parent{if let Some((drop,previous))=previous{self.own(builder,drop,previous,None);}}
                 self.emit_test_failure_check(builder, state)?;
             }
             Place::PackedRecord { declaration, layout, index } => {
@@ -3682,7 +3694,7 @@ impl<'a> AotCompiler<'a> {
                     return Err("AOT cannot bind a void value".to_string());
                 };
                 let value = self.expr(builder, state, init)?;
-                let release = drop_op(&ty);
+                let release = self.heap_class_drop(&ty);
                 let value = if let Some(op) = release {
                     self.own_result(builder, init, value, op)?
                 } else { value };
@@ -3837,8 +3849,10 @@ impl<'a> AotCompiler<'a> {
             }
             Statement::Branch { condition, if_true, if_false } => {
                 self.mark_escape_expr(state, condition);
+                let heap_from=state.drops.len();
                 let raw = self.expr(builder, state, condition)?;
                 let condition = self.as_bool(builder, raw);
+                self.finish_heap_class_temps(builder,state,heap_from);
                 let then_bb = builder.create_block();
                 let else_bb = builder.create_block();
                 let merge_bb = builder.create_block();
@@ -3864,8 +3878,10 @@ impl<'a> AotCompiler<'a> {
                 let exit = builder.create_block();
                 builder.ins().jump(header, &[]);
                 builder.switch_to_block(header);
+                let heap_from=state.drops.len();
                 let raw = self.expr(builder, state, condition)?;
                 let condition = self.as_bool(builder, raw);
+                self.finish_heap_class_temps(builder,state,heap_from);
                 builder.ins().brif(condition, body_bb, &[], exit, &[]);
                 builder.switch_to_block(body_bb);
                 self.emit_cancel_check(builder, state)?;
@@ -3887,8 +3903,10 @@ impl<'a> AotCompiler<'a> {
             Statement::Range { id, binding, bounds, body } => {
                 self.mark_escape_expr(state, &bounds.start);
                 self.mark_escape_expr(state, &bounds.end);
+                let heap_from=state.drops.len();
                 let start = self.expr(builder, state, &bounds.start)?;
                 let end = self.expr(builder, state, &bounds.end)?;
+                self.finish_heap_class_temps(builder,state,heap_from);
                 // The limit dominates the entire loop. The induction variable
                 // is not in the source namespace outside the loop body.
                 let index_var = builder.declare_var(types::I64);
@@ -3991,7 +4009,7 @@ impl<'a> AotCompiler<'a> {
                         Type::Bool => self.as_bool(builder, raw),
                         _ => raw,
                     };
-                    let out = if let Some(op) = drop_op(&value_ty) {
+                    let out = if let Some(op) = self.heap_class_drop(&value_ty) {
                         if op == 233 || op == 234 { return Err("AOT does not support escaping arena handles".into()); }
                         self.own_result(builder, value, out, op)?
                     } else { out };
@@ -4286,8 +4304,18 @@ impl<'a> AotCompiler<'a> {
                 ExprKind::Unary { op: UnOp::Neg, .. } |
                 ExprKind::Binary { op: BinOp::Add | BinOp::Sub | BinOp::Mul, .. });
         let previous_span = state.current_span.replace(expr.span);
+        let managed=self.heap_class(&ty);
         let value = self.lower_expr(builder, state, expr, ty)?;
         state.current_span = previous_span;
+        let value=if managed{
+            match &expr.kind{
+                // Construction is registered before its first initializer.
+                ExprKind::StructLit{..}=>value,
+                ExprKind::Call{..}=>{state.drops.push(Cleanup::HeapClassTemp(value));value},
+                ExprKind::Ident(_)|ExprKind::Field{..}=>{let value=self.own(builder,237,value,None);state.drops.push(Cleanup::HeapClassTemp(value));value},
+                _=>return Err("unproved native heap class expression carrier".into()),
+            }
+        }else{value};
         // This frame is the exact worker already admitted by the shared
         // expression proof. Mirror VM Int32 arithmetic before forwarding the
         // value to a parent operation or returning through the I64 carrier.
@@ -4698,7 +4726,9 @@ impl<'a> AotCompiler<'a> {
             ExprKind::StructLit { .. } => {
                 let program = self.program;
                 let plan = ConstructorPlan::lower(program, expr)?;
-                let value = if state.scoped_classes.constructors.contains_key(&expr.id) {
+                let value = if self.native_heap_classes.contains(&plan.definition.key){
+                    self.heap_class_literal(builder,state,plan)?
+                }else if state.scoped_classes.constructors.contains_key(&expr.id) {
                     self.scoped_class_literal(builder,state,expr.id,plan)?
                 }else{self.struct_lit(builder,state,plan)?};
                 if is_win64_msvc(self.module.isa().triple())
@@ -4811,6 +4841,39 @@ impl<'a> AotCompiler<'a> {
         }
         state.class_origins.insert(object,row.key);
         Ok(object)
+    }
+
+    fn heap_class_literal(&mut self,builder:&mut FunctionBuilder,state:&mut FnState,plan:ConstructorPlan<'_>)->Result<Value,String>{
+        let def=plan.definition;
+        if def.is_value||def.fields.is_empty()||def.fields.len()>16||self.pruned_modules.contains_key(&def.module){return Err("invalid checked native heap class descriptor".into());}
+        // Private heap-class descriptor ABI 1, exact runtime counterpart.
+        let mut packed=(1u64<<56)|def.fields.len() as u64;
+        for (index,(_,ty,_)) in def.fields.iter().enumerate(){let kind=match ty{
+            Type::Int(_)|Type::UInt(_)|Type::Float(_)|Type::Bool=>0u64,
+            Type::RcOption(_)=>1,
+            Type::Struct(key) if self.native_heap_classes.contains(key)=>2,
+            _=>return Err("unproved native heap class owned field kind".into()),
+        };packed|=kind<<(8+2*index);}
+        let fields=plan.initializers().collect::<Result<Vec<_>,_>>()?;
+        let mut initialized=0u32;
+        for field in &fields{let bit=1u32.checked_shl(field.index as u32).ok_or("heap class field index")?;if field.index>=def.fields.len()||initialized&bit!=0{return Err("heap class duplicate or unknown field initializer".into());}initialized|=bit;}
+        if initialized.count_ones() as usize!=def.fields.len(){return Err("heap class constructor must explicitly initialize the checked field layout".into());}
+        let nominal=builder.ins().iconst(types::I64,type_id_of(&def.key) as i64);
+        let descriptor=builder.ins().iconst(types::I64,packed as i64);
+        let object=self.own(builder,236,nominal,Some(descriptor));
+        state.drops.push(Cleanup::HeapClassTemp(object));
+        self.emit_test_failure_check(builder,state)?;
+        for field in fields{let ty=self.expr_type(field.expression.id)?;
+            let mut value=self.expr(builder,state,field.expression)?;
+            Self::check_class_slot(field.ty,Some(builder.func.dfg.value_type(value)))?;
+            if let Some(op)=self.heap_class_drop(field.ty){
+                if &ty!=field.ty{return Err("native heap class initializer type changed".into());}
+                value=self.own_result(builder,field.expression,value,op)?;
+            }
+            let slot=self.slot_from_value(builder,value,&ty);let index=builder.ins().iconst(types::I64,field.index as i64);
+            self.call_runtime(builder,self.runtime.obj_set,&[object,index,slot]);
+        }
+        state.class_origins.insert(object,def.key.clone());Ok(object)
     }
 
     fn struct_lit(
@@ -5933,6 +5996,7 @@ impl<'a> AotCompiler<'a> {
                             (Type::Rc(_) | Type::Arc(_), "Downgrade") => 223,
                             (Type::Weak(_), "Upgrade") => 225,
                             (_, "StrongCount") => 226,
+                            (Type::Rc(inner), "Get") if self.heap_class(inner)=>244,
                             (Type::Rc(_) | Type::Arc(_), "Get") => 227,
                             (Type::Arena, "Alloc") => 229,
                             (Type::Arena, "Len") => 230,
@@ -7924,8 +7988,10 @@ fn map_method(
             });
         }
         if matches!(name, "Rc.New" | "Arc.New") {
+            let ty=self.expr_type(args[0].id)?;
             let payload = self.ownership_payload(builder, state, &args[0])?;
-            return Ok(self.own(builder, 220, payload, None));
+            let op=if name=="Rc.New"&&self.heap_class(&ty){239}else{220};
+            return Ok(self.own(builder,op,payload,None));
         }
         if name == "Weak.New" {
             return Ok(builder.ins().iconst(types::I64, 0));
@@ -10657,7 +10723,11 @@ fn require_stock_official_provider(object:&[u8],stock_linux:bool,stock_apple:boo
     let font=font_stock_abi::provider_imports(object).map_err(AotError::unsupported)?;
     if font {
         if !stock_apple{return Err(AotError::unsupported(FONT_NATIVE_UNSUPPORTED));}
-        if elf_stock::official_provider_imports(object).map_err(AotError::unsupported)?||msi_stock_abi::provider_imports(object).map_err(AotError::unsupported)?{return Err(AotError::unsupported("CWANG=0 font mixed secure/MSI provider profile is not yet bundled; no fallback"));}
+        if msi_stock_abi::provider_imports(object).map_err(AotError::unsupported)?{return Err(AotError::unsupported(MSI_NATIVE_UNSUPPORTED));}
+        if elf_stock::official_provider_imports(object).map_err(AotError::unsupported)? {
+            let error=if gui_stock_abi::provider_imports(object).map_err(AotError::unsupported)?{linker::APPLE_GUI_FONT_SECURE_STOCK_VALIDATION_ERROR}else{linker::APPLE_FONT_SECURE_STOCK_VALIDATION_ERROR};
+            if let Some(e)=error{return Err(AotError::unsupported(format!("CWANG=0 official font/secure provider asset invalid: {e}")));}return Ok(());
+        }
         if gui_stock_abi::provider_imports(object).map_err(AotError::unsupported)?{if let Some(e)=linker::APPLE_GUI_FONT_STOCK_VALIDATION_ERROR{return Err(AotError::unsupported(format!("CWANG=0 official GUI/font provider asset invalid: {e}")));}return Ok(());}
         if let Some(e)=linker::APPLE_FONT_STOCK_VALIDATION_ERROR{return Err(AotError::unsupported(format!("CWANG=0 official font provider asset invalid: {e}")));}return Ok(());
     }

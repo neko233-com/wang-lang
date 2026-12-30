@@ -16,7 +16,7 @@ def receive_exact(conn,n):
     while len(out)<n:
         x=conn.recv(n-len(out));assert x,"unexpected EOF";out.extend(x)
     return bytes(out)
-def gate(root,binary,mode):
+def gate(root,binary,mode,runner=None):
     ca=root/('bad.der' if mode=='ca' else 'ca.der')
     ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.minimum_version=ssl.TLSVersion.TLSv1_3;ctx.maximum_version=ssl.TLSVersion.TLSv1_3;ctx.load_cert_chain(root/'server.pem',root/'server.key')
     errors=[];accepted=[];app=[]
@@ -49,14 +49,41 @@ def gate(root,binary,mode):
             if raw is not None:raw.close()
     worker=threading.Thread(target=peer,daemon=True);worker.start()
     try:
-        child=subprocess.run([str(binary),mode,str(port),ca.read_bytes().hex()],capture_output=True,text=True,timeout=12);assert child.returncode==0 and child.stdout.strip()==mode+'-ok',(mode,child.stdout,child.stderr)
+        if runner is None:
+            child=subprocess.run([str(binary),mode,str(port),ca.read_bytes().hex()],capture_output=True,text=True,timeout=12);assert child.returncode==0 and child.stdout.strip()==mode+'-ok',(mode,child.stdout,child.stderr)
+        else: runner(mode,port,ca.read_bytes().hex())
         worker.join(6);assert not worker.is_alive() and not errors,(mode,errors)
         assert len(accepted)==(0 if mode=='preflight' else 1)
         assert app==([65537] if mode in ('good','truncated') else []),(mode,app)
         print(f'{mode}: accepted={len(accepted)} authenticated_application={sum(app)} bytes')
     finally:listener.close()
+def host_gate(cli,lane):
+    if lane not in ('vm','wbc','both'): raise SystemExit('expected vm, wbc or both')
+    fixture=pathlib.Path(__file__).with_name('TlsRawFacadeGate.wang')
+    source=fixture.read_text()
+    old=' const a=OperatingSystem.args();AssertEq(a.Len(),3);const mode=a.Get(0);const endpoint="127.0.0.1:"+a.Get(1);const ca=Crypto.HexDecodeBytes(a.Get(2));'
+    assert source.count(old)==1 and source.count('import OperatingSystem;\n')==1 and source.count('fn main(){')==1
+    source=source.replace('import OperatingSystem;\n','').replace('fn main(){','@Test\nfn ActualRawTlsFacade(){')
+    with tempfile.TemporaryDirectory(prefix='wang-tlsraw-host-peer.') as folder:
+        root=pathlib.Path(folder);certs(root);code=root/'TlsRawHostPeer.test.wang'
+        env=os.environ.copy();env.update({'CWANG':'0','PYTHONDONTWRITEBYTECODE':'1'});env.pop('WANG_WBC_FALLBACK',None)
+        for backend in (['vm','wbc'] if lane=='both' else [lane]):
+            def runner(mode,port,ca):
+                code.write_text(source.replace(old,f' const mode="{mode}";const endpoint="127.0.0.1:{port}";const ca=Crypto.HexDecodeBytes("{ca}");'))
+                args=[str(cli),'test',str(code),'--strict','-j1','-v']
+                if backend=='wbc': args+=['--wbc','--wbc-timeout-ms','9000']
+                proc=subprocess.run(args,env=env,capture_output=True,text=True,timeout=14)
+                assert proc.returncode==0 and ((backend=='vm' and '1 passed' in proc.stdout+proc.stderr) or (backend=='wbc' and 'pass TlsRawHostPeer.test.wang::ActualRawTlsFacade: WBC' in proc.stdout and '"passed":1' in proc.stdout and '"failed":0' in proc.stdout and '"unsupported":0' in proc.stdout)),(backend,mode,proc.stdout,proc.stderr)
+            for mode in ['good','name','ca','truncated','deadline','preflight']:
+                gate(root,None,mode,runner=runner)
+            print(backend+' actual raw TLS facade 6/6')
+
 if __name__=='__main__':
-    binary=pathlib.Path(sys.argv[1]).resolve()
-    with tempfile.TemporaryDirectory(prefix='wang-tlsraw-facade-peer.') as folder:
-        root=pathlib.Path(folder);certs(root)
-        for mode in sys.argv[2:] or ['good','name','ca','truncated','deadline','preflight']:gate(root,binary,mode)
+    if len(sys.argv)>1 and sys.argv[1]=='--host-cli':
+        if len(sys.argv) not in (3,4): raise SystemExit('usage: TlsRawFacadePeer.py --host-cli WANG [vm|wbc|both]')
+        host_gate(pathlib.Path(sys.argv[2]).resolve(),sys.argv[3] if len(sys.argv)==4 else 'both')
+    else:
+        binary=pathlib.Path(sys.argv[1]).resolve()
+        with tempfile.TemporaryDirectory(prefix='wang-tlsraw-facade-peer.') as folder:
+            root=pathlib.Path(folder);certs(root)
+            for mode in sys.argv[2:] or ['good','name','ca','truncated','deadline','preflight']:gate(root,binary,mode)
