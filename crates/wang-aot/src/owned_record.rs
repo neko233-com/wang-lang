@@ -30,6 +30,8 @@ pub(super) enum Cleanup {
     DenseList { declaration: wang_core::ast::ExprId, handle: Value },
     /// Fresh local List/Map that never escaped its lexical scope.
     OwnedContainer { variable: Variable, kind: ContainerKind },
+    /// Exact source-certified lexical Rc list; never suppress retirement.
+    LocalRcList{variable:Variable},
     /// Fresh local string that never escaped its lexical scope.
     OwnedString { variable: Variable },
     LocalStrong { declaration: u32, variable: Variable },
@@ -148,6 +150,11 @@ impl AotCompiler<'_> {
                 Cleanup::TemporaryText(value) => self.free_rt(builder, value),
                 Cleanup::PackedList { handle, .. } => self.free_rt(builder, handle),
                 Cleanup::DenseList { handle, .. } => self.drop_dense_list(builder, handle),
+                Cleanup::LocalRcList{variable}=>{
+                    let current=builder.use_var(variable);
+                    self.emit_owned_sum_clear(builder,current,222).expect("declared exact Rc list runtime");
+                    self.call_runtime(builder,self.runtime.list_free,&[current]);
+                }
                 Cleanup::OwnedContainer { variable, kind } => {
                     if !state.escaped_containers.contains(&variable.as_u32()) {
                         let current = builder.use_var(variable);

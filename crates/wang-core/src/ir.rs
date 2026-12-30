@@ -160,6 +160,7 @@ pub(crate) use statement::FunctionBody;
 pub(crate) use statement::register_program;
 #[doc(hidden)]
 pub use register::{
+    NativeLocalRcListPlan,native_local_rc_list_plan,native_local_rc_list_type,
     Kind as ScalarRegisterKind, Op as ScalarRegisterOp, Reg as ScalarRegister,
     ScalarRegisterGraph,
 };

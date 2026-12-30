@@ -1,7 +1,7 @@
 //! First exact lexical List<Rc<scalar class>> cohort; no shared/erased list.
 use crate::{ast::{ExprId,ExprKind,Stmt},checker::{CheckedProject,FnDef,Res},types::Type};
 use std::collections::{BTreeMap,BTreeSet,HashMap,HashSet};
-pub(super) fn element<'a>(project:&CheckedProject,ty:&'a Type)->Option<&'a str>{
+pub(crate) fn element<'a>(project:&CheckedProject,ty:&'a Type)->Option<&'a str>{
     let Type::List(inner)=ty else{return None};let Type::Rc(item)=inner.as_ref() else{return None};
     let Type::Struct(key)=item.as_ref() else{return None};let d=project.structs.get(key)?;
     if d.is_value||d.generic_instance.is_some()||!d.type_params.is_empty()||!d.implements.is_empty()||!d.annotations.is_empty()||d.fields.is_empty()||d.fields.len()>16{return None;}
@@ -43,4 +43,55 @@ pub(super) fn plan(project:&CheckedProject,f:&FnDef)->Plan{
         allowed.insert(base.id);calls.insert(expr.id);
     });
     if invalid||seen!=allowed{return empty();}Plan{roots,calls}
+}
+
+
+/// Native uses this same lexical certificate, plus exact local Rc origins.
+/// No parameters, opaque inputs, mutation/rebinding or external carrier.
+pub(crate) fn native_plan(project:&CheckedProject,f:&FnDef)->NativeLocalRcListPlan{
+    let p=plan(project,f);let empty=NativeLocalRcListPlan::default;
+    if p.roots.is_empty()||!f.params.is_empty(){return empty();}
+    // First native cohort is synchronous only, including callers. Do not
+    // infer worker/fallible-task owner-frame retirement from source locality.
+    fn has_spawn(body:&crate::ast::Block)->bool{
+        let mut pending=vec![body];let mut work=0usize;
+        while let Some(block)=pending.pop(){for stmt in &block.stmts{work+=1;if work>65536{return true;}
+            match stmt{Stmt::Spawn{..}=>return true,Stmt::If{then_block,else_block,..}=>{pending.push(then_block);if let Some(b)=else_block{pending.push(b);}},Stmt::While{body,..}|Stmt::For{body,..}|Stmt::Block(body)=>pending.push(body),_=>{}}
+        }}false
+    }
+    if project.functions.values().any(|f|f.is_async||f.is_extern||f.body.as_ref().is_some_and(has_spawn))
+        ||project.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if name.starts_with("Task.Launch"))){return empty();}
+    let Some(body)=f.body.as_ref()else{return empty()};let mut known=HashSet::<String>::new();
+    fn known_rc(project:&CheckedProject,e:&crate::ast::Expr,known:&HashSet<String>,calls:&BTreeSet<ExprId>)->bool{
+        if !matches!(project.types.get(e.id as usize),Some(Type::Rc(inner)) if matches!(inner.as_ref(),Type::Struct(_))){return false;}
+        match &e.kind{
+            ExprKind::Ident(name)=>known.contains(name)&&matches!(project.resolutions.get(e.id as usize),Some(Res::None)),
+            ExprKind::Call{callee,args}=>match project.resolutions.get(e.id as usize){
+                Some(Res::Builtin{name}) if name=="Rc.New"=>matches!(args.as_slice(),[v] if matches!(v.kind,ExprKind::StructLit{..})),
+                Some(Res::Method{name}) if name=="Get"=>calls.contains(&e.id),
+                Some(Res::Method{name}) if name=="Clone"&&args.is_empty()=>matches!(&callee.kind,ExprKind::Field{base,..} if matches!(&base.kind,ExprKind::Ident(n) if known.contains(n))),
+                _=>false,
+            },
+            _=>false,
+        }
+    }
+    let mut single=body.clone();single.stmts.clear();
+    for stmt in &body.stmts{
+        if matches!(stmt,Stmt::Assign{..}){return empty();}
+        single.stmts.clear();single.stmts.push(stmt.clone());let mut valid=true;
+        crate::ast::visit_block_mut(&mut single,&mut |e|{
+            if !p.calls.contains(&e.id){return;}
+            let ExprKind::Call{callee,args}=&e.kind else{valid=false;return;};let ExprKind::Field{name,..}=&callee.kind else{valid=false;return;};
+            if matches!(name.as_str(),"Push"|"Set")&&!args.last().is_some_and(|v|known_rc(project,v,&known,&p.calls)){valid=false;}
+        });
+        if !valid{return empty();}
+        if let Stmt::Let{name,mutable,init,..}=stmt{if !*mutable&&known_rc(project,init,&known,&p.calls){known.insert(name.clone());}}
+    }
+    NativeLocalRcListPlan{roots:p.roots.keys().copied().collect(),calls:p.calls}
+}
+#[derive(Debug,Default)]
+pub struct NativeLocalRcListPlan{roots:BTreeSet<ExprId>,calls:BTreeSet<ExprId>}
+impl NativeLocalRcListPlan{
+    pub fn root(&self,id:ExprId)->bool{self.roots.contains(&id)}
+    pub fn call(&self,id:ExprId)->bool{self.calls.contains(&id)}
 }

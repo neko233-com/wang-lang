@@ -4,6 +4,9 @@ mod verify;
 pub(crate) mod spill;
 
 pub(crate) use lower::compile_global_inits;
+#[doc(hidden)]pub use lower::local_rc_list::NativeLocalRcListPlan;
+#[doc(hidden)]pub fn native_local_rc_list_plan(project:&CheckedProject,f:&FnDef)->NativeLocalRcListPlan{lower::local_rc_list::native_plan(project,f)}
+#[doc(hidden)]pub fn native_local_rc_list_type(project:&CheckedProject,ty:&Type)->bool{lower::local_rc_list::element(project,ty).is_some()}
 
 use crate::ast::{BinOp, UnOp};
 use crate::checker::{CheckedProject, FnDef};

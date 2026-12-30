@@ -1,4 +1,4 @@
-#[path="local_rc_list.rs"] mod local_rc_list;
+#[path="local_rc_list.rs"] pub(super) mod local_rc_list;
 use super::*;
 use crate::ast::{Expr, ExprKind, StrSeg};
 use crate::hybrid::bytecode::{BUILTIN_USING_ACQUIRE_READER,BUILTIN_USING_IS_OK,BUILTIN_USING_ERROR,BUILTIN_USING_RELEASE,BUILTIN_USING_READER_SIZE,BUILTIN_USING_READER_RANGE,BUILTIN_USING_ACQUIRE_LISTENER,BUILTIN_USING_LISTENER_ADDR,BUILTIN_USING_LISTENER_NONBLOCKING,BUILTIN_USING_LISTENER_ACCEPT};

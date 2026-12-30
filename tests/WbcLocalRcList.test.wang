@@ -3,6 +3,7 @@ fn owned()->Weak<Node>{
     const root=Rc.New(new Node{n:7});const watch=root.Downgrade();
     const list:List<Rc<Node>> = List.New();list.Push(root.Clone());AssertEq(watch.StrongCount(),2);
     const kept=list.Get(0);const alias=kept.Get();AssertEq(watch.StrongCount(),3);
+    list.Set(0,kept.Clone());AssertEq(watch.StrongCount(),3);AssertEq(alias.n,7);
     const other=Rc.New(new Node{n:9});const otherWatch=other.Downgrade();
     list.Set(0,other.Clone());AssertEq(watch.StrongCount(),2);AssertEq(otherWatch.StrongCount(),2);
     AssertEq(list.Len(),1);list.Clear();AssertEq(list.Len(),0);AssertEq(otherWatch.StrongCount(),1);

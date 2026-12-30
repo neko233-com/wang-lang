@@ -1284,6 +1284,7 @@ struct FnState {
     local_strong: Option<Box<local_strong::Plan>>,
     local_arena: Option<Box<local_arena::Plan>>,
     scoped_classes: wang_core::ir::ScopedClassPlan,
+    local_rc_lists:wang_core::ir::NativeLocalRcListPlan,
     loops: Vec<(LoopId, LoopTargets)>,
     cancel_block: Option<Block>,
     private_wide_sret:Option<(Value,usize)>,
@@ -1340,6 +1341,7 @@ impl FnState {
             local_strong: None,
             local_arena: None,
             scoped_classes: wang_core::ir::ScopedClassPlan::default(),
+            local_rc_lists:wang_core::ir::NativeLocalRcListPlan::default(),
             loops: Vec::new(),
             cancel_block: None,
             private_wide_sret:None,
@@ -2150,6 +2152,7 @@ impl<'a> AotCompiler<'a> {
             && self.program.continuation(&f.key).is_none()
         {
             state.scoped_classes=wang_core::ir::ScopedClassPlan::checked_native(self.program,f).map_err(str::to_owned)?;
+            state.local_rc_lists=wang_core::ir::native_local_rc_list_plan(self.program,f);
         }else if has_class_move{return Err("AOT checked class move requires supported synchronous native scope".into());}
         if let Some(plan) = scalar {
             return self.emit_scalar_register_graph(builder, state, plan);
@@ -3813,7 +3816,8 @@ impl<'a> AotCompiler<'a> {
                     return self.bind_owned_record(builder, state, name, init, plan);
                 }
                 let ty = self.expr_type(init.id)?;
-                let container_kind = self.fresh_container_kind(init, &ty);
+                let rc_list=state.local_rc_lists.root(init.id);
+                let container_kind = if rc_list{None}else{self.fresh_container_kind(init, &ty)};
                 let fresh_string = matches!(ty, Type::Str)
                     && (matches!(init.kind, ExprKind::Str(_))
                         || matches!(self.program.resolutions.get(init.id as usize),
@@ -3846,7 +3850,9 @@ impl<'a> AotCompiler<'a> {
                     // Each exit must retire the value reaching that edge.
                     state.drops.push(Cleanup::LocalOwner { variable: var, op });
                 }
-                if let Some(kind) = container_kind {
+                if rc_list{
+                    state.drops.push(Cleanup::LocalRcList{variable:var});
+                }else if let Some(kind) = container_kind {
                     state.tracked_containers.insert(var.as_u32(), kind);
                     state.drops.push(Cleanup::OwnedContainer { variable: var, kind });
                 } else if fresh_string {
@@ -6182,7 +6188,7 @@ impl<'a> AotCompiler<'a> {
                     Type::Task | Type::AsyncTask(_) => self.task_method(builder, state, name, receiver, args),
                     Type::Cancellation => self.token_method(builder, state, name, receiver, args),
                     Type::List(_) | Type::Array(_) | Type::ReadOnlyList(_) => {
-                        self.list_method(builder, state, name, receiver, &recv_ty, args)
+                        self.list_method(builder, state, call_expr.id, name, receiver, &recv_ty, args)
                     }
                     Type::Map(_, _) | Type::ReadOnlyMap(_, _) => {
                         self.map_method(builder, state, name, receiver, &recv_ty, args)
@@ -6638,11 +6644,16 @@ impl<'a> AotCompiler<'a> {
         &mut self,
         builder: &mut FunctionBuilder,
         state: &mut FnState,
+        call_id:wang_core::ast::ExprId,
         name: &str,
         receiver: Value,
         recv_ty: &Type,
         args: &[Expr],
     ) -> Result<Value, String> {
+        if wang_core::ir::native_local_rc_list_type(self.program,recv_ty){
+            if !state.local_rc_lists.call(call_id){return Err("E_NATIVE_LOCAL_RC_LIST: unproved exact Rc list operation".into());}
+            return self.local_rc_list_method(builder,state,name,receiver,args);
+        }
         if matches!(name, "Where" | "Map" | "Any" | "All" | "First" | "Count") {
             return self.linq_method(builder, name, receiver, recv_ty, args);
         }
@@ -7081,6 +7092,41 @@ impl<'a> AotCompiler<'a> {
         builder.ins().jump(done, &[]);
         builder.switch_to_block(done);
         Ok(zero)
+    }
+
+    fn local_rc_list_method(&mut self,builder:&mut FunctionBuilder,state:&mut FnState,name:&str,receiver:Value,args:&[Expr])->Result<Value,String>{
+        let vals=self.eval_args(builder,state,args)?;self.emit_fail_loc(builder,state)?;
+        let zero=builder.ins().iconst(types::I64,0);
+        match (name,vals.as_slice()){
+            ("Len",[])=>self.call_runtime(builder,self.runtime.list_len,&[receiver]).ok_or("AOT local Rc list length".into()),
+            ("Clear",[])=>{self.emit_owned_sum_clear(builder,receiver,222)?;Ok(zero)},
+            ("Get",[index])=>{
+                let slot=self.call_runtime(builder,self.runtime.list_get,&[receiver,*index]).ok_or("AOT local Rc list get")?;
+                self.emit_test_failure_check(builder,state)?;self.emit_task_failure_check(builder,state)?;
+                let claim=self.own(builder,221,slot,None);
+                let valid=builder.ins().icmp_imm_s(IntCC::NotEqual,claim,0);let fail=builder.create_block();let done=builder.create_block();builder.ins().brif(valid,done,&[],fail,&[]);builder.switch_to_block(fail);self.emit_fail(builder,"E_NATIVE_LOCAL_RC_LIST: missing retained Get claim")?;builder.ins().jump(done,&[]);builder.switch_to_block(done);
+                self.emit_test_failure_check(builder,state)?;self.emit_task_failure_check(builder,state)?;Ok(claim)
+            },
+            ("Push",[_])|("Set",[_,_])=>{
+                let input=*vals.last().ok_or("AOT local Rc list value")?;let operand=args.last().ok_or("AOT local Rc list operand")?;
+                // Checked source proof permits only exact local Rc origins.
+                let claim=self.own_result(builder,operand,input,222)?;
+                let len=self.call_runtime(builder,self.runtime.list_len,&[receiver]).ok_or("AOT local Rc list length")?;
+                let valid_claim=builder.ins().icmp_imm_s(IntCC::NotEqual,claim,0);let call=builder.create_block();let invalid=builder.create_block();let done=builder.create_block();
+                let valid=if name=="Set"{let index=vals[0];let nonnegative=builder.ins().icmp_imm_s(IntCC::SignedGreaterThanOrEqual,index,0);let inside=builder.ins().icmp(IntCC::SignedLessThan,index,len);let bounds=builder.ins().band(nonnegative,inside);builder.ins().band(valid_claim,bounds)}else{valid_claim};
+                builder.ins().brif(valid,call,&[],invalid,&[]);builder.switch_to_block(invalid);
+                self.own(builder,222,claim,None);self.emit_fail(builder,"E_NATIVE_LOCAL_RC_LIST: invalid Rc claim or index")?;builder.ins().jump(done,&[]);
+                builder.switch_to_block(call);
+                if name=="Set"{let old=self.call_runtime(builder,self.runtime.list_set,&[receiver,vals[0],claim]).ok_or("AOT local Rc list set")?;self.own(builder,222,old,None);builder.ins().jump(done,&[]);}
+                else{
+                    self.call_runtime(builder,self.runtime.list_push,&[receiver,claim]);
+                    let after=self.call_runtime(builder,self.runtime.list_len,&[receiver]).ok_or("AOT local Rc list append length")?;let expected=builder.ins().iadd_imm_s(len,1);let appended=builder.ins().icmp(IntCC::Equal,after,expected);
+                    let rollback=builder.create_block();builder.ins().brif(appended,done,&[],rollback,&[]);builder.switch_to_block(rollback);self.own(builder,222,claim,None);self.emit_fail(builder,"E_NATIVE_LOCAL_RC_LIST: append failed before publication")?;builder.ins().jump(done,&[]);
+                }
+                builder.switch_to_block(done);self.emit_test_failure_check(builder,state)?;self.emit_task_failure_check(builder,state)?;Ok(zero)
+            },
+            _=>Err("E_NATIVE_LOCAL_RC_LIST: unsupported exact method".into()),
+        }
     }
 
     fn emit_owned_sum_retain_all(
@@ -8507,6 +8553,11 @@ fn map_method(
         }
         if name == "List.New" || name == "Map.New" || name == "Set.New" || name == "Queue.New" {
             let checked=self.expr_type(call_id)?;
+            if wang_core::ir::native_local_rc_list_type(self.program,&checked){
+                if name!="List.New"||!args.is_empty()||!state.local_rc_lists.root(call_id){return Err("E_NATIVE_LOCAL_RC_LIST: unproved exact Rc list constructor".into());}
+                let raw=self.call_runtime(builder,self.runtime.list_new,&[]).ok_or("AOT local Rc list constructor")?;
+                let allocated=builder.ins().icmp_imm_s(IntCC::NotEqual,raw,0);let fail=builder.create_block();let done=builder.create_block();builder.ins().brif(allocated,done,&[],fail,&[]);builder.switch_to_block(fail);self.emit_fail(builder,"E_NATIVE_LOCAL_RC_LIST: allocation failed")?;builder.ins().jump(done,&[]);builder.switch_to_block(done);self.emit_test_failure_check(builder,state)?;self.emit_task_failure_check(builder,state)?;return Ok(raw);
+            }
             if let Some(kind)=self.heap_collection_kind(&checked){
                 if !args.is_empty()||!matches!((kind,name),(1,"List.New")|(2,"Map.New")){return Err("invalid managed class collection constructor".into());}
                 let kind=builder.ins().iconst(types::I64,kind);return Ok(self.own(builder,245,kind,None));
