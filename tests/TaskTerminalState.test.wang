@@ -85,3 +85,30 @@ fn concurrent_joiners_observe_the_same_terminal_result() {
     const second_join = second.Join();
     Assert(left && right && first_join && second_join);
 }
+
+// A blocking worker's sleep is an ordinary cancellation point; cooperative
+// workers still use checked deadline tasks instead of blocking SleepMs.
+fn sleeping_until_cancelled(ready:Channel<int>) {
+    Assert(ready.TrySend(1));
+    while (true) { Time.SleepMs(1); }
+}
+
+@Test
+fn ordinary_sleep_observes_task_and_token_cancellation() {
+    const token = Cancel.Token();
+    const ready:Channel<int> = Channel.Create(2);
+    const first = Task.LaunchWith(token, sleeping_until_cancelled, ready);
+    const second = Task.LaunchWith(token, sleeping_until_cancelled, ready);
+    AssertEq(ready.Receive(), 1);
+    AssertEq(ready.Receive(), 1);
+    Assert(first.Cancel());
+    Assert(!first.Join());
+    Assert(first.IsCancelled());
+    Assert(!token.IsCancelled());
+    Assert(!second.IsDone());
+    token.Cancel();
+    Assert(!second.Join());
+    Assert(second.IsCancelled());
+    // Non-worker sleep remains legal and does not inherit the cancelled token.
+    Time.SleepMs(1);
+}

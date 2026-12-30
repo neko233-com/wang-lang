@@ -1,0 +1,52 @@
+// A class retained over await forces the native ordinary-await fallback.
+// Self-cancel must unwind before observing target state or publishing output.
+class Counter {
+    private value:int64;
+    fn Step(n:int64)->int64{ self.value+=n; return self.value; }
+}
+async fn UnitHold(gate:Channel<int64>){ gate.Receive(); }
+async fn WideHold(gate:Channel<int64>)->int64{ gate.Receive(); return -9223372036854775808; }
+async fn UnitFail(){ Panic("expected unit target failure"); }
+async fn ObserveUnit(target:Task,started:Channel<int64>,output:Channel<int64>){
+    const local=new Counter{value:0}; AssertEq(local.Step(2),2);
+    Assert(started.TrySend(1));
+    const outcome=await target;
+    const code=match(outcome){TaskOutcome.Ready()=>10,TaskOutcome.Cancelled()=>20,TaskOutcome.Failed()=>30};
+    Assert(output.TrySend(local.Step(code as int64)));
+}
+async fn ObserveWide(gate:Channel<int64>,started:Channel<int64>,output:Channel<int64>){
+    const local=new Counter{value:0}; AssertEq(local.Step(2),2);
+    Assert(started.TrySend(1));
+    const target=WideHold(gate);
+    const outcome=await target;
+    const code=match(outcome){TaskOutcome.Ready(v) if(v==-9223372036854775808)=>40,TaskOutcome.Ready(_)=>90,TaskOutcome.Cancelled()=>50,TaskOutcome.Failed()=>60};
+    Assert(output.TrySend(local.Step(code as int64)));
+}
+@Test fn OrdinaryAwaitDistinguishesSelfCancellationAndTargetOutcomes(){
+    const gate:Channel<int64> = Channel.Create(1);
+    const started:Channel<int64> = Channel.Create(1);
+    const out:Channel<int64> = Channel.Create(1);
+    const unitTarget=UnitHold(gate); const unitWaiter=ObserveUnit(unitTarget,started,out);
+    AssertEq(started.Receive(),1); Time.SleepMs(5); Assert(unitWaiter.Cancel()); Assert(!unitWaiter.Join());
+    const unitSelfCancelled=unitWaiter.IsCancelled(); const unitSelfFailed=unitWaiter.IsFailed();
+    const unitTargetStillPending=!unitTarget.IsDone(); const unitEffects=out.Len();
+    Assert(unitTarget.Cancel()); Assert(!unitTarget.Join()); Assert(unitTarget.IsCancelled());
+    if(unitEffects>0){const _=out.Receive();}
+    const wideWaiter=ObserveWide(gate,started,out);
+    AssertEq(started.Receive(),1); Time.SleepMs(5); Assert(wideWaiter.Cancel()); Assert(!wideWaiter.Join());
+    const wideSelfCancelled=wideWaiter.IsCancelled(); const wideSelfFailed=wideWaiter.IsFailed(); const wideEffects=out.Len();
+    if(wideEffects>0){const _=out.Receive();}
+    const unitReady=UnitHold(gate); const ur=ObserveUnit(unitReady,started,out);
+    AssertEq(started.Receive(),1); Assert(gate.TrySend(1)); Assert(unitReady.Join()); Assert(ur.Join()); AssertEq(out.Receive(),12);
+    const wr=ObserveWide(gate,started,out);
+    AssertEq(started.Receive(),1); Assert(gate.TrySend(1)); Assert(wr.Join()); AssertEq(out.Receive(),42);
+    const unitCancelled=UnitHold(gate); const uc=ObserveUnit(unitCancelled,started,out);
+    AssertEq(started.Receive(),1); Assert(unitCancelled.Cancel()); Assert(!unitCancelled.Join()); Assert(uc.Join()); AssertEq(out.Receive(),22);
+    const unitFailed=UnitFail(); const uf=ObserveUnit(unitFailed,started,out);
+    AssertEq(started.Receive(),1); Assert(!unitFailed.Join()); Assert(unitFailed.IsFailed()); Assert(uf.Join()); AssertEq(out.Receive(),32);
+    gate.Close(); started.Close(); out.Close();
+    Assert(unitSelfCancelled); Assert(!unitSelfFailed); Assert(unitTargetStillPending);
+    Assert(wideSelfCancelled); Assert(!wideSelfFailed);
+    if(unitEffects!=0){Panic("unit waiter executed post-cancel effect");}
+    if(wideEffects!=0){Panic("wide waiter executed post-cancel effect");}
+}

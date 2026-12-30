@@ -154,8 +154,12 @@ fn pure_batch_matches_individual_and_effect_case_keeps_isolation() {
     }
     source.push_str(r#"
 @Test fn LocalFresh() { const a: List<int64> = List.New(); AssertEq(a.Len(), 0); a.Push(42); AssertEq(a.Get(0), 42); }
+fn PureHelper(x:int64)->int64 { return x+1; }
+fn ImpureHelper() { Io.Println("separate-process-marker"); }
+@Test fn PureDirect() { AssertEq(PureHelper(41),42); }
+@Test fn LocalView() { const z:bytes=b"ABC"; const w=z.View().Sub(0,2); w.Set(1,88); AssertEq(z[1],88); AssertEq(w.Len(),2); }
 @Test fn Negative() { Assert(false); }
-@Test fn Effect() { Io.Println("separate-process-marker"); Assert(true); }
+@Test fn Effect() { ImpureHelper(); Assert(true); }
 "#);
     suite.write("Mixed.test.wang",&source);
     let run=|limit:&str|{
@@ -168,14 +172,45 @@ fn pure_batch_matches_individual_and_effect_case_keeps_isolation() {
     let old=run("999"); let batch=run("1000");
     for output in [&old,&batch]{assert_eq!(output.status.code(),Some(1),"{output:?}");}
     let trace=String::from_utf8_lossy(&batch.stderr);
-    assert!(trace.contains("pure-batch executing=14"),"{trace}");
+    assert!(trace.contains("pure-batch executing=16"),"{trace}");
     assert!(!String::from_utf8_lossy(&old.stderr).contains("pure-batch executing="));
     let old:Value=serde_json::from_slice(&old.stdout).unwrap();
     let batch:Value=serde_json::from_slice(&batch.stdout).unwrap();
     assert_eq!(batch["counts"],old["counts"]);
-    assert_eq!(batch["counts"],json!({"files":1,"passed":14,"failed":1,"skipped":0,"unsupported":0,"total":15}));
+    assert_eq!(batch["counts"],json!({"files":1,"passed":16,"failed":1,"skipped":0,"unsupported":0,"total":17}));
     let identities=|v:&Value|v["files"][0]["cases"].as_array().unwrap().iter()
         .map(|c|(c["name"].as_str().unwrap().to_owned(),c["module"].as_u64().unwrap(),c["status"].as_str().unwrap().to_owned())).collect::<Vec<_>>();
     assert_eq!(identities(&batch),identities(&old));
     assert!(batch["files"][0]["cases"].as_array().unwrap().iter().any(|c|c["name"]=="Effect" && c["output"].as_str().unwrap().contains("separate-process-marker")));
+}
+
+
+#[test]
+fn concrete_scalar_batch_uses_fresh_instances_and_rejects_reference_field_cohort() {
+    let suite=Suite::new();
+    suite.write("Dates.test.wang",r#"
+import DateTime;
+@Test fn A() { const d=DateTime.from_epoch_ms(0); AssertEq(d.format("yyyy-MM-dd HH:mm:ss"),"1970-01-01 00:00:00"); }
+@Test fn B() { const d=DateTime.from_epoch_ms(-1000); AssertEq(d.format("yyyy-MM-dd HH:mm:ss"),"1969-12-31 23:59:59"); }
+"#);
+    suite.write("Ref.test.wang",r#"
+class RefBox { Text:string; }
+@Test fn A() { const box=new RefBox{Text:"one"}; AssertEq(box.Text,"one"); }
+@Test fn B() { const box=new RefBox{Text:"two"}; AssertEq(box.Text,"two"); }
+"#);
+    let run=|file:&str,limit:&str|{
+        Command::new(env!("CARGO_BIN_EXE_wang")).current_dir(&suite.0)
+            .env("WANG_TEST_BATCH_TRACE","1")
+            .args(["test",file,"--wbc","--strict","--result-json","--wbc-timeout-ms",limit])
+            .output().unwrap()
+    };
+    let solo=run("Dates.test.wang","999");let batch=run("Dates.test.wang","1000");
+    assert!(solo.status.success(),"{solo:?}");assert!(batch.status.success(),"{batch:?}");
+    assert!(String::from_utf8_lossy(&batch.stderr).contains("pure-batch executing=2"),"{batch:?}");
+    let a:Value=serde_json::from_slice(&solo.stdout).unwrap();let b:Value=serde_json::from_slice(&batch.stdout).unwrap();
+    assert_eq!(a["counts"],b["counts"]);assert_eq!(b["counts"]["passed"],2);
+    let refs=run("Ref.test.wang","1000");
+    assert!(refs.status.success(),"{refs:?}");
+    assert!(!String::from_utf8_lossy(&refs.stderr).contains("pure-batch executing="),"{refs:?}");
+    let doc:Value=serde_json::from_slice(&refs.stdout).unwrap();assert_eq!(doc["counts"]["passed"],2);
 }

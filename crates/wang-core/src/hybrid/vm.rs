@@ -4755,6 +4755,33 @@ impl VmHost for HybridHost<'_> {
             return Ok(BcValue::Ref(raw));
         }
 
+        use super::bytecode::{BUILTIN_U64_SEQ_NEW,BUILTIN_U64_SEQ_PUSH,BUILTIN_U64_SEQ_GET};
+        if matches!(builtin,BUILTIN_U64_SEQ_NEW|BUILTIN_U64_SEQ_PUSH|BUILTIN_U64_SEQ_GET){
+            use crate::ir::erased_collection::Descriptor;
+            let invalid=||VmError::Native("E_U64_SEQUENCE: exact fresh unsigned sequence or operand required".into());
+            if builtin==BUILTIN_U64_SEQ_NEW{
+                let [BcValue::I32(code)]=args else{return Err(invalid());};
+                let descriptor=u16::try_from(*code).ok().and_then(Descriptor::from_code).filter(|d|d.u64_sequence()).ok_or_else(invalid)?;
+                let value=self.handles.collection_stamps.create_u64_sequence(descriptor).ok_or_else(invalid)?;
+                return Ok(BcValue::Ref(self.handles.insert(value,TypeHandle(0))));
+            }
+            let Some(BcValue::Ref(handle))=args.first()else{return Err(invalid());};
+            let value=self.handles.resolve(*handle).ok_or_else(invalid)?;
+            let items=self.handles.collection_stamps.u64_sequence(value).ok_or_else(invalid)?;
+            if builtin==BUILTIN_U64_SEQ_PUSH{
+                let [_,BcValue::I64(bits)]=args else{return Err(invalid());};
+                let mut items=items.try_borrow_mut().map_err(|_|invalid())?;
+                if items.len()>=i32::MAX as usize{return Err(invalid());}
+                items.try_reserve(1).map_err(|_|invalid())?;
+                items.push(HostValue::UInt(*bits as u64));
+                return Ok(BcValue::I64(0));
+            }
+            let [_,BcValue::I32(index)]=args else{return Err(invalid());};
+            let index=usize::try_from(*index).map_err(|_|invalid())?;
+            let items=items.try_borrow().map_err(|_|invalid())?;
+            let Some(HostValue::UInt(value))=items.get(index)else{return Err(invalid());};
+            return Ok(BcValue::I64(*value as i64));
+        }
         if (BUILTIN_TYPED_COLLECTION_NEW..=BUILTIN_TYPED_COLLECTION_RESTORE).contains(&builtin){
             use crate::ir::erased_collection::Descriptor;
             let invalid=||VmError::Native("E_ANY_COLLECTION_IDENTITY: invalid, missing or mismatched certified collection descriptor".into());
@@ -5077,7 +5104,7 @@ impl VmHost for HybridHost<'_> {
                     BUILTIN_TIME_SLEEP_MS => {
                         let ms = int_arg(0)?;
                         if ms > 0 {
-                            if super::bytecode::wbc_current_task_has_deadline() {
+                            if super::bytecode::wbc_current_task_id().is_some() {
                                 let mut remaining = ms as u64;
                                 loop {
                                     if super::bytecode::wbc_current_task_cancelled() {
@@ -10898,6 +10925,48 @@ pub fn read() -> int { return active.Get(); }
         host.end_owner_temporaries(&mut returned).unwrap();
         assert_eq!(returned,[BcValue::Ref(0)]);assert_eq!(Rc::strong_count(&cell),2);
         host.leave_owner_frame(&Ok(BcValue::I64(0)));assert_eq!(Rc::strong_count(&cell),1);
+    }
+
+    #[test]
+    fn unsigned_sequence_requires_descriptor_and_preserves_high_bits(){
+        use crate::hybrid::bytecode::{BUILTIN_U64_SEQ_NEW,BUILTIN_U64_SEQ_PUSH,BUILTIN_U64_SEQ_GET};
+        let mut handles=HostHandleTable::new();
+        let mut host=HybridHost::new(&mut handles,None,None);
+        let seq=host.call_builtin(BUILTIN_U64_SEQ_NEW,&[BcValue::I32(145)]).unwrap();
+        let list=host.call_builtin(BUILTIN_U64_SEQ_NEW,&[BcValue::I32(146)]).unwrap();
+        assert!(host.call_builtin(BUILTIN_U64_SEQ_NEW,&[BcValue::I32(147)]).is_err());
+        assert!(host.call_builtin(BUILTIN_U64_SEQ_NEW,&[BcValue::I32(81)]).is_err());
+        assert!(host.call_builtin(BUILTIN_SEQ_PUSH_I64,&[seq,BcValue::I64(-1)]).is_err());
+        assert!(host.call_builtin(BUILTIN_U64_SEQ_PUSH,&[seq,BcValue::I32(-1)]).is_err());
+        for bits in [i64::MIN,-1,0]{
+            host.call_builtin(BUILTIN_U64_SEQ_PUSH,&[seq,BcValue::I64(bits)]).unwrap();
+        }
+        let BcValue::Ref(handle)=seq else{panic!()};
+        let Some(HostValue::Array(items))=host.handles.resolve(handle)else{panic!()};
+        assert!(matches!(items.borrow().as_slice(),[HostValue::UInt(9223372036854775808),HostValue::UInt(u64::MAX),HostValue::UInt(0)]));
+        assert_eq!(host.call_builtin(BUILTIN_U64_SEQ_GET,&[seq,BcValue::I32(1)]).unwrap(),BcValue::I64(-1));
+        assert_eq!(host.call_builtin(BUILTIN_COLLECTION_LEN,&[seq]).unwrap(),BcValue::I32(3));
+        assert!(host.call_builtin(BUILTIN_U64_SEQ_GET,&[seq,BcValue::I32(-1)]).is_err());
+        assert!(host.call_builtin(BUILTIN_U64_SEQ_GET,&[seq,BcValue::I32(3)]).is_err());
+        assert!(host.call_builtin(BUILTIN_SEQ_GET_I64,&[seq,BcValue::I32(0)]).is_err());
+        let ordinary=BcValue::Ref(host.handles.insert(HostValue::array(vec![HostValue::UInt(u64::MAX)]),TypeHandle(0)));
+        assert!(host.call_builtin(BUILTIN_U64_SEQ_GET,&[ordinary,BcValue::I32(0)]).is_err());
+        assert!(host.call_builtin(BUILTIN_U64_SEQ_PUSH,&[ordinary,BcValue::I64(-1)]).is_err());
+        assert!(host.call_builtin(crate::hybrid::bytecode::BUILTIN_TYPED_COLLECTION_ERASE,&[seq,BcValue::I32(145)]).is_err());
+        host.call_builtin(BUILTIN_U64_SEQ_PUSH,&[list,BcValue::I64(-1)]).unwrap();
+        assert_eq!(host.call_builtin(BUILTIN_U64_SEQ_GET,&[list,BcValue::I32(0)]).unwrap(),BcValue::I64(-1));
+        let backing=host.handles.resolve(handle).unwrap().clone();
+        let mut foreign_table=HostHandleTable::new();
+        let mut foreign=HybridHost::new(&mut foreign_table,None,None);
+        let foreign_ref=BcValue::Ref(foreign.handles.insert(backing,TypeHandle(0)));
+        assert!(foreign.call_builtin(BUILTIN_U64_SEQ_GET,&[foreign_ref,BcValue::I32(0)]).is_err());
+        assert!(foreign.call_builtin(BUILTIN_U64_SEQ_PUSH,&[foreign_ref,BcValue::I64(7)]).is_err());
+        assert!(host.handles.remove(handle));
+        let replacement=BcValue::Ref(host.handles.insert(HostValue::array(vec![HostValue::UInt(7)]),TypeHandle(0)));
+        assert_ne!(replacement,seq);
+        assert!(host.call_builtin(BUILTIN_U64_SEQ_GET,&[seq,BcValue::I32(0)]).is_err());
+        assert!(host.call_builtin(BUILTIN_U64_SEQ_PUSH,&[seq,BcValue::I64(9)]).is_err());
+        assert!(host.call_builtin(BUILTIN_U64_SEQ_GET,&[replacement,BcValue::I32(0)]).is_err());
     }
 
     #[test]

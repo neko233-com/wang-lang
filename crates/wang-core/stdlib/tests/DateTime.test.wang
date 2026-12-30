@@ -253,3 +253,15 @@ fn DateTimeCheckedArithmeticKeepsSigned64Boundaries() {
     AssertEq(DateTime.of_at(0, 2, 29, 0, 0, 0, 0).to_date_string(), "0000-02-29");
     AssertEq(DateTime.of_at(2024, 2, 29, 1, 2, 3, 1439).to_date_string(), "2024-02-29");
 }
+
+@Test
+fn pattern_direct_labels_and_quote_boundaries() {
+    const dt = DateTime.of(2024, 12, 31, 0, 0, 0);
+    AssertEq(dt.format("MMM MMMM EEE EEEE"), "Dec December Tue Tuesday");
+    AssertEq(dt.format("yyyy''MM'🙂e\u{301}\u{0}'dd"), "202412🙂e\u{301}\u{0}31");
+    AssertEq(dt.format("yyyy'尾🙂"), "2024尾🙂");
+    AssertEq(dt.format("yyyy'"), "2024");
+    AssertEq(DateTime.parse("2024December", "yyyyMMMM").month(), 12);
+    AssertEq(DateTime.parse("Tue 2024-12-31", "EEE yyyy-MM-dd").day_of_week(), 2);
+    AssertEq(DateTime.parse("202412🙂e\u{301}\u{0}31", "yyyy''MM'🙂e\u{301}\u{0}'dd").to_epoch_ms(), dt.to_epoch_ms());
+}

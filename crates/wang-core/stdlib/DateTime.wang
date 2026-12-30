@@ -334,10 +334,8 @@ pub fn parse_at(text: string, pattern: string, default_offset: int32) -> DateTim
             ti += 2;
         } else if (starts_at(pattern, pi, "MMM")) {
             const long_month = starts_at(pattern, pi, "MMMM");
-            const months = month_names(long_month);
-            const month_index = matched_name(clean, ti, months);
-            month = month_index + 1;
-            ti += months[month_index].Len();
+            month = matched_month(clean, ti, long_month);
+            ti += month_name(month, long_month).Len();
             pi += 3;
             if (long_month) {
                 pi += 1;
@@ -400,9 +398,8 @@ pub fn parse_at(text: string, pattern: string, default_offset: int32) -> DateTim
         } else if (starts_at(pattern, pi, "EEE")) {
             // A weekday is a label, not another source of calendar fields.
             const long_day = starts_at(pattern, pi, "EEEE");
-            const weekdays = day_names(long_day);
-            const day_index = matched_name(clean, ti, weekdays);
-            ti += weekdays[day_index].Len();
+            const weekday = matched_day(clean, ti, long_day);
+            ti += day_name(weekday, long_day).Len();
             pi += 3;
             if (long_day) {
                 pi += 1;
@@ -447,13 +444,13 @@ pub fn parse_at(text: string, pattern: string, default_offset: int32) -> DateTim
             pi += 1;
             ti += 1;
         } else if (starts_at(pattern, pi, "'")) {
-            const literal: [string] = quoted_literal(pattern, pi);
-            const closing = ParseI64(literal[1]);
-            if (closing >= pn || !starts_at(clean, ti, literal[0])) {
+            const closing = quoted_end(pattern, pi);
+            const literal = slice_or_empty(pattern, pi + 1, closing - pi - 1);
+            if (closing >= pn || !starts_at(clean, ti, literal)) {
                 Panic("invalid datetime literal");
             }
             pi = closing + 1;
-            ti += literal[0].Len();
+            ti += literal.Len();
         } else {
             const literal: string = slice_or_empty(pattern, pi, 1);
             if (!starts_at(clean, ti, literal)) {
@@ -573,6 +570,11 @@ pub fn days_from_civil(year: int64, month: int64, day: int64) -> int64 {
 }
 
 pub fn civil_from_days(days: int64) -> [int64] {
+    return civil_parts_from_days(days);
+}
+
+// Internal scalar calendar components are not an opaque embedding export.
+fn civil_parts_from_days(days: int64) -> [int64] {
     const z: int64 = days + 719468;
     const era: int64 = floor_div(z, 146097);
     const doe: int64 = z - era * 146097;
@@ -611,7 +613,7 @@ fn local_parts(epoch_ms: int64, offset_minutes: int32) -> [int64] {
     const local_ms: int64 = checked_local_ms(epoch_ms, offset_minutes);
     const days: int64 = floor_div(local_ms, 86400000);
     const ms: int64 = floor_mod(local_ms, 86400000);
-    const ymd: [int64] = civil_from_days(days);
+    const ymd: [int64] = civil_parts_from_days(days);
     const hour: int64 = ms / 3600000;
     const minute: int64 = (ms % 3600000) / 60000;
     const second: int64 = (ms % 60000) / 1000;
@@ -717,9 +719,9 @@ fn format_datetime(value: DateTime, pattern: string) -> string {
             }
             i += 1;
         } else if (starts_at(pattern, i, "'")) {
-            const literal: [string] = quoted_literal(pattern, i);
-            out += literal[0];
-            i = ParseI64(literal[1]) + 1;
+            const closing = quoted_end(pattern, i);
+            out += slice_or_empty(pattern, i + 1, closing - i - 1);
+            i = closing + 1;
         } else {
             out += slice_or_empty(pattern, i, 1);
             i += 1;
@@ -879,60 +881,72 @@ fn starts_at(text: string, start: int64, token: string) -> bool {
     return slice_or_empty(text, start, token.Len()) == token;
 }
 
-fn quoted_literal(pattern: string, start: int64) -> [string] {
+// The caller already checked the opening quote. The position is in Unicode
+// scalar offsets, exactly like Len/Substr. An unmatched quote returns the
+// end of the pattern: formatting keeps the trailing literal, parsing rejects it.
+fn quoted_end(pattern: string, start: int64) -> int64 {
     var i: int64 = start + 1;
-    var value: string = "";
-    while (i < pattern.Len()) {
-        const ch: string = slice_or_empty(pattern, i, 1);
-        if (ch == "'") {
-            return [value, ToString(i)];
-        }
-        value += ch;
-        i += 1;
-    }
-    return [value, ToString(pattern.Len())];
-}
-
-fn month_names(full: bool) -> [string] {
-    if (full) {
-        return ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-    }
-    return ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-}
-
-fn day_names(full: bool) -> [string] {
-    if (full) {
-        return ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-    }
-    return ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-}
-
-fn matched_name(text: string, start: int64, names: [string]) -> int64 {
-    var i: int64 = 0;
-    while (i < names.Len()) {
-        if (starts_at(text, start, names[i])) {
+    const n: int64 = pattern.Len();
+    while (i < n) {
+        if (slice_or_empty(pattern, i, 1) == "'") {
             return i;
         }
         i += 1;
+    }
+    return n;
+}
+
+// Fixed English labels: avoid allocating name arrays on every format token
+// or parser lookup. Matching order remains calendar order (1-based).
+fn month_name(month: int64, full: bool) -> string {
+    if (month == 1) { if (full) { return "January"; } return "Jan"; }
+    if (month == 2) { if (full) { return "February"; } return "Feb"; }
+    if (month == 3) { if (full) { return "March"; } return "Mar"; }
+    if (month == 4) { if (full) { return "April"; } return "Apr"; }
+    if (month == 5) { if (full) { return "May"; } return "May"; }
+    if (month == 6) { if (full) { return "June"; } return "Jun"; }
+    if (month == 7) { if (full) { return "July"; } return "Jul"; }
+    if (month == 8) { if (full) { return "August"; } return "Aug"; }
+    if (month == 9) { if (full) { return "September"; } return "Sep"; }
+    if (month == 10) { if (full) { return "October"; } return "Oct"; }
+    if (month == 11) { if (full) { return "November"; } return "Nov"; }
+    if (month == 12) { if (full) { return "December"; } return "Dec"; }
+    return "";
+}
+
+fn day_name(day: int64, full: bool) -> string {
+    if (day == 1) { if (full) { return "Monday"; } return "Mon"; }
+    if (day == 2) { if (full) { return "Tuesday"; } return "Tue"; }
+    if (day == 3) { if (full) { return "Wednesday"; } return "Wed"; }
+    if (day == 4) { if (full) { return "Thursday"; } return "Thu"; }
+    if (day == 5) { if (full) { return "Friday"; } return "Fri"; }
+    if (day == 6) { if (full) { return "Saturday"; } return "Sat"; }
+    if (day == 7) { if (full) { return "Sunday"; } return "Sun"; }
+    return "";
+}
+
+fn matched_month(text: string, start: int64, full: bool) -> int64 {
+    var month: int64 = 1;
+    while (month <= 12) {
+        if (starts_at(text, start, month_name(month, full))) {
+            return month;
+        }
+        month += 1;
     }
     Panic("invalid datetime name");
     return 0;
 }
 
-fn month_name(month: int64, full: bool) -> string {
-    if (month < 1 || month > 12) {
-        return "";
+fn matched_day(text: string, start: int64, full: bool) -> int64 {
+    var day: int64 = 1;
+    while (day <= 7) {
+        if (starts_at(text, start, day_name(day, full))) {
+            return day;
+        }
+        day += 1;
     }
-    const names = month_names(full);
-    return names[month - 1];
-}
-
-fn day_name(day: int64, full: bool) -> string {
-    if (day < 1 || day > 7) {
-        return "";
-    }
-    const names = day_names(full);
-    return names[day - 1];
+    Panic("invalid datetime name");
+    return 0;
 }
 
 fn twelve_hour(hour: int64) -> int64 {

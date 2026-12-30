@@ -27,7 +27,18 @@ pub(super) struct Stamps{cells:HashMap<usize,(Cell,Descriptor)>,inserted:usize}
 impl Stamps{
     pub(super) fn is_empty(&self)->bool{self.cells.is_empty()}
     pub(super) fn create(&mut self,descriptor:Descriptor)->Option<Value>{
-        let value=descriptor.fresh()?;let (key,cell)=Cell::of(&value)?;
+        self.record(descriptor,descriptor.fresh()?)
+    }
+    pub(super) fn create_u64_sequence(&mut self,descriptor:Descriptor)->Option<Value>{
+        self.record(descriptor,descriptor.fresh_u64_sequence()?)
+    }
+    pub(super) fn u64_sequence(&self,value:&Value)->Option<Rc<Seq>>{
+        let origin=self.origin(value)?;
+        if !origin.u64_sequence()||!origin.matches_cell(value){return None;}
+        match value{Value::Array(items)|Value::List(items)=>Some(items.clone()),_=>None}
+    }
+    fn record(&mut self,descriptor:Descriptor,value:Value)->Option<Value>{
+        let (key,cell)=Cell::of(&value)?;
         if self.cells.contains_key(&key){return None;}
         self.inserted+=1;if self.inserted>=64{self.cells.retain(|_,(cell,_)|cell.alive());self.inserted=0;}
         self.cells.insert(key,(cell,descriptor));Some(value)
@@ -135,7 +146,7 @@ pub(super) fn section(code:&bc::CodeUnit)->Result<Option<Vec<u8>>,Lib2Error>{
     let mut rows=Vec::new();
     for (method,body) in code.methods.iter().enumerate(){
         for (pc,ins) in body.code.iter().enumerate(){
-            if ins.op==bc::Op::CallBuiltin&&(bc::BUILTIN_TYPED_COLLECTION_NEW..=bc::BUILTIN_TYPED_COLLECTION_RESTORE).contains(&ins.imm){
+            if ins.op==bc::Op::CallBuiltin&&((bc::BUILTIN_TYPED_COLLECTION_NEW..=bc::BUILTIN_TYPED_COLLECTION_RESTORE).contains(&ins.imm)||(bc::BUILTIN_U64_SEQ_NEW..=bc::BUILTIN_U64_SEQ_GET).contains(&ins.imm)){
                 if rows.len()>=65_536{return Err(Lib2Error::InvalidSchemaIdentities("too many typed collection erasure sites".into()));}
                 rows.push((method as u32,pc as u32,ins.imm));
             }

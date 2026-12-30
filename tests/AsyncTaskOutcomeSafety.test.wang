@@ -1,40 +1,58 @@
 // Repeated exact scalar outcomes and cancellation after multiple awaits.
-async fn delayedSigned() -> int8 { Time.SleepMs(10); return -128; }
-async fn delayedFloat() -> float32 { Time.SleepMs(10); return Math.Float32FromBits(2147483648); }
+async fn delayedSigned(delay: Task) -> int8 {
+    const result = await delay;
+    Assert(match (result) { TaskOutcome.Ready() => true, TaskOutcome.Cancelled() => false, TaskOutcome.Failed() => false });
+    return -128;
+}
+async fn delayedFloat(delay: Task) -> float32 {
+    const result = await delay;
+    Assert(match (result) { TaskOutcome.Ready() => true, TaskOutcome.Cancelled() => false, TaskOutcome.Failed() => false });
+    return Math.Float32FromBits(2147483648);
+}
 async fn gatedUnsigned(ready: Channel<int>, gate: Channel<int>) -> uint16 {
-    ready.Send(1);
+    Assert(ready.TrySend(1));
     gate.Receive();
     return 65535;
 }
 async fn failedValue() -> int32 { Panic("expected task safety failure"); return 0; }
-async fn observeMultiple(ready: Channel<int>, gate: Channel<int>, observed: Channel<int>) {
-    const first = delayedSigned();
+async fn observeMultiple(ready: Channel<int>, gate: Channel<int>, signedDelay: Task, floatDelay: Task) {
+    const first = delayedSigned(signedDelay);
     const a = await first;
     const aAgain = await first;
     AssertEq(match (a) { TaskOutcome.Ready(v) => v as int, TaskOutcome.Cancelled() => 0, TaskOutcome.Failed() => 0 }, -128);
     AssertEq(match (aAgain) { TaskOutcome.Ready(v) => v as int, TaskOutcome.Cancelled() => 0, TaskOutcome.Failed() => 0 }, -128);
-    const b = await delayedFloat();
+    const b = await delayedFloat(floatDelay);
     AssertEq(match (b) { TaskOutcome.Ready(v) => Math.Float32ToBits(v), TaskOutcome.Cancelled() => 0, TaskOutcome.Failed() => 0 }, 2147483648);
     const pending = gatedUnsigned(ready, gate);
     AssertEq(ready.Receive(), 1);
+    AssertEq(ready.Len(), 0);
     Assert(pending.Cancel());
     const c = await pending;
     const cAgain = await pending;
     AssertEq(match (c) { TaskOutcome.Ready(_) => 0, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3 }, 2);
     AssertEq(match (cAgain) { TaskOutcome.Ready(_) => 0, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3 }, 2);
-    gate.TrySend(1);
+    Assert(gate.TrySend(1));
     const failed = await failedValue();
     AssertEq(match (failed) { TaskOutcome.Ready(_) => 0, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3 }, 3);
-    observed.Send(1);
+    // The first ready marker has been consumed; this distinct final marker
+    // proves the remaining assertions and failure observation completed.
+    AssertEq(ready.Len(), 0);
+    Assert(ready.TrySend(2));
 }
 @Test
 fn MultiAwaitOutcomeAndCleanup() {
     const ready: Channel<int> = Channel.Create(1);
     const gate: Channel<int> = Channel.Create(1);
-    const observed: Channel<int> = Channel.Create(1);
-    const worker = observeMultiple(ready, gate, observed);
-    AssertEq(observed.Receive(), 1);
+    // Ordinary coordinator creates the checked deadlines. Workers await
+    // these exact Task handles, rather than blocking a scheduler thread.
+    const signedDelay = Task.AfterMs(10);
+    const floatDelay = Task.AfterMs(30);
+    const worker = observeMultiple(ready, gate, signedDelay, floatDelay);
     Assert(!worker.Join());
+    AssertEq(ready.Len(), 1);
+    AssertEq(ready.Receive(), 2);
+    Assert(signedDelay.Join());
+    Assert(floatDelay.Join());
     // Failure wins over cancellation, and the linked worker cannot be kept
     // live by a consumed or cancelled wait.
     Assert(worker.IsFailed());

@@ -926,6 +926,9 @@ pub const BUILTIN_NET_TLS_RAW_TRANSPORT_EOF:u32=903;
 pub const BUILTIN_NET_TLS_RAW_CLOSE_SESSION:u32=904;
 pub const BUILTIN_RC_OPTION_PARAM_BIND:u32=905;
 pub const BUILTIN_OWNER_DEMOTE_TEMP:u32=906;
+pub const BUILTIN_U64_SEQ_NEW:u32=907;
+pub const BUILTIN_U64_SEQ_PUSH:u32=908;
+pub const BUILTIN_U64_SEQ_GET:u32=909;
 const _:()=assert!(BUILTIN_NET_TLS_RAW_CLIENT_CONFIG==BUILTIN_SCALAR_SUM_END_TEMPS+1);
 pub(crate) fn raw_tls_builtin(name:&str)->Option<(u32,bool)>{
     Some(match name{
@@ -1289,6 +1292,9 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         }
         BUILTIN_OWNER_BIND | BUILTIN_OWNER_RELEASE | BUILTIN_RC_OPTION_PARAM_BIND | BUILTIN_OWNER_DEMOTE_TEMP => BuiltinSig { params: R1, ret: R },
         BUILTIN_OWNER_END_TEMPS => BuiltinSig { params: &[], ret: I64 },
+        BUILTIN_U64_SEQ_NEW => BuiltinSig { params: &[I32], ret: R },
+        BUILTIN_U64_SEQ_PUSH => BuiltinSig { params: &[R,I64], ret: I64 },
+        BUILTIN_U64_SEQ_GET => BuiltinSig { params: &[R,I32], ret: I64 },
         BUILTIN_SCALAR_SUM_BIND|BUILTIN_SCALAR_SUM_RELEASE=>BuiltinSig{params:R1,ret:R},
         BUILTIN_SCALAR_SUM_END_TEMPS=>BuiltinSig{params:&[],ret:I64},
         BUILTIN_OWNERSHIP_REF => BuiltinSig { params: &[], ret: R },
@@ -3456,10 +3462,13 @@ pub(crate) fn run_with_pinned_methods(
 /// verified the complete image and the exact direct non-effectful roots.
 pub(super) fn run_preverified_pure_test(
     unit:&CodeUnit,entry:usize,host:&mut dyn VmHost,ctx:&VerifyContext,
+    method_codes:&HashMap<MethodHandle,u32>,
 )->Result<Value,VmError>{
     let _transfer=resource::TransferScope::enter();
     let mut depth=0usize;
-    run_method(unit,entry,&[],host,ctx,&HashMap::new(),&mut depth)
+    // Only exact concrete scalar-class local targets survive the sealed
+    // proof; ordinary virtual nominal/ABI validation still executes.
+    run_method(unit,entry,&[],host,ctx,method_codes,&mut depth)
 }
 
 fn find_exception_handler(

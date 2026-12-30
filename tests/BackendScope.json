@@ -13,7 +13,10 @@
         "code": "E_TASK_COOPERATIVE_TARGET"
       },
       "native": {
-        "classification": "pending_actual"
+        "classification": "expected_refusal",
+        "status": "unsupported",
+        "code": "E_TASK_COOPERATIVE_TARGET",
+        "message": "general local coroutine Task.AfterMs currently requires WBC"
       },
       "reason": "general local cooperative deadline requires WBC checked executor"
     },
@@ -28,7 +31,10 @@
         "code": "E_TASK_COMPLETION_TARGET"
       },
       "native": {
-        "classification": "pending_actual"
+        "classification": "expected_refusal",
+        "status": "unsupported",
+        "code": "E_TASK_COMPLETION_TARGET",
+        "message": "Task.Completions currently requires WBC"
       },
       "reason": "indexed completion owner is currently WBC-only"
     },
@@ -43,7 +49,10 @@
         "code": "E_TASK_COMPLETION_TARGET"
       },
       "native": {
-        "classification": "pending_actual"
+        "classification": "expected_refusal",
+        "status": "unsupported",
+        "code": "E_TASK_COMPLETION_TARGET",
+        "message": "Task.Completions currently requires WBC"
       },
       "reason": "indexed completion owner is currently WBC-only"
     },
@@ -58,7 +67,10 @@
         "code": "E_TASK_COMPLETION_TARGET"
       },
       "native": {
-        "classification": "pending_actual"
+        "classification": "expected_refusal",
+        "status": "unsupported",
+        "code": "E_TASK_COMPLETION_TARGET",
+        "message": "Task.Completions currently requires WBC"
       },
       "reason": "indexed completion owner is currently WBC-only"
     },
@@ -80,8 +92,14 @@
         "control": "tests/fixtures/OrdinaryBlockingBackendControl.wang.txt"
       },
       "native": {
-        "classification": "pending_actual",
-        "control": "tests/fixtures/OrdinaryBlockingBackendControl.wang.txt"
+        "classification": "not_applicable_with_control",
+        "status": "fail",
+        "diagnostic": {
+          "code": null,
+          "message": "assertion failed"
+        },
+        "control": "tests/fixtures/OrdinaryBlockingBackendControl.wang.txt",
+        "control_stdout": "ordinary-blocking-ok"
       },
       "reason": "checked WBC forbids blocking SleepMs before worker entry; ordinary source/native makes the supported blocking call"
     },

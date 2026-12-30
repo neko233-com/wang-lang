@@ -4502,6 +4502,9 @@ impl<'a> AotCompiler<'a> {
                             }
                             let task = self.expr(builder, state, inner)?;
                             let joined = self.call_runtime(builder, self.runtime.task_join, &[task]).ok_or("AOT task_join returned no status")?;
+                            // A false Join may belong to this cancelled waiter, not the target.
+                            // Unwind initialized lexical owners before observing target status.
+                            self.emit_cancel_check(builder, state)?;
                             let failed = self.call_runtime(builder, self.runtime.task_failed, &[task]).ok_or("AOT task_failed returned no status")?;
                             let raw = self.call_runtime(builder, self.runtime.task_result, &[task]).ok_or("AOT task_result returned no value")?;
                             let ready_tag = builder.ins().iconst(types::I32, 1);
@@ -4558,6 +4561,9 @@ impl<'a> AotCompiler<'a> {
                         let task = self.expr(builder, state, inner)?;
                         let joined = self.call_runtime(builder, self.runtime.task_join, &[task])
                             .ok_or("AOT task_join returned no status")?;
+                        // A false Join may belong to this cancelled waiter, not the target.
+                        // Unwind initialized lexical owners before observing target status.
+                        self.emit_cancel_check(builder, state)?;
                         let failed = self.call_runtime(builder, self.runtime.task_failed, &[task])
                             .ok_or("AOT task_failed returned no status")?;
                         let cancelled = self.call_runtime(builder, self.runtime.task_cancelled, &[task])

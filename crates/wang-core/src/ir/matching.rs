@@ -130,22 +130,34 @@ impl<'a> MatchPlan<'a> {
     /// Keep a final unguarded wildcard, or prove the final Bool literal is
     /// the only subject left after an earlier unguarded complementary literal.
     pub(crate) fn exact_scalar(self, types: &[Type], result: &Type) -> Option<Self> {
-        self.exact_scalar_result(types, result, false)
+        self.exact_scalar_result(types, result, false, false)
     }
 
     /// WBC already carries binary32 and binary64 result lanes. Float patterns
     /// remain outside this proof; only the exact checked arm results may be
     /// floating-point values.
     pub(crate) fn exact_wbc_scalar(self, types: &[Type], result: &Type) -> Option<Self> {
-        self.exact_scalar_result(types, result, true)
+        self.exact_scalar_result(types, result, true, false)
     }
 
-    fn exact_scalar_result(mut self, types: &[Type], result: &Type, float_result: bool) -> Option<Self> {
+    /// WBC-only exact match of one checked Bool/closed-enum subject
+    /// into a flat non-owning Option. The same ordered arm/guard/tail proof
+    /// applies; no Rc, owned, nested, or erased result is admitted here.
+    pub(crate) fn exact_wbc_flat_option(self, types: &[Type], result: &Type) -> Option<Self> {
+        let Type::InlineSum(layout @ crate::types::InlineSum::Option(_)) = result else { return None; };
+        if !matches!(types.get(self.subject.id as usize), Some(Type::Bool | Type::Enum(_)))
+            || layout.owns_rc() || layout.has_owned_payload() || layout.has_nested() {
+            return None;
+        }
+        self.exact_scalar_result(types, result, false, true)
+    }
+
+    fn exact_scalar_result(mut self, types: &[Type], result: &Type, float_result: bool, flat_option: bool) -> Option<Self> {
         fn scalar(ty: &Type) -> bool {
             matches!(ty, Type::Bool | Type::Int(_) | Type::UInt(_) | Type::Enum(_))
         }
         let subject = types.get(self.subject.id as usize)?;
-        if !scalar(subject) || !(scalar(result) || (float_result && matches!(result, Type::Float(_)))) || self.arms.is_empty() {
+        if !scalar(subject) || !(scalar(result) || (float_result && matches!(result, Type::Float(_))) || flat_option) || self.arms.is_empty() {
             return None;
         }
 

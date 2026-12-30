@@ -229,6 +229,10 @@ fn static_type_name(ty: &Type) -> Option<&'static str> {
     })
 }
 
+fn u64_sequence_type(ty:&Type)->bool{
+    matches!(ty,Type::Array(inner)|Type::List(inner) if **inner==Type::UInt(crate::types::UIntTy::U64))
+}
+
 #[derive(Clone, Copy)]
 enum ElemOps {
     Ref,
@@ -407,6 +411,8 @@ pub(super) fn compile(
         pinned: vec![false; count],
         frames: Vec::new(),
         wbc_annotations,
+        definite_control: wbc_annotations && !is_method && !f.is_async && !f.is_extern
+            && project.continuation(&f.key).is_none() && result != Kind::Void,
         checked_resume: project.continuation(&f.key),
         collection_erasure: wbc_annotations&&!is_method&&!f.is_async&&!project.collection_restore_sites.is_empty(),
         collection_origins: if wbc_annotations&&!is_method&&!f.is_async&&!project.collection_restore_sites.is_empty(){collection_origins(project,f)}else{HashSet::new()},
@@ -490,7 +496,14 @@ fn reflect_new_table_json(project: &CheckedProject) -> String {
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum LexicalOwner{Strong,Scalar,Class,Shared,SharedMaybeMoved,Collection,CollectionMaybeMoved}
 
-#[derive(Clone,Copy)]enum LocalBinding{Register(Reg),Spill{slot:u32,kind:Kind}}
+#[derive(Clone,Copy)]
+enum LocalBinding {
+    Register(Reg),
+    Spill { slot:u32, kind:Kind },
+    // Closed, checked lexical value only. Never a raw object/record/ref
+    // carrier; each lane is one independent counted Arc owner register.
+    OwnedPair { declaration: crate::ast::ExprId, owners: [Reg; 2] },
+}
 /// Only activated for a checked forward scalar method at lexical pressure.
 struct LexicalSpills{next:u32,scopes:Vec<Vec<(u32,Kind)>>}
 fn lexical_spill_plan(project:&CheckedProject,f:&FnDef,is_method:bool,wbc:bool)->bool{
@@ -542,6 +555,7 @@ struct Lower<'a> {
     pinned: Vec<bool>,
     frames: Vec<Vec<Reg>>,
     wbc_annotations: bool,
+    definite_control: bool,
     checked_resume: Option<&'a crate::ir::ContinuationPlan>,
     collection_erasure:bool,
     collection_origins:HashSet<crate::ast::ExprId>,
@@ -552,6 +566,99 @@ struct LoopEdges {
     outer_scopes: usize,
     breaks: Vec<usize>,
     continues: Vec<usize>,
+}
+
+// A checked inert Boolean decision. Only actually evaluated primitive
+// literal/not/short-circuit nodes may justify omission of a control edge.
+// Calls, loads, casts, dynamic operators and malformed IDs are never folded.
+fn inert_checked_bool(project: &CheckedProject, expr: &Expr, depth: usize) -> Option<bool> {
+    if depth > 32 || project.types.get(expr.id as usize) != Some(&Type::Bool) {
+        return None;
+    }
+    let resolution = project.resolutions.get(expr.id as usize)?;
+    match (&expr.kind, resolution) {
+        (ExprKind::Bool(value), Res::None) => Some(*value),
+        (ExprKind::Unary { op: crate::ast::UnOp::Not, .. }, Res::Compute { op })
+            if op.code == crate::ir::Code::Unary(crate::ast::UnOp::Not)
+                && op.integer.is_none() && op.result_type(Type::Bool) == Type::Bool => {
+            let crate::ir::Inputs::Unary(crate::ast::UnOp::Not, input) = op.bind(expr).ok()? else { return None; };
+            inert_checked_bool(project, input, depth + 1).map(|value| !value)
+        }
+        (ExprKind::Binary { op: crate::ast::BinOp::And | crate::ast::BinOp::Or, .. }, Res::Compute { op })
+            if op.integer.is_none() && op.result_type(Type::Bool) == Type::Bool => {
+            let stop = match &expr.kind {
+                ExprKind::Binary { op: crate::ast::BinOp::And, .. } => false,
+                ExprKind::Binary { op: crate::ast::BinOp::Or, .. } => true,
+                _ => return None,
+            };
+            if op.code != crate::ir::Code::StopOn(stop) { return None; }
+            let crate::ir::Inputs::StopOn(checked_stop, left, right) = op.bind(expr).ok()? else { return None; };
+            if checked_stop != stop { return None; }
+            let first = inert_checked_bool(project, left, depth + 1)?;
+            if first == stop { Some(first) } else { inert_checked_bool(project, right, depth + 1) }
+        }
+        _ => None,
+    }
+}
+
+// For an inert known-true while, prove its first body visit has no path to
+// the iteration edge. A break is a real continuation after THIS loop, not
+// a return. Nested loops consume their own breaks; unknown/nondischarged
+// loops and ranges conservatively keep a possible following edge.
+#[derive(Clone, Copy)]
+struct OneVisitPaths { next: bool, breaks: bool, continues: bool }
+impl OneVisitPaths {
+    const NEXT: Self = Self { next: true, breaks: false, continues: false };
+    const RETURN: Self = Self { next: false, breaks: false, continues: false };
+    fn union(self, other: Self) -> Self {
+        Self { next: self.next || other.next, breaks: self.breaks || other.breaks,
+            continues: self.continues || other.continues }
+    }
+}
+fn one_visit_paths(project: &CheckedProject, body: &Body, loop_id: LoopId,
+    depth: usize, work: &mut usize) -> Option<OneVisitPaths> {
+    if depth > 32 { return None; }
+    let mut out = OneVisitPaths::NEXT;
+    for stmt in body.executable_prefix() {
+        *work = work.checked_add(1)?;
+        if *work > 4096 { return None; }
+        if !out.next { break; }
+        let paths = match &stmt.op {
+            Statement::Return(_) => OneVisitPaths::RETURN,
+            Statement::PropagateResult { success, .. } if success.returns() => OneVisitPaths::RETURN,
+            Statement::Jump(jump) if jump.loop_id() == loop_id => match jump {
+                Jump::Break(_) => OneVisitPaths { next: false, breaks: true, continues: false },
+                Jump::Continue(_) => OneVisitPaths { next: false, breaks: false, continues: true },
+            },
+            Statement::Jump(_) => return None,
+            Statement::Scope(body) => one_visit_paths(project, body, loop_id, depth + 1, work)?,
+            Statement::Branch { condition, if_true, if_false } => {
+                match inert_checked_bool(project, condition, 0) {
+                    Some(true) => one_visit_paths(project, if_true, loop_id, depth + 1, work)?,
+                    Some(false) => if let Some(other) = if_false {
+                        one_visit_paths(project, other, loop_id, depth + 1, work)?
+                    } else { OneVisitPaths::NEXT },
+                    None => {
+                        let yes = one_visit_paths(project, if_true, loop_id, depth + 1, work)?;
+                        let no = if let Some(other) = if_false {
+                            one_visit_paths(project, other, loop_id, depth + 1, work)?
+                        } else { OneVisitPaths::NEXT };
+                        yes.union(no)
+                    }
+                }
+            }
+            Statement::While { id, condition, body } if inert_checked_bool(project, condition, 0) == Some(true) => {
+                let nested = one_visit_paths(project, body, *id, depth + 1, work)?;
+                OneVisitPaths { next: nested.next || nested.continues || nested.breaks,
+                    breaks: false, continues: false }
+            }
+            _ => OneVisitPaths::NEXT,
+        };
+        out.next = paths.next;
+        out.breaks |= paths.breaks;
+        out.continues |= paths.continues;
+    }
+    Some(out)
 }
 
 fn task_list_type(ty:&Type)->bool{matches!(ty,Type::List(inner) if **inner==Type::Task)}
@@ -623,6 +730,7 @@ pub(crate) fn compile_global_inits(
         pinned: Vec::new(),
         frames: Vec::new(),
         wbc_annotations: typed,
+        definite_control: false,
         checked_resume: None,
         collection_erasure:false,
         collection_origins:HashSet::new(),
@@ -883,6 +991,13 @@ impl Lower<'_> {
             self.frames.push(Vec::new());
             let owners_before = self.owner_expressions;
             let next_live = match &stmt.op {
+                Statement::Bind { name, init }
+                    if self.wbc_annotations && crate::ir::owned_transfer(self.project, init, None).ok()?.is_some() =>
+                {
+                    let plan=crate::ir::owned_transfer(self.project,init,None).ok()??;
+                    self.bind_owned_pair(name,init,plan,stmt.span)?;
+                    true
+                }
                 Statement::Bind { init, .. }
                     if self.wbc_annotations && crate::ir::packed_record_init(self.project, init).ok()?.is_some() =>
                 {
@@ -965,8 +1080,27 @@ impl Lower<'_> {
                     condition,
                     body,
                 } => {
-                    self.while_loop(*id, condition, body)?;
-                    true
+                    let mut work = 0;
+                    if self.definite_control
+                        && inert_checked_bool(self.project, condition, 0) == Some(true)
+                        && one_visit_paths(self.project, body, *id, 0, &mut work)
+                            .is_some_and(|p| !p.next && !p.continues)
+                    {
+                        // The checked decision is inert and the body has no
+                        // iteration edge. Keep a real lexical loop destination
+                        // for cleanup on each break, without a fake false path.
+                        self.loops.push(LoopEdges { id: *id, outer_scopes: self.owners.len(),
+                            breaks: Vec::new(), continues: Vec::new() });
+                        let body_live = self.body(body, true)?;
+                        let edges = self.loops.pop()?;
+                        if body_live || !edges.continues.is_empty() { return None; }
+                        let live = !edges.breaks.is_empty();
+                        for jump in edges.breaks { self.patch(jump); }
+                        live
+                    } else {
+                        self.while_loop(*id, condition, body)?;
+                        true
+                    }
                 }
                 Statement::Jump(jump) => {
                     self.end_scopes(self.loops.last()?.outer_scopes, stmt.span)?;
@@ -1043,29 +1177,16 @@ impl Lower<'_> {
                     if_true,
                     if_false,
                 } => {
-                    let input = self.expr(condition)?;
-                    self.end_owner_temps(owners_before, stmt.span)?;
-                    let otherwise = self.emit(Op::If {
-                        input,
-                        equals: false,
-                        target: usize::MAX,
-                    })?;
-                    let true_live = self.body(if_true, true)?;
-                    if let Some(if_false) = if_false {
-                        let join = if true_live {
-                            Some(self.emit(Op::Jump(usize::MAX))?)
+                    if self.definite_control {
+                        if let Some(decision) = inert_checked_bool(self.project, condition, 0) {
+                            if decision { self.body(if_true, true)? }
+                            else if let Some(other) = if_false { self.body(other, true)? }
+                            else { true }
                         } else {
-                            None
-                        };
-                        self.patch(otherwise);
-                        let false_live = self.body(if_false, true)?;
-                        if let Some(join) = join {
-                            self.patch(join);
+                            self.branch(condition, if_true, if_false.as_ref(), owners_before, stmt.span)?
                         }
-                        true_live || false_live
                     } else {
-                        self.patch(otherwise);
-                        true
+                        self.branch(condition, if_true, if_false.as_ref(), owners_before, stmt.span)?
                     }
                 }
                 _ => return None,
@@ -1091,9 +1212,96 @@ impl Lower<'_> {
         Some(live)
     }
 
+    // Existing dynamic branch lowering, unchanged for every unproved condition.
+    fn branch(&mut self, condition: &Expr, if_true: &Body, if_false: Option<&Body>, owners_before: usize, span: Span) -> Option<bool> {
+        let input = self.expr(condition)?;
+        self.end_owner_temps(owners_before, span)?;
+        let otherwise = self.emit(Op::If {
+            input,
+            equals: false,
+            target: usize::MAX,
+        })?;
+        let true_live = self.body(if_true, true)?;
+        if let Some(if_false) = if_false {
+            let join = if true_live { Some(self.emit(Op::Jump(usize::MAX))?) } else { None };
+            self.patch(otherwise);
+            let false_live = self.body(if_false, true)?;
+            if let Some(join) = join { self.patch(join); }
+            Some(true_live || false_live)
+        } else {
+            self.patch(otherwise);
+            Some(true)
+        }
+
+    }
+
     fn binding(&self,name:&str)->Option<LocalBinding>{self.scopes.iter().rev().find_map(|scope|scope.get(name).copied())}
-    fn local(&self,name:&str)->Option<Reg>{match self.binding(name)?{LocalBinding::Register(reg)=>Some(reg),LocalBinding::Spill{..}=>None}}
-    fn read_local(&mut self,name:&str)->Option<Reg>{match self.binding(name)?{LocalBinding::Register(reg)=>Some(reg),LocalBinding::Spill{slot,kind}=>{let dst=self.reg(kind)?;self.emit(Op::SpillLoad{dst,slot,kind})?;Some(dst)}}}
+    fn local(&self,name:&str)->Option<Reg>{match self.binding(name)?{LocalBinding::Register(reg)=>Some(reg),LocalBinding::Spill{..}|LocalBinding::OwnedPair{..}=>None}}
+    fn read_local(&mut self,name:&str)->Option<Reg>{match self.binding(name)?{LocalBinding::Register(reg)=>Some(reg),LocalBinding::Spill{slot,kind}=>{let dst=self.reg(kind)?;self.emit(Op::SpillLoad{dst,slot,kind})?;Some(dst)},LocalBinding::OwnedPair{..}=>None}}
+
+    fn owned_pair_slots(&self, source:&Expr, declaration:crate::ast::ExprId)->Option<[Reg;2]> {
+        let ExprKind::Ident(name)=&source.kind else{return None;};
+        let LocalBinding::OwnedPair{declaration:actual,owners}=self.binding(name)? else{return None;};
+        (actual==declaration).then_some(owners)
+    }
+
+    // The existing OWNER_BIND runtime distinguishes a fresh temporary
+    // (transfer) from a lexical claim (retain). Acquire into a new register
+    // even for identical Arc members: every lane must get its own claim.
+    fn acquire_pair_claim(&mut self, source:Reg, span:Span)->Option<Reg> {
+        if self.kinds[source.index()]!=Kind::Ref{return None;}
+        let slot=self.reg(Kind::Ref)?;
+        self.emit(Op::Copy(slot,source))?;
+        self.owner_op(BUILTIN_OWNER_BIND,slot,span)?;
+        Some(slot)
+    }
+    fn acquire_owned_pair(&mut self, rhs:&Expr, plan:crate::ir::OwnedTransfer<'_>, span:Span)->Option<[Reg;2]> {
+        use crate::ir::OwnedInput;
+        if !plan.owns_first(){return None;}
+        match plan.input {
+            OwnedInput::Copy{source}=>{
+                let old=self.owned_pair_slots(rhs,source)?;
+                let first=self.acquire_pair_claim(old[0],span)?;
+                let second=self.acquire_pair_claim(old[1],span)?;
+                Some([first,second])
+            }
+            OwnedInput::Pair{owners,retained:_}=>{
+                // Source proof has already certified exact declaration order,
+                // Arc<int64>, and the fresh/retained origins of both operands.
+                let first_value=self.expr(owners[0])?;
+                let first=self.acquire_pair_claim(first_value,owners[0].span)?;
+                // A failure during the second expression unwinds the first
+                // runtime owner claim at the mandatory owner-frame exit.
+                // No previous destination has been retired on this edge.
+                let last_value=self.expr(owners[1])?;
+                let last=self.acquire_pair_claim(last_value,owners[1].span)?;
+                Some([first,last])
+            }
+            OwnedInput::New{..}=>None,
+        }
+    }
+    fn bind_owned_pair(&mut self,name:&str,init:&Expr,plan:crate::ir::OwnedTransfer<'_>,span:Span)->Option<()> {
+        let declaration=plan.destination;
+        let owners=self.acquire_owned_pair(init,plan,span)?;
+        for owner in owners {
+            self.pin(owner);
+            self.scope_pinned.last_mut()?.push(owner);
+            self.owners.last_mut()?.push((owner,LexicalOwner::Strong));
+        }
+        // Preserve ordinary lexical name shadowing while prohibiting all
+        // generic local/Ref reads from the pair binding.
+        if self.scopes.last_mut()?.insert(name.to_owned(),LocalBinding::OwnedPair{declaration,owners}).is_some(){return None;}
+        Some(())
+    }
+    fn replace_owned_pair(&mut self,store:&Store,plan:crate::ir::OwnedTransfer<'_>,span:Span)->Option<()> {
+        let previous=self.owned_pair_slots(&store.target,plan.destination)?;
+        // Complete RHS first, acquiring both new runtime claims before any
+        // old release. Self-copy and repeated identical fields stay neutral.
+        let next=self.acquire_owned_pair(&store.rhs,plan,span)?;
+        for old in previous.into_iter().rev(){self.owner_op(BUILTIN_OWNER_RELEASE,old,span)?;}
+        for (old,new) in previous.into_iter().zip(next){self.emit(Op::Copy(old,new))?;}
+        Some(())
+    }
     fn store_spill(&mut self,slot:u32,dst_kind:Kind,store:&Store,span:Span)->Option<()>{
         let src=match store.value_plan(){
           StoreValue::Set(rhs)=>{let src=self.expr(rhs)?;if matches!(self.project.resolutions.get(rhs.id as usize),Some(Res::Global{..}))&&!kind_same(self.kinds[src.index()],dst_kind){self.coerce_global_widen(src,dst_kind)?}else{self.coerce_kind(src,dst_kind)?}},
@@ -1200,6 +1408,11 @@ impl Lower<'_> {
     }
 
     fn store(&mut self, store: &Store, span: Span) -> Option<()> {
+        if self.wbc_annotations {
+            if let Some(plan)=crate::ir::owned_transfer(self.project,&store.rhs,Some(store)).ok()? {
+                return self.replace_owned_pair(store,plan,span);
+            }
+        }
         match store.destination() {
             Place::PackedRecord { declaration, index, .. } if self.wbc_annotations => {
                 let StoreValue::Set(rhs) = store.value_plan() else { return None; };
@@ -3027,6 +3240,13 @@ impl Lower<'_> {
         self.emit(Op::Const(reg,i64::from(descriptor.code())))?;Some(reg)
     }
     fn collection_new(&mut self,expr:&Expr,ty:&Type,dst:Reg,ordinary:u32)->Option<()>{
+        if self.wbc_annotations&&u64_sequence_type(ty){
+            if self.collection_origins.contains(&expr.id){return None;}
+            let descriptor=crate::ir::erased_collection::Descriptor::of(ty)?;
+            let tag=self.collection_descriptor_reg(descriptor)?;
+            self.emit(Op::Builtin{dst,builtin:crate::hybrid::bytecode::BUILTIN_U64_SEQ_NEW,args:vec![tag].into_boxed_slice(),span:expr.span})?;
+            return Some(());
+        }
         if self.collection_origins.contains(&expr.id){
             let descriptor=crate::ir::erased_collection::Descriptor::of(ty)?.mutable_constructor();descriptor.wbc_lanes()?;
             let tag=self.collection_descriptor_reg(descriptor)?;
@@ -3191,7 +3411,11 @@ impl Lower<'_> {
                     return self.match_value_with_enum_tail(plan, dst);
                 }
                 let exact = if self.wbc_annotations {
-                    plan.exact_wbc_scalar(&project.types, ty)?
+                    if matches!(ty, Type::InlineSum(InlineSum::Option(_))) {
+                        plan.exact_wbc_flat_option(&project.types, ty)?
+                    } else {
+                        plan.exact_wbc_scalar(&project.types, ty)?
+                    }
                 } else {
                     plan.exact_scalar(&project.types, ty)?
                 };
@@ -3312,6 +3536,20 @@ impl Lower<'_> {
         let op = match resolution {
             Res::None => match (&expr.kind, kind) {
                 (ExprKind::Field { base, name }, _) => {
+                    if self.wbc_annotations {
+                        if let Ok(crate::ir::FieldPlan::Instance(member))=crate::ir::FieldPlan::lower(project,expr) {
+                            if let Some(read)=crate::ir::owned_projection(project,expr.id,member).ok()? {
+                                let crate::ir::OwnedProjection::PairArc{declaration,first}=read else{return None;};
+                                let owners=self.owned_pair_slots(base,declaration)?;
+                                if kind!=Kind::Ref{return None;}
+                                // Checked source permits only Get / local
+                                // Downgrade on this lexical member. Borrow, do
+                                // not turn the pair into an owning generic Ref.
+                                self.emit(Op::Copy(dst,owners[usize::from(!first)]))?;
+                                return Some(dst);
+                            }
+                        }
+                    }
                     let owner = match project.types.get(base.id as usize)? {
                         Type::Struct(key) => {
                             let def = project.structs.get(key)?;
@@ -3360,6 +3598,11 @@ impl Lower<'_> {
                 (ExprKind::Index { base, index }, _) => {
                     let base_ty = project.types.get(base.id as usize)?;
                     if let Some(spec)=self.shared_collection_spec(base_ty){return self.shared_collection_call(base,std::slice::from_ref(index.as_ref()),dst,kind,spec,"Get",expr.span);}
+                    if self.wbc_annotations&&u64_sequence_type(base_ty){
+                        let base_reg=self.expr(base)?;
+                        let idx=self.index_arg(index)?;
+                        return self.emit_builtin_result(dst,kind,crate::hybrid::bytecode::BUILTIN_U64_SEQ_GET,vec![base_reg,idx],Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U64)),expr.span);
+                    }
                     let (builtin, elem_kind) = match base_ty {
                         ty if self.wbc_annotations&&task_list_type(ty)=>(crate::hybrid::bytecode::BUILTIN_TASK_LIST_GET,Kind::Ref),
                         Type::Array(inner)
@@ -3438,7 +3681,7 @@ impl Lower<'_> {
                         let scratch = self.reg(Kind::SIGNED64)?;
                         self.emit(Op::Builtin {
                             dst: scratch,
-                            builtin: ops.push(),
+                            builtin: if self.wbc_annotations&&u64_sequence_type(ty){crate::hybrid::bytecode::BUILTIN_U64_SEQ_PUSH}else{ops.push()},
                             args: vec![dst, value].into_boxed_slice(),
                             span: expr.span,
                         })?;
@@ -6278,6 +6521,10 @@ impl Lower<'_> {
                     );
                 }
                 if let Some(spec)=self.shared_collection_spec(ty){if matches!(name.as_str(),"List.New"|"Map.New"){if !call_args.is_empty()||kind!=Kind::Ref{return None;}self.shared_collection_owner(super::SharedCollectionOwnerOp::New,dst,None,spec,expr.span)?;return Some(dst);}}
+                if self.wbc_annotations&&name=="List.New"&&u64_sequence_type(ty){
+                    if !call_args.is_empty()||kind!=Kind::Ref{return None;}
+                    self.collection_new(expr,ty,dst,BUILTIN_LIST_NEW)?;return Some(dst);
+                }
                 if self.wbc_annotations&&name=="List.New"&&task_list_type(ty){
                     if !call_args.is_empty()||kind!=Kind::Ref{return None;}
                     return self.emit_builtin_result(dst,kind,crate::hybrid::bytecode::BUILTIN_TASK_LIST_NEW,vec![],Kind::Ref,expr.span);
@@ -6443,6 +6690,17 @@ impl Lower<'_> {
                 let s_kind = Kind::Str;
                 let i32_kind = Kind::Integer(Integer::Signed(IntTy::I32));
                 let i64_kind = Kind::SIGNED64;
+                if self.wbc_annotations&&u64_sequence_type(receiver_ty){
+                    let recv=self.expr(receiver)?;
+                    let uint=Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U64));
+                    let (builtin,args,ret)=match (name.as_str(),call_args){
+                        ("Len",[]) => (BUILTIN_COLLECTION_LEN,vec![recv],i32_kind),
+                        ("Get",[index]) => (crate::hybrid::bytecode::BUILTIN_U64_SEQ_GET,vec![recv,self.index_arg(index)?],uint),
+                        ("Push"|"Add",[value]) => (crate::hybrid::bytecode::BUILTIN_U64_SEQ_PUSH,vec![recv,self.expr(value)?],i64_kind),
+                        _=>return None,
+                    };
+                    return self.emit_builtin_result(dst,kind,builtin,args,ret,expr.span);
+                }
                 let i32_ptr = i32_kind;
                 let _ = i32_ptr;
                 if matches!(

@@ -52,6 +52,10 @@ impl Descriptor{
         let key=(self.0>>8)&15;
         Some((if key==0{None}else{Some(lane(key)?)},lane((self.0>>4)&15)?))
     }
+    pub(crate) fn u64_sequence(self)->bool{matches!(self.0,145|146)}
+    pub(crate) fn fresh_u64_sequence(self)->Option<Value>{
+        match self.0 {145=>Some(Value::array(Vec::new())),146=>Some(Value::list(Vec::new())),_=>None}
+    }
     pub(crate) fn readonly(self)->bool{matches!(self.kind(),READ_LIST|READ_MAP|READ_SET)}
     pub(crate) fn mutable_constructor(self)->Self{
         let kind=match self.kind(){READ_LIST=>LIST,READ_MAP=>MAP,READ_SET=>SET,k=>k};Self(self.0&!15|kind)

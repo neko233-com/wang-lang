@@ -1,0 +1,15 @@
+@Test
+fn unsigned_constructor_get_and_len_keep_exact_bits(){
+    const a:[uint64]=[9223372036854775808,18446744073709551615,0];
+    const b:[uint64]=[9223372036854775808,18446744073709551615,0];
+    AssertEq(a.Len(),3);
+    AssertEq(a[0],9223372036854775808);
+    AssertEq(a.Get(1),18446744073709551615);
+    AssertEq(a[2],0);
+    AssertEq(a,b);
+    AssertEq(ToString(a[1]),"18446744073709551615");
+    const items:List<uint64> = List.New();
+    items.Push(18446744073709551615);
+    AssertEq(items.Len(),1);
+    AssertEq(items.Get(0),18446744073709551615);
+}
