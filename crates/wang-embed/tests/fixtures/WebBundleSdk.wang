@@ -1,6 +1,6 @@
-import "WebSdk.wang" as sdk;
+import "WebSdk.wang" as Sdk;
 
 fn main() {
-    AssertEq(sdk.sample(35), 42);
+    AssertEq(Sdk.sample(35), 42);
     Io.Println("Wang browser JsonWire ok");
 }

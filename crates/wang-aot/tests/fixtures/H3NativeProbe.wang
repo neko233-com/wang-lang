@@ -1,6 +1,6 @@
 // Actual Wang native H3 peer; same mature QUIC stack as independent process
 // Rust proof, no raw pointer or host erasure, fixed local fixture only.
-import os;
+import OperatingSystem;
 const Chunk:int32=8192;const Total:int32=262144;
 fn Metadata(names:List<string>,values:List<string>)->bytes{
     var total:int32=2;for i in 0..names.Len(){total+=4+names.Get(i).Len()+values.Get(i).Len();}
@@ -109,7 +109,7 @@ fn Reject(address:string,ca:string,name:string){
     link.Close();Assert(false);
 }
 fn main(){
-    const args=os.args();Assert(args.Len()>0);
+    const args=OperatingSystem.args();Assert(args.Len()>0);
     if(args.Get(0)=="server"){AssertEq(args.Len(),3);Server(args.Get(1),args.Get(2));}
     else if(args.Get(0)=="client"){AssertEq(args.Len(),4);Client(args.Get(1),args.Get(2),args.Get(3));}
     else{AssertEq(args.Get(0),"reject-client");AssertEq(args.Len(),4);Reject(args.Get(1),args.Get(2),args.Get(3));}

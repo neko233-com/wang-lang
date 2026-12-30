@@ -1,5 +1,5 @@
-import fs;
-import io;
+import FileSystem;
+import IoStreams;
 
 fn failed(result: json, kind: string, path: string) {
     Assert(!Json.AsBool(Json.Get(result, "ok")));
@@ -27,55 +27,58 @@ fn closed(result: json) {
 }
 
 fn cursors() {
-    const first = fs.open_reader("mesh.bin");
-    const alias = first;
-    const other = io.open("mesh.bin", "r");
-    AssertEq(first.read_chunk(1), "0");
-    AssertEq(alias.read_chunk(1), "1");
-    AssertEq(io.read(other, 3), "012");
+    const first = FileSystem.open_reader("mesh.bin");
     const old = first.handle;
+    const other = IoStreams.open("mesh.bin", "r");
+    AssertEq(first.read_chunk(1), "0");
+    // The same scalar native handle must share the reader cursor, without
+    // duplicating a moved owning Wang class.
+    const same_cursor = Sys.FsReadChunk(old, 1);
+    Assert(Json.AsBool(Json.Get(same_cursor, "ok")));
+    AssertEq(Json.AsString(Json.Get(Json.Get(same_cursor, "value"), "data")), "1");
+    AssertEq(IoStreams.read(other, 3), "012");
     first.close();
 
-    const next = fs.open_reader("mesh.bin");
+    const next = FileSystem.open_reader("mesh.bin");
     Assert(next.handle != old);
     AssertEq(next.read_chunk(2), "01");
-    alias.close();
-    alias.close();
+    closed(Sys.FsClose(old));
+    closed(Sys.FsClose(old));
     not_a_stream(old);
     invalid(Sys.FsWriteChunk(next.handle, ""), "handle is not a writer");
     invalid(Sys.FsWriteChunk(next.handle, "x"), "handle is not a writer");
     closed(Sys.FsUnlock(next.handle));
     AssertEq(next.read_chunk(2), "23");
-    AssertEq(io.read(other, 2), "34");
-    AssertEq(io.seek(other, 8, 0), 8);
-    AssertEq(io.read(other, 3), "89");
+    AssertEq(IoStreams.read(other, 2), "34");
+    AssertEq(IoStreams.seek(other, 8, 0), 8);
+    AssertEq(IoStreams.read(other, 3), "89");
     AssertEq(next.read_chunk(10), "456789");
     Assert(!next.is_eof());
     AssertEq(next.read_chunk(1), "");
     Assert(next.is_eof());
     next.close();
-    io.close(other);
+    IoStreams.close(other);
 }
 
 fn writers_and_locks() {
-    const w = fs.open_writer("output.bin");
+    const w = FileSystem.open_writer("output.bin");
     invalid(Sys.FsReadChunk(w.handle, 1), "handle is not a reader");
     AssertEq(w.write_chunk(""), 0);
     AssertEq(w.write_chunk("ab"), 2);
     w.close();
 
-    const tail = fs.open_append("output.bin");
+    const tail = FileSystem.open_append("output.bin");
     w.close();
     invalid(Sys.FsReadChunk(tail.handle, 1), "handle is not a reader");
     AssertEq(tail.write_chunk("cd"), 2);
     tail.close();
 
-    const token = fs.lock_exclusive("owner.lock");
+    const token = FileSystem.lock_exclusive("owner.lock");
     closed(Sys.FsClose(token));
     not_a_stream(token);
-    fs.unlock(token);
-    const r = fs.open_reader("output.bin");
-    fs.unlock(token);
+    FileSystem.unlock(token);
+    const r = FileSystem.open_reader("output.bin");
+    FileSystem.unlock(token);
     AssertEq(r.read_chunk(8), "abcd");
     r.close();
 }
@@ -85,7 +88,7 @@ fn rotate() {
     const ids: List<int64> = List.New();
     var i: int32 = 0;
     while (i < 130) {
-        const r = fs.open_reader("mesh.bin");
+        const r = FileSystem.open_reader("mesh.bin");
         Assert(r.handle > 0);
         var j: int32 = 0;
         while (j < i) {
@@ -112,7 +115,7 @@ fn capacity() {
         ids.Push(Json.AsI64(Json.Get(result, "value")));
         i += 1;
     }
-    const guard = fs.lock_exclusive("owner.lock");
+    const guard = FileSystem.lock_exclusive("owner.lock");
     closed(Sys.FsClose(guard));
     closed(Sys.FsUnlock(ids.Get(0)));
     failed(Sys.FsOpenWriter("preserve.bin"), "IoError", "preserve.bin");
@@ -120,10 +123,10 @@ fn capacity() {
     failed(Sys.FsLockExclusive("absent.lock"), "IoError", "absent.lock");
     failed(Sys.FsOpenReader("mesh.bin"), "IoError", "mesh.bin");
 
-    fs.unlock(guard);
+    FileSystem.unlock(guard);
     failed(Sys.FsOpenReader("missing.bin"), "NotFound", "missing.bin");
-    const w = fs.open_writer("recovered.bin");
-    fs.unlock(guard);
+    const w = FileSystem.open_writer("recovered.bin");
+    FileSystem.unlock(guard);
     failed(Sys.FsOpenReader("mesh.bin"), "IoError", "mesh.bin");
     AssertEq(w.write_chunk("ok"), 2);
     w.close();
@@ -136,7 +139,7 @@ fn capacity() {
         closed(Sys.FsClose(id));
         i += 1;
     }
-    const again = fs.open_reader("recovered.bin");
+    const again = FileSystem.open_reader("recovered.bin");
     AssertEq(again.read_chunk(4), "ok");
     again.close();
 }

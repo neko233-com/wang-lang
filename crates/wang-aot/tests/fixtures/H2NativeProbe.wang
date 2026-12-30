@@ -1,6 +1,6 @@
 // Native H2C AOT proof fixture. Actual independent Go H2C peers use
 // this same CLI contract as the isolated adapter's proof harness.
-import os;
+import OperatingSystem;
 const Chunk:int32=16384;
 const Total:int32=262144;
 const Again:int32=-1;
@@ -171,7 +171,7 @@ fn Client(address:string){
     }link.Close();Assert(false);
 }
 fn main(){
-    const arguments=os.args();Assert(arguments.Len()>0);
+    const arguments=OperatingSystem.args();Assert(arguments.Len()>0);
     if(arguments.Get(0)=="server"){AssertEq(arguments.Len(),1);Server();}
     else{AssertEq(arguments.Get(0),"client");AssertEq(arguments.Len(),2);Client(arguments.Get(1));}
 }

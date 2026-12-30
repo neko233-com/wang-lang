@@ -1,11 +1,11 @@
 // IO throughput: write 8 MB in 64 KB chunks, then read it back in 64 KB chunks.
 // Output: io-throughput write_ms=<ms> read_ms=<ms> write_mb_s=<x> read_mb_s=<y>
-import fs;
-import io as iof;
+import FileSystem;
+import IoStreams as IoStreams;
 
 fn main() {
-    const dir = fs.temp_dir("bench-io");
-    const path = fs.join(dir, "throughput.bin");
+    const dir = FileSystem.temp_dir("bench-io");
+    const path = FileSystem.join(dir, "throughput.bin");
 
     var block: string = "";
     var inner: int64 = 0;
@@ -15,18 +15,18 @@ fn main() {
     }
 
     // Write 8 MB = 128 x 64 KB.
-    const w = iof.open(path, "w");
+    const w = IoStreams.open(path, "w");
     var t0 = Time.NowMs();
     var chunk: int64 = 0;
     while (chunk < 128) {
-        iof.write(w, block);
+        IoStreams.write(w, block);
         chunk += 1;
     }
-    iof.close(w);
+    IoStreams.close(w);
     const write_ms = Time.NowMs() - t0;
 
     // Read back 8 MB.
-    const r = iof.open(path, "r");
+    const r = IoStreams.open(path, "r");
     var total: int64 = 0;
     t0 = Time.NowMs();
     var data: string = r.read(65536);

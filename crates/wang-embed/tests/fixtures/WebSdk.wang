@@ -1,7 +1,7 @@
-import jsonwire;
+import JsonWire;
 
 pub fn sample(value: int64) -> int64 {
-    const increment = jsonwire.read_i64_window(b"7", 0, 1);
+    const increment = JsonWire.read_i64_window(b"7", 0, 1);
     Assert(increment.ok);
     return value + increment.value;
 }

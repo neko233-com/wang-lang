@@ -1,20 +1,20 @@
 // Watch polling cost: 10 000 tight watch_poll rounds against a temp file.
 // No sleep between rounds; measures one stat syscall + snapshot compare per round.
 // Output: io-watch rounds=<n> elapsed_ms=<ms> us_per_poll=<us>
-import fs;
-import io as iof;
+import FileSystem;
+import IoStreams as IoStreams;
 
 fn main() {
-    const dir = fs.temp_dir("bench-watch");
-    const path = fs.join(dir, "watched.txt");
-    fs.write_text(path, "bench");
+    const dir = FileSystem.temp_dir("bench-watch");
+    const path = FileSystem.join(dir, "watched.txt");
+    FileSystem.write_text(path, "bench");
 
-    var prev = iof.watch_snapshot(path);
+    var prev = IoStreams.watch_snapshot(path);
     var rounds: int64 = 10000;
     var i: int64 = 0;
     const t0 = Time.NowMs();
     while (i < rounds) {
-        const result = iof.watch_poll(path, prev);
+        const result = IoStreams.watch_poll(path, prev);
         prev = Json.Get(result, "current");
         i += 1;
     }
