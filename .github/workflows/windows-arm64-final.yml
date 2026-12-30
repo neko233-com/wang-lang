@@ -85,7 +85,8 @@ jobs:
           foreach ($v in @($env:CANDIDATE_COMMIT,$env:CANDIDATE_TREE)) {
               if ($v -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid exact Git identity' }
           }
-          foreach ($v in @($env:MAC_PRIMARY_RECEIPT_SHA256,$env:PREVIOUS_MSI_SHA256,$env:PREVIOUS_SUMS_SHA256)) {
+          if ($env:MAC_PRIMARY_RECEIPT_SHA256 -and $env:MAC_PRIMARY_RECEIPT_SHA256 -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid optional complete primary receipt hash' }
+          foreach ($v in @($env:PREVIOUS_MSI_SHA256,$env:PREVIOUS_SUMS_SHA256)) {
               if ($v -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid exact hash' }
           }
           if ($env:EXPECTED_STOCK_PROVIDER -cnotin @('in-tree-pe-experimental','in-tree-pe')) { throw 'Invalid exact provider expectation' }
