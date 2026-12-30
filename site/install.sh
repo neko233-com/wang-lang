@@ -18,6 +18,8 @@ LINK_STAGE=""
 SHIM_CREATED=""
 TMP=""
 USE_VERSION=""
+OFFLINE_ROOT=""
+OFFLINE_SUMS_SHA=""
 
 usage() {
   cat <<'EOF'
@@ -26,6 +28,8 @@ Usage: install.sh [options]
   --version vX.Y.Z   Install a specific version (default: latest)
   --mirror NAME      auto | github | ghfast | ghproxy (default: auto)
   --prefix DIR       Install root (default: ~/.local/share/wang)
+  --offline-release-root DIR  Explicit local release root with TAG/ASSET and TAG/SHA256SUMS
+  --offline-sums-sha256 SHA    Independently trusted exact local SHA256SUMS digest (requires explicit version)
   --list             List installed versions
   --use vX.Y.Z       Switch to an already installed version
   --rollback vX.Y.Z  Alias of --use for rolling back
@@ -44,6 +48,8 @@ while [ $# -gt 0 ]; do
     --version) VERSION="${2:-}"; shift 2 ;;
     --mirror) MIRROR="${2:-}"; shift 2 ;;
     --prefix) PREFIX="${2:-}"; shift 2 ;;
+    --offline-release-root) [ $# -ge 2 ] && [ -n "$2" ] || exit 2; OFFLINE_ROOT="$2"; shift 2 ;;
+    --offline-sums-sha256) [ $# -ge 2 ] && [ -n "$2" ] || exit 2; OFFLINE_SUMS_SHA="$2"; shift 2 ;;
     --use|--rollback) ACTION="use"; USE_VERSION="${2:-}"; shift 2 ;;
     --update) VERSION="latest"; shift ;;
     --list) ACTION="list"; shift ;;
@@ -252,6 +258,15 @@ if [ -z "$TARGET" ]; then
   exit 1
 fi
 
+if [ -n "$OFFLINE_ROOT" ] || [ -n "$OFFLINE_SUMS_SHA" ]; then
+  [ "$ACTION" = install ] && [ "$VERSION" != latest ] && [ -n "$OFFLINE_ROOT" ] &&
+    printf '%s\n' "$OFFLINE_SUMS_SHA" | grep -Eq '^[0-9a-f]{64}$' ||
+      { echo "Offline release requires an explicit version, absolute root, and trusted SHA256SUMS SHA256" >&2; exit 2; }
+  case "$OFFLINE_ROOT" in /*) ;; *) echo "Offline release root must be absolute" >&2; exit 2;; esac
+  [ -d "$OFFLINE_ROOT" ] && [ ! -L "$OFFLINE_ROOT" ] &&
+    [ "$(CDPATH= cd -P "$OFFLINE_ROOT" && pwd -P)" = "$OFFLINE_ROOT" ] ||
+      { echo "Offline release root must be an existing physical canonical directory" >&2; exit 2; }
+fi
 if [ "$ACTION" = "list" ]; then list_versions; exit 0; fi
 if [ "$ACTION" = "use" ]; then
   [ -n "$USE_VERSION" ] || { echo "--use requires a version" >&2; exit 2; }
@@ -263,7 +278,7 @@ fi
 
 # Only downloading a new release needs these tools. Installed versions
 # remain switchable on offline hosts with no archive or network utilities.
-need curl
+[ -n "$OFFLINE_ROOT" ] || need curl
 need tar
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/wang-install.XXXXXX")"
@@ -297,7 +312,12 @@ check_tag() {
 }
 
 metadata=yes
-if [ "$VERSION" = "latest" ]; then
+if [ -n "$OFFLINE_ROOT" ]; then
+  TAG="v$(normalize "$VERSION")"
+  check_tag "$TAG"
+  OFFLINE_TAG="$OFFLINE_ROOT/$TAG"
+  [ -d "$OFFLINE_TAG" ] && [ ! -L "$OFFLINE_TAG" ] || { echo "Missing physical offline release generation" >&2; exit 1; }
+elif [ "$VERSION" = "latest" ]; then
   if api_get "$API/latest"; then
     TAG="$(release_values tag_name)"
   else
@@ -327,7 +347,9 @@ ASSET="wang-$VER-$TARGET.tar.gz"
 BASE="$RELEASES/download/$TAG"
 URL="$BASE/$ASSET"
 SUM_URL="$BASE/SHA256SUMS"
-if [ "$metadata" = yes ]; then
+if [ -n "$OFFLINE_ROOT" ]; then
+  : # Local trusted digest is the sole authority; no network or mirror fallback.
+elif [ "$metadata" = yes ]; then
   [ "$(release_values tag_name)" = "$TAG" ] || { echo "Release tag mismatch for $ASSET" >&2; exit 1; }
   urls="$(release_values browser_download_url)"
   for required in "$URL" "$SUM_URL"; do
@@ -358,8 +380,17 @@ try_download() {
 
 # A mirror may transport a public archive, never the checksum that approves it.
 SUMS="$TMP/SHA256SUMS"
-fetch -L --max-time 120 --max-filesize 1048576 -o "$SUMS" "$SUM_URL" ||
-  { echo "Cannot download SHA256SUMS for $ASSET" >&2; exit 1; }
+if [ -n "$OFFLINE_ROOT" ]; then
+  [ -f "$OFFLINE_TAG/SHA256SUMS" ] && [ ! -L "$OFFLINE_TAG/SHA256SUMS" ] &&
+    [ "$(wc -c < "$OFFLINE_TAG/SHA256SUMS")" -le 1048576 ] || { echo "Invalid offline checksum manifest" >&2; exit 1; }
+  cp "$OFFLINE_TAG/SHA256SUMS" "$SUMS"
+  trusted="$(hash_file "$SUMS")"
+  [ "$(wc -c < "$SUMS")" -le 1048576 ] && [ "${trusted%% *}" = "$OFFLINE_SUMS_SHA" ] ||
+    { echo "Offline checksum manifest identity mismatch" >&2; exit 1; }
+else
+  fetch -L --max-time 120 --max-filesize 1048576 -o "$SUMS" "$SUM_URL" ||
+    { echo "Cannot download SHA256SUMS for $ASSET" >&2; exit 1; }
+fi
 expected="$(LC_ALL=C awk -v file="$ASSET" '
   { sub(/\r$/, "") }
   $2 == file || $2 == "*" file {
@@ -372,7 +403,13 @@ expected="$(LC_ALL=C awk -v file="$ASSET" '
 ' "$SUMS")" || { echo "Missing, invalid or conflicting SHA256SUMS entry for $ASSET" >&2; exit 1; }
 
 ARCHIVE="$TMP/$ASSET"
-try_download "$URL" "$ARCHIVE" || { echo "下载失败：$ASSET" >&2; exit 1; }
+if [ -n "$OFFLINE_ROOT" ]; then
+  [ -f "$OFFLINE_TAG/$ASSET" ] && [ ! -L "$OFFLINE_TAG/$ASSET" ] && [ -s "$OFFLINE_TAG/$ASSET" ] ||
+    { echo "Invalid offline release archive" >&2; exit 1; }
+  cp "$OFFLINE_TAG/$ASSET" "$ARCHIVE"
+else
+  try_download "$URL" "$ARCHIVE" || { echo "下载失败：$ASSET" >&2; exit 1; }
+fi
 if command -v sha256sum >/dev/null 2>&1; then
   actual="$(sha256sum < "$ARCHIVE")"
 else
