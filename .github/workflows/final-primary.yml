@@ -66,8 +66,11 @@ jobs:
           # Official ephemeral maintainer target component only, no upgrading Rust.
           rustup target list --installed | grep -Fx wasm32-unknown-unknown || rustup target add wasm32-unknown-unknown
           export CARGO_TARGET_DIR="$RUNNER_TEMP/wasm-target"
-          cargo fetch --locked --target wasm32-unknown-unknown
-          CARGO_NET_OFFLINE=true cargo build --locked --offline --release --lib -p wang-wasm -p wang-embed --target wasm32-unknown-unknown -j1
+          # Hosted maintainer: Cargo verifies locked registry checksums for the actual selected graph.
+          # Target-only fetch missed a required build-feature dependency; do not repeat a partial prefetch.
+          lock_sha="$(sha256sum Cargo.lock | cut -d' ' -f1)"
+          CARGO_NET_OFFLINE=false cargo build --locked --release --lib -p wang-wasm -p wang-embed --target wasm32-unknown-unknown -j1
+          [[ "$(sha256sum Cargo.lock | cut -d' ' -f1)" == "$lock_sha" ]]
           input="$RUNNER_TEMP/final-wasm-input"; sdk="$RUNNER_TEMP/final-web-sdk"
           mkdir "$input" "$sdk"
           cp "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/wang_wasm.wasm" "$input/"
@@ -172,7 +175,9 @@ jobs:
           [[ -z "$status_before" || "$status_before" == " M $path" ]]
           [[ "$(shasum -a 256 "$path" | cut -d' ' -f1)" == "$wasm_sha" ]]
           export CARGO_TARGET_DIR="$RUNNER_TEMP/release-target"
-          cargo fetch --locked --target aarch64-apple-darwin
+          native_lock_sha="$(shasum -a 256 Cargo.lock | cut -d' ' -f1)"
+          cargo fetch --locked
+          [[ "$(shasum -a 256 Cargo.lock | cut -d' ' -f1)" == "$native_lock_sha" && "$(df -Pk "$RUNNER_TEMP" | tail -1 | awk '{print $4}')" -ge 4194304 ]]
           CARGO_NET_OFFLINE=true cargo build --locked --offline --release -p wang-cli -p wang-host -p wang-embed --target aarch64-apple-darwin -j1 2>&1 | tee "$receipt/build.log"
           status_after="$(git status --porcelain=v1 --untracked-files=normal)"
           [[ "$status_after" == "$status_before" && "$(shasum -a 256 "$path" | cut -d' ' -f1)" == "$wasm_sha" ]]
@@ -375,7 +380,9 @@ jobs:
           jq -e --arg commit "$COMMIT" --arg tree "$TREE" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg msh "$manifest_sha" --arg sha "$wasm_sha" --argjson bytes "$wasm_bytes" '.format=="wang-final-wasm-custody/1" and .source_commit==$commit and .source_tree==$tree and .run_id==$run and .run_attempt==$attempt and .manifest_sha256==$msh and .runtime_sha256==$sha and .runtime_bytes==$bytes and .host_os=="Linux" and .host_arch=="aarch64" and .rustc_version=="1.100.1"' "$input/wang-wasm-custody.json" >/dev/null
           pwsh -NoProfile -File scripts/stage-release-wasm-input.ps1 -InputDirectory "$input" -ExpectedCommit "$COMMIT"
           export CARGO_TARGET_DIR="$RUNNER_TEMP/owned-rust-target"
-          cargo fetch --locked --target aarch64-apple-darwin
+          native_lock_sha="$(shasum -a 256 Cargo.lock | cut -d' ' -f1)"
+          cargo fetch --locked
+          [[ "$(shasum -a 256 Cargo.lock | cut -d' ' -f1)" == "$native_lock_sha" && "$(df -Pk "$RUNNER_TEMP" | tail -1 | awk '{print $4}')" -ge 4194304 ]]
           export CARGO_NET_OFFLINE=true
           cargo metadata --locked --offline --no-deps --format-version 1 > "$RUNNER_TEMP/targets.json"
           # Exact stable, sorted package test target inventory. All matrix residue

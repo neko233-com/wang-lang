@@ -150,7 +150,10 @@ function Assert-DerivedBuild {
 }
 Assert-DerivedBuild
 $receipt.wasm_input.baseline_sha256=$baseline;$receipt.wasm_input.staged_status_before=(@(& git status --porcelain=v1 --untracked-files=normal)-join "`n")
-Run-Checked 'cargo-fetch-exact' $rustup @('run',$toolchain,'cargo','fetch','--locked','--target',$target)>$null
+$nativeLockSha=Digest 'Cargo.lock'
+Run-Checked 'cargo-fetch-exact' $rustup @('run',$toolchain,'cargo','fetch','--locked')>$null
+if((Digest 'Cargo.lock') -cne $nativeLockSha){throw 'Locked native dependency fetch changed Cargo.lock'}
+$receipt.postfetch_free_bytes=Check-Disk 8GB;Save-Receipt
 $env:CARGO_NET_OFFLINE='true'
 $meta=& $rustup run $toolchain cargo metadata --locked --offline --no-deps --format-version 1 | ConvertFrom-Json
 if(($meta.packages | Where-Object name -ceq 'wang-cli').version -cne $version){throw 'Workspace version mismatch'}
