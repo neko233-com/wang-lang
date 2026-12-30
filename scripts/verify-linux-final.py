@@ -99,7 +99,15 @@ def acquire_wasm():
     # Authentication is scoped to this actions:read job. curl strips Authorization
     # on redirects to another host; no credential forwarding override.
     meta=json.loads(shell([gh,'api',f'repos/{REPO}/actions/runs/{runid}']))
-    need(str(meta['id'])==runid and meta['head_sha']==COMMIT and meta['path']=='.github/workflows/final-primary.yml' and meta['event']=='workflow_dispatch' and meta['status']=='completed' and meta['conclusion']=='success' and meta['head_repository']['full_name']==REPO,'Mac source run identity/terminal status')
+    # Independent platform candidates can start as soon as the exact named
+    # producer job succeeded; the overall Mac primary still needs separate
+    # final receipt before any release publication.
+    need(str(meta['id'])==runid and meta['head_sha']==COMMIT and meta['head_branch']=='main' and meta['path']=='.github/workflows/final-primary.yml' and meta['event']=='workflow_dispatch' and meta['head_repository']['full_name']==REPO,'exact primary source run identity')
+    need((meta['status']=='in_progress' and meta['conclusion'] is None) or (meta['status']=='completed' and meta['conclusion']=='success'),'primary run state not eligible for independent candidate')
+    attempt=meta['run_attempt'];need(type(attempt) is int and attempt>0,'exact primary attempt')
+    jobs=json.loads(shell([gh,'api',f'repos/{REPO}/actions/runs/{runid}/attempts/{attempt}/jobs?per_page=100']));need(jobs['total_count']<=100 and len(jobs['jobs'])==jobs['total_count'],'exact attempt job inventory')
+    producer=[j for j in jobs['jobs'] if j['name']=='wasm'];need(len(producer)==1,'exact named wasm producer job missing/ambiguous');job=producer[0]
+    need(type(job['id']) is int and job['id']>0 and str(job['run_id'])==runid and job['head_sha']==COMMIT and job['status']=='completed' and job['conclusion']=='success','exact same-head wasm producer job did not succeed')
     name='wang-final-wasm-input-'+COMMIT
     inventory=json.loads(shell([gh,'api',f'repos/{REPO}/actions/runs/{runid}/artifacts?per_page=100']));need(inventory['total_count']<=100,'unexpected Mac artifact inventory')
     rows=[a for a in inventory['artifacts'] if a['name']==name];need(len(rows)==1 and rows[0]['expired'] is False,'exact Mac Wasm artifact missing/ambiguous/expired');a=rows[0]
@@ -114,20 +122,31 @@ def acquire_wasm():
     mf=out/'wang-wasm-input.json';wf=out/'wang_wasm.wasm';manifest=json.loads(mf.read_text());cust=json.loads((out/'wang-wasm-custody.json').read_text());size=int(E['MAC_WASM_RUNTIME_BYTES'])
     need(8<=size<=16*1024*1024 and digest(mf)==E['MAC_WASM_MANIFEST_SHA256'] and digest(wf)==E['MAC_WASM_RUNTIME_SHA256'] and wf.stat().st_size==size and wf.read_bytes()[:8]==b'\0asm\x01\0\0\0','Mac Wasm bytes identity')
     need(manifest=={'format':'wang.release-wasm-input/1','source':COMMIT,'bytes':size,'sha256':E['MAC_WASM_RUNTIME_SHA256']},'exact official Wasm manifest')
-    need(cust['format']=='wang-final-wasm-custody/1' and cust['source_commit']==COMMIT and cust['source_tree']==TREE and str(cust['run_id'])==runid and int(cust['run_attempt'])==meta['run_attempt'] and cust['manifest_sha256']==digest(mf) and cust['runtime_sha256']==digest(wf) and cust['runtime_bytes']==size and cust['host_os']=='Linux' and cust['host_arch']=='aarch64' and cust['rustc_version']=='1.100.1','Mac Wasm custody fields')
-    receipt['wasm']={'run_id':runid,'artifact_id':a['id'],'artifact_sha256':digest(f),'manifest_sha256':digest(mf),'runtime_sha256':digest(wf),'runtime_bytes':size,'custody_sha256':digest(out/'wang-wasm-custody.json')}
-    # Verify the independently supplied complete-primary receipt, not only a
-    # caller-provided hash string. Do not re-download large raw Mac evidence.
-    primary_name='wang-final-mac-primary-receipt-'+COMMIT
-    rows=[z for z in inventory['artifacts'] if z['name']==primary_name];need(len(rows)==1 and rows[0]['expired'] is False,'exact primary receipt absent/ambiguous/expired');r=rows[0]
-    need(r['digest'].startswith('sha256:') and exact(r['digest'][7:]) and 0<r['size_in_bytes']<=1024*1024,'primary receipt artifact bound/digest')
-    rf=WORK/'mac-primary-receipt.zip';subprocess.run([curl,'-q','--proto','=https','--proto-redir','=https','--fail','--silent','--show-error','--location','--max-time','30','--max-filesize',str(1024*1024),'-H','Authorization: Bearer '+token,'-o',str(rf),f'https://api.github.com/repos/{REPO}/actions/artifacts/{r["id"]}/zip'],check=True,timeout=40)
-    need(digest(rf)==r['digest'][7:] and rf.stat().st_size==r['size_in_bytes'],'primary receipt ZIP identity')
-    with zipfile.ZipFile(rf) as z:
-        rows=z.infolist();need(len(rows)==1 and rows[0].filename=='primary-complete.json' and not rows[0].is_dir() and (rows[0].external_attr>>16)&0o170000 in (0,stat.S_IFREG) and 0<rows[0].file_size<=4096,'exact bounded primary receipt member');b=z.read(rows[0])
-    need(hashlib.sha256(b).hexdigest()==E['MAC_PRIMARY_RECEIPT_SHA256'],'approved primary receipt file SHA mismatch');r=json.loads(b)
-    need(r['format']=='wang-final-mac-primary/1' and r['source_commit']==COMMIT and r['source_tree']==TREE and str(r['run_id'])==runid and int(r['run_attempt'])==meta['run_attempt'] and exact(r['evidence_sha256']) and r['required_jobs']==['wasm','runtime','rust'] and r['qualification']=='all hosted primary jobs exited zero; raw receipts independently reviewable','exact completed Mac primary receipt authority')
-    receipt['mac_primary_evidence_sha256']=r['evidence_sha256'];(LOG/'mac-primary-complete.json').write_bytes(b);E.pop('GH_TOKEN',None);E.pop('GITHUB_TOKEN',None);save();return wf,cust
+    need(cust['format']=='wang-final-wasm-custody/1' and cust['source_commit']==COMMIT and cust['source_tree']==TREE and str(cust['run_id'])==runid and int(cust['run_attempt'])==attempt and cust['manifest_sha256']==digest(mf) and cust['runtime_sha256']==digest(wf) and cust['runtime_bytes']==size and cust['host_os']=='Linux' and cust['host_arch']=='aarch64' and cust['rustc_version']=='1.100.1','Mac Wasm custody fields')
+    receipt['wasm']={'run_id':runid,'run_attempt':attempt,'producer_job_id':job['id'],'producer_job_conclusion':'success','primary_run_status_at_acquisition':meta['status'],'artifact_id':a['id'],'artifact_sha256':digest(f),'manifest_sha256':digest(mf),'runtime_sha256':digest(wf),'runtime_bytes':size,'custody_sha256':digest(out/'wang-wasm-custody.json')}
+    # Optional completed primary receipt is exact if provided. Absence is
+    # never qualification, even if the primary run completes meanwhile.
+    primary_sha=E.get('MAC_PRIMARY_RECEIPT_SHA256','')
+    if primary_sha:
+        need(exact(primary_sha) and meta['status']=='completed' and meta['conclusion']=='success','supplied primary receipt requires a completed successful primary run')
+        # Verify the independently supplied complete-primary receipt, not only a
+        # caller-provided hash string. Do not re-download large raw Mac evidence.
+        primary_name='wang-final-mac-primary-receipt-'+COMMIT
+        rows=[z for z in inventory['artifacts'] if z['name']==primary_name];need(len(rows)==1 and rows[0]['expired'] is False,'exact primary receipt absent/ambiguous/expired');r=rows[0]
+        need(r['digest'].startswith('sha256:') and exact(r['digest'][7:]) and 0<r['size_in_bytes']<=1024*1024,'primary receipt artifact bound/digest')
+        rf=WORK/'mac-primary-receipt.zip';subprocess.run([curl,'-q','--proto','=https','--proto-redir','=https','--fail','--silent','--show-error','--location','--max-time','30','--max-filesize',str(1024*1024),'-H','Authorization: Bearer '+token,'-o',str(rf),f'https://api.github.com/repos/{REPO}/actions/artifacts/{r["id"]}/zip'],check=True,timeout=40)
+        need(digest(rf)==r['digest'][7:] and rf.stat().st_size==r['size_in_bytes'],'primary receipt ZIP identity')
+        with zipfile.ZipFile(rf) as z:
+            rows=z.infolist();need(len(rows)==1 and rows[0].filename=='primary-complete.json' and not rows[0].is_dir() and (rows[0].external_attr>>16)&0o170000 in (0,stat.S_IFREG) and 0<rows[0].file_size<=4096,'exact bounded primary receipt member');b=z.read(rows[0])
+        need(hashlib.sha256(b).hexdigest()==E['MAC_PRIMARY_RECEIPT_SHA256'],'approved primary receipt file SHA mismatch');r=json.loads(b)
+        need(r['format']=='wang-final-mac-primary/1' and r['source_commit']==COMMIT and r['source_tree']==TREE and str(r['run_id'])==runid and int(r['run_attempt'])==attempt and exact(r['evidence_sha256']) and r['required_jobs']==['wasm','runtime','rust'] and r['qualification']=='all hosted primary jobs exited zero; raw receipts independently reviewable','exact completed Mac primary receipt authority')
+        receipt['mac_primary_evidence_sha256']=r['evidence_sha256'];(LOG/'mac-primary-complete.json').write_bytes(b)
+        receipt['mac_primary_qualified']=True
+    else:
+        receipt['mac_primary_qualified']=False;receipt['mac_primary_evidence_sha256']=None
+    receipt['global_release_qualified']=False # only independent release coordinator can combine all target receipts
+    E.pop('GH_TOKEN',None);E.pop('GITHUB_TOKEN',None);save();return wf,cust
+
 def archive_payload(archive):
     with tarfile.open(archive,'r:gz') as t:
         members=t.getmembers();names=[m.name for m in members];need(len(members) in (1,2) and len(set(names))==len(names) and 'wang' in names and set(names)<={'wang','libwang_host.so'},'exact release flat payload')
@@ -166,6 +185,22 @@ def build_and_runtime(wasm,cust):
     targetdir=WORK/'cargo';env.update({'RUSTUP_TOOLCHAIN':toolchain,'CARGO_TARGET_DIR':str(targetdir),'CARGO_INCREMENTAL':'0','CARGO_BUILD_JOBS':'2','CWANG':'0','RUSTC_WRAPPER':'','CARGO_TARGET_'+TARGET.upper().replace('-','_')+'_LINKER':musl,'CC_'+TARGET.replace('-','_'):musl})
     cargo=[rustup,'run',toolchain,'cargo'];meta=json.loads(run('locked-workspace-meta',cargo+['metadata','--locked','--no-deps','--format-version','1'],cwd=build,env=env));need([x['version'] for x in meta['packages'] if x['name']=='wang-cli']==[VERSION],'exact compiler version')
     args=cargo+['build','--locked','--release','-p','wang-cli','-p','wang-host','--target',TARGET,'-j2'];receipt['build_args']=args;save();run('release-build',args,cwd=build,env=env,timeout=1800)
+    # Execute the reviewed non-primary harness on its one assigned native
+    # architecture; never treat a cfg-disabled zero-test result as passing.
+    receipt['platform_integration']={'assigned_lane':'linux-x64','executed':False}
+    if ARCH=='x86_64':
+        scope=build/'scripts/release-primary/PlatformTestScope.json';helper=build/'scripts/release-primary/PlatformTestScope.py'
+        need(scope.is_file() and not scope.is_symlink() and helper.is_file() and not helper.is_symlink(),'exact reviewed platform scope files')
+        selected=run('platform-integration-scope',[sys.executable,'-I','-B',helper,scope,LOG/'locked-workspace-meta.out','linux-x64'],cwd=build,env=env)
+        rows=[json.loads(x) for x in selected.splitlines() if x]
+        need(len(rows)==1 and rows[0]['package']=='wang-cli' and rows[0]['target']=='wbc_build_session_platform' and rows[0]['lane']=='linux-x64' and rows[0]['features']==[],'exact one assigned Linux integration')
+        receipt['platform_integration'].update({'scope_sha256':digest(scope),'helper_sha256':digest(helper),'row':rows[0]});save()
+        testargs=cargo+['test','--locked','--release','--target',TARGET,'-p','wang-cli','--test','wbc_build_session_platform','-j2','--','--test-threads=1']
+        result=run('platform-wbc-build-session',testargs,cwd=build,env=env,timeout=1200)
+        need(len(re.findall(r'(?m)^test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;',result))==1,'exact nonzero Linux integration result')
+        receipt['platform_integration'].update({'executed':True,'tests_passed':1,'args':testargs});save()
+    else:
+        receipt['platform_integration']['not_assigned_reason']='reviewed single Linux-x64 harness; ARM64 native runtime qualification separate';save()
     need(digest(destination)==digest(wasm) and subprocess.check_output(['git','status','--porcelain'],cwd=build,text=True,timeout=30).splitlines()==diff,'derived source changed');clean_source()
     payload=WORK/'payload';payload.mkdir();src=targetdir/TARGET/'release';cli=payload/'wang';need((src/'wang').is_file() and not (src/'wang').is_symlink(),'exact release CLI file');shutil.copy2(src/'wang',cli);receipt['compiler']=elf(cli);need(os.access(cli,os.X_OK),'release CLI executable')
     lib=src/'libwang_host.so';receipt['host_library']=None
@@ -261,7 +296,8 @@ if __name__=='__main__':
     with open('/proc/self/exe','rb') as f:b=f.read(20)
     need(b[:7]==b'\x7fELF\x02\x01\x01' and struct.unpack_from('<H',b,18)[0]==MACHINE,'runner process architecture mismatch')
     need(exact(COMMIT,40) and exact(TREE,40) and EXPECT in ('in-tree-elf-experimental','in-tree-elf'),'candidate source/provider identity')
-    for key in ('MAC_PRIMARY_RECEIPT_SHA256','MAC_WASM_ARTIFACT_SHA256','MAC_WASM_MANIFEST_SHA256','MAC_WASM_RUNTIME_SHA256','PREVIOUS_SUMS_SHA256','PREVIOUS_ARCHIVE_SHA256'):need(exact(E[key]),key+' invalid')
+    need(not E.get('MAC_PRIMARY_RECEIPT_SHA256','') or exact(E['MAC_PRIMARY_RECEIPT_SHA256']),'optional MAC_PRIMARY_RECEIPT_SHA256 invalid')
+    for key in ('MAC_WASM_ARTIFACT_SHA256','MAC_WASM_MANIFEST_SHA256','MAC_WASM_RUNTIME_SHA256','PREVIOUS_SUMS_SHA256','PREVIOUS_ARCHIVE_SHA256'):need(exact(E[key]),key+' invalid')
     need(re.fullmatch(r'[1-9][0-9]{0,7}',E['MAC_WASM_RUNTIME_BYTES']) is not None,'invalid Wasm count');clean_source();WORK.mkdir(mode=0o700);UP.mkdir(mode=0o700);LOG.mkdir()
-    receipt={'format':'wang-linux-final-candidate/1','source_commit':COMMIT,'source_tree':TREE,'mac_primary_receipt_sha256':E['MAC_PRIMARY_RECEIPT_SHA256'],'version':VERSION,'target':TARGET,'cwang':'0','expected_stock_provider':EXPECT,'candidate_only':EXPECT=='in-tree-elf-experimental','runtime_tested':False,'package_tested':False,'release_published':False,'runner_arch':E['RUNNER_ARCH'],'os':os.uname().release,'steps':{}};save()
+    receipt={'format':'wang-linux-final-candidate/1','source_commit':COMMIT,'source_tree':TREE,'mac_primary_receipt_sha256':E.get('MAC_PRIMARY_RECEIPT_SHA256') or None,'mac_primary_qualified':False,'global_release_qualified':False,'version':VERSION,'target':TARGET,'cwang':'0','expected_stock_provider':EXPECT,'candidate_only':EXPECT=='in-tree-elf-experimental','runtime_tested':False,'package_tested':False,'release_published':False,'runner_arch':E['RUNNER_ARCH'],'os':os.uname().release,'steps':{}};save()
     wasm,cust=acquire_wasm();payload,env=build_and_runtime(wasm,cust);package(payload,env);clean_source();receipt['final_free_bytes']=disk(0);save();(UP/'qualification.sha256').write_text(digest(UP/'qualification.json')+'  qualification.json\n')

@@ -19,17 +19,21 @@ $wasmInput=Join-Path $env:RUNNER_TEMP 'wang-shared-final-wasm'
 $wasmManifest=Get-Content -LiteralPath (Join-Path $wasmInput 'wang-wasm-input.json') -Raw|ConvertFrom-Json
 $wasmCustody=Get-Content -LiteralPath (Join-Path $wasmInput 'wang-wasm-custody.json') -Raw|ConvertFrom-Json
 $primaryReceipt=Join-Path $env:RUNNER_TEMP 'wang-mac-primary-complete.json'
-if((Get-FileHash -LiteralPath $primaryReceipt -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:MAC_PRIMARY_RECEIPT_SHA256){throw 'Mac primary completion receipt hash mismatch'}
+$primaryQualified=[bool]$env:MAC_PRIMARY_RECEIPT_SHA256
+if($primaryQualified){if((Get-FileHash -LiteralPath $primaryReceipt -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:MAC_PRIMARY_RECEIPT_SHA256){throw 'Mac primary completion receipt hash mismatch'}}
+$producerReceipt=Join-Path $wasmInput 'wasm-producer.json'
+$producerMeta=Get-Content -LiteralPath $producerReceipt -Raw|ConvertFrom-Json
 $work=Join-Path $env:RUNNER_TEMP "wang-$Architecture-final-work"
 $upload=Join-Path $env:RUNNER_TEMP "wang-$Architecture-final-upload"
 $null=New-Item -ItemType Directory -Path $work,$upload
 $logdir=Join-Path $upload 'receipts';$null=New-Item -ItemType Directory -Path $logdir
-Copy-Item -LiteralPath $primaryReceipt -Destination (Join-Path $logdir 'primary-complete.json')
+if($primaryQualified){Copy-Item -LiteralPath $primaryReceipt -Destination (Join-Path $logdir 'primary-complete.json')}
+Copy-Item -LiteralPath $producerReceipt -Destination $logdir
 $receipt=[ordered]@{format="wang-windows-$Architecture-candidate/1"; source_commit=$env:CANDIDATE_COMMIT;
-    source_tree=$env:CANDIDATE_TREE; mac_primary_receipt_sha256=$env:MAC_PRIMARY_RECEIPT_SHA256;
+    source_tree=$env:CANDIDATE_TREE; mac_primary_receipt_sha256=$(if($primaryQualified){$env:MAC_PRIMARY_RECEIPT_SHA256}else{$null}); mac_primary_qualified=$primaryQualified; global_release_qualified=$false;
     candidate_version=$version; target=$target; cwang='0'; expected_stock_provider=$env:EXPECTED_STOCK_PROVIDER;
     candidate_only=($env:EXPECTED_STOCK_PROVIDER -ceq 'in-tree-pe-experimental'); runtime_tested=$false; package_tested=$false;
-    release_published=$false; wasm_input=[ordered]@{mac_run_id=$env:MAC_WASM_RUN_ID;manifest_sha256=$env:MAC_WASM_MANIFEST_SHA256;
+    release_published=$false; wasm_input=[ordered]@{mac_run_id=$env:MAC_WASM_RUN_ID;producer_job=$producerMeta;manifest_sha256=$env:MAC_WASM_MANIFEST_SHA256;
         runtime_sha256=$env:MAC_WASM_RUNTIME_SHA256;runtime_bytes=[long]$env:MAC_WASM_RUNTIME_BYTES;artifact_sha256=$env:MAC_WASM_ARTIFACT_SHA256;
         custody_sha256=(Get-FileHash -LiteralPath (Join-Path $wasmInput 'wang-wasm-custody.json') -Algorithm SHA256).Hash.ToLowerInvariant()};
     image_os=$env:ImageOS; image_version=$env:ImageVersion;
@@ -155,7 +159,8 @@ Run-Checked 'cargo-fetch-exact' $rustup @('run',$toolchain,'cargo','fetch','--lo
 if((Digest 'Cargo.lock') -cne $nativeLockSha){throw 'Locked native dependency fetch changed Cargo.lock'}
 $receipt.postfetch_free_bytes=Check-Disk 8GB;Save-Receipt
 $env:CARGO_NET_OFFLINE='true'
-$meta=& $rustup run $toolchain cargo metadata --locked --offline --no-deps --format-version 1 | ConvertFrom-Json
+$metaRaw=Run-Checked 'locked-workspace-meta' $rustup @('run',$toolchain,'cargo','metadata','--locked','--offline','--no-deps','--format-version','1')
+$meta=$metaRaw|ConvertFrom-Json
 if(($meta.packages | Where-Object name -ceq 'wang-cli').version -cne $version){throw 'Workspace version mismatch'}
 $buildLog=Join-Path $logdir 'cargo-release.log'
 $receipt.build_args=@('cargo','build','--locked','--offline','--release','-p','wang-cli','-p','wang-host','--target',$target,'-j2')
@@ -225,6 +230,57 @@ if($Architecture -ceq 'x64'){
     Copy-Item -LiteralPath $pins -Destination (Join-Path $logdir 'embed-sdk-input-pins.json')
     Save-Receipt
 }
+# Exact reviewed platform integration, distinct from Mac portable cohort.
+# CLI/host and SDK payload already copied before optional feature build.
+$scope=Join-Path $buildRepo "scripts/release-primary/PlatformTestScope.json"
+$helper=Join-Path $buildRepo "scripts/release-primary/PlatformTestScope.py"
+$python=(Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
+$lane="windows-$Architecture"
+$scopeOutput=Run-Checked "platform-integration-scope" $python @("-I","-B",$helper,$scope,(Join-Path $logdir "locked-workspace-meta.out"),$lane)
+$selected=@($scopeOutput -split "\r?\n"|Where-Object {$_}|ForEach-Object {$_|ConvertFrom-Json})
+$expectedCount=if($Architecture -ceq "x64"){78}else{9}
+if($selected.Count -ne $expectedCount -or @($selected.path|Sort-Object -Unique).Count -ne $expectedCount){throw "Platform integration scope differs from reviewed exact inventory"}
+$receipt.platform_integration=[ordered]@{lane=$lane;scope_sha256=Digest $scope;helper_sha256=Digest $helper;planned=$expectedCount;executed=0;tests_passed=0;rows=@()};Save-Receipt
+$selected=@($selected|Sort-Object @{Expression={@($_.features).Count}},package,target)
+foreach($row in $selected){
+    if($row.lane -cne $lane -or $row.package -cnotmatch "^[A-Za-z0-9_-]+$" -or $row.target -cnotmatch "^[A-Za-z0-9_-]+$"){throw "Invalid reviewed platform target"}
+    $features=@($row.features)
+    if($features.Count -gt 0 -and ($features.Count -ne 1 -or $features[0] -cne "win64-stock-deadline-native" -or $Architecture -cne "x64" -or $row.package -cne "wang-cli" -or $row.target -cne "stock_native_deadline")){throw "Unexpected selected feature gate"}
+    $null=Check-Disk 2GB
+    $label="platform-$($row.package)-$($row.target)"
+    $args=@("run",$toolchain,"cargo","test","--locked","--offline","--release","--target",$target,"-p",$row.package,"--test",$row.target,"-j2","--message-format=json-render-diagnostics")
+    if($features.Count){$args+=@("--features",$features[0])}
+    $args+=@("--","--test-threads=1")
+    $raw=Run-Checked $label $rustup $args
+    $pattern="^test result: ok\. ([1-9][0-9]*) passed; 0 failed; ([0-9]+) ignored; ([0-9]+) measured; 0 filtered out;"
+    $summary=@($raw -split "\r?\n"|Where-Object {$_ -cmatch $pattern})
+    if($summary.Count -ne 1){throw "Missing positive exact libtest summary for $label"}
+    $null=$summary[0] -cmatch $pattern
+    $passed=[int]$Matches[1];$ignored=[int]$Matches[2];$measured=[int]$Matches[3]
+    $artifacts=@($raw -split "\r?\n"|Where-Object {$_.StartsWith("{")}|ForEach-Object {$_|ConvertFrom-Json}|Where-Object {$_.reason -ceq "compiler-artifact" -and $_.profile.test -eq $true -and $_.target.name -ceq $row.target -and ($_.target.kind -join ",") -ceq "test" -and $_.executable}|ForEach-Object executable|Sort-Object -Unique)
+    if($artifacts.Count -ne 1){throw "Selected platform test artifact not unique"}
+    $owned=Get-Item -LiteralPath $artifacts[0]
+    $targetRoot=Join-Path $env:CARGO_TARGET_DIR "$target/release"
+    $namePattern="^"+[regex]::Escape($row.target)+"-[0-9a-f]{16}\.exe$"
+    $relative=[IO.Path]::GetRelativePath($targetRoot,$owned.Directory.FullName)
+    $packagePattern=[regex]::Escape($row.package)
+    $exactOwnedOut=$relative -cmatch ("^build[\\/]"+$packagePattern+"(?:[\\/]|-)[0-9a-f]{16}[\\/]out$")
+    if($owned.PSIsContainer -or $owned.LinkType -or $owned.Name -cnotmatch $namePattern -or ($relative -cne "deps" -and !$exactOwnedOut)){throw "Refuse non-owned platform test artifact cleanup"}
+    # All path ancestors below this job-owned Cargo root must be ordinary
+    # non-reparse directories; exact artifact basename and PE ISA still checked.
+    $base=Get-Item -LiteralPath $env:CARGO_TARGET_DIR
+    if(!$base.PSIsContainer -or ($base.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw "Invalid owned Cargo target root"}
+    $dir=$owned.Directory
+    while($dir.FullName -cne $base.FullName){
+        if(!$dir.PSIsContainer -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) -or !$dir.Parent){throw "Non-ordinary test artifact ancestor"}
+        $dir=$dir.Parent
+    }
+    Assert-NativePe $owned.FullName
+    $receipt.platform_integration.rows+=@([ordered]@{package=$row.package;target=$row.target;source_sha256=$row.sha256;features=$features;passed=$passed;ignored=$ignored;measured=$measured;artifact_sha256=Digest $owned.FullName;args=$args})
+    $receipt.platform_integration.executed++;$receipt.platform_integration.tests_passed+=$passed;Save-Receipt
+    Remove-Item -LiteralPath $owned.FullName
+}
+if($receipt.platform_integration.executed -ne $expectedCount){throw "Missing assigned platform test harness receipts"}
 Assert-DerivedBuild
 $receipt.wasm_input.staged_status_after=(@(& git status --porcelain=v1 --untracked-files=normal)-join "`n");Save-Receipt
 } finally {Pop-Location}

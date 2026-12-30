@@ -1,0 +1,623 @@
+{
+  "schema": "wang-release-platform-test-scope/1",
+  "rows": [
+    {
+      "path": "crates/wang-aot/tests/win64_mixed_ffi.rs",
+      "sha256": "b9fe962309759506109ec1cba8b2a032b0b7208443c00aa61e93aaf00565e2f3",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/analysis_init_json.rs",
+      "sha256": "03ebf6334b7f20dab503d27b5f688d6c6da76d50ce52d2c1b7c95ee94d1155f1",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/build_bin_profile_authority.rs",
+      "sha256": "aeb99a0f0299f9b0369278f6fc37f69f4e255a9aa498d64c5881442b267c8a00",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/build_plan.rs",
+      "sha256": "e8b593772a2889f363e67441da09063d1e73e77989f002cb7394e90bbb962af1",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/bytemsg233.rs",
+      "sha256": "cb67f41cf3e9ec1bbe744722bf751329fc655962e2a71e5d3b822c5c5b0a3407",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/checked_atomic_order.rs",
+      "sha256": "6ed4bff93734fb583b25c5675adfaca42b9261df5650e1ac5811a557a0af830f",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/checked_binary32_casts.rs",
+      "sha256": "b730a936a61abf4579f1893b16ba55de961f5864520be581b84da809ac4f8e93",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/checked_binary32_operations.rs",
+      "sha256": "c122aab48fdd90290951bf1eed43bd441ab59ffdc857e88ec0f5d01c372e76f2",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/checked_wide_integer_literals.rs",
+      "sha256": "47392774ba9a32ae8628f3ffb6e27c852bff61d5f6a0cd15c23173a461c96e8b",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/cold_run_jsonl.rs",
+      "sha256": "9c5d1cdbc5d2f3b6eb5fe26e69bbf5e11b5c9296858749336439a4f5792c7052",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/compound_numbers.rs",
+      "sha256": "aeac298b1e52cf5d9d725b499673d4770bcaea02dd611fae7277e8814458f304",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/fallible_checked_statements.rs",
+      "sha256": "79b861cb63124c4496f3e7f4add82cc7fb544cabdbf7413c162527cff360e532",
+      "cfg": "#![cfg(windows)]",
+      "lane": "windows-arm64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/field_reads.rs",
+      "sha256": "b2b74b47775e07436c235b2efe6a654793f7f1e42581e81471b95fd2d5d695a0",
+      "cfg": "#![cfg(windows)]",
+      "lane": "windows-arm64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/fixed_array_fields.rs",
+      "sha256": "766c22d16b27b22a3dcf1486f5f0146d2a108c2b1793afa1cca600df27f901b2",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/float32x4.rs",
+      "sha256": "0385feedc672679f45b6d98ce98e75027a794bb6ee40d8ce6e084446c1ac8ec3",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/float32x4_memory.rs",
+      "sha256": "629c7434a8fe0727718f4069e55816cc970ac7c89a57f19d96fe4e8484e72f5e",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/fresh_cli_executor_origin.rs",
+      "sha256": "70d9b5a575b375bbdda0ebc1266ef0c519a378a613cb07bb7b40db99f09a2a03",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/git_update_ref.rs",
+      "sha256": "23de9e1571bbef64cb4e710a609a8baf1083b0c709bf053e51275c8d0b1cde25",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/identity_application_lock.rs",
+      "sha256": "db06e020e5146c14ba49c135aa8f9860d94f51330d098bc4a102bc690c4ca4db",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/internal_package_workspace.rs",
+      "sha256": "869afce443cf23d74ec7a80780295582cf97cf8981fedd1b5dd46a86e6f14931",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/keyword_contract.rs",
+      "sha256": "b862de7a36bf067669ac5986c1ccd56fd4489a50baf8ac9ba7c8a565e0deac44",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/lexical_prefix.rs",
+      "sha256": "06f6289a92c37e5aefa709b7708ee46431537a7a02dbf55a414e67ddf0ba9081",
+      "cfg": "#![cfg(any(\n    all(windows, target_arch = \"x86_64\"),\n    all(target_os = \"linux\", target_env = \"musl\", target_arch = \"x86_64\")\n))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/lifecycle_profile_authority.rs",
+      "sha256": "2ae4805403d56775424938cae19673a1f9c3f815b2809fde6afd5af6bb32b123",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/local_package_graph.rs",
+      "sha256": "8174f8bbc162dbfe174034f817b28d7eaeeb04a4806b1e53fe0211152fc10f8b",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/local_path_lock.rs",
+      "sha256": "46f12cb448bf2a24bac4dd2997965ba4376e5ec8f334ca67c2f9cfdcb3dd314d",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/math_extrema.rs",
+      "sha256": "f34386b564de06e8b4d348ac2e2b3936669a67f7c521afae298abe0ea10db746",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/math_round.rs",
+      "sha256": "e193eed0907462a02e8f45965b7a9cd2beaed306d19f286af8a0c81c10f7e7ac",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/module_payload_enums.rs",
+      "sha256": "ae9361adb63e9ede20382a6e2eed4d43db098e2aac5c52e749c671da969e0ca9",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/module_range_export.rs",
+      "sha256": "1bcae38aa9048b9ad00f7875d453f5d54ac61c07308ecdf767cafd30420cfbe7",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/native_first_failure.rs",
+      "sha256": "a4654d7b1e3913a96bce91e849a749606bd650eae410e305d3683ed940d3aecc",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/native_float_remainder.rs",
+      "sha256": "0e7c51554960ced2cb72f356b61d548d661561467f12b658af225882be7278f4",
+      "cfg": "#![cfg(windows)]",
+      "lane": "windows-arm64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/native_module_trim.rs",
+      "sha256": "40661aee7a736a380feaa3bad511c2053e224654a74f5da2593887710fd93678",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/native_output_preflight.rs",
+      "sha256": "eeb35029ad85c5ba6a1496f8f05ffb653c07434c455d0b839c0671026a394abb",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/native_process_owner.rs",
+      "sha256": "02117617ae302a0842e41a901b0a19c41e82dc5f79700885fd1b049872e77162",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/native_release_publish.rs",
+      "sha256": "72d4f0f6ae94131e668d5542a1256d6375d7edfafc7ac8efd23bc720ea7298fb",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/native_root_cancellation.rs",
+      "sha256": "8bf9df389267d225f8eac6b4212515cce63014311d69b7e55f3a9f7ac3de1d49",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/native_scalar_partition.rs",
+      "sha256": "46a1ddc3263d41946728c836282625f81ede653618cda2948afcf5905bfa025e",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/native_static_derives.rs",
+      "sha256": "1c44f56ca84670050327b3e3151672cdfe56e273045c25e17c91dbfaa5de9a50",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/native_windows_subsystem.rs",
+      "sha256": "c56f575d1707e40a6d1e46884cd669aec6dd2adb497020a0c5ac049a8c28fae5",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/nested_value_layout.rs",
+      "sha256": "ab75fee8b6f15a43850e652f44125b4c2f363ddab259eedcc119c7082ec799a1",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/noalloc_float32x4.rs",
+      "sha256": "716e6b1c009846e0055bca325bc8dd30e0c659028166a7f948c83e71f0a9f3ef",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/nopanic_float_divrem.rs",
+      "sha256": "67afa1226cd59ed5c2bc5b20a2a6c6595e75a8b65952f57a3b8938a106e786dc",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/numeric_task_traps.rs",
+      "sha256": "17df7597a0c26fd784ed957892dd7eed0c03d513fe204ec2bbc7ec8530e53e57",
+      "cfg": "#![cfg(windows)]",
+      "lane": "windows-arm64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/package_pruning.rs",
+      "sha256": "f8d56ecf06778ceb4e21aa8dd89b05bec957673672e65dff65b0da440d9c1486",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/packed_local_records.rs",
+      "sha256": "fda722708631a95bf93c67a732cd75521095673ea11a94d292a38e91e0944b88",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/payload_enums.rs",
+      "sha256": "fd1dc7387df43dfa110ea5e3817f13e7e87a8304a05a7bec24817564d95cb57f",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/portable_package_graph.rs",
+      "sha256": "19c080d3a2d3c8fc176e335b1001a68f7e69d2a6ffa588596d7c4c7b1ccb91b8",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/refactor_rename.rs",
+      "sha256": "24828b452d9650d8542479471006156343c1cb754696978a50932f3b253bc73e",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/refactor_usages.rs",
+      "sha256": "9feb52801c7e9b05d83b4465cac2508a9d7d8b30de2ba14fac01b9bc592eccf0",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/scalar_float_order.rs",
+      "sha256": "756514aa6ab1ccbe8dacb0ef2d825d42dce0371d9c8e02db10afb51f25e198bb",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/scalar_register_vm.rs",
+      "sha256": "f90aa7526a0b0765c9073a07327282340186eea8721abc8f868d8c41511ff332",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/scalar_sequence_equality.rs",
+      "sha256": "7bc7bdba9eda148abe66bd90a4bde329c4bc55ffd72cde47869204c65f1c4607",
+      "cfg": "#![cfg(windows)]",
+      "lane": "windows-arm64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/scalar_text_reads.rs",
+      "sha256": "a2ecf947904a920d321f9b32eae7e107a1030ce02d55db1626eb1188ad850344",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/scoped_index_traps.rs",
+      "sha256": "240fa4de1bcfc34200c18b5599a3e41d939319a05ac17a1af756ad6727739149",
+      "cfg": "#![cfg(windows)]",
+      "lane": "windows-arm64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/scoped_window_match.rs",
+      "sha256": "676019e7796ef865bce742d8da8b66df37e7c8d6f0a149a6b6c7cb67014a9253",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/signed_decimal.rs",
+      "sha256": "936130a3d3e7ee513261e487ff3b8b6169cd5017a95b67e1b1c4c12ed2990c3b",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/simd_compare_select.rs",
+      "sha256": "2bee165734cff6b28891871985599521dec94aea65991dcff2d16fd6994de42d",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/source_payload_calls.rs",
+      "sha256": "4e4c7faf606f81c8eefc3efc65208319278bed176c2cbf17818b0e80ff9391ab",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/specialized_equality.rs",
+      "sha256": "d6cdff1156cf49be68a0a8d79b73eba8e937e10b4e91563ddba30417cd0dc652",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/specialized_generic_literals.rs",
+      "sha256": "bdfbb0132e1fd34df9e0355c31acbed47b7c35e3cee8383a4c67e76500925835",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/stock_native_deadline.rs",
+      "sha256": "3029f8acd315a0d9e3990929efe32be7118685396f90473d6cd3e441ef790291",
+      "cfg": "#![cfg(all(feature = \"win64-stock-deadline-native\", target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": [
+        "win64-stock-deadline-native"
+      ]
+    },
+    {
+      "path": "crates/wang-cli/tests/thread_yield.rs",
+      "sha256": "df34f82133a03830e4146fae0e7af2d1170c24bc1fce595e0e155d7adf9d07e4",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/typed_cold_join_all.rs",
+      "sha256": "beaded28e74e9d6f577c8722e85c660f28c297f8543c4eaa3d2e0c4428543252",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/typed_native_root.rs",
+      "sha256": "3a7d73061d8b320a8fc6e8feed892aa63d3b85fa47476d54742bbb8334333e6a",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/typed_payload_lanes.rs",
+      "sha256": "59e03f5a7e7691a4f245fc816802bb70a9bf885e8d139c539c7cfa3f84c61718",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/typed_source_deadline.rs",
+      "sha256": "a1116abe14e67fc5b3ebfc0d94d070c158ef8741b8d15ce235e625c2fbce83c7",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/typed_source_root.rs",
+      "sha256": "ec1671ea69715fb3e7924b7cebca38b28a8a3579a498e9a73a4043cb609487c7",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/utf8_byte_offsets.rs",
+      "sha256": "7f9e06c355b690b309aebfb10fb18cefc7a1265199f7c0b50bdf9193492b6152",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/uuid_windows.rs",
+      "sha256": "f49cc2d515571114b9dd747b3f6f92851e07cc93411dd928d044f961a8cbbea7",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/wbc_build_session_platform.rs",
+      "sha256": "621a004a450027f81e90fe3430db99d131cf63f8145f7975d0fd2103370aa515",
+      "cfg": "#![cfg(not(all(target_os = \"macos\", target_arch = \"aarch64\")))]",
+      "lane": "linux-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/win64_fs_handles.rs",
+      "sha256": "b0184277914beac1839f1de70b42b2a081b1b9536e1ccc8c61b0e39f72ce26db",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/windows_child_console.rs",
+      "sha256": "03ca506357016e01bbb9101d911076f4e7fb5a8fb7b2fd8930ca5cbcb33ae242",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/windows_process_text.rs",
+      "sha256": "7bd208a8681d10f275f010a6dfd049621622fcbc1c57cc99314b97b3b38adae8",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/workspace_build_outputs.rs",
+      "sha256": "c2d5eab3cb59e16980f0a1b41bc035f5b27718f526fbb3190a7356d9d70ed7c4",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-cli/tests/workspace_check_jsonl.rs",
+      "sha256": "799ac5eb7c9bc3f517635453498f95e2e80171be536bc5225a06848ad2de3f38",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-core/tests/ambiguous_git_lock.rs",
+      "sha256": "f7c2e7b9d43e31faa44a0b243b002bd6c127389a5688a63b8bcb9303ba78474e",
+      "cfg": "#![cfg(windows)]",
+      "lane": "windows-arm64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-core/tests/capability_junction_escape.rs",
+      "sha256": "05709df4d5e4d0b5b7e16ae00a77c784c0fc633240b2e3fec2bffab974819eba",
+      "cfg": "#![cfg(windows)]",
+      "lane": "windows-arm64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-core/tests/checked_await_boolean_wrappers.rs",
+      "sha256": "9784e4d13115896627cace9f4fc29cfc0ae247394280d9a3d687d0cba8bac291",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-core/tests/checked_await_caller_roots.rs",
+      "sha256": "53d3e76ee266a226b0ab5f2fc16d4b195261354a715082f1a6d70f50320677d7",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-core/tests/checked_await_multihop.rs",
+      "sha256": "52fe7712f256c7ee089348bba5969e680dd5f750c847fe5f49ddf8e72f1f2a96",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-core/tests/checked_await_pending_arguments.rs",
+      "sha256": "e09eb9f32f55e61854ba80cb0d52dea76a918f6065c958df14dba91129091ceb",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-core/tests/checked_await_roots.rs",
+      "sha256": "49e163cc81a8469edee785b2fc50553e8312d9918979bc32335289bf1149b88d",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-core/tests/checked_await_short_circuit.rs",
+      "sha256": "7fed70a56fc364b7db5163aee66c194384fe7e65d65e7721aeda7c292b7a9f2a",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-core/tests/float32_column_storage.rs",
+      "sha256": "593fde7327344521981032b0f09d4023bc859c49199864b3867997fa0b347fc2",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-core/tests/hot_foreign_dispatch.rs",
+      "sha256": "ff6a6ff4edcdbaae7a91715ec215d69666e52f67caff5c83eee515ef8f77a9cf",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-core/tests/win64_numeric_pair_hot_gate.rs",
+      "sha256": "7aff079caf760101107fb547d80bf67a93ff3bb66eb0312e5e847c110e0a7f28",
+      "cfg": "#![cfg(all(target_os = \"windows\", target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-embed/tests/checked_abi_layout.rs",
+      "sha256": "7e834dc21d25866bb46303c5ed5ebdd2cde33445d088c36f96e1cbd6b0855c69",
+      "cfg": "#![cfg(all(windows, target_arch = \"x86_64\", target_env = \"msvc\"))]",
+      "lane": "windows-x64",
+      "features": []
+    },
+    {
+      "path": "crates/wang-embed/tests/hot_migration_order.rs",
+      "sha256": "d523ebbbf2157f069b0ebc5214e9be62420a0a2bb3b05b167486d47bf4c38255",
+      "cfg": "#![cfg(target_os = \"windows\")]",
+      "lane": "windows-arm64",
+      "features": []
+    }
+  ]
+}

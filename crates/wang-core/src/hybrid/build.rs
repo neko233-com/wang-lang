@@ -4264,23 +4264,63 @@ fn main() {}\n";
 
     #[test]
     fn lowers_task_launch_with_cancellation() {
-        let source = "fn worker(n: int32) -> int32 { Time.SleepMs(20); return n + 1; }\n\
-pub fn task_more() -> int {\n\
-    const token = Cancel.Token();\n\
-    const t = Task.LaunchWith(token, worker, 5);\n\
-    token.Cancel();\n\
-    Assert(Task.IsCancelled(t));\n\
-    Assert(!Task.Join(t));\n\
-    const token2 = Cancel.Token();\n\
-    const t2 = Task.LaunchWith(token2, worker, 7);\n\
-    Assert(Task.Cancel(t2));\n\
-    Assert(token2.IsCancelled());\n\
-    Assert(!Task.Join(t2));\n\
-    const t3 = Task.Launch(worker, 41);\n\
-    Assert(Task.Join(t3));\n\
-    return 42;\n\
-}\n\
-fn main() {}\n";
+        // A delayed runner may finish a sleeping worker before the caller
+        // cancels it. Make pending work explicit rather than assuming timing.
+        let source = r#"
+fn worker(n: int32, ready: Channel<int>, release: Channel<int>, output: Channel<int>) -> int32 {
+    ready.Send(1);
+    release.Receive();
+    output.Send(n + 1);
+    return n + 1;
+}
+pub fn task_more() -> int {
+    const ready: Channel<int> = Channel.Create(1);
+    const release: Channel<int> = Channel.Create(1);
+    const output: Channel<int> = Channel.Create(1);
+    const token = Cancel.Token();
+    const t = Task.LaunchWith(token, worker, 5, ready, release, output);
+    AssertEq(ready.Receive(), 1);
+    Assert(!Task.IsDone(t));
+    token.Cancel();
+    Assert(!Task.Join(t));
+    Assert(Task.IsCancelled(t));
+    Assert(!t.IsFailed());
+    AssertEq(output.Len(), 0);
+
+    const token2 = Cancel.Token();
+    const t2 = Task.LaunchWith(token2, worker, 7, ready, release, output);
+    AssertEq(ready.Receive(), 1);
+    Assert(!Task.IsDone(t2));
+    Assert(Task.Cancel(t2));
+    Assert(!Task.Cancel(t2));
+    Assert(!Task.Join(t2));
+    Assert(Task.IsCancelled(t2));
+    Assert(!t2.IsFailed());
+    Assert(!token2.IsCancelled());
+    AssertEq(output.Len(), 0);
+
+    const pre_cancelled = Cancel.Token();
+    pre_cancelled.Cancel();
+    const t0 = Task.LaunchWith(pre_cancelled, worker, 9, ready, release, output);
+    Assert(!Task.Join(t0));
+    Assert(Task.IsCancelled(t0));
+    Assert(!t0.IsFailed());
+    AssertEq(ready.Len(), 0);
+    AssertEq(output.Len(), 0);
+
+    const t3 = Task.Launch(worker, 41, ready, release, output);
+    AssertEq(ready.Receive(), 1);
+    Assert(!Task.IsDone(t3));
+    release.Send(1);
+    AssertEq(output.Receive(), 42);
+    Assert(Task.Join(t3));
+    Assert(t3.IsCompleted());
+    Assert(!Task.IsCancelled(t3));
+    Assert(!Task.Cancel(t3));
+    return 42;
+}
+fn main() {}
+"#;
         let project = build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();
         let (_lib, bytes, report) = build_lib2_project(project, "demo").unwrap();
         for key in ["m0::worker", "m0::task_more"] {

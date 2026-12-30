@@ -50,6 +50,12 @@ def discovery(path,job,rc,files):
  require(found.keys()==want.keys() and d['total']==len(want) and d['runnable']==len(want)-sk and d['skipped']==sk,'discovery counts mismatch')
  return want,labels
 def stream(path,job,want,labels,rc):
+ # Exact planned concurrency is part of the frozen selector. The CLI
+ # serializes the requested clamped worker count, not actual live workers.
+ workers=[arg for arg in job['execution_args'] if re.fullmatch(r'-j[1-8]',arg)]
+ require(len(workers)==1 and job['mode'] in ('source','wbc'),'invalid planned stream worker selector')
+ expected_workers=int(workers[0][2:])
+ require(expected_workers==(1 if job['mode']=='wbc' else 2),'unreviewed stream worker count')
  seen_files=set();seen={};total=collections.Counter();summary=None;header=False
  for i,line in enumerate(path.open(encoding='utf-8')):
   r=json.loads(line);require(summary is None,'record after terminal summary')
@@ -58,7 +64,7 @@ def stream(path,job,want,labels,rc):
     r.get('scope')==('executed-wbc-tests' if job['mode']=='wbc' else 'executed-vm-tests') and
     r.get('selected_files')==len(labels) and r.get('filter')==job['filter'] and r.get('exact') is False and
     r.get('group') is None and r.get('profile') is None and r.get('order')=='file-completion' and
-    r.get('file_identity')=='portable-root-relative-test-file' and r.get('jobs')==(1 if job['mode']=='wbc' else 4),'stream header mismatch')
+    r.get('file_identity')=='portable-root-relative-test-file' and r.get('jobs')==expected_workers,'stream header mismatch')
    header=True;continue
   if r.get('kind')=='summary':summary=r;continue
   require(r.get('kind')=='file','unexpected raw row')
@@ -75,9 +81,18 @@ def stream(path,job,want,labels,rc):
   require(all(report['counts'].get(k)==counts[k] for k in FIELDS),'raw file counts')
   total.update(counts)
  require(header and summary is not None and seen_files==labels and seen.keys()==want.keys(),'missing exact terminal cases/files')
- require(summary.get('complete') is True and not summary.get('diagnostics') and summary['counts']['files']==len(labels) and all(summary['counts'].get(k)==total[k] for k in FIELDS),'summary mismatch')
+ require(summary.get('complete') is True and summary['counts']['files']==len(labels) and all(summary['counts'].get(k)==total[k] for k in FIELDS),'summary mismatch')
+ # A complete strict shard containing only declared skips and/or
+ # unsupported cases exits 1 with this exact zero-executed diagnostic.
+ # Keep raw statuses/exit; the separate exact case scope classifier must
+ # still reject every unscoped unsupported/required-lane skip. This is
+ # receipt completeness, never a test pass or a blanket diagnostic waiver.
+ no_executed=total['passed']+total['failed']==0
+ expected_diagnostics=[{'code':None,'severity':'error','message':'strict test run has no executed cases',
+  'file':None,'line':None,'column':None,'end_line':None,'end_column':None,'notes':[],'span':None}] if no_executed else []
+ require(summary.get('diagnostics')==expected_diagnostics,'summary diagnostics mismatch')
  ok=total['passed']>0 and not total['failed'] and not total['unsupported']
- require(summary.get('ok') is ok and (rc==0)==ok,'strict exit mismatch')
+ require(summary.get('ok') is ok and rc==(0 if ok else 1),'strict exit mismatch')
  return list(seen.values()),{k:total[k] for k in FIELDS}
 def native(path,job,want,rc,scopes,proofs):
  # Actual native runner checks private framed rows before rendering; its

@@ -4,7 +4,7 @@
 use super::{
     BcValue, GlobalEntry, GlobalStorage, HostHandleTable, HostValue, LoadedLib, TypeHandle, VmError,
 };
-use crate::hybrid::bytecode::{MethodCode, Op, PoolConst, BUILTIN_BYTES_VIEW, BUILTIN_MEMVIEW_SUB};
+use crate::hybrid::bytecode::{MethodCode, Op, PoolConst, BUILTIN_BYTES_NEW, BUILTIN_BYTES_VIEW, BUILTIN_MEMVIEW_SUB};
 use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc};
 
 // Same aggregate byte budget as checked worker/channel payload copies.
@@ -32,7 +32,28 @@ fn static_initializer(entries: &[GlobalEntry], code: &MethodCode) -> bool {
         return false;
     }
     let mut written = vec![false; entries.len()];
-    for (pc, ins) in code.code.iter().enumerate() {
+    // The checked global lowerer first constructs each default Bytes with
+    // literal zero capacity, then stores the actual initializers in dependency
+    // order. Admit only its exact four-instruction pure prefix; no allocator
+    // calls or repeated defaults after any explicit initializer has begun.
+    let mut prefix = 0;
+    while let Some(chunk) = code.code.get(prefix..prefix + 4) {
+        let [zero, arg, call, store] = chunk else { unreachable!() };
+        if !(zero.op == Op::Const64
+            && matches!(code.pool.get(zero.imm as usize), Some(PoolConst::I64(0)))
+            && arg.op == Op::Mov && arg.b == zero.a
+            && call.op == Op::CallBuiltin && call.imm == BUILTIN_BYTES_NEW
+            && call.b == arg.a && call.c == 1
+            && store.op == Op::SetGlobalRef && store.a == call.a) {
+            break;
+        }
+        let Some(slot) = written.get_mut(store.imm as usize) else { return false; };
+        if *slot { return false; }
+        *slot = true;
+        prefix += 4;
+    }
+    let mut explicit = vec![false; entries.len()];
+    for (pc, ins) in code.code.iter().enumerate().skip(prefix) {
         match ins.op {
             Op::Nop | Op::Mov | Op::Const32 | Op::TruncI64ToI32 | Op::WidenI32ToI64 => {}
             Op::Const64
@@ -43,12 +64,10 @@ fn static_initializer(entries: &[GlobalEntry], code: &MethodCode) -> bool {
             Op::CallBuiltin if matches!(ins.imm, BUILTIN_BYTES_VIEW | BUILTIN_MEMVIEW_SUB) => {}
             Op::GetGlobalRef if written.get(ins.imm as usize).copied() == Some(true) => {}
             Op::SetGlobalRef => {
-                let Some(slot) = written.get_mut(ins.imm as usize) else {
-                    return false;
-                };
-                if *slot {
-                    return false;
-                }
+                let index = ins.imm as usize;
+                let Some(slot) = written.get_mut(index) else { return false; };
+                if explicit[index] { return false; }
+                explicit[index] = true;
                 *slot = true;
             }
             Op::Ret if pc + 1 == code.code.len() => {}
@@ -213,6 +232,78 @@ mod tests {
         method.code[3].imm = BUILTIN_BYTES_VIEW;
         method.code[4].imm = 0;
         assert!(!static_initializer(&entries, &method));
+    }
+    #[test]
+    fn static_initializer_admits_only_exact_default_bytes_prefix() {
+        let entries = entries();
+        // Actual checked two-phase Bytes literal and derived view lowering:
+        // default Bytes.New(0), explicit replacement, then View/Sub.
+        let code = MethodCode {
+            sig: MethodSig::new(vec![], RegType::I64),
+            num_regs: 10,
+            pool: vec![PoolConst::I64(0), PoolConst::Bytes(vec![65, 90])],
+            handlers: Vec::new(),
+            code: vec![
+                Instruction::new(Op::Const64, 1, 0, 0, 0),
+                Instruction::new(Op::Mov, 9, 1, 0, 0),
+                Instruction::new(Op::CallBuiltin, 0, 9, 1, BUILTIN_BYTES_NEW),
+                Instruction::new(Op::SetGlobalRef, 0, 0, 0, 0),
+                Instruction::new(Op::Const64, 0, 0, 0, 1),
+                Instruction::new(Op::SetGlobalRef, 0, 0, 0, 0),
+                Instruction::new(Op::GetGlobalRef, 3, 0, 0, 0),
+                Instruction::new(Op::Mov, 6, 3, 0, 0),
+                Instruction::new(Op::CallBuiltin, 2, 6, 1, BUILTIN_BYTES_VIEW),
+                Instruction::new(Op::Const32, 4, 0, 0, 1),
+                Instruction::new(Op::Const32, 5, 0, 0, 2),
+                Instruction::new(Op::Mov, 6, 2, 0, 0),
+                Instruction::new(Op::Mov, 7, 4, 0, 0),
+                Instruction::new(Op::Mov, 8, 5, 0, 0),
+                Instruction::new(Op::CallBuiltin, 0, 6, 3, BUILTIN_MEMVIEW_SUB),
+                Instruction::new(Op::SetGlobalRef, 0, 0, 0, 1),
+                Instruction::new(Op::Const64, 1, 0, 0, 0),
+                Instruction::new(Op::Ret, 1, 1, 0, 0),
+            ],
+        };
+        assert!(static_initializer(&entries, &code));
+        let mut bad = code.clone();
+        bad.pool[0] = PoolConst::I64(1);
+        assert!(!static_initializer(&entries, &bad));
+        let mut bad = code.clone();
+        bad.code[2].b = 8; // other argument register, no literal-zero proof
+        assert!(!static_initializer(&entries, &bad));
+        let mut bad = code.clone();
+        bad.code[3].imm = 2; // foreign slot
+        assert!(!static_initializer(&entries, &bad));
+        let mut bad = code.clone();
+        bad.code.splice(4..4, code.code[..4].iter().copied());
+        assert!(!static_initializer(&entries, &bad)); // duplicate default
+        let mut bad = code.clone();
+        bad.code.splice(6..6, code.code[..4].iter().copied());
+        assert!(!static_initializer(&entries, &bad)); // allocator after explicit store
+        let mut bad = code.clone();
+        bad.code.insert(6, code.code[5]);
+        assert!(!static_initializer(&entries, &bad)); // duplicate explicit store
+    }
+    #[test]
+    fn worker_snapshot_executes_original_index_trap_cases() {
+        let source = include_str!("../../../../../tests/IndexTaskTraps.test.wang");
+        let checked = crate::driver::build_sources("IndexTaskTraps.test.wang",
+            &[("IndexTaskTraps.test.wang".into(), source.into())]).unwrap();
+        let (_, bytes, report) = crate::hybrid::build::build_lib2_project(checked,
+            "worker-snapshot-original-index-traps").unwrap();
+        assert_eq!(report.skipped_functions, 0, "{report:?}");
+        let lib = LoadedLib::decode(&bytes).unwrap();
+        for name in ["checked_array_load_rejects_negative_and_huge_offsets",
+            "checked_list_and_empty_array_use_their_actual_extent",
+            "checked_bytes_and_view_use_separate_bounds_and_offsets"] {
+            let handle = lib.image().methods.iter().find(|m| m.name==name && m.code.is_some())
+                .unwrap_or_else(|| panic!("missing WBC method {name}")).handle;
+            // Mirror the independent fresh root used by strict WBC tests.
+            let mut registry = super::super::HybridRegistry::new();
+            let installed = registry.load(&bytes).unwrap();
+            let result = registry.call_method_handle(installed.image_id, handle, &[]);
+            assert!(result.is_ok(), "{name}: {result:?}");
+        }
     }
     #[test]
     fn worker_snapshot_recreates_alias_and_never_uses_parent_numeric_handle() {

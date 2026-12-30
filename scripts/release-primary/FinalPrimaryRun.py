@@ -48,7 +48,7 @@ def link_captured(src,dst):
  except OSError:shutil.copyfile(src,dst)
 def main(repo,planpath,pin,compiler,build_receipt,out):
  require(sha(PLAN)=='74096164f6fa9c62aa80ae324bd9c23c82889a26fbb2d716bfb079c98b260c75','planner changed')
- require(sha(RAW)=='fc777c3a08858f22c1f6e5f872af6506233f8f2187b9ed6f58884cc2c3beb47c','raw verifier changed')
+ require(sha(RAW)=='15d255287288f3787d26a8a86ad33933d7a1ea542df75865a15b60d1918ca0f2','raw verifier changed')
  planner=runpy.run_path(str(PLAN));raw=runpy.run_path(str(RAW));h,f=planner['load_helpers'](repo);D=f['digest_json']
  plan=json.loads(planpath.read_text());lane=plan['lane'];lane_id=plan['lane_sha256']
  require(plan['format']=='wang-final-primary-plan/1' and lane_id==D(lane) and lane['selectors_sha256']==D(plan['jobs']),'plan identity')
@@ -169,8 +169,15 @@ def main(repo,planpath,pin,compiler,build_receipt,out):
    if job['mode']=='wbc' and deadline>240:deadline=180
    e['execution']=capture_wang(job['execution_args'],f'{idx:04d}-execute',deadline=deadline)
    so,_=raw['raw_capture'](out,e['execution']);rc=e['execution']['exit']
-   if job['mode']=='native':_,counts=raw['native'](so,job,want,rc,scopes,proofs)
-   else:_,counts=raw['stream'](so,job,want,labels,rc)
+   if job['mode']=='native':cases,counts=raw['native'](so,job,want,rc,scopes,proofs)
+   else:cases,counts=raw['stream'](so,job,want,labels,rc)
+   # Compact diagnostics for hosted red triage, even if later packaging
+   # never runs. Raw files remain the only qualification authority.
+   nonpass=[c for c in cases if c['status'] in ('fail','unsupported')]
+   e['nonpassing_count']=len(nonpass)
+   e['nonpassing']=[{'file':c['file'],'name':c['name'],'module':c['module'],'status':c['status'],
+       'diagnostics':[{'code':x.get('code'),'message':str(x.get('message',''))[:500]} for x in c['diagnostics'][:4]]}
+       for c in nonpass[:64]]
    e['counts']=counts;e['raw_complete']=True
   except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as ex:
    e['error']=str(ex)[:1000]
@@ -179,7 +186,9 @@ def main(repo,planpath,pin,compiler,build_receipt,out):
   return e
  def accept(e):
   receipts['jobs'].append(e);save()
-  print('RECEIPT',e['index'],e.get('counts'),e.get('error',''),flush=True)
+  job=plan['jobs'][e['index']]
+  print('RECEIPT',e['index'],job['mode'],job['root'],job['filter'],e.get('counts'),e.get('error',''),flush=True)
+  if e.get('nonpassing_count'):print('NONPASS',e['index'],e['nonpassing_count'],json.dumps(e['nonpassing'],ensure_ascii=False),flush=True)
   if e.get('error'):errors.append(f"job {e['index']}: "+e['error'])
   if e.get('custody_unknown') or any(e.get(k,{}).get('watchdog') for k in ('discovery','execution')):stop(f"job {e['index']} unresolved owned child")
  # Source/native root groups have two internal workers; serialize them to

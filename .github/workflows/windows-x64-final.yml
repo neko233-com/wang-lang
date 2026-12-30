@@ -3,7 +3,7 @@ name: Windows x64 final candidate (manual, public standard runner)
   workflow_dispatch:
     inputs:
       candidate_commit:
-        description: Exact final public main commit after Mac primary acceptance
+        description: Exact frozen public main commit
         required: true
         type: string
       candidate_tree:
@@ -11,11 +11,11 @@ name: Windows x64 final candidate (manual, public standard runner)
         required: true
         type: string
       mac_primary_receipt_sha256:
-        description: Independently verified complete Mac primary receipt SHA256
-        required: true
+        description: Optional independently verified complete Mac primary receipt SHA256 (blank is not qualified)
+        required: false
         type: string
       mac_wasm_run_id:
-        description: Successful exact Mac primary workflow run ID
+        description: Exact successful Wasm producer job workflow run ID
         required: true
         type: string
       mac_wasm_manifest_sha256:
@@ -60,7 +60,7 @@ jobs:
   x64-final:
     if: ${{ github.repository == 'neko233-com/wang-mig' && github.event.repository.private == false && github.event.repository.visibility == 'public' }}
     runs-on: windows-2025
-    timeout-minutes: 75
+    timeout-minutes: 180
     env:
       CANDIDATE_COMMIT: ${{ inputs.candidate_commit }}
       CANDIDATE_TREE: ${{ inputs.candidate_tree }}

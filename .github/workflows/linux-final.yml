@@ -4,8 +4,8 @@ name: Linux final candidates (manual, public standard runners)
     inputs:
       candidate_commit: {description: 'Exact final public main commit', required: true, type: string}
       candidate_tree: {description: 'Exact candidate Git tree', required: true, type: string}
-      mac_primary_receipt_sha256: {description: 'Verified complete Mac primary receipt SHA256', required: true, type: string}
-      mac_wasm_run_id: {description: 'Exact successful Mac primary workflow run ID', required: true, type: string}
+      mac_primary_receipt_sha256: {description: 'Optional completed Mac primary receipt SHA256; blank for independent parallel candidate only', required: false, type: string, default: ''}
+      mac_wasm_run_id: {description: 'Exact same-source primary workflow run ID with successful wasm job', required: true, type: string}
       mac_wasm_artifact_sha256: {description: 'Exact Mac Wasm workflow artifact digest (hex)', required: true, type: string}
       mac_wasm_manifest_sha256: {description: 'Exact Mac Wasm source manifest SHA256', required: true, type: string}
       mac_wasm_runtime_sha256: {description: 'Exact Mac-built Wasm runtime SHA256', required: true, type: string}

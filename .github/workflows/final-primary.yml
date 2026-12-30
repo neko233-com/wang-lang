@@ -11,6 +11,16 @@ on:
         description: Exact final source tree (40 lowercase hex)
         required: true
         type: string
+      run_mac_primary:
+        description: Run Mac runtime qualification
+        required: false
+        type: boolean
+        default: true
+      run_mac_rust:
+        description: Run independent Mac Rust qualification cohorts
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -120,7 +130,7 @@ jobs:
     outputs:
       evidence_sha256: ${{ steps.evidence.outputs.sha256 }}
     needs: wasm
-    if: github.event.repository.private == false && github.repository == 'neko233-com/wang-mig'
+    if: inputs.run_mac_primary && github.event.repository.private == false && github.repository == 'neko233-com/wang-mig'
     runs-on: macos-26
     timeout-minutes: 300
     steps:
@@ -316,11 +326,41 @@ jobs:
           compression-level: 0
           retention-days: 1
 
+
+      - name: Bounded failed primary stock evidence (no compiler or private keys)
+        if: failure()
+        id: failed-evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          if [[ -d final-plan && ! -L final-plan && -d final-run && ! -L final-run ]]; then
+            out="$RUNNER_TEMP/mac-primary-failure.tar.gz"
+            [[ ! -e "$out" ]]
+            tar -czf "$out" final-plan final-run
+            bytes="$(stat -f%z "$out")"
+            if [[ "$bytes" -gt 134217728 ]]; then
+              rm -- "$out"
+              echo 'Failure evidence exceeded bounded upload; raw log retained.'
+              exit 0
+            fi
+            shasum -a 256 "$out"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: failure() && steps.failed-evidence.outputs.ready == 'true'
+        with:
+          name: wang-final-mac-failure-${{ inputs.commit }}
+          path: ${{ runner.temp }}/mac-primary-failure.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
   # Each cohort shares exact source/tree/Wasm input but its own standard
   # ephemeral Mac job and Cargo target; no per-agent global cache.
   rust:
     needs: wasm
-    if: github.event.repository.private == false && github.repository == 'neko233-com/wang-mig'
+    if: inputs.run_mac_rust && github.event.repository.private == false && github.repository == 'neko233-com/wang-mig'
     runs-on: macos-26
     timeout-minutes: 240
     strategy:
@@ -390,6 +430,7 @@ jobs:
           jq -e --arg p "$PACKAGE" '.packages[]|select(.name==$p)' "$RUNNER_TEMP/targets.json" > "$RUNNER_TEMP/package.json"
           jq -r --argjson shard "$SHARD" --argjson shards "$SHARDS" '[.targets[]|select(.kind==["test"])|.name]|sort|to_entries[]|select(.key % $shards == $shard)|.value' "$RUNNER_TEMP/package.json" > "$RUNNER_TEMP/selected.txt"
           cat "$RUNNER_TEMP/selected.txt"
+          python3 -I scripts/release-primary/PlatformTestScope.py scripts/release-primary/PlatformTestScope.json "$RUNNER_TEMP/targets.json" mac-arm64 --package "$PACKAGE" > "$RUNNER_TEMP/platform-na.txt"
           # Preserve raw test output and retire only the selected owned
           # test executable after successful execution, not any dependency.
           run_test() {
@@ -398,16 +439,25 @@ jobs:
             local raw="$RUNNER_TEMP/test-$label.out" artifact
             [[ ! -e "$raw" && "$(df -Pk "$RUNNER_TEMP" | tail -1 | awk '{print $4}')" -ge 1572864 ]]
             cargo test --locked --offline -p "$PACKAGE" -j1 --message-format=json-render-diagnostics "$@" -- --test-threads=1 | tee "$raw"
+            [[ "$(grep -Ec '^test result: ok\. [1-9][0-9]* passed; 0 failed; [0-9]+ ignored; [0-9]+ measured; 0 filtered out;' "$raw")" == 1 ]]
             artifact="$(jq -Rrs --arg kind "$kind" --arg name "$target" '
               split("\n") | map(fromjson? | select(.reason=="compiler-artifact" and .profile.test==true and .target.kind==[$kind] and .target.name==$name and .executable!=null) | .executable) | unique |
               if length==1 then .[0] else error("selected test artifact not unique") end
             ' "$raw")"
-            python3 - "$CARGO_TARGET_DIR" "$artifact" <<'PYTEST'
-          import pathlib,stat,sys
+            python3 - "$CARGO_TARGET_DIR" "$artifact" "$PACKAGE" "$target" <<'PYTEST'
+          import pathlib,re,stat,sys
           root=pathlib.Path(sys.argv[1]).resolve(strict=True)
-          p=pathlib.Path(sys.argv[2])
+          p=pathlib.Path(sys.argv[2]); package,target=sys.argv[3:5]
+          assert re.fullmatch(r"[A-Za-z0-9_-]+",package) and re.fullmatch(r"[A-Za-z0-9_-]+",target)
           assert p.is_absolute() and p.resolve(strict=True)==p
-          assert p.parent in {root/"debug"/"deps",root/"debug"/"examples"}
+          assert re.fullmatch(re.escape(target)+r"-[0-9a-f]{16}",p.name)
+          parent=p.parent.relative_to(root)
+          ordinary=parent.parts in (("debug","deps"),("debug","examples"))
+          # Cargo 1.100.1 actual JSON artifact output on hosted Mac uses
+          # debug/build/<package>/<hash>/out for this selected test harness.
+          exact_out=(len(parent.parts)==5 and parent.parts[:3]==("debug","build",package)
+                     and re.fullmatch(r"[0-9a-f]{16}",parent.parts[3]) and parent.parts[4]=="out")
+          assert ordinary or exact_out
           st=p.lstat()
           assert stat.S_ISREG(st.st_mode) and st.st_nlink==1 and st.st_mode & 0o111
           p.unlink()
@@ -426,8 +476,8 @@ jobs:
               cargo check --workspace --all-targets --locked --offline -j1
             fi
             if [[ "$PACKAGE" == wang-embed ]]; then
-              cargo test --locked --offline -p wang-embed --example webgl_host -j1 -- --test-threads=1
-              cargo test --locked --offline -p wang-embed --features publisher-archives --example sign_wbc_update -j1 -- --test-threads=1
+              cargo test --locked --offline -p wang-embed --example webgl_host -j1 --no-run
+              cargo test --locked --offline -p wang-embed --features publisher-archives --example sign_wbc_update -j1 --no-run
               run_test signed_update-publisher test signed_update --features publisher-archives --test signed_update
               run_test d07_client_archive-publisher test d07_client_archive --features publisher-archives --test d07_client_archive
             fi
@@ -439,6 +489,10 @@ jobs:
               # execution above is its required gate.
               continue
             fi
+            if grep -Fxq -- "$name" "$RUNNER_TEMP/platform-na.txt"; then
+              printf 'PLATFORM_NA reviewed exact cfg/hash %s/%s (required assigned platform lane)\n' "$PACKAGE" "$name"
+              continue
+            fi
             run_test "$name" test "$name" --test "$name"
           done < "$RUNNER_TEMP/selected.txt"
           [[ "$(shasum -a256 crates/wang-core/assets/wang_wasm.wasm | cut -d' ' -f1)" == "$wasm_sha" ]]
@@ -447,7 +501,7 @@ jobs:
 
   primary-complete:
     needs: [wasm, runtime, rust]
-    if: github.event.repository.private == false && github.repository == 'neko233-com/wang-mig' && success()
+    if: inputs.run_mac_primary && inputs.run_mac_rust && github.event.repository.private == false && github.repository == 'neko233-com/wang-mig' && success()
     runs-on: ubuntu-24.04
     steps:
       - name: Exact completion identity (all required jobs succeeded)

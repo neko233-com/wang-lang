@@ -46,7 +46,8 @@ fn stock_mode_keys_and_changed_leaf_relink_exact_without_cross_host_production_c
     let whole=key(&store,&before,&stock);let leaves=leaf_key(&store,&before,&stock);
     assert_ne!(whole,key(&store,&before,&bridge));assert_ne!(leaves,leaf_key(&store,&before,&bridge));
     let mut cold=fragments::Bank::open(&store,leaves);
-    let (first,metadata,_)=stock.compile_with_leaf_cache(Some(&mut cold)).unwrap();
+    let (first,metadata,_,qualification)=stock.compile_with_leaf_cache(Some(&mut cold)).unwrap();
+    assert!(qualification.is_none(), "x64 cache does not carry ARM64 unwind qualification");
     assert_eq!((cold.compiled,cold.reused),(2,0));cold.save();store.save(&whole,&first,&metadata);
     assert_eq!(store.load(&whole).unwrap().0,first);
     assert!(store.load(&key(&store,&before,&bridge)).is_none());
@@ -58,7 +59,8 @@ fn stock_mode_keys_and_changed_leaf_relink_exact_without_cross_host_production_c
     let changed_key=key(&store,&after,&compiler);assert_ne!(changed_key,whole);assert!(store.load(&changed_key).is_none());
     assert_eq!(leaf_key(&store,&after,&compiler),leaves);
     let mut warm=fragments::Bank::open(&store,leaves);
-    let changed=compiler.compile_with_leaf_cache(Some(&mut warm)).unwrap().0;
+    let (changed,_,_,qualification)=compiler.compile_with_leaf_cache(Some(&mut warm)).unwrap();
+    assert!(qualification.is_none(), "x64 cache does not carry ARM64 unwind qualification");
     assert_eq!((warm.compiled,warm.reused),(1,1));assert_ne!(first,changed);
     let fresh=plan(&after,true).compile().unwrap().0;assert_eq!(changed,fresh);
     let obj=fixture.0.join("relink.obj");let a=fixture.0.join("warm.exe");let b=fixture.0.join("cold.exe");

@@ -3,15 +3,21 @@ $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$true
 if($env:GITHUB_REPOSITORY -cne 'neko233-com/wang-mig'){throw 'Require exact public Wang repository'}
 if($env:MAC_WASM_RUN_ID -cnotmatch '^[1-9][0-9]{0,15}$' -or $env:MAC_WASM_RUNTIME_BYTES -cnotmatch '^[1-9][0-9]{0,7}$' -or
     [long]$env:MAC_WASM_RUNTIME_BYTES -lt 8 -or [long]$env:MAC_WASM_RUNTIME_BYTES -gt 16MB){throw 'Invalid exact Mac Wasm input identity'}
-foreach($hash in @($env:MAC_PRIMARY_RECEIPT_SHA256,$env:MAC_WASM_MANIFEST_SHA256,$env:MAC_WASM_RUNTIME_SHA256,$env:MAC_WASM_ARTIFACT_SHA256)){
+if($env:MAC_PRIMARY_RECEIPT_SHA256 -and $env:MAC_PRIMARY_RECEIPT_SHA256 -cnotmatch "^[0-9a-f]{64}$"){throw "Invalid optional complete primary SHA"}
+foreach($hash in @($env:MAC_WASM_MANIFEST_SHA256,$env:MAC_WASM_RUNTIME_SHA256,$env:MAC_WASM_ARTIFACT_SHA256)){
     if($hash -cnotmatch '^[0-9a-f]{64}$'){throw 'Invalid exact Mac Wasm digest'}
 }
 function Hash([string]$Path){(Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()}
 $repo='neko233-com/wang-mig'
 $run=& gh api "repos/$repo/actions/runs/$($env:MAC_WASM_RUN_ID)"|ConvertFrom-Json
-if($run.id.ToString() -cne $env:MAC_WASM_RUN_ID -or $run.status -cne 'completed' -or $run.conclusion -cne 'success' -or
+if($run.id.ToString() -cne $env:MAC_WASM_RUN_ID -or !(($run.status -ceq 'in_progress' -and $null -eq $run.conclusion) -or ($run.status -ceq 'completed' -and $run.conclusion -ceq 'success')) -or $run.head_branch -cne 'main' -or
     $run.event -cne 'workflow_dispatch' -or $run.head_sha -cne $env:CANDIDATE_COMMIT -or $run.path -cne '.github/workflows/final-primary.yml' -or
     $run.head_repository.full_name -cne $repo){throw 'Mac primary run is not exact successful candidate workflow'}
+if($run.run_attempt -lt 1){throw 'Invalid exact run attempt'}
+$jobs=& gh api "repos/$repo/actions/runs/$($env:MAC_WASM_RUN_ID)/attempts/$($run.run_attempt)/jobs?per_page=100"|ConvertFrom-Json
+if($jobs.total_count -gt 100 -or @($jobs.jobs).Count -ne $jobs.total_count){throw 'Unexpected exact attempt jobs'}
+$producer=@($jobs.jobs|Where-Object name -ceq 'wasm')
+if($producer.Count -ne 1 -or $producer[0].id -lt 1 -or $producer[0].run_id.ToString() -cne $env:MAC_WASM_RUN_ID -or $producer[0].head_sha -cne $env:CANDIDATE_COMMIT -or $producer[0].status -cne 'completed' -or $producer[0].conclusion -cne 'success'){throw 'Exact same-source Wasm producer not successful'}
 $expectedName="wang-final-wasm-input-$($env:CANDIDATE_COMMIT)"
 $list=& gh api "repos/$repo/actions/runs/$($env:MAC_WASM_RUN_ID)/artifacts?per_page=100"|ConvertFrom-Json
 if($list.total_count -gt 100){throw 'Unexpected Mac artifact inventory'}
@@ -52,6 +58,11 @@ if($custody.format -cne 'wang-final-wasm-custody/1' -or $custody.source_commit -
     $custody.host_os -cne 'Linux' -or $custody.host_arch -cne 'aarch64' -or $custody.rustc_version -cne '1.100.1'){throw 'Mac Wasm source/host custody mismatch'}
 Remove-Item -LiteralPath $zip
 
+# Optional proof only; absence does not imply Mac/global qualification.
+$producerMeta=Join-Path $inputDir 'wasm-producer.json'
+[ordered]@{run_id=$env:MAC_WASM_RUN_ID;run_attempt=$run.run_attempt;job_id=$producer[0].id;job_conclusion='success';primary_status=$run.status}|ConvertTo-Json -Compress|Set-Content -LiteralPath $producerMeta -Encoding utf8NoBOM
+if(!$env:MAC_PRIMARY_RECEIPT_SHA256){return}
+if($run.status -cne 'completed' -or $run.conclusion -cne 'success'){throw 'Supplied primary receipt requires completed successful run'}
 # Exact successful primary-complete receipt from the same run, independently
 # pinned by the release operator. No full evidence tarball replay/download.
 $receiptName="wang-final-mac-primary-receipt-$($env:CANDIDATE_COMMIT)"
