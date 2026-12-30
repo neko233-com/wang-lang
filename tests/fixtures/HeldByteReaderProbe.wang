@@ -1,4 +1,4 @@
-import os;
+import OperatingSystem;
 fn Ok(value:json){Assert(Json.AsBool(Json.Get(value,"ok")));}
 fn Open(path:string)->int64{const result=Sys.FsOpenByteReader(path);Assert(Result.IsOk(result));const id=Result.UnwrapOr(result,0 as int64);Assert(id>=4611686018427387904 as int64);return id;}
 fn Size(id:int64)->int64{const result=Sys.FsByteReaderSize(id);Assert(Result.IsOk(result));return Result.UnwrapOr(result,-1 as int64);}
@@ -7,7 +7,7 @@ fn Close(id:int64){const result=Sys.FsCloseByteReader(id);Assert(Result.IsOk(res
 fn ErrorSize(id:int64,kind:string){const result=Sys.FsByteReaderSize(id);Assert(!Result.IsOk(result));AssertEq(Result.ErrorOr(result,""),kind);}
 fn ErrorRead(id:int64,offset:int64,length:int64,kind:string){const result=Sys.FsReadByteReaderRange(id,offset,length);Assert(!Result.IsOk(result));AssertEq(Result.ErrorOr(result,""),kind);}
 fn main(){
-    const args=os.args();Assert(args.Len()>=1);const root=args.Get(0);Ok(Sys.FsSetRoot(root));
+    const args=OperatingSystem.args();Assert(args.Len()>=1);const root=args.Get(0);Ok(Sys.FsSetRoot(root));
     Ok(Sys.FsGrant("delete"));
     const bytes=Bytes.New(5);bytes[0]=0;bytes[1]=255;bytes[2]=1;bytes[3]=2;bytes[4]=3;Ok(Sys.FsWriteByteBuf("asset.bin",bytes));
     const old=Open("asset.bin");AssertEq(Size(old),5);

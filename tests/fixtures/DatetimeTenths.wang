@@ -1,19 +1,19 @@
-import datetime;
+import DateTime;
 
 fn show_precision(epoch_ms: int64, offset: int32) {
-    const value = datetime.from_epoch_ms_at(epoch_ms, offset);
+    const value = DateTime.from_epoch_ms_at(epoch_ms, offset);
     const tenths = "yyyy-MM-dd HH:mm:ss.S";
     const hundredths = "yyyy-MM-dd HH:mm:ss.SS";
     const millis = "yyyy-MM-dd HH:mm:ss.SSS";
-    Io.Println(datetime.parse_at(value.format(tenths), tenths, offset).to_epoch_ms());
-    Io.Println(datetime.parse_at(value.format(hundredths), hundredths, offset).to_epoch_ms());
-    Io.Println(datetime.parse_at(value.format(millis), millis, offset).to_epoch_ms());
+    Io.Println(DateTime.parse_at(value.format(tenths), tenths, offset).to_epoch_ms());
+    Io.Println(DateTime.parse_at(value.format(hundredths), hundredths, offset).to_epoch_ms());
+    Io.Println(DateTime.parse_at(value.format(millis), millis, offset).to_epoch_ms());
 }
 
 fn main() {
     var digit: int64 = 0;
     while (digit < 10) {
-        Io.Println(datetime.parse(ToString(digit), "S").to_epoch_ms());
+        Io.Println(DateTime.parse(ToString(digit), "S").to_epoch_ms());
         digit += 1;
     }
 
@@ -30,6 +30,6 @@ fn main() {
     show_precision(1709210096789, 480);
 
     const pattern = "yyyy-MM-dd HH:mm:ss.S'7'ZZ";
-    Io.Println(datetime.parse("1970-01-01 05:30:00.97+05:30", pattern).to_epoch_ms());
-    Io.Println(datetime.parse("S1", "'S'S").to_epoch_ms());
+    Io.Println(DateTime.parse("1970-01-01 05:30:00.97+05:30", pattern).to_epoch_ms());
+    Io.Println(DateTime.parse("S1", "'S'S").to_epoch_ms());
 }

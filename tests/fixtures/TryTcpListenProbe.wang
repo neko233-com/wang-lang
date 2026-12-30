@@ -1,4 +1,4 @@
-import os;
+import OperatingSystem;
 fn Open(address:string)->int64 {
     const result=Net.TryTcpListen(address);Assert(Result.IsOk(result));const handle=Result.UnwrapOr(result,0 as int64);Assert(handle>0);return handle;
 }
@@ -9,7 +9,7 @@ fn main(){
     const invalid:List<string> = List.New();invalid.Push("");invalid.Push("localhost:0");invalid.Push("[::1]:0");invalid.Push("127.0.0.01:0");invalid.Push("127.0.0.256:0");invalid.Push("127.0.0.1:65536");invalid.Push("127.0.0.1:000000");invalid.Push("127.0.0.1:+1");invalid.Push("127.0.0.1:");invalid.Push("127.0.0.1: 0");invalid.Push("127.0.0.1:0 ");invalid.Push("tcp://127.0.0.1:0");invalid.Push("127.0.0.1:0\0");
     for i in 0..invalid.Len(){ const result=Net.TryTcpListen(invalid.Get(i));Assert(!Result.IsOk(result));AssertEq(Result.ErrorOr(result,""),"InvalidAddress"); }
     const first=Open("127.0.0.1:00000");const address=Net.LocalAddr(first);
-    for i in 0..32{const duplicate=Net.TryTcpListen(address);Assert(!Result.IsOk(duplicate));const error=Result.ErrorOr(duplicate,"");Assert(error=="AddressInUse"||(os.platform()=="windows"&&error=="PermissionDenied"));}
+    for i in 0..32{const duplicate=Net.TryTcpListen(address);Assert(!Result.IsOk(duplicate));const error=Result.ErrorOr(duplicate,"");Assert(error=="AddressInUse"||(OperatingSystem.platform()=="windows"&&error=="PermissionDenied"));}
     const second=Open("127.0.0.1:0");AssertEq(second,first+1);const rebind=Net.LocalAddr(second);Net.Close(second);const third=Open(rebind);AssertEq(third,second+1);Net.Close(third);
     Net.TcpSetNonblocking(first,true);AssertEq(Net.TcpAccept(first),-1);const client=Net.TcpConnect(address);Assert(client>first);
     const poll=PollRecord(first);AssertEq(Net.TcpPoll(poll,0,1,1000),1);AssertEq(poll[12],1);const peer=Net.TcpAccept(first);Assert(peer>client);

@@ -1,4 +1,4 @@
-import os;
+import OperatingSystem;
 fn Open(address:string)->int64{
     const result=Net.TryUdpBind(address);Assert(Result.IsOk(result));const handle=Result.UnwrapOr(result,0 as int64);Assert(handle>0);return handle;
 }
@@ -12,7 +12,7 @@ fn main(){
     const invalid:List<string> =List.New();invalid.Push("");invalid.Push("localhost:0");invalid.Push("[::1]:0");invalid.Push("127.0.0.01:0");invalid.Push("127.0.0.256:0");invalid.Push("127.0.0.1:65536");invalid.Push("127.0.0.1:000000");invalid.Push("127.0.0.1:+1");invalid.Push("127.0.0.1:");invalid.Push("127.0.0.1: 0");invalid.Push("127.0.0.1:0 ");invalid.Push("udp://127.0.0.1:0");
     for i in 0..invalid.Len(){const result=Net.TryUdpBind(invalid.Get(i));Assert(!Result.IsOk(result));AssertEq(Result.ErrorOr(result,""),"InvalidAddress");}
     const first=Open("127.0.0.1:00000");const address=Net.LocalAddr(first);
-    for i in 0..32{const duplicate=Net.TryUdpBind(address);Assert(!Result.IsOk(duplicate));const error=Result.ErrorOr(duplicate,"");Assert(error=="AddressInUse"||(os.platform()=="windows"&&error=="PermissionDenied"));}
+    for i in 0..32{const duplicate=Net.TryUdpBind(address);Assert(!Result.IsOk(duplicate));const error=Result.ErrorOr(duplicate,"");Assert(error=="AddressInUse"||(OperatingSystem.platform()=="windows"&&error=="PermissionDenied"));}
     const second=Open("127.0.0.1:0");Assert(second>first);const destination=PeerFor(first);const source=PeerFor(second);const data=Bytes.New(8);const received=Bytes.New(8);const peer=Bytes.New(8);
     data[2]=0;data[3]=255;data[4]=17;data[5]=128;
     AssertEq(Net.TryUdpSendTo(second,data,2,4,destination),-2);Net.UdpSetNonblocking(first,true);Net.UdpSetNonblocking(second,true);

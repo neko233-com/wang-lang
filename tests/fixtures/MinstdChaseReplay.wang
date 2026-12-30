@@ -1,4 +1,4 @@
-import minstd;
+import MinStd;
 
 // The tick interval is an input, not measured time.
 @Pure @Deterministic
@@ -10,7 +10,7 @@ fn frame_ticks(index: int64, phase: int64) -> int64 {
 // Move the leader first. The follower reads the new position on the ring.
 @Pure @Deterministic
 fn chase_step(state: int64, ticks: int64) -> int64 {
-    const random = minstd.step(state / 16777216);
+    const random = MinStd.step(state / 16777216);
     const old_leader = state / 4096 % 4096;
     const old_follower = state % 4096;
     const leader = (old_leader + ticks * (1 + random % 17)) % 4096;

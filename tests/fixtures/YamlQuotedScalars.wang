@@ -1,4 +1,4 @@
-import os;
+import OperatingSystem;
 
 fn show(doc: json, key: string) {
     const item = Json.Get(doc, key);
@@ -50,7 +50,7 @@ fn reject(text: string) {
 }
 
 fn main() {
-    const args = os.args();
+    const args = OperatingSystem.args();
     if (args.Len() == 0) {
         samples();
         return;

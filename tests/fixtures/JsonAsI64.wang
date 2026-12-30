@@ -1,4 +1,4 @@
-import os;
+import OperatingSystem;
 
 // The host checks both columns independently against fixed signed integers.
 fn emit(value: json) {
@@ -31,7 +31,7 @@ fn samples() {
 }
 
 fn main() {
-    const args = os.args();
+    const args = OperatingSystem.args();
     if (args.Len() == 0) {
         samples();
         return;

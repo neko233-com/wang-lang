@@ -1,6 +1,6 @@
-import wav;
+import Wav;
 
-fn refuses(result: wav.Encoded, code: string) {
+fn refuses(result: Wav.Encoded, code: string) {
     Assert(!result.ok);
     AssertEq(result.code, code);
     AssertEq(result.data.Len(), 0);
@@ -15,26 +15,26 @@ fn main() {
     const left_hex = "524946462600000057415645666d7420100000000100010080bb0000007701000200100064617461020000000080";
     const empty_hex = "524946462400000057415645666d7420100000000100010080bb000000770100020010006461746100000000";
 
-    refuses(wav.extract_channel_pcm16(data, 3, 82, 1, 2, 1, 4, 4, 47), "byte_limit");
-    refuses(wav.extract_channel_pcm16(data, 3, 82, 1, 2, 1, 4, 3, 48), "chunk_limit");
-    refuses(wav.extract_channel_pcm16(data, 3, 82, 1, 2, 1, 3, 4, 48), "frame_limit");
-    refuses(wav.extract_channel_pcm16(data, 3, 82, 1, 2, 2, 4, 4, 48), "invalid_channel");
-    refuses(wav.extract_channel_pcm16(data, 3, 82, 3, 2, 1, 4, 4, 48), "invalid_frames");
+    refuses(Wav.extract_channel_pcm16(data, 3, 82, 1, 2, 1, 4, 4, 47), "byte_limit");
+    refuses(Wav.extract_channel_pcm16(data, 3, 82, 1, 2, 1, 4, 3, 48), "chunk_limit");
+    refuses(Wav.extract_channel_pcm16(data, 3, 82, 1, 2, 1, 3, 4, 48), "frame_limit");
+    refuses(Wav.extract_channel_pcm16(data, 3, 82, 1, 2, 2, 4, 4, 48), "invalid_channel");
+    refuses(Wav.extract_channel_pcm16(data, 3, 82, 3, 2, 1, 4, 4, 48), "invalid_frames");
     AssertEq(Crypto.HexEncode(data), packed);
 
-    const right = wav.extract_channel_pcm16(data, 3, 82, 1, 2, 1, 4, 4, 48);
+    const right = Wav.extract_channel_pcm16(data, 3, 82, 1, 2, 1, 4, 4, 48);
     Assert(right.ok);
     AssertEq(right.code, "");
     AssertEq(Crypto.HexEncode(right.data), right_hex);
-    const left = wav.extract_channel_pcm16(data, 3, 82, 1, 1, 0, 4, 4, 46);
+    const left = Wav.extract_channel_pcm16(data, 3, 82, 1, 1, 0, 4, 4, 46);
     Assert(left.ok);
     AssertEq(Crypto.HexEncode(left.data), left_hex);
-    const empty = wav.extract_channel_pcm16(data, 3, 82, 4, 0, 1, 4, 4, 44);
+    const empty = Wav.extract_channel_pcm16(data, 3, 82, 4, 0, 1, 4, 4, 44);
     Assert(empty.ok);
     AssertEq(Crypto.HexEncode(empty.data), empty_hex);
 
     // Ordinary mono input is handled as a contiguous row selection.
-    const mono = wav.extract_channel_pcm16(right.data, 0, 48, 0, 2, 0, 2, 2, 48);
+    const mono = Wav.extract_channel_pcm16(right.data, 0, 48, 0, 2, 0, 2, 2, 48);
     Assert(mono.ok);
     AssertEq(Crypto.HexEncode(mono.data), right_hex);
     const scratch = right.data;

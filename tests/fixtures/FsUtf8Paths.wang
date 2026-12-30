@@ -1,5 +1,5 @@
-import fs;
-import os;
+import FileSystem;
+import OperatingSystem;
 
 fn rejected(result: json) {
     Assert(!Json.AsBool(Json.Get(result, "ok")));
@@ -12,48 +12,48 @@ fn ascii_control(root: string) {
     rejected(Sys.FsJoin(root, cut));
     rejected(Sys.FsNormalize(cut));
     rejected(Sys.FsSetRoot(root + "\0tail"));
-    AssertEq(fs.root(), root);
+    AssertEq(FileSystem.root(), root);
     rejected(Sys.FsTempDir(cut));
     var large = "图";
     while (large.AsBytes().Len() < 1024) {
         large = large + large;
     }
     rejected(Sys.FsCreateTemp(large));
-    Assert(!fs.exists(".wang-tmp"));
-    fs.write_text_atomic("save.txt", "saved");
-    AssertEq(fs.read_text("save.txt"), "saved");
-    AssertEq(fs.read_text("save.txt.tmp-00"), "kept");
+    Assert(!FileSystem.exists(".wang-tmp"));
+    FileSystem.write_text_atomic("save.txt", "saved");
+    AssertEq(FileSystem.read_text("save.txt"), "saved");
+    AssertEq(FileSystem.read_text("save.txt.tmp-00"), "kept");
     Io.Println("ascii ok");
 }
 
 fn main() {
-    const root = fs.root();
-    AssertEq(root, os.cwd());
+    const root = FileSystem.root();
+    AssertEq(root, OperatingSystem.cwd());
     if (root.EndsWith("\\ascii-control")) {
         ascii_control(root);
         return;
     }
     Assert(root.EndsWith("\\资产🙂"));
-    const folder = fs.join(root, "图集é");
-    const asset = fs.join(folder, "菜单🙂.txt");
-    AssertEq(fs.normalize("图集é/./菜单🙂.txt"), asset);
-    AssertEq(fs.walk(folder).Join(","), "A.bin,菜单🙂.txt");
-    Assert(fs.exists(asset));
-    AssertEq(Json.AsI64(Json.Get(fs.stat(asset, true), "size")), 5);
-    const missing = fs.join(folder, "空🙂.txt");
+    const folder = FileSystem.join(root, "图集é");
+    const asset = FileSystem.join(folder, "菜单🙂.txt");
+    AssertEq(FileSystem.normalize("图集é/./菜单🙂.txt"), asset);
+    AssertEq(FileSystem.walk(folder).Join(","), "A.bin,菜单🙂.txt");
+    Assert(FileSystem.exists(asset));
+    AssertEq(Json.AsI64(Json.Get(FileSystem.stat(asset, true), "size")), 5);
+    const missing = FileSystem.join(folder, "空🙂.txt");
     const result = Sys.FsStat(missing, true);
     Assert(!Json.AsBool(Json.Get(result, "ok")));
     AssertEq(Json.AsString(Json.Get(result, "kind")), "NotFound");
     AssertEq(Json.AsString(Json.Get(result, "path")), missing);
-    const directory = fs.temp_dir("目录🙂");
-    const file = fs.create_temp("预览é");
-    Assert(Json.AsBool(Json.Get(fs.lstat(directory), "is_dir")));
-    Assert(Json.AsBool(Json.Get(fs.lstat(file), "is_file")));
+    const directory = FileSystem.temp_dir("目录🙂");
+    const file = FileSystem.create_temp("预览é");
+    Assert(Json.AsBool(Json.Get(FileSystem.lstat(directory), "is_dir")));
+    Assert(Json.AsBool(Json.Get(FileSystem.lstat(file), "is_file")));
     Io.Println(Crypto.HexEncode(root));
     Io.Println(Crypto.HexEncode(asset));
     Io.Println(Crypto.HexEncode(directory));
     Io.Println(Crypto.HexEncode(file));
-    const read = fs.read_text_result(asset);
+    const read = FileSystem.read_text_result(asset);
     if (Json.AsBool(Json.Get(read, "ok"))) {
         AssertEq(Json.AsString(Json.Get(read, "value")), "asset");
         Io.Println("exact");
@@ -62,12 +62,12 @@ fn main() {
         AssertEq(Json.AsString(Json.Get(read, "path")), asset);
         Io.Println("unrepresentable");
     }
-    os.set_cwd(folder);
-    AssertEq(os.cwd(), folder);
-    AssertEq(fs.root(), root);
-    AssertEq(fs.normalize("."), root);
-    AssertEq(fs.set_root_for_test(folder), folder);
-    AssertEq(fs.root(), folder);
-    AssertEq(fs.normalize("菜单🙂.txt"), asset);
+    OperatingSystem.set_cwd(folder);
+    AssertEq(OperatingSystem.cwd(), folder);
+    AssertEq(FileSystem.root(), root);
+    AssertEq(FileSystem.normalize("."), root);
+    AssertEq(FileSystem.set_root_for_test(folder), folder);
+    AssertEq(FileSystem.root(), folder);
+    AssertEq(FileSystem.normalize("菜单🙂.txt"), asset);
     Io.Println("paths ok");
 }

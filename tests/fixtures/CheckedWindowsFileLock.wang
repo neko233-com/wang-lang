@@ -1,4 +1,4 @@
-import fs;
+import FileSystem;
 
 fn lock_error(result: json, kind: string, path: string) {
     Assert(!Json.AsBool(Json.Get(result, "ok")));
@@ -10,38 +10,38 @@ fn main() {
     const path = "locks/settings.lock";
     const alias = "locks/./settings.lock";
     const before = "00a6ff5a2b";
-    AssertEq(fs.read_bytes(path), before);
+    AssertEq(FileSystem.read_bytes(path), before);
 
-    const mode = fs.read_text("mode.txt");
+    const mode = FileSystem.read_text("mode.txt");
     if (mode == "contended") {
         lock_error(Sys.FsLockExclusive(alias), "AlreadyExists", alias);
-        AssertEq(fs.read_bytes(path), before);
+        AssertEq(FileSystem.read_bytes(path), before);
         Io.Println("busy");
         return;
     }
     AssertEq(mode, "available");
-    const token = fs.lock_exclusive(path);
+    const token = FileSystem.lock_exclusive(path);
     lock_error(Sys.FsLockExclusive(alias), "AlreadyExists", alias);
     Assert(Json.AsBool(Json.Get(Sys.FsClose(token), "ok")));
     lock_error(Sys.FsLockExclusive(alias), "AlreadyExists", alias);
-    AssertEq(fs.read_bytes(path), before);
-    fs.unlock(token);
+    AssertEq(FileSystem.read_bytes(path), before);
+    FileSystem.unlock(token);
 
-    const second = fs.lock_exclusive(alias);
-    fs.unlock(token);
+    const second = FileSystem.lock_exclusive(alias);
+    FileSystem.unlock(token);
     lock_error(Sys.FsLockExclusive(path), "AlreadyExists", path);
-    fs.unlock(second);
-    AssertEq(fs.read_bytes(path), before);
+    FileSystem.unlock(second);
+    AssertEq(FileSystem.read_bytes(path), before);
 
     const fresh = "locks/fresh.lock";
-    const created = fs.lock_exclusive(fresh);
-    fs.unlock(created);
-    Assert(fs.exists(fresh));
-    AssertEq(fs.read_bytes(fresh), "");
+    const created = FileSystem.lock_exclusive(fresh);
+    FileSystem.unlock(created);
+    Assert(FileSystem.exists(fresh));
+    AssertEq(FileSystem.read_bytes(fresh), "");
 
     const denied = "locks/denied.lock";
-    fs.revoke("write");
+    FileSystem.revoke("write");
     lock_error(Sys.FsLockExclusive(denied), "PermissionDenied", denied);
-    Assert(!fs.exists(denied));
+    Assert(!FileSystem.exists(denied));
     Io.Println("reacquired");
 }

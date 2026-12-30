@@ -1,29 +1,29 @@
 // Run only in a private, preseeded asset-export working directory.
-import binary;
-import png;
-import fs;
+import Binary;
+import Png;
+import FileSystem;
 
 fn main() {
     const tile = Crypto.HexDecodeBytes("ff0000ff00ff00ff0000ff80ffffffff");
     const atlas = Bytes.New(32);
-    Assert(binary.copy_rows(atlas, 4, 16, tile, 0, 8, 8, 2));
-    const image = png.encode_rgba8(atlas, 4, 2, 2, 16, 1024);
+    Assert(Binary.copy_rows(atlas, 4, 16, tile, 0, 8, 8, 2));
+    const image = Png.encode_rgba8(atlas, 4, 2, 2, 16, 1024);
     Assert(image.ok);
     AssertEq(image.data.Len(), 86);
 
     const hex = Crypto.HexEncode(image.data);
-    fs.write_byte_buf_atomic("preview.png", image.data);
-    fs.write_byte_buf_atomic("empty.bin", Bytes.New(0));
+    FileSystem.write_byte_buf_atomic("preview.png", image.data);
+    FileSystem.write_byte_buf_atomic("empty.bin", Bytes.New(0));
     AssertEq(Crypto.HexEncode(image.data), hex);
 
-    fs.revoke("write");
+    FileSystem.revoke("write");
     const failure = Sys.FsWriteByteBufAtomic("preview.png", b"unpublished");
     Assert(!Json.AsBool(Json.Get(failure, "ok")));
     const kind = Json.AsString(Json.Get(failure, "kind"));
     AssertEq(kind, "PermissionDenied");
 
-    const preview = fs.read_byte_buf("preview.png");
-    const empty = fs.read_byte_buf("empty.bin");
+    const preview = FileSystem.read_byte_buf("preview.png");
+    const empty = FileSystem.read_byte_buf("empty.bin");
     AssertEq(Crypto.HexEncode(preview), hex);
     AssertEq(empty.Len(), 0);
     Io.Println(preview.Len());

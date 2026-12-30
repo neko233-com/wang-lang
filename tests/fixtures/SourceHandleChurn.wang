@@ -1,7 +1,7 @@
 // Run with wang run tests/fixtures/SourceHandleChurn.wang -- <mode> <iterations>.
 // Each branch uses an identical unit payload. The caller can sample the process
 // externally during the measured loop and the final idle period.
-import os;
+import OperatingSystem;
 
 fn signal(done: Channel<int64>) {
     done.Send(1);
@@ -16,7 +16,7 @@ fn consumer(input: Channel<int64>, done: Channel<int64>) {
 }
 
 fn main() {
-    const args = os.args();
+    const args = OperatingSystem.args();
     AssertEq(args.Len(), 2);
     const mode = args.Get(0);
     const rounds = args.Get(1).ToI64();

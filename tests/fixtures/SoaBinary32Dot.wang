@@ -1,5 +1,5 @@
-import soa;
-import soa_float;
+import Soa;
+import SoaFloat;
 
 // Keep the output independent of float formatting. No uint32 maps to a negative code.
 fn report(answer: Result<uint32, int32>) {
@@ -11,8 +11,8 @@ fn report(answer: Result<uint32, int32>) {
 }
 
 fn prefixes() {
-    const left = soa.float32_column(11);
-    const right = soa.float32_column(12);
+    const left = Soa.float32_column(11);
+    const right = Soa.float32_column(12);
     left.set_bits(0, 0xffc1_2345);
     left.set_bits(10, 0xffc1_2345);
     right.set_bits(1, 0x7f80_0000);
@@ -39,48 +39,48 @@ fn prefixes() {
     const x = left.data.Slice(0, left.data.Len());
     const y = right.data.Slice(0, right.data.Len());
     for n in 0..10 {
-        report(soa_float.dot_bits(left, 1, right, 2, n));
+        report(SoaFloat.dot_bits(left, 1, right, 2, n));
     }
-    report(soa_float.dot_bits(left, 9, right, 2, 1));
+    report(SoaFloat.dot_bits(left, 9, right, 2, 1));
     AssertEq(left.data, x);
     AssertEq(right.data, y);
 }
 
 fn rounding() {
-    const a = soa.float32_column(4);
-    const b = soa.float32_column(4);
+    const a = Soa.float32_column(4);
+    const b = Soa.float32_column(4);
     a.set(0, -1.0);
     b.set(0, 1.0);
     a.set_bits(1, 0x3f80_0001);
     b.set_bits(1, 0x3f7f_fffe);
-    report(soa_float.dot_bits(a, 0, b, 0, 2));
-    report(soa_float.dot_bits(a, 0, b, 0, 4));
+    report(SoaFloat.dot_bits(a, 0, b, 0, 2));
+    report(SoaFloat.dot_bits(a, 0, b, 0, 4));
 
     a.set_bits(0, 0x8000_0000);
-    report(soa_float.dot_bits(a, 0, b, 0, 1));
+    report(SoaFloat.dot_bits(a, 0, b, 0, 1));
     a.set_bits(0, 1);
     b.set(0, 2.0);
-    report(soa_float.dot_bits(a, 0, b, 0, 1));
+    report(SoaFloat.dot_bits(a, 0, b, 0, 1));
     a.set_bits(0, 0x7f7f_ffff);
-    report(soa_float.dot_bits(a, 0, b, 0, 4));
+    report(SoaFloat.dot_bits(a, 0, b, 0, 4));
     a.set_bits(2, 0xff80_0000);
     b.set(2, 1.0);
-    report(soa_float.dot_bits(a, 0, b, 0, 4));
+    report(SoaFloat.dot_bits(a, 0, b, 0, 4));
     a.set_bits(3, 0xffc1_2345);
-    report(soa_float.dot_bits(a, 3, b, 0, 1));
+    report(SoaFloat.dot_bits(a, 3, b, 0, 1));
     AssertEq(a.get_bits(3), 0xffc1_2345 as uint32);
 }
 
 fn windows() {
-    const a = soa.float32_column(5);
-    const b = soa.float32_column(4);
-    report(soa_float.dot_bits(a, 5, b, 4, 0));
-    report(soa_float.dot_bits(a, -1, b, -1, -1));
-    report(soa_float.dot_bits(a, -1, b, -1, 0));
-    report(soa_float.dot_bits(a, 5, b, 5, 0));
-    report(soa_float.dot_bits(a, 1, b, 0, 2147483647));
-    report(soa_float.dot_bits(a, 0, b, 1, 4));
-    report(soa_float.dot_bits(a, 2147483647, b, 0, 1));
+    const a = Soa.float32_column(5);
+    const b = Soa.float32_column(4);
+    report(SoaFloat.dot_bits(a, 5, b, 4, 0));
+    report(SoaFloat.dot_bits(a, -1, b, -1, -1));
+    report(SoaFloat.dot_bits(a, -1, b, -1, 0));
+    report(SoaFloat.dot_bits(a, 5, b, 5, 0));
+    report(SoaFloat.dot_bits(a, 1, b, 0, 2147483647));
+    report(SoaFloat.dot_bits(a, 0, b, 1, 4));
+    report(SoaFloat.dot_bits(a, 2147483647, b, 0, 1));
 }
 
 fn main() {

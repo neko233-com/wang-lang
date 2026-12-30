@@ -1,15 +1,15 @@
 // E03: a fixed wire oracle, not decode(encode(input)). The literals below
 // come from MSB-first bit slices; see verify-baseenc-windows-corpus/validation.md.
-import baseenc;
+import BaseEnc;
 
-fn failure(result: baseenc.Decoded, code: string, at: int32) {
+fn failure(result: BaseEnc.Decoded, code: string, at: int32) {
     Assert(!result.ok);
     AssertEq(result.code, code);
     AssertEq(result.at, at);
     AssertEq(result.data.Len(), 0);
 }
 
-fn row(codec: baseenc.Codec, tag: string, data: bytes, expected: string) {
+fn row(codec: BaseEnc.Codec, tag: string, data: bytes, expected: string) {
     const n = data.Len();
     const framed = Bytes.New(n + 3);
     framed[0] = 87;
@@ -61,14 +61,14 @@ fn row(codec: baseenc.Codec, tag: string, data: bytes, expected: string) {
 }
 
 fn vector(data: bytes, std: string, url: string, label: string, hex: string) {
-    row(baseenc.base64(true), "B64p", data, std);
-    row(baseenc.base64(false), "B64r", data, std.Replace("=", ""));
-    row(baseenc.base64url(true), "U64p", data, url);
-    row(baseenc.base64url(false), "U64r", data, url.Replace("=", ""));
-    row(baseenc.base32(true), "B32p", data, label);
-    row(baseenc.base32(false), "B32r", data, label.Replace("=", ""));
-    row(baseenc.base32hex(true), "H32p", data, hex);
-    row(baseenc.base32hex(false), "H32r", data, hex.Replace("=", ""));
+    row(BaseEnc.base64(true), "B64p", data, std);
+    row(BaseEnc.base64(false), "B64r", data, std.Replace("=", ""));
+    row(BaseEnc.base64url(true), "U64p", data, url);
+    row(BaseEnc.base64url(false), "U64r", data, url.Replace("=", ""));
+    row(BaseEnc.base32(true), "B32p", data, label);
+    row(BaseEnc.base32(false), "B32r", data, label.Replace("=", ""));
+    row(BaseEnc.base32hex(true), "H32p", data, hex);
+    row(BaseEnc.base32hex(false), "H32r", data, hex.Replace("=", ""));
 }
 
 fn spellings() {
@@ -117,7 +117,7 @@ fn spellings() {
     vector(octets, b64, url64, b32, h32);
 }
 
-fn refuse(codec: baseenc.Codec, spelling: string, code: string, at: int32) {
+fn refuse(codec: BaseEnc.Codec, spelling: string, code: string, at: int32) {
     const wire = "!:" + spelling + "?";
     const data = Bytes.FromString(wire);
     failure(codec.decode_window(data, 2, spelling.Len(), 16), code, at);
@@ -126,7 +126,7 @@ fn refuse(codec: baseenc.Codec, spelling: string, code: string, at: int32) {
 
 // Every refusal comes after at least one full quantum. Change only the
 // last unused bit, then separately check the opposite padding policy.
-fn tail(padded: baseenc.Codec, raw: baseenc.Codec, zeros: string, low_bit: string, pads: string) {
+fn tail(padded: BaseEnc.Codec, raw: BaseEnc.Codec, zeros: string, low_bit: string, pads: string) {
     const end = 2 + zeros.Len();
     refuse(padded, low_bit + pads, "non_canonical", end - 1);
     refuse(raw, low_bit, "non_canonical", end - 1);
@@ -134,19 +134,19 @@ fn tail(padded: baseenc.Codec, raw: baseenc.Codec, zeros: string, low_bit: strin
     refuse(raw, zeros + pads, "invalid_padding", end);
 }
 
-fn alphabet(codec: baseenc.Codec, prefix: string, foreign: string, digit: string) {
+fn alphabet(codec: BaseEnc.Codec, prefix: string, foreign: string, digit: string) {
     refuse(codec, prefix + foreign, "invalid_character", 2 + prefix.Len());
     refuse(codec, prefix + digit, "invalid_length", 3 + prefix.Len());
 }
 
-fn tails64(padded: baseenc.Codec, raw: baseenc.Codec, foreign: string) {
+fn tails64(padded: BaseEnc.Codec, raw: BaseEnc.Codec, foreign: string) {
     alphabet(padded, "AAAA", foreign, "A");
     alphabet(raw, "AAAA", foreign, "A");
     tail(padded, raw, "AAAAAA", "AAAAAB", "==");
     tail(padded, raw, "AAAAAAA", "AAAAAAB", "=");
 }
 
-fn tails32(padded: baseenc.Codec, raw: baseenc.Codec, zero: string, one: string, foreign: string) {
+fn tails32(padded: BaseEnc.Codec, raw: BaseEnc.Codec, zero: string, one: string, foreign: string) {
     const pair = zero + zero;
     const block = pair + pair + pair + pair;
     alphabet(padded, block, foreign, zero);
@@ -163,8 +163,8 @@ fn tails32(padded: baseenc.Codec, raw: baseenc.Codec, zero: string, one: string,
 
 fn main() {
     spellings();
-    tails64(baseenc.base64(true), baseenc.base64(false), "_AAA");
-    tails64(baseenc.base64url(true), baseenc.base64url(false), "/AAA");
-    tails32(baseenc.base32(true), baseenc.base32(false), "A", "B", "0AAAAAAA");
-    tails32(baseenc.base32hex(true), baseenc.base32hex(false), "0", "1", "W0000000");
+    tails64(BaseEnc.base64(true), BaseEnc.base64(false), "_AAA");
+    tails64(BaseEnc.base64url(true), BaseEnc.base64url(false), "/AAA");
+    tails32(BaseEnc.base32(true), BaseEnc.base32(false), "A", "B", "0AAAAAAA");
+    tails32(BaseEnc.base32hex(true), BaseEnc.base32hex(false), "0", "1", "W0000000");
 }

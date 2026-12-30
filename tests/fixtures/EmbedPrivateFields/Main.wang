@@ -1,11 +1,11 @@
-import "West.wang" as west;
-import "East.wang" as east;
-pub fn MakeWest()->west.Vault { return west.Make(); }
-pub fn MakeEast()->east.Vault { return east.Make(); }
+import "West.wang" as West;
+import "East.wang" as East;
+pub fn MakeWest()->West.Vault { return West.Make(); }
+pub fn MakeEast()->East.Vault { return East.Make(); }
 
-pub fn MakeWestChild()->west.Child { return west.MakeChild(); }
-pub fn MakeEastChild()->east.Child { return east.MakeChild(); }
-pub fn ChildValue(value:west.Child)->int32 { return value.value; }
+pub fn MakeWestChild()->West.Child { return West.MakeChild(); }
+pub fn MakeEastChild()->East.Child { return East.MakeChild(); }
+pub fn ChildValue(value:West.Child)->int32 { return value.value; }
 
 var callCount:int64=0;
 pub fn Calls()->int64 { return callCount; }
@@ -17,7 +17,7 @@ pub fn Flag(value:bool)->bool { callCount+=1; return value; }
 pub fn FloatEcho(value:float32)->float32 { callCount+=1; return value; }
 pub fn TextEcho(value:string)->string { callCount+=1; return value; }
 pub fn Notify(){ callCount+=1; }
-pub fn IgnoreWest(value:west.Child)->int64 { callCount+=1; return 19; }
+pub fn IgnoreWest(value:West.Child)->int64 { callCount+=1; return 19; }
 pub fn Snapshot()->[int32] { callCount+=1; return [7,9]; }
 pub fn MakeList()->List<int32> { const list:List<int32> = List.New(); list.Push(11); return list; }
 pub fn MakeMap()->Map<string,int32> { const map:Map<string,int32> = Map.New(); map.Set("a",13); return map; }

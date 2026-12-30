@@ -1,5 +1,5 @@
 // Standalone fixture: run only in a fresh private directory (writes events.log).
-import timer;
+import Timer;
 
 // Make every argument observable, even on a filtered dynamic event.
 class Arguments {
@@ -15,7 +15,7 @@ class Arguments {
         return r#"room {}"#;
     }
 
-    fn fields(event: timer.Event) -> json {
+    fn fields(event: Timer.Event) -> json {
         self.order = self.order * 10 + 3;
         const data = Json.Object();
         Json.Put(data, "skipped", Json.FromI64(event.skipped));
@@ -28,7 +28,7 @@ class Arguments {
     }
 }
 
-fn record(level: string, event: timer.Event) {
+fn record(level: string, event: Timer.Event) {
     const args = new Arguments { order: 0 };
     if (level == "info") {
         Log.InfoFields(args.message(), args.fields(event));
@@ -40,7 +40,7 @@ fn record(level: string, event: timer.Event) {
 }
 
 fn main() {
-    const queue = timer.schedule(0, 4);
+    const queue = Timer.schedule(0, 4);
     Assert(queue.every("save", 5, 10));
     Assert(queue.at("timeout", 5));
     Assert(queue.at("report", 45));

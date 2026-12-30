@@ -1,5 +1,5 @@
-import soa;
-import soa_float;
+import Soa;
+import SoaFloat;
 
 var proceeded: int32 = 0;
 
@@ -50,36 +50,36 @@ fn show(flag: bool) {
 }
 
 fn main() {
-    const left = soa.float32_column(5);
-    const right = soa.float32_column(5);
-    soa_float.write(left, 0, 1.5);
-    soa_float.write(left, 1, 2.0);
-    soa_float.write(left, 2, -1.0);
-    soa_float.write(left, 3, 4.0);
-    soa_float.write(left, 4, 0.5);
-    soa_float.write(right, 0, 2.0);
-    soa_float.write(right, 1, 0.5);
-    soa_float.write(right, 2, 4.0);
-    soa_float.write(right, 3, 0.5);
-    soa_float.write(right, 4, 3.0);
+    const left = Soa.float32_column(5);
+    const right = Soa.float32_column(5);
+    SoaFloat.write(left, 0, 1.5);
+    SoaFloat.write(left, 1, 2.0);
+    SoaFloat.write(left, 2, -1.0);
+    SoaFloat.write(left, 3, 4.0);
+    SoaFloat.write(left, 4, 0.5);
+    SoaFloat.write(right, 0, 2.0);
+    SoaFloat.write(right, 1, 0.5);
+    SoaFloat.write(right, 2, 4.0);
+    SoaFloat.write(right, 3, 0.5);
+    SoaFloat.write(right, 4, 3.0);
 
-    const scored = soa_float.dot(left, 0, right, 0, 5);
+    const scored = SoaFloat.dot(left, 0, right, 0, 5);
     Io.Println(score_bits(scored));
-    Io.Println(compatibility_bits(soa_float.dot_bits(left, 0, right, 0, 5)));
+    Io.Println(compatibility_bits(SoaFloat.dot_bits(left, 0, right, 0, 5)));
     Io.Println(score_bits(biased(scored)));
     Io.Println(proceeded);
 
-    const negative_count = soa_float.dot(left, -1, right, -1, -1);
-    const invalid_left = soa_float.dot(left, -1, right, -1, 0);
-    const invalid_right = soa_float.dot(left, 5, right, 6, 0);
+    const negative_count = SoaFloat.dot(left, -1, right, -1, -1);
+    const invalid_left = SoaFloat.dot(left, -1, right, -1, 0);
+    const invalid_right = SoaFloat.dot(left, 5, right, 6, 0);
     Io.Println(error_code(negative_count));
     Io.Println(error_code(invalid_left));
     Io.Println(error_code(invalid_right));
     Io.Println(error_code(biased(invalid_right)));
     Io.Println(proceeded);
-    Io.Println(compatibility_error(soa_float.dot_bits(left, 5, right, 6, 0)));
-    AssertEq(compatibility_error(soa_float.dot_bits(left, -1, right, -1, -1)), 1);
-    AssertEq(compatibility_error(soa_float.dot_bits(left, -1, right, -1, 0)), 2);
+    Io.Println(compatibility_error(SoaFloat.dot_bits(left, 5, right, 6, 0)));
+    AssertEq(compatibility_error(SoaFloat.dot_bits(left, -1, right, -1, -1)), 1);
+    AssertEq(compatibility_error(SoaFloat.dot_bits(left, -1, right, -1, 0)), 2);
 
     AssertEq(left.get_bits(0), 1069547520 as uint32);
     AssertEq(left.get_bits(1), 1073741824 as uint32);

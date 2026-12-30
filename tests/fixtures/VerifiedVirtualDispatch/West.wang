@@ -1,15 +1,15 @@
-import "Contract.wang" as contract;
+import "Contract.wang" as Contract;
 pub interface Reader { fn Read(input:int32)->int32; }
-pub class Actor implements Reader,contract.Lookup,contract.Factory {
+pub class Actor implements Reader,Contract.Lookup,Contract.Factory {
     bias:int32;
     fn Read(input:int32)->int32 { return self.bias+input; }
-    fn Use(value:contract.Payload)->int32 { return self.bias+value.value; }
-    fn Ignore(value:contract.Payload)->int32 { return self.bias; }
+    fn Use(value:Contract.Payload)->int32 { return self.bias+value.value; }
+    fn Ignore(value:Contract.Payload)->int32 { return self.bias; }
     fn Echo(text:string)->string { return text; }
     fn Other(input:int32)->int32 { return self.bias-input; }
-    fn Make()->contract.Payload {
-        const alternate=new contract.Impostor {value:77};
-        const result=new contract.Payload {value:self.bias};
+    fn Make()->Contract.Payload {
+        const alternate=new Contract.Impostor {value:77};
+        const result=new Contract.Payload {value:self.bias};
         AssertEq(alternate.value,77);
         return result;
     }

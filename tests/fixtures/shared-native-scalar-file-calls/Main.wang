@@ -1,11 +1,11 @@
-import "West.wang" as west;
-import "East.wang" as east;
+import "West.wang" as West;
+import "East.wang" as East;
 
 fn inspect(use_west: bool, quantity: int32) -> int32 {
     if (use_west) {
-        return west.Next(west.First(quantity), east.Second(quantity));
+        return West.Next(West.First(quantity), East.Second(quantity));
     }
-    return east.Next(east.First(quantity), west.Second(quantity));
+    return East.Next(East.First(quantity), West.Second(quantity));
 }
 
 fn main() {

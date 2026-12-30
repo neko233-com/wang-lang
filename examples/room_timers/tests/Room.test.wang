@@ -1,8 +1,8 @@
-import "../src/Room.wang" as room;
+import "../src/Room.wang" as RoomRuntime;
 
 @Test
 fn disconnected_player_has_a_strict_grace_deadline() {
-    const lobby = room.create(50, 2, 10);
+    const lobby = RoomRuntime.create(50, 2, 10);
     Assert(lobby.join("save"));
     Assert(lobby.join("二号🙂"));
     Assert(!lobby.join("other"));
@@ -26,7 +26,7 @@ fn disconnected_player_has_a_strict_grace_deadline() {
 
 @Test
 fn slow_frame_coalesces_saves_without_restoring_expired_players() {
-    const lobby = room.create(0, 3, 100);
+    const lobby = RoomRuntime.create(0, 3, 100);
     Assert(lobby.join("a"));
     Assert(lobby.join("b"));
     Assert(lobby.disconnect("b", 450));

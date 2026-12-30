@@ -1,4 +1,4 @@
-import minstd;
+import MinStd;
 
 struct Spawn {
     state: int32;
@@ -8,7 +8,7 @@ struct Spawn {
 
 @Deterministic
 fn choose(seed: int32, bound: int32, budget: int32) -> Spawn {
-    const draw = minstd.draw_below(seed, bound, budget);
+    const draw = MinStd.draw_below(seed, bound, budget);
     return new Spawn { state: draw.state, index: draw.index, consumed: draw.consumed };
 }
 

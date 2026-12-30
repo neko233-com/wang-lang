@@ -1,5 +1,5 @@
-import minstd;
-import ticktrace;
+import MinStd;
+import TickTrace;
 
 // Tape word = 16*ticks + 4*first_input + second_input.
 // 0 is no action, 1 turns, 2 dashes. The tick duration is input data.
@@ -42,7 +42,7 @@ fn apply_input(state: int64, action: int64) -> int64 {
 fn arena_tick(state: int64, ticks: int64, first: int64, second: int64) -> int64 {
     const after_first = apply_input(state, first);
     const after = apply_input(after_first, second);
-    const rng = minstd.step(after / 32768);
+    const rng = MinStd.step(after / 32768);
     const facing = after % 2;
     var stamina = after / 2 % 16;
     if (rng % 7 == 0 && stamina < 15) { stamina += 1; }
@@ -92,16 +92,16 @@ fn main() {
     AssertEq(baseline.Len(), 10000);
     AssertEq(replay.Len(), 10000);
     AssertEq(reordered.Len(), 10000);
-    const same = ticktrace.first_difference(baseline, replay, 10000);
+    const same = TickTrace.first_difference(baseline, replay, 10000);
     AssertEq(same.code, "");
     AssertEq(same.frame, 0);
     Assert(!same.has_expected && !same.has_actual);
-    const hold = ticktrace.first_difference(baseline, replay, 9999);
+    const hold = TickTrace.first_difference(baseline, replay, 9999);
     AssertEq(hold.code, "frame_limit");
     AssertEq(hold.frame, 0);
     Assert(!hold.has_expected && !hold.has_actual);
 
-    const first = ticktrace.first_difference(baseline, reordered, 10000);
+    const first = TickTrace.first_difference(baseline, reordered, 10000);
     AssertEq(first.code, "different_state");
     AssertEq(first.frame, 5000);
     Assert(first.has_expected && first.has_actual);
@@ -116,8 +116,8 @@ fn main() {
     head.Push(baseline.Get(0));
     head.Push(baseline.Get(1));
     head.Push(baseline.Get(2));
-    const missing_actual = ticktrace.first_difference(head, short, 3);
-    const missing_expected = ticktrace.first_difference(short, head, 3);
+    const missing_actual = TickTrace.first_difference(head, short, 3);
+    const missing_expected = TickTrace.first_difference(short, head, 3);
     AssertEq(missing_actual.code, "missing_actual");
     AssertEq(missing_actual.frame, 3);
     Assert(missing_actual.has_expected && !missing_actual.has_actual);

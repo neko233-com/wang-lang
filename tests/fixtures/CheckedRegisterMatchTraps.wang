@@ -1,4 +1,4 @@
-import os;
+import OperatingSystem;
 
 fn note(tag: int, value: int) -> int {
     Io.Println(tag);
@@ -14,7 +14,7 @@ fn route(action: int, divisor: int) -> int {
 }
 
 fn main() {
-    const args = os.args();
+    const args = OperatingSystem.args();
     Io.Println(route(ParseI64(args.Get(0)), ParseI64(args.Get(1))));
     Io.Println("after");
 }

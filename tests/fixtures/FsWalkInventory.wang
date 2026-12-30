@@ -1,12 +1,12 @@
-import fs;
+import FileSystem;
 
 // The host supplies a fresh tree. Never create, rename or remove a path here.
 fn main() {
-    const files = fs.walk("inventory");
+    const files = FileSystem.walk("inventory");
     AssertEq(files.Len(), 47);
-    AssertEq(fs.walk("inventory/empty").Len(), 0);
-    AssertEq(fs.walk("inventory/a/child").Join(","), "one.bin,two.bin");
-    const missing = fs.join("inventory", "absent");
+    AssertEq(FileSystem.walk("inventory/empty").Len(), 0);
+    AssertEq(FileSystem.walk("inventory/a/child").Join(","), "one.bin,two.bin");
+    const missing = FileSystem.join("inventory", "absent");
     const result = Sys.FsWalk(missing);
     Assert(!Json.AsBool(Json.Get(result, "ok")));
     AssertEq(Json.AsString(Json.Get(result, "kind")), "NotFound");

@@ -1,10 +1,10 @@
-import datetime;
-import os;
+import DateTime;
+import OperatingSystem;
 
 // No args: 24 month forms, then 21 weekday forms. The host independently
 // checks each epoch:offset row. A single selector runs one refusal in isolation.
 fn emit(text: string, pattern: string, minutes: int32) {
-    const t = datetime.parse_at(text, pattern, minutes);
+    const t = DateTime.parse_at(text, pattern, minutes);
     AssertEq(t.format(pattern), text);
     Io.Println(ToString(t.to_epoch_ms()) + ":" + ToString(t.offset()));
 }
@@ -33,7 +33,7 @@ fn samples() {
 }
 
 fn main() {
-    const args = os.args();
+    const args = OperatingSystem.args();
     if (args.Len() == 0) {
         samples();
         return;
@@ -91,5 +91,5 @@ fn main() {
     } else {
         Panic("unknown pattern fixture selector");
     }
-    Io.Println(datetime.parse(text, pattern).to_epoch_ms());
+    Io.Println(DateTime.parse(text, pattern).to_epoch_ms());
 }

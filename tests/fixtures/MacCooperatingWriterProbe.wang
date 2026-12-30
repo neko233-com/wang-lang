@@ -1,19 +1,19 @@
-import fs;
-fn open(path:string,total:int64)->int64{const r=fs.open_cooperating_byte_writer(path,total);Assert(Result.IsOk(r));return Result.UnwrapOr(r,0 as int64);}
+import FileSystem;
+fn open(path:string,total:int64)->int64{const r=FileSystem.open_cooperating_byte_writer(path,total);Assert(Result.IsOk(r));return Result.UnwrapOr(r,0 as int64);}
 fn kind(r:json)->string{return Json.AsString(Json.Get(r,"kind"));}
-fn receipt(id:int64,count:string){const r=fs.commit_byte_writer(id);Assert(Json.AsBool(Json.Get(r,"ok")));const v=Json.Get(r,"value");Assert(Json.AsBool(Json.Get(v,"committed"))&&Json.AsBool(Json.Get(v,"visibilityKnown"))&&Json.AsBool(Json.Get(v,"pathStable"))&&!Json.AsBool(Json.Get(v,"durable")));AssertEq(Json.AsString(Json.Get(v,"acceptedBytes")),count);}
+fn receipt(id:int64,count:string){const r=FileSystem.commit_byte_writer(id);Assert(Json.AsBool(Json.Get(r,"ok")));const v=Json.Get(r,"value");Assert(Json.AsBool(Json.Get(v,"committed"))&&Json.AsBool(Json.Get(v,"visibilityKnown"))&&Json.AsBool(Json.Get(v,"pathStable"))&&!Json.AsBool(Json.Get(v,"durable")));AssertEq(Json.AsString(Json.Get(v,"acceptedBytes")),count);}
 fn main(){
- AssertEq(Result.ErrorOr(fs.open_new_byte_writer("strict",1),""),"Unsupported");
- AssertEq(Result.ErrorOr(fs.open_cooperating_byte_writer("../escape",1),""),"InvalidPath");
- AssertEq(Result.ErrorOr(fs.open_cooperating_byte_writer("public/denied",1),""),"PermissionDenied");
- const a=open("private/asset",4);AssertEq(Result.ErrorOr(fs.open_cooperating_byte_writer("private/competing",0),""),"AlreadyExists");
- AssertEq(Result.UnwrapOr(fs.append_byte_writer(a,0,b"ab"),-1 as int64),2);Assert(!fs.exists("private/asset"));AssertEq(Result.UnwrapOr(fs.append_byte_writer(a,2,b"cd"),-1 as int64),4);receipt(a,"4");
- AssertEq(Crypto.HexEncode(Result.UnwrapOr(fs.read_byte_range("private/asset",0,4),b"")),"61626364");AssertEq(Result.ErrorOr(fs.abort_byte_writer(a),""),"InvalidHandle");AssertEq(Result.ErrorOr(fs.open_cooperating_byte_writer("private/asset",1),""),"AlreadyExists");
- const empty=open("private/empty",0);receipt(empty,"0");Assert(fs.exists("private/empty"));
- const occupied=open("private/occupied",1);AssertEq(Result.UnwrapOr(fs.append_byte_writer(occupied,0,b"a"),-1 as int64),1);fs.write_byte_buf("private/occupied",b"b");AssertEq(kind(fs.commit_byte_writer(occupied)),"AlreadyExists");AssertEq(Crypto.HexEncode(Result.UnwrapOr(fs.read_byte_range("private/occupied",0,1),b"")),"62");
- const partial=open("private/partial",4);AssertEq(Result.UnwrapOr(fs.append_byte_writer(partial,0,b"x"),-1 as int64),1);AssertEq(kind(fs.commit_byte_writer(partial)),"InvalidRange");Assert(!fs.exists("private/partial"));
- const wrong=open("private/wrong",2);AssertEq(Result.ErrorOr(fs.append_byte_writer(wrong,1,b"x"),""),"InvalidRange");AssertEq(Result.ErrorOr(fs.abort_byte_writer(wrong),""),"InvalidHandle");Assert(!fs.exists("private/wrong"));
- const max=open("private/huge",1099511627776 as int64);Assert(Result.UnwrapOr(fs.abort_byte_writer(max),false));Assert(!fs.exists("private/huge"));AssertEq(Result.ErrorOr(fs.open_cooperating_byte_writer("private/toobig",1099511627777 as int64),""),"InvalidRange");
- const revoke=open("private/revoke",1);fs.revoke("write");AssertEq(Result.ErrorOr(fs.append_byte_writer(revoke,0,b"x"),""),"PermissionDenied");AssertEq(Result.ErrorOr(fs.abort_byte_writer(revoke),""),"InvalidHandle");fs.grant("write");Assert(!fs.exists("private/revoke"));
+ AssertEq(Result.ErrorOr(FileSystem.open_new_byte_writer("strict",1),""),"Unsupported");
+ AssertEq(Result.ErrorOr(FileSystem.open_cooperating_byte_writer("../escape",1),""),"InvalidPath");
+ AssertEq(Result.ErrorOr(FileSystem.open_cooperating_byte_writer("public/denied",1),""),"PermissionDenied");
+ const a=open("private/asset",4);AssertEq(Result.ErrorOr(FileSystem.open_cooperating_byte_writer("private/competing",0),""),"AlreadyExists");
+ AssertEq(Result.UnwrapOr(FileSystem.append_byte_writer(a,0,b"ab"),-1 as int64),2);Assert(!FileSystem.exists("private/asset"));AssertEq(Result.UnwrapOr(FileSystem.append_byte_writer(a,2,b"cd"),-1 as int64),4);receipt(a,"4");
+ AssertEq(Crypto.HexEncode(Result.UnwrapOr(FileSystem.read_byte_range("private/asset",0,4),b"")),"61626364");AssertEq(Result.ErrorOr(FileSystem.abort_byte_writer(a),""),"InvalidHandle");AssertEq(Result.ErrorOr(FileSystem.open_cooperating_byte_writer("private/asset",1),""),"AlreadyExists");
+ const empty=open("private/empty",0);receipt(empty,"0");Assert(FileSystem.exists("private/empty"));
+ const occupied=open("private/occupied",1);AssertEq(Result.UnwrapOr(FileSystem.append_byte_writer(occupied,0,b"a"),-1 as int64),1);FileSystem.write_byte_buf("private/occupied",b"b");AssertEq(kind(FileSystem.commit_byte_writer(occupied)),"AlreadyExists");AssertEq(Crypto.HexEncode(Result.UnwrapOr(FileSystem.read_byte_range("private/occupied",0,1),b"")),"62");
+ const partial=open("private/partial",4);AssertEq(Result.UnwrapOr(FileSystem.append_byte_writer(partial,0,b"x"),-1 as int64),1);AssertEq(kind(FileSystem.commit_byte_writer(partial)),"InvalidRange");Assert(!FileSystem.exists("private/partial"));
+ const wrong=open("private/wrong",2);AssertEq(Result.ErrorOr(FileSystem.append_byte_writer(wrong,1,b"x"),""),"InvalidRange");AssertEq(Result.ErrorOr(FileSystem.abort_byte_writer(wrong),""),"InvalidHandle");Assert(!FileSystem.exists("private/wrong"));
+ const max=open("private/huge",1099511627776 as int64);Assert(Result.UnwrapOr(FileSystem.abort_byte_writer(max),false));Assert(!FileSystem.exists("private/huge"));AssertEq(Result.ErrorOr(FileSystem.open_cooperating_byte_writer("private/toobig",1099511627777 as int64),""),"InvalidRange");
+ const revoke=open("private/revoke",1);FileSystem.revoke("write");AssertEq(Result.ErrorOr(FileSystem.append_byte_writer(revoke,0,b"x"),""),"PermissionDenied");AssertEq(Result.ErrorOr(FileSystem.abort_byte_writer(revoke),""),"InvalidHandle");FileSystem.grant("write");Assert(!FileSystem.exists("private/revoke"));
  Io.Println("Mac cooperating writer PASS (ordinary not adversarial, durable=false)");
 }

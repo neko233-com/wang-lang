@@ -1,6 +1,6 @@
 // Run only in a private test output root. This is an entry fixture.
-import os;
-import fs;
+import OperatingSystem;
+import FileSystem;
 
 fn Report(reply: json) {
     if (Json.AsBool(Json.Get(reply, "ok"))) { Io.Println("winner"); }
@@ -8,24 +8,24 @@ fn Report(reply: json) {
 }
 
 fn main() {
-    const args = os.args();
+    const args = OperatingSystem.args();
     AssertEq(args.Len(), 2);
     const path = args.Get(0);
     const mode = args.Get(1);
     if (mode == "oversized") {
         const tooLarge = Bytes.New(8388609);
-        Report(fs.write_byte_buf_new_atomic_result(path, tooLarge));
+        Report(FileSystem.write_byte_buf_new_atomic_result(path, tooLarge));
         AssertEq(tooLarge.Len(), 8388609);
     } else if (mode == "literal") {
-        Report(fs.write_byte_buf_new_atomic_result(path, b"literal"));
+        Report(FileSystem.write_byte_buf_new_atomic_result(path, b"literal"));
     } else if (mode == "empty") {
-        Report(fs.write_byte_buf_new_atomic_result(path, Bytes.New(0)));
+        Report(FileSystem.write_byte_buf_new_atomic_result(path, Bytes.New(0)));
     } else if (mode == "denied") {
-        fs.revoke("write");
-        Report(fs.write_byte_buf_new_atomic_result(path, b"forbidden"));
+        FileSystem.revoke("write");
+        Report(FileSystem.write_byte_buf_new_atomic_result(path, b"forbidden"));
     } else {
         const payload = Crypto.HexDecodeBytes(mode);
-        Report(fs.write_byte_buf_new_atomic_result(path, payload));
+        Report(FileSystem.write_byte_buf_new_atomic_result(path, payload));
         AssertEq(Crypto.HexEncode(payload), mode);
     }
 }

@@ -1,4 +1,4 @@
-import os;
+import OperatingSystem;
 
 fn observe(value: json, bits: uint64) {
     AssertEq(Math.Float64ToBits(Json.AsF64(value)), bits);
@@ -11,7 +11,7 @@ fn once() -> json {
 }
 
 fn main() {
-    const args = os.args();
+    const args = OperatingSystem.args();
     if (args.Len() == 0) {
         const sign: uint64 = 0x8000000000000000;
         AssertEq(Math.Float64ToBits(Json.AsF64(once())), sign);

@@ -1,14 +1,14 @@
 // Actual local synthetic raw TLS facade with explicit protocol prelude.
-import tlsraw;
-import os;
+import TlsRaw;
+import OperatingSystem;
 fn main(){
- const a=os.args();AssertEq(a.Len(),3);const mode=a.Get(0);const endpoint="127.0.0.1:"+a.Get(1);const ca=Crypto.HexDecodeBytes(a.Get(2));
+ const a=OperatingSystem.args();AssertEq(a.Len(),3);const mode=a.Get(0);const endpoint="127.0.0.1:"+a.Get(1);const ca=Crypto.HexDecodeBytes(a.Get(2));
  const deadline=Time.NowUs()+4000000;
  var name="localhost";if(mode=="name"){name="wrong.invalid";}
  if(mode=="preflight"){
-  const p=tlsraw.Open(endpoint,name,Bytes.New(1),deadline);Assert(!p.IsOpen());Assert(!p.IsVerified());AssertEq(p.LastError(),"invalid_tls_trust");p.Close();Io.Println("preflight-ok");return;
+  const p=TlsRaw.Open(endpoint,name,Bytes.New(1),deadline);Assert(!p.IsOpen());Assert(!p.IsVerified());AssertEq(p.LastError(),"invalid_tls_trust");p.Close();Io.Println("preflight-ok");return;
  }
- const p=tlsraw.Open(endpoint,name,ca,deadline);Assert(p.IsOpen());Assert(!p.IsVerified());Assert(!p.WriteAll(Bytes.New(1),deadline).Ok);
+ const p=TlsRaw.Open(endpoint,name,ca,deadline);Assert(p.IsOpen());Assert(!p.IsVerified());Assert(!p.WriteAll(Bytes.New(1),deadline).Ok);
  if(mode=="deadline"){
   const rejected=p.Upgrade(deadline+1);Assert(!rejected.Ok);Assert(!p.IsOpen());Assert(!p.IsVerified());AssertEq(p.LastError(),"invalid_tls_admission_deadline");p.Close();Io.Println("deadline-ok");return;
  }

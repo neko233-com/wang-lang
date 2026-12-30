@@ -1,18 +1,18 @@
-import "Codec.wang" as codec;
-import fs;
+import "Codec.wang" as Codec;
+import FileSystem;
 
 fn publish_locked(max_input: int32) -> string {
-    const input = fs.read_byte_buf_limited("source.lvl", max_input as int64);
+    const input = FileSystem.read_byte_buf_limited("source.lvl", max_input as int64);
     if (!input.ok) { return input.kind; }
 
-    const old = codec.decode(input.data, 0, input.data.Len(), 3, max_input);
+    const old = Codec.decode(input.data, 0, input.data.Len(), 3, max_input);
     if (!old.ok) { return old.code; }
     const tiles = old.tiles;
     var slot: int32 = 0;
     while (slot < tiles.rows && tiles.get(0, slot) != 12) { slot += 1; }
     if (slot == tiles.rows) { return "missing_tile_12"; }
     tiles.set(2, slot, 3);
-    const saved = codec.encode_v2(tiles, 3, 56);
+    const saved = Codec.encode_v2(tiles, 3, 56);
     if (!saved.ok) { return saved.code; }
 
     // The one publication point; return its actual result and release the lease
@@ -31,7 +31,7 @@ fn publish(max_input: int32) -> string {
     }
     const token = Json.AsI64(Json.Get(lock, "value"));
     const result = publish_locked(max_input);
-    fs.unlock(token);
+    FileSystem.unlock(token);
     return result;
 }
 
@@ -48,9 +48,9 @@ fn main() -> int32 {
         if (result == "LimitExceeded") {
             // The publication lock is already released. Read alone must
             // not allow bounded access after traverse has been revoked.
-            fs.revoke("traverse");
-            const denied = fs.read_byte_buf_limited("source.lvl", 44);
-            fs.grant("traverse");
+            FileSystem.revoke("traverse");
+            const denied = FileSystem.read_byte_buf_limited("source.lvl", 44);
+            FileSystem.grant("traverse");
             if (denied.ok || denied.kind != "PermissionDenied" || denied.data.Len() != 0) {
                 Io.Println("traverse_probe_failed");
                 return 1;

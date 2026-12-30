@@ -1,5 +1,5 @@
-import "./src/Report.wang" as report;
-import yamlconfig;
+import "./src/Report.wang" as OrderReport;
+import YamlConfig;
 
 fn ledger(sep: string) -> string {
     return "currency: CNY\r\norders:\r\n  -" + sep + "id: '0001#茶'\r\n"
@@ -10,8 +10,8 @@ fn ledger(sep: string) -> string {
 
 fn main() {
     const statuses: List<string> = List.New();
-    const spaces = report.summarize(yamlconfig.parse(ledger(" ")), statuses);
-    const tabs = report.summarize(yamlconfig.parse(ledger("\t")), statuses);
+    const spaces = OrderReport.summarize(YamlConfig.parse(ledger(" ")), statuses);
+    const tabs = OrderReport.summarize(YamlConfig.parse(ledger("\t")), statuses);
     Assert(spaces.ok && tabs.ok);
     AssertEq(Json.Stringify(tabs.data), Json.Stringify(spaces.data));
     Io.Println(Json.AsString(Json.Get(tabs.data, "paid")));
@@ -20,9 +20,9 @@ fn main() {
     Io.Println(Json.AsString(Json.Get(tabs.data, "orders[0].id")));
 
     const source = "matrix:\r\n  -\t-\t'Keep #茶'\r\n    -\t+42\r\n  -\t";
-    const short_document = yamlconfig.parse_number_text(source, 40, 0);
-    const short_line = yamlconfig.parse_number_text(source, 41, 14);
-    const exact = yamlconfig.parse_number_text(source, 41, 15);
+    const short_document = YamlConfig.parse_number_text(source, 40, 0);
+    const short_line = YamlConfig.parse_number_text(source, 41, 14);
+    const exact = YamlConfig.parse_number_text(source, 41, 15);
     Assert(exact.ok);
     Assert(!short_document.ok && !short_line.ok);
     AssertEq(Json.Type(short_document.value), "null");
@@ -35,7 +35,7 @@ fn main() {
     Io.Println(short_line.line);
 
     // U+00A0 is content, not a separator. A tab within quotes is data too.
-    Io.Println(Json.AsString(yamlconfig.parse("-\u{00a0}kept")));
-    AssertEq(Json.AsString(yamlconfig.parse("\"-\\t# kept\"")), "-\t# kept");
-    AssertEq(Json.AsI64(yamlconfig.parse("-42")), -42);
+    Io.Println(Json.AsString(YamlConfig.parse("-\u{00a0}kept")));
+    AssertEq(Json.AsString(YamlConfig.parse("\"-\\t# kept\"")), "-\t# kept");
+    AssertEq(Json.AsI64(YamlConfig.parse("-42")), -42);
 }

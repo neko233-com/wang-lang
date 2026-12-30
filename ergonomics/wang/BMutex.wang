@@ -2,7 +2,7 @@
 //   - 解释器：协程式调度，main 阻塞在 ch.receive()，worker 得不到调度，挂起；
 //   - native AOT：报 `wang: [IoError] unknown sys operation`（sync sys 尚未接进 native runtime）。
 // 下面按 sync.wang 既有 facade / 句柄写法保留，待两端接通后回补实测。
-import sync;
+import Sync;
 
 fn worker(mutex_h: int64, counter_h: int64, ch: Channel<int>) {
     var i: int64 = 0;
@@ -16,8 +16,8 @@ fn worker(mutex_h: int64, counter_h: int64, ch: Channel<int>) {
 }
 
 fn main() {
-    const mtx = sync.mutex();
-    const counter = sync.atomic_i64(0);
+    const mtx = Sync.mutex();
+    const counter = Sync.atomic_i64(0);
     const ch: Channel<int> = Channel.Create(4);
     var k: int64 = 0;
     while (k < 4) {
