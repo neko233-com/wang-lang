@@ -61,9 +61,27 @@ jobs:
           test "$(uname -m)" = "$QUAL_ARCH"
           case "$QUAL_ARCH:$RUNNER_ARCH" in x86_64:X64|aarch64:ARM64) ;; *) exit 1;; esac
           remote=https://github.com/neko233-com/wang-mig.git
-          test "$(git ls-remote --heads "$remote" refs/heads/main | cut -f1)" = "$CANDIDATE_COMMIT"
-          git -c core.autocrlf=false clone --depth=1 --single-branch --no-tags --branch main "$remote" "$RUNNER_TEMP/wang-linux-final-source"
+          # Gate-only direct child; the product and its generated Wasm retain
+          # their original exact source commit and tree.
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA" ]]
+          test "$(git ls-remote --heads "$remote" refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          git -c core.autocrlf=false clone --depth=2 --single-branch --no-tags --branch main "$remote" "$RUNNER_TEMP/wang-linux-final-source"
           cd "$RUNNER_TEMP/wang-linux-final-source"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA $CANDIDATE_COMMIT"
+          test "$(git rev-parse "$CANDIDATE_COMMIT^{tree}")" = "$CANDIDATE_TREE"
+          changed="$(git diff --no-renames --name-status "$CANDIDATE_COMMIT" "$GITHUB_SHA" | LC_ALL=C sort)"
+          expected="$(printf 'M\t%s\n' .github/workflows/linux-final.yml .github/workflows/windows-arm64-final.yml .github/workflows/windows-x64-final.yml scripts/acquire-final-wasm-input.ps1 scripts/verify-linux-final.py scripts/verify-windows-final.ps1 | LC_ALL=C sort)"
+          test "$changed" = "$expected"
+          gate="$RUNNER_TEMP/wang-linux-gate"
+          mkdir -m 700 "$gate"
+          test -f scripts/verify-linux-final.py && test ! -L scripts/verify-linux-final.py
+          cp scripts/verify-linux-final.py "$gate/verify-linux-final.py"
+          gate_tree="$(git rev-parse 'HEAD^{tree}')"
+          gate_sha="$(sha256sum "$gate/verify-linux-final.py" | cut -d' ' -f1)"
+          workflow_sha="$(sha256sum .github/workflows/linux-final.yml | cut -d' ' -f1)"
+          printf 'WANG_GATE_COMMIT=%s\nWANG_GATE_TREE=%s\nWANG_GATE_VERIFIER_SHA256=%s\nWANG_GATE_WORKFLOW_SHA256=%s\n' "$GITHUB_SHA" "$gate_tree" "$gate_sha" "$workflow_sha" >> "$GITHUB_ENV"
+          git -c advice.detachedHead=false checkout --detach "$CANDIDATE_COMMIT"
           test "$(git rev-parse HEAD)" = "$CANDIDATE_COMMIT"
           test "$(git rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
           test -z "$(git status --porcelain)"
@@ -74,7 +92,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/wang-linux-final-source"
-          /usr/bin/python3 -I -B scripts/verify-linux-final.py
+          /usr/bin/python3 -I -B "$RUNNER_TEMP/wang-linux-gate/verify-linux-final.py"
       - name: Retain verified target tar and raw receipt for one day (no release)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

@@ -8,9 +8,10 @@ foreach($hash in @($env:MAC_WASM_MANIFEST_SHA256,$env:MAC_WASM_RUNTIME_SHA256,$e
     if($hash -cnotmatch '^[0-9a-f]{64}$'){throw 'Invalid exact Mac Wasm digest'}
 }
 function Hash([string]$Path){(Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()}
+if((Hash $PSCommandPath) -cne $env:WANG_GATE_ACQUIRE_SHA256 -or (& git hash-object --no-filters $PSCommandPath) -cne (& git rev-parse "$($env:WANG_GATE_COMMIT):scripts/acquire-final-wasm-input.ps1")){throw 'Gate acquisition script identity changed'}
 $repo='neko233-com/wang-mig'
 $run=& gh api "repos/$repo/actions/runs/$($env:MAC_WASM_RUN_ID)"|ConvertFrom-Json
-if($run.id.ToString() -cne $env:MAC_WASM_RUN_ID -or !(($run.status -ceq 'in_progress' -and $null -eq $run.conclusion) -or ($run.status -ceq 'completed' -and $run.conclusion -ceq 'success')) -or $run.head_branch -cne 'main' -or
+if($run.id.ToString() -cne $env:MAC_WASM_RUN_ID -or !((($run.status -cin @('queued','in_progress')) -and $null -eq $run.conclusion) -or ($run.status -ceq 'completed' -and $run.conclusion -cin @('success','failure'))) -or $run.head_branch -cne 'main' -or
     $run.event -cne 'workflow_dispatch' -or $run.head_sha -cne $env:CANDIDATE_COMMIT -or $run.path -cne '.github/workflows/final-primary.yml' -or
     $run.head_repository.full_name -cne $repo){throw 'Mac primary run is not exact successful candidate workflow'}
 if($run.run_attempt -lt 1){throw 'Invalid exact run attempt'}
@@ -60,7 +61,7 @@ Remove-Item -LiteralPath $zip
 
 # Optional proof only; absence does not imply Mac/global qualification.
 $producerMeta=Join-Path $inputDir 'wasm-producer.json'
-[ordered]@{run_id=$env:MAC_WASM_RUN_ID;run_attempt=$run.run_attempt;job_id=$producer[0].id;job_conclusion='success';primary_status=$run.status}|ConvertTo-Json -Compress|Set-Content -LiteralPath $producerMeta -Encoding utf8NoBOM
+[ordered]@{run_id=$env:MAC_WASM_RUN_ID;run_attempt=$run.run_attempt;job_id=$producer[0].id;job_conclusion='success';primary_status=$run.status;primary_conclusion=$run.conclusion}|ConvertTo-Json -Compress|Set-Content -LiteralPath $producerMeta -Encoding utf8NoBOM
 if(!$env:MAC_PRIMARY_RECEIPT_SHA256){return}
 if($run.status -cne 'completed' -or $run.conclusion -cne 'success'){throw 'Supplied primary receipt requires completed successful run'}
 # Exact successful primary-complete receipt from the same run, independently

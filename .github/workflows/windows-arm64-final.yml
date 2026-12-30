@@ -3,7 +3,7 @@ name: Windows ARM64 final candidate (manual, public standard runner)
   workflow_dispatch:
     inputs:
       candidate_commit:
-        description: Exact frozen public main commit
+        description: Exact frozen product commit (direct parent of reviewed gate-only main revision)
         required: true
         type: string
       candidate_tree:
@@ -96,17 +96,39 @@ jobs:
           }
           $remote='https://github.com/neko233-com/wang-mig.git'
           $head=(& git ls-remote --heads $remote refs/heads/main) -split '\s+'
-          if ($head[0] -cne $env:CANDIDATE_COMMIT) { throw 'Candidate is not exact current public main' }
+          if($env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or $head[0] -cne $env:GITHUB_SHA){throw 'Require exact current gate workflow main revision'}
           $checkout=Join-Path $env:RUNNER_TEMP 'wang-arm64-final-source'
-          & git -c core.autocrlf=false clone --depth=1 --single-branch --no-tags --branch main $remote $checkout
+          & git -c core.autocrlf=false clone --depth=2 --single-branch --no-tags --branch main $remote $checkout
           Push-Location $checkout
           try {
-              if ((& git rev-parse HEAD) -cne $env:CANDIDATE_COMMIT -or (& git rev-parse 'HEAD^{tree}') -cne $env:CANDIDATE_TREE -or (& git status --porcelain)) {
-                  throw 'Candidate commit/tree/worktree mismatch'
+              if((& git rev-parse HEAD) -cne $env:GITHUB_SHA -or (& git status --porcelain)){throw 'Exact gate checkout mismatch'}
+              $parents=@((& git rev-list --parents -n 1 HEAD) -split '\s+')
+              if($parents.Count -ne 2 -or $parents[0] -cne $env:GITHUB_SHA -or $parents[1] -cne $env:CANDIDATE_COMMIT -or (& git rev-parse 'HEAD^^{tree}') -cne $env:CANDIDATE_TREE){throw 'Gate revision must be direct child of exact frozen product/tree'}
+              $allowed=@('.github/workflows/linux-final.yml','.github/workflows/windows-arm64-final.yml','.github/workflows/windows-x64-final.yml','scripts/acquire-final-wasm-input.ps1','scripts/verify-linux-final.py','scripts/verify-windows-final.ps1')|ForEach-Object { 'M'+[char]9+$_ }|Sort-Object
+              $actual=@(& git diff --name-status --no-renames HEAD^ HEAD | Sort-Object)
+              if($actual.Count -ne $allowed.Count -or ($actual -join [Environment]::NewLine) -cne ($allowed -join [Environment]::NewLine)){throw 'Gate revision changes files outside exact reviewed allowlist'}
+              $gate=Join-Path $env:RUNNER_TEMP 'wang-arm64-gate-scripts'
+              if(Test-Path -LiteralPath $gate){throw 'Unexpected prior gate scripts'}
+              $null=New-Item -ItemType Directory -Path $gate
+              $env:WANG_GATE_COMMIT=$env:GITHUB_SHA;$env:WANG_GATE_TREE=(& git rev-parse 'HEAD^{tree}')
+              if($PSVersionTable.PSVersion -lt [version]'7.4'){throw 'Require binary-safe native output redirection'}
+              $workflow='.github/workflows/windows-arm64-final.yml'
+              if((& git hash-object --no-filters $workflow) -cne (& git rev-parse "$($env:GITHUB_SHA):$workflow")){throw 'Gate workflow blob identity mismatch'}
+              $env:WANG_GATE_WORKFLOW_SHA256=(Get-FileHash -LiteralPath $workflow -Algorithm SHA256).Hash.ToLowerInvariant()
+              foreach($leaf in @('acquire-final-wasm-input.ps1','verify-windows-final.ps1')){
+                  $dest=Join-Path $gate $leaf
+                  # Raw committed LF blob, not the CRLF checkout transform.
+                  & git --no-replace-objects show "$($env:GITHUB_SHA):scripts/$leaf" > $dest
+                  if((& git hash-object --no-filters $dest) -cne (& git rev-parse "$($env:GITHUB_SHA):scripts/$leaf")){throw 'Staged gate script blob identity mismatch'}
               }
-              & ./scripts/acquire-final-wasm-input.ps1
+              $acquire=Join-Path $gate 'acquire-final-wasm-input.ps1';$verify=Join-Path $gate 'verify-windows-final.ps1'
+              $env:WANG_GATE_ACQUIRE_SHA256=(Get-FileHash -LiteralPath $acquire -Algorithm SHA256).Hash.ToLowerInvariant()
+              $env:WANG_GATE_VERIFIER_SHA256=(Get-FileHash -LiteralPath $verify -Algorithm SHA256).Hash.ToLowerInvariant()
+              & git checkout --detach $env:CANDIDATE_COMMIT
+              if((& git rev-parse HEAD) -cne $env:CANDIDATE_COMMIT -or (& git rev-parse 'HEAD^{tree}') -cne $env:CANDIDATE_TREE -or (& git status --porcelain)){throw 'Frozen product checkout mismatch'}
+              & $acquire
               Remove-Item Env:GH_TOKEN
-              & ./scripts/verify-windows-final.ps1 -Architecture arm64
+              & $verify -Architecture arm64
           } finally { Pop-Location }
       # This is a one-day bounded workflow artifact, NOT a release upload.
       # Dispatch requires explicit approval of this package transfer.

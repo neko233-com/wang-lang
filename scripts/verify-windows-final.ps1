@@ -14,6 +14,15 @@ if($Architecture -ceq 'arm64'){
 $machineHex='0x{0:x4}' -f $machine
 if($env:RUNNER_ARCH -cne $runnerArch -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -cne $dotnetArch -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString() -cne $dotnetArch){throw 'Require exact real native runner architecture'}
 if ($env:EXPECTED_STOCK_PROVIDER -cnotin @('in-tree-pe-experimental','in-tree-pe')) { throw 'Invalid exact provider expectation' }
+foreach($v in @($env:WANG_GATE_COMMIT,$env:WANG_GATE_TREE)){if($v -cnotmatch '^[0-9a-f]{40}$'){throw 'Missing exact gate revision'}}
+foreach($v in @($env:WANG_GATE_WORKFLOW_SHA256,$env:WANG_GATE_ACQUIRE_SHA256,$env:WANG_GATE_VERIFIER_SHA256)){if($v -cnotmatch '^[0-9a-f]{64}$'){throw 'Missing exact gate script digest'}}
+if($env:WANG_GATE_COMMIT -cne $env:GITHUB_SHA -or $env:WANG_GATE_COMMIT -cne $env:GITHUB_WORKFLOW_SHA -or (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:WANG_GATE_VERIFIER_SHA256 -or (& git hash-object --no-filters $PSCommandPath) -cne (& git rev-parse "$($env:WANG_GATE_COMMIT):scripts/verify-windows-final.ps1")){throw 'Gate verifier identity changed'}
+$gateParents=@((& git --no-replace-objects rev-list --parents -n 1 $env:WANG_GATE_COMMIT) -split '\s+')
+if($gateParents.Count -ne 2 -or $gateParents[0] -cne $env:WANG_GATE_COMMIT -or $gateParents[1] -cne $env:CANDIDATE_COMMIT -or (& git rev-parse "$($env:WANG_GATE_COMMIT)^{tree}") -cne $env:WANG_GATE_TREE){throw 'Gate direct frozen product parent/tree changed'}
+$gatePaths=@('.github/workflows/linux-final.yml','.github/workflows/windows-arm64-final.yml','.github/workflows/windows-x64-final.yml','scripts/acquire-final-wasm-input.ps1','scripts/verify-linux-final.py','scripts/verify-windows-final.ps1')
+$gateExpected=@($gatePaths|ForEach-Object {'M'+[char]9+$_}|Sort-Object)
+$gateActual=@(& git diff --no-renames --name-status $env:CANDIDATE_COMMIT $env:WANG_GATE_COMMIT|Sort-Object)
+if($gateActual.Count -ne $gateExpected.Count -or ($gateActual -join [Environment]::NewLine) -cne ($gateExpected -join [Environment]::NewLine)){throw 'Gate diff outside exact six files'}
 $repo=(Get-Location).Path
 $wasmInput=Join-Path $env:RUNNER_TEMP 'wang-shared-final-wasm'
 $wasmManifest=Get-Content -LiteralPath (Join-Path $wasmInput 'wang-wasm-input.json') -Raw|ConvertFrom-Json
@@ -30,7 +39,7 @@ $logdir=Join-Path $upload 'receipts';$null=New-Item -ItemType Directory -Path $l
 if($primaryQualified){Copy-Item -LiteralPath $primaryReceipt -Destination (Join-Path $logdir 'primary-complete.json')}
 Copy-Item -LiteralPath $producerReceipt -Destination $logdir
 $receipt=[ordered]@{format="wang-windows-$Architecture-candidate/1"; source_commit=$env:CANDIDATE_COMMIT;
-    source_tree=$env:CANDIDATE_TREE; mac_primary_receipt_sha256=$(if($primaryQualified){$env:MAC_PRIMARY_RECEIPT_SHA256}else{$null}); mac_primary_qualified=$primaryQualified; global_release_qualified=$false;
+    source_tree=$env:CANDIDATE_TREE; workflow_gate=[ordered]@{commit=$env:WANG_GATE_COMMIT;tree=$env:WANG_GATE_TREE;workflow_sha256=$env:WANG_GATE_WORKFLOW_SHA256;acquire_sha256=$env:WANG_GATE_ACQUIRE_SHA256;verifier_sha256=$env:WANG_GATE_VERIFIER_SHA256;changed_paths=$gatePaths}; mac_primary_receipt_sha256=$(if($primaryQualified){$env:MAC_PRIMARY_RECEIPT_SHA256}else{$null}); mac_primary_qualified=$primaryQualified; global_release_qualified=$false;
     candidate_version=$version; target=$target; cwang='0'; expected_stock_provider=$env:EXPECTED_STOCK_PROVIDER;
     candidate_only=($env:EXPECTED_STOCK_PROVIDER -ceq 'in-tree-pe-experimental'); runtime_tested=$false; package_tested=$false;
     release_published=$false; wasm_input=[ordered]@{mac_run_id=$env:MAC_WASM_RUN_ID;producer_job=$producerMeta;manifest_sha256=$env:MAC_WASM_MANIFEST_SHA256;
@@ -139,7 +148,11 @@ $receipt.rustc=$rust;$receipt.visual_studio=$vs[0].installationVersion
 
 $env:CWANG='0';$env:CARGO_INCREMENTAL='0';$env:CARGO_BUILD_JOBS='2';$env:CARGO_TARGET_DIR=Join-Path $work 'cargo'
 $buildRepo=Join-Path $work 'build-source'
-& git -c core.autocrlf=false clone --no-local --depth=1 --single-branch --no-tags --branch main $repo $buildRepo
+$null=New-Item -ItemType Directory -Path $buildRepo
+& git -C $buildRepo init --quiet
+& git -C $buildRepo config core.autocrlf false
+& git -C $buildRepo fetch --depth=1 --no-tags $repo $env:CANDIDATE_COMMIT
+& git -C $buildRepo checkout --detach FETCH_HEAD
 Push-Location $buildRepo
 try {
 Assert-Candidate
@@ -352,6 +365,12 @@ fn main(){
         $nativeText=Run-Checked "$stem-native" $cli @('test',$leaf,'--native','--strict','-v','-j1','--native-timeout-ms','30000')
         if(@($nativeText -split "`r?`n"|Where-Object {$_ -cmatch '^native: [1-9][0-9]* passed, 0 failed, 0 unsupported, 1 file\(s\)$'}).Count -ne 1){throw "$stem native aggregate incomplete"}
     }
+    $receipt.secure_sandbox='owned runner work root';Save-Receipt
+    function Run-SecurePeer([string]$Label,[string]$Exe,[string[]]$Arguments) {
+        $savedSandbox=$env:WANG_SANDBOX
+        try{$env:WANG_SANDBOX=$work;return (Run-Checked $Label $Exe $Arguments)}
+        finally{$env:WANG_SANDBOX=$savedSandbox}
+    }
     # Independent synthetic TLS peer: exact checked Wang raw-facade fixture;
     # no external service or trust-store mutation. Native cert generation
     # uses .NET only; existing Python peer gate verifies all six modes.
@@ -393,7 +412,7 @@ for mode in ("good","name","ca","truncated","deadline","preflight"):
     peer["gate"](certs,b,mode)
 '@
         $peer=Join-Path $repo 'tests/fixtures/TlsRawFacadePeer.py'
-        Run-Checked 'tls-native-peer' $python @('-I','-B','-c',$py,$peer,$tlsExe,$certDir)>$null
+        Run-SecurePeer 'tls-native-peer' $python @('-I','-B','-c',$py,$peer,$tlsExe,$certDir)>$null
         $peerOut=Get-Content -LiteralPath (Join-Path $logdir 'tls-native-peer.out')
         $expectedPeer=@('good: accepted=1 authenticated_application=65537 bytes','name: accepted=1 authenticated_application=0 bytes','ca: accepted=1 authenticated_application=0 bytes','truncated: accepted=1 authenticated_application=65537 bytes','deadline: accepted=1 authenticated_application=0 bytes','preflight: accepted=0 authenticated_application=0 bytes')
         if(($peerOut -join "`n") -cne ($expectedPeer -join "`n")){throw 'TLS peer receipt incomplete'}
@@ -402,7 +421,7 @@ for mode in ("good","name","ca","truncated","deadline","preflight"):
         $h2Out=Join-Path $work 'h2-native'
         Run-Checked 'h2-native-build' $cli @('build-bin','crates/wang-aot/tests/fixtures/H2TlsNativeProbe.wang','--backend','native','--target',$nativeName,'--no-plugins','-o',$h2Out)>$null
         $h2Exe=Join-Path $h2Out 'H2TlsNativeProbe.exe';Assert-NativePe $h2Exe
-        $h2Text=Run-Checked 'h2-native-peer' $goPeer @($h2Exe,$certDir)
+        $h2Text=Run-SecurePeer 'h2-native-peer' $goPeer @($h2Exe,$certDir)
         $h2Expected=@(
             'Independent Go TLS ALPN H2 client: one TCP connection, concurrent held+fast streams, exact 256KiB each way, trailers, reset isolation, graceful GOAWAY',
             'Independent Go TLS ALPN H2 origin: client adapter multiplexed two streams on same TCP, exact 256KiB each way and trailers',
@@ -426,8 +445,9 @@ for mode in ("good","name","ca","truncated","deadline","preflight"):
             try{if(!$Process.HasExited){$Process.Kill();if(!$Process.WaitForExit(5000)){throw 'Owned H3 process did not retire'}}}
             finally{$Process.Dispose()}
         }
-        $serverProcess=$null;$clientProcess=$null
+        $serverProcess=$null;$clientProcess=$null;$savedSandbox=$env:WANG_SANDBOX
         try {
+            $env:WANG_SANDBOX=$work
             $serverProcess=Start-H3 @('server',(Join-Path $certDir 'server.der'),(Join-Path $certDir 'server-key.der'))
             $serverErr=$serverProcess.StandardError.ReadToEndAsync()
             $ready=$serverProcess.StandardOutput.ReadLineAsync()
@@ -454,7 +474,7 @@ for mode in ("good","name","ca","truncated","deadline","preflight"):
                 $serverText.Trim() -cne 'Wang native H3 server 256KiB, held/fast, trailers, cancel and after PASS' -or
                 $clientText.Trim() -cne 'Wang native H3 client 256KiB, fast while held, trailers, cancel and after PASS'){throw 'H3 native same-stack receipt incomplete'}
         } finally {
-            try{Stop-OwnedH3 $clientProcess}finally{Stop-OwnedH3 $serverProcess}
+            try{try{Stop-OwnedH3 $clientProcess}finally{Stop-OwnedH3 $serverProcess}}finally{$env:WANG_SANDBOX=$savedSandbox}
         }
     } finally {$key.Dispose();$ca.cert.Dispose();$ca.key.Dispose();$bad.cert.Dispose();$bad.key.Dispose();Remove-Item -LiteralPath $certDir -Recurse -Force}
     $receipt.runtime_tested=$true;Save-Receipt

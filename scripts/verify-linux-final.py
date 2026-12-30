@@ -25,6 +25,21 @@ def shell(argv,cwd=ROOT,env=None,timeout=30):
     return subprocess.check_output(list(map(str,argv)),cwd=cwd,env=env,timeout=timeout,text=True).strip()
 def clean_source():
     need(shell(['git','--no-replace-objects','rev-parse','HEAD'])==COMMIT and shell(['git','rev-parse','HEAD^{tree}'])==TREE and shell(['git','status','--porcelain'])=='','candidate identity changed')
+def gate_identity():
+    gate=E['WANG_GATE_COMMIT'];tree=E['WANG_GATE_TREE'];sha=E['WANG_GATE_VERIFIER_SHA256'];workflow_sha=E['WANG_GATE_WORKFLOW_SHA256']
+    need(exact(gate,40) and exact(tree,40) and exact(sha) and exact(workflow_sha) and gate==E['GITHUB_SHA']==E['GITHUB_WORKFLOW_SHA'],'gate-only revision identity')
+    need(shell(['git','--no-replace-objects','rev-list','--parents','-n1',gate])==gate+' '+COMMIT and shell(['git','rev-parse',gate+'^{tree}'])==tree,'gate direct product parent/tree')
+    changes=shell(['git','diff','--no-renames','--name-status',COMMIT,gate]).splitlines()
+    enrolled={'.github/workflows/linux-final.yml','scripts/verify-linux-final.py'}
+    allowed=enrolled|{'.github/workflows/windows-arm64-final.yml','.github/workflows/windows-x64-final.yml','scripts/acquire-final-wasm-input.ps1','scripts/verify-windows-final.ps1'}
+    need(len(changes)==6 and set(changes)=={'M\t'+x for x in allowed},'exact six reviewed gate modifications only')
+    path=P(__file__).resolve(strict=True);need(path==TEMP/'wang-linux-gate/verify-linux-final.py' and path.is_file() and digest(path)==sha,'exact staged gate verifier')
+    blob=subprocess.check_output(['git','show',gate+':scripts/verify-linux-final.py'],cwd=ROOT,timeout=30)
+    need(hashlib.sha256(blob).hexdigest()==sha,'gate verifier blob identity')
+    workflow=subprocess.check_output(['git','show',gate+':.github/workflows/linux-final.yml'],cwd=ROOT,timeout=30)
+    need(hashlib.sha256(workflow).hexdigest()==workflow_sha,'gate workflow blob identity')
+    return {'commit':gate,'tree':tree,'verifier_sha256':sha,'workflow_sha256':workflow_sha,'changed_paths':sorted(allowed)}
+
 def run(label,argv,cwd=ROOT,env=None,timeout=120,expected=0):
     out=LOG/(label+'.out');err=LOG/(label+'.err')
     with out.open('xb') as so,err.open('xb') as se:
@@ -103,7 +118,11 @@ def acquire_wasm():
     # producer job succeeded; the overall Mac primary still needs separate
     # final receipt before any release publication.
     need(str(meta['id'])==runid and meta['head_sha']==COMMIT and meta['head_branch']=='main' and meta['path']=='.github/workflows/final-primary.yml' and meta['event']=='workflow_dispatch' and meta['head_repository']['full_name']==REPO,'exact primary source run identity')
-    need((meta['status']=='in_progress' and meta['conclusion'] is None) or (meta['status']=='completed' and meta['conclusion']=='success'),'primary run state not eligible for independent candidate')
+    # GitHub's aggregate run can be queued while the exact named producer
+    # already succeeded. Another lane's terminal failure also cannot undo
+    # this independent witness. A supplied primary receipt remains stricter.
+    need((meta['status'] in ('queued','in_progress') and meta['conclusion'] is None) or
+         (meta['status']=='completed' and meta['conclusion'] in ('success','failure')),'primary run state not eligible for independent candidate')
     attempt=meta['run_attempt'];need(type(attempt) is int and attempt>0,'exact primary attempt')
     jobs=json.loads(shell([gh,'api',f'repos/{REPO}/actions/runs/{runid}/attempts/{attempt}/jobs?per_page=100']));need(jobs['total_count']<=100 and len(jobs['jobs'])==jobs['total_count'],'exact attempt job inventory')
     producer=[j for j in jobs['jobs'] if j['name']=='wasm'];need(len(producer)==1,'exact named wasm producer job missing/ambiguous');job=producer[0]
@@ -123,7 +142,7 @@ def acquire_wasm():
     need(8<=size<=16*1024*1024 and digest(mf)==E['MAC_WASM_MANIFEST_SHA256'] and digest(wf)==E['MAC_WASM_RUNTIME_SHA256'] and wf.stat().st_size==size and wf.read_bytes()[:8]==b'\0asm\x01\0\0\0','Mac Wasm bytes identity')
     need(manifest=={'format':'wang.release-wasm-input/1','source':COMMIT,'bytes':size,'sha256':E['MAC_WASM_RUNTIME_SHA256']},'exact official Wasm manifest')
     need(cust['format']=='wang-final-wasm-custody/1' and cust['source_commit']==COMMIT and cust['source_tree']==TREE and str(cust['run_id'])==runid and int(cust['run_attempt'])==attempt and cust['manifest_sha256']==digest(mf) and cust['runtime_sha256']==digest(wf) and cust['runtime_bytes']==size and cust['host_os']=='Linux' and cust['host_arch']=='aarch64' and cust['rustc_version']=='1.100.1','Mac Wasm custody fields')
-    receipt['wasm']={'run_id':runid,'run_attempt':attempt,'producer_job_id':job['id'],'producer_job_conclusion':'success','primary_run_status_at_acquisition':meta['status'],'artifact_id':a['id'],'artifact_sha256':digest(f),'manifest_sha256':digest(mf),'runtime_sha256':digest(wf),'runtime_bytes':size,'custody_sha256':digest(out/'wang-wasm-custody.json')}
+    receipt['wasm']={'run_id':runid,'run_attempt':attempt,'producer_job_id':job['id'],'producer_job_conclusion':'success','primary_run_status_at_acquisition':meta['status'],'primary_run_conclusion_at_acquisition':meta['conclusion'],'artifact_id':a['id'],'artifact_sha256':digest(f),'manifest_sha256':digest(mf),'runtime_sha256':digest(wf),'runtime_bytes':size,'custody_sha256':digest(out/'wang-wasm-custody.json')}
     # Optional completed primary receipt is exact if provided. Absence is
     # never qualification, even if the primary run completes meanwhile.
     primary_sha=E.get('MAC_PRIMARY_RECEIPT_SHA256','')
@@ -178,7 +197,8 @@ def build_and_runtime(wasm,cust):
     musl=shutil.which('musl-gcc');need(musl is not None,'native musl linker missing')
     receipt['maintainer_musl']={'linker':musl,'version':shell([musl,'--version'],env=env).splitlines()[0],'packages':shell(['dpkg-query','-W','musl','musl-dev','musl-tools'],env=env)};save()
     # Exact separate derived source copy, only one staged Mac-built Wasm file.
-    build=WORK/'build-source';run('derive-build-source',['git','-c','core.autocrlf=false','clone','--no-hardlinks','--no-tags',str(ROOT),str(build)],env=env)
+    build=WORK/'build-source';run('derive-build-source',['git','-c','core.autocrlf=false','clone','--no-hardlinks','--no-tags','--no-checkout',str(ROOT),str(build)],env=env)
+    run('derive-exact-product-checkout',['git','-c','advice.detachedHead=false','checkout','--detach',COMMIT],cwd=build,env=env)
     need(shell(['git','rev-parse','HEAD'],cwd=build)==COMMIT and shell(['git','rev-parse','HEAD^{tree}'],cwd=build)==TREE and shell(['git','status','--porcelain'],cwd=build)=='','derived source identity')
     destination=build/'crates/wang-core/assets/wang_wasm.wasm';need(destination.is_file() and not destination.is_symlink(),'derived Wasm destination');shutil.copyfile(wasm,destination);need(digest(destination)==digest(wasm),'staged exact Wasm hash')
     diff=subprocess.check_output(['git','status','--porcelain'],cwd=build,text=True,timeout=30).splitlines();need(diff in ([],[' M crates/wang-core/assets/wang_wasm.wasm']),'unreviewed derived source mutation')
@@ -235,11 +255,15 @@ def build_and_runtime(wasm,cust):
     run('local-certificates',[py,'-I','-B','-c','import runpy,pathlib,sys;runpy.run_path(sys.argv[1])["certs"](pathlib.Path(sys.argv[2]))',tls,cert],env=stock,timeout=30)
     run('cert-der',['/usr/bin/openssl','x509','-in',cert/'server.pem','-outform','DER','-out',cert/'server.der'],env=stock)
     run('key-der',['/usr/bin/openssl','pkcs8','-topk8','-nocrypt','-in',cert/'server.key','-outform','DER','-out',cert/'server-key.der'],env=stock);shutil.copyfile(cert/'bad.der',cert/'untrusted.der')
-    tls_exe=native_build('tls-native',ROOT/'tests/fixtures/TlsRawFacadeGate.wang');text=run('tls-native-peer',[py,'-I','-B','-c','import runpy,pathlib,sys;p,b,c=map(pathlib.Path,sys.argv[1:]);g=runpy.run_path(str(p))["gate"];[g(c,b,k) for k in ("good","name","ca","truncated","deadline","preflight")]',tls,tls_exe,cert],env=stock,timeout=100)
+    # Only the synthetic peer execution needs an explicit capability root:
+    # owned certificates and executables are below WORK, checkout is not.
+    secure_stock={**stock,'WANG_SANDBOX':str(WORK)}
+    receipt['secure_sandbox']='owned runner work root';save()
+    tls_exe=native_build('tls-native',ROOT/'tests/fixtures/TlsRawFacadeGate.wang');text=run('tls-native-peer',[py,'-I','-B','-c','import runpy,pathlib,sys;p,b,c=map(pathlib.Path,sys.argv[1:]);g=runpy.run_path(str(p))["gate"];[g(c,b,k) for k in ("good","name","ca","truncated","deadline","preflight")]',tls,tls_exe,cert],env=secure_stock,timeout=100)
     want=['good: accepted=1 authenticated_application=65537 bytes','name: accepted=1 authenticated_application=0 bytes','ca: accepted=1 authenticated_application=0 bytes','truncated: accepted=1 authenticated_application=65537 bytes','deadline: accepted=1 authenticated_application=0 bytes','preflight: accepted=0 authenticated_application=0 bytes'];need(text.splitlines()==want,'independent TLS exact cases')
-    h2=native_build('h2-native',ROOT/'crates/wang-aot/tests/fixtures/H2TlsNativeProbe.wang');text=run('h2-native-peer',[peer,h2,cert],env=stock,timeout=80)
+    h2=native_build('h2-native',ROOT/'crates/wang-aot/tests/fixtures/H2TlsNativeProbe.wang');text=run('h2-native-peer',[peer,h2,cert],env=secure_stock,timeout=80)
     want=['Independent Go TLS ALPN H2 client: one TCP connection, concurrent held+fast streams, exact 256KiB each way, trailers, reset isolation, graceful GOAWAY','Independent Go TLS ALPN H2 origin: client adapter multiplexed two streams on same TCP, exact 256KiB each way and trailers','TLS ALPN H2 negative client: wrong CA/name/HTTP1 ALPN/missing ALPN rejected with zero application bytes'];need(all(text.splitlines().count(x)==1 for x in want),'independent H2 exact cases')
-    h3=native_build('h3-native',ROOT/'crates/wang-aot/tests/fixtures/H3NativeProbe.wang');h3_pair(h3,cert,stock)
+    h3=native_build('h3-native',ROOT/'crates/wang-aot/tests/fixtures/H3NativeProbe.wang');h3_pair(h3,cert,secure_stock)
     receipt['runtime_tested']=True;save();return payload,env
 
 def h3_pair(exe,cert,env):
@@ -300,4 +324,5 @@ if __name__=='__main__':
     for key in ('MAC_WASM_ARTIFACT_SHA256','MAC_WASM_MANIFEST_SHA256','MAC_WASM_RUNTIME_SHA256','PREVIOUS_SUMS_SHA256','PREVIOUS_ARCHIVE_SHA256'):need(exact(E[key]),key+' invalid')
     need(re.fullmatch(r'[1-9][0-9]{0,7}',E['MAC_WASM_RUNTIME_BYTES']) is not None,'invalid Wasm count');clean_source();WORK.mkdir(mode=0o700);UP.mkdir(mode=0o700);LOG.mkdir()
     receipt={'format':'wang-linux-final-candidate/1','source_commit':COMMIT,'source_tree':TREE,'mac_primary_receipt_sha256':E.get('MAC_PRIMARY_RECEIPT_SHA256') or None,'mac_primary_qualified':False,'global_release_qualified':False,'version':VERSION,'target':TARGET,'cwang':'0','expected_stock_provider':EXPECT,'candidate_only':EXPECT=='in-tree-elf-experimental','runtime_tested':False,'package_tested':False,'release_published':False,'runner_arch':E['RUNNER_ARCH'],'os':os.uname().release,'steps':{}};save()
+    receipt['gate_revision']=gate_identity();save()
     wasm,cust=acquire_wasm();payload,env=build_and_runtime(wasm,cust);package(payload,env);clean_source();receipt['final_free_bytes']=disk(0);save();(UP/'qualification.sha256').write_text(digest(UP/'qualification.json')+'  qualification.json\n')
