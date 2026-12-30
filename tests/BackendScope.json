@@ -212,6 +212,81 @@
         "message": "E_WBC_INCOMPLETE: 1 unresolved method(s), 0 skipped function(s); m0::pointer_text_stops_at_allocation_end: not a scalar register graph"
       },
       "reason": "Explicit raw native memory allocation/pointer lifetime or UTF text over a raw pointer is host memory, not an admitted portable WBC value/resource."
+    },
+    {
+      "file": "crates/wang-core/stdlib/tests/Ptr.test.wang",
+      "case": "ptr_add_cast_is_null",
+      "required": [
+        "source",
+        "native"
+      ],
+      "wbc": {
+        "classification": "expected_refusal",
+        "status": "unsupported",
+        "code": "E_WBC_INCOMPLETE",
+        "message": "E_WBC_INCOMPLETE: 3 unresolved method(s), 0 skipped function(s); m0::ptr_add_cast_is_null: not a scalar register graph; m0::ptr_i32_roundtrip: not a scalar register graph; m0::ptr_i64_f64_ptr_roundtrip: not a scalar register graph"
+      },
+      "reason": "Explicit raw native memory allocation/pointer lifetime or C text over a raw pointer is host memory, not an admitted portable WBC value/resource."
+    },
+    {
+      "file": "crates/wang-core/stdlib/tests/Ptr.test.wang",
+      "case": "ptr_i32_roundtrip",
+      "required": [
+        "source",
+        "native"
+      ],
+      "wbc": {
+        "classification": "expected_refusal",
+        "status": "unsupported",
+        "code": "E_WBC_INCOMPLETE",
+        "message": "E_WBC_INCOMPLETE: 3 unresolved method(s), 0 skipped function(s); m0::ptr_add_cast_is_null: not a scalar register graph; m0::ptr_i32_roundtrip: not a scalar register graph; m0::ptr_i64_f64_ptr_roundtrip: not a scalar register graph"
+      },
+      "reason": "Explicit raw native memory allocation/pointer lifetime or C text over a raw pointer is host memory, not an admitted portable WBC value/resource."
+    },
+    {
+      "file": "crates/wang-core/stdlib/tests/Ptr.test.wang",
+      "case": "ptr_i64_f64_ptr_roundtrip",
+      "required": [
+        "source",
+        "native"
+      ],
+      "wbc": {
+        "classification": "expected_refusal",
+        "status": "unsupported",
+        "code": "E_WBC_INCOMPLETE",
+        "message": "E_WBC_INCOMPLETE: 3 unresolved method(s), 0 skipped function(s); m0::ptr_add_cast_is_null: not a scalar register graph; m0::ptr_i32_roundtrip: not a scalar register graph; m0::ptr_i64_f64_ptr_roundtrip: not a scalar register graph"
+      },
+      "reason": "Explicit raw native memory allocation/pointer lifetime or C text over a raw pointer is host memory, not an admitted portable WBC value/resource."
+    },
+    {
+      "file": "crates/wang-core/stdlib/tests/PtrCall.test.wang",
+      "case": "cstr_roundtrip",
+      "required": [
+        "source",
+        "native"
+      ],
+      "wbc": {
+        "classification": "expected_refusal",
+        "status": "unsupported",
+        "code": "E_WBC_INCOMPLETE",
+        "message": "E_WBC_INCOMPLETE: 3 unresolved method(s), 0 skipped function(s); m0::cstr_roundtrip: not a scalar register graph; m0::load_u8_roundtrip: not a scalar register graph; m0::raw_call_matches_direct_extern: not a scalar register graph"
+      },
+      "reason": "Explicit raw native memory allocation/pointer lifetime or C text over a raw pointer is host memory, not an admitted portable WBC value/resource."
+    },
+    {
+      "file": "crates/wang-core/stdlib/tests/PtrCall.test.wang",
+      "case": "load_u8_roundtrip",
+      "required": [
+        "source",
+        "native"
+      ],
+      "wbc": {
+        "classification": "expected_refusal",
+        "status": "unsupported",
+        "code": "E_WBC_INCOMPLETE",
+        "message": "E_WBC_INCOMPLETE: 3 unresolved method(s), 0 skipped function(s); m0::cstr_roundtrip: not a scalar register graph; m0::load_u8_roundtrip: not a scalar register graph; m0::raw_call_matches_direct_extern: not a scalar register graph"
+      },
+      "reason": "Explicit raw native memory allocation/pointer lifetime or C text over a raw pointer is host memory, not an admitted portable WBC value/resource."
     }
   ]
 }

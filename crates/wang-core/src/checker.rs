@@ -577,6 +577,7 @@ pub struct CheckedProject {
     pub(crate) strict_ownership_report:std::sync::OnceLock<crate::ownership::StrictOwnershipReport>,
     pub(crate) wbc_shared_class_candidates:std::sync::OnceLock<Result<HashSet<String>,String>>,
     pub(crate) wbc_string_channel_field_flow:std::sync::OnceLock<crate::hybrid::channel_field::StringFieldFlow>,
+    pub(crate) wbc_unused_rc_option_identities:std::sync::OnceLock<HashSet<String>>,
     // Sparse exact pre-coercion collection origins at actual Any boundaries.
     pub(crate) collection_erasure_sites: HashMap<ExprId,Type>,
     pub(crate) wbc_collection_erasure_sites: HashMap<ExprId,Type>,
@@ -2887,6 +2888,7 @@ impl Checker {
             strict_ownership_report:std::sync::OnceLock::new(),
             wbc_shared_class_candidates:std::sync::OnceLock::new(),
             wbc_string_channel_field_flow:std::sync::OnceLock::new(),
+            wbc_unused_rc_option_identities:std::sync::OnceLock::new(),
             collection_erasure_sites: std::mem::take(&mut self.collection_erasure_sites),
             wbc_collection_erasure_sites: std::mem::take(&mut self.wbc_collection_erasure_sites),
             collection_restore_sites: std::mem::take(&mut self.collection_restore_sites),
@@ -7974,7 +7976,10 @@ impl Checker {
                             self.check_expr(value, Some(&Type::Any));
                         }
                         Some(FieldWriteSlot::Missing) => {
-                            self.check_expr(value, Some(&Type::Any));
+                            // A statically absent slot never stores a value.
+                            // Preserve the operand's own checked type and its
+                            // evaluation effects; do not force an erased ABI.
+                            self.check_expr(value, None);
                         }
                         None => {
                             // Keep legacy erased/dynamic dispatch unchanged. Only a proved

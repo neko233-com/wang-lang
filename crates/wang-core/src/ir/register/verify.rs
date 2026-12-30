@@ -455,6 +455,15 @@ fn builtin_signature(id: u32) -> Option<(Vec<Kind>, Kind)> {
         crate::hybrid::bytecode::BUILTIN_U64_SEQ_NEW => (vec![i32k], r),
         crate::hybrid::bytecode::BUILTIN_U64_SEQ_PUSH => (vec![r, Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U64))], i64k),
         crate::hybrid::bytecode::BUILTIN_U64_SEQ_GET => (vec![r, i32k], Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U64))),
+        crate::hybrid::bytecode::BUILTIN_NARROW_ARRAY_NEW=>(vec![i32k],r),
+        crate::hybrid::bytecode::BUILTIN_I8_ARRAY_PUSH=>(vec![r,Kind::Integer(Integer::Signed(IntTy::I8))],i64k),
+        crate::hybrid::bytecode::BUILTIN_I8_ARRAY_GET=>(vec![r,i32k],Kind::Integer(Integer::Signed(IntTy::I8))),
+        crate::hybrid::bytecode::BUILTIN_I16_ARRAY_PUSH=>(vec![r,Kind::Integer(Integer::Signed(IntTy::I16))],i64k),
+        crate::hybrid::bytecode::BUILTIN_I16_ARRAY_GET=>(vec![r,i32k],Kind::Integer(Integer::Signed(IntTy::I16))),
+        crate::hybrid::bytecode::BUILTIN_U8_ARRAY_PUSH=>(vec![r,Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U8))],i64k),
+        crate::hybrid::bytecode::BUILTIN_U8_ARRAY_GET=>(vec![r,i32k],Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U8))),
+        crate::hybrid::bytecode::BUILTIN_U16_ARRAY_PUSH=>(vec![r,Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U16))],i64k),
+        crate::hybrid::bytecode::BUILTIN_U16_ARRAY_GET=>(vec![r,i32k],Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U16))),
         BUILTIN_OWNERSHIP_REF => (vec![], r),
         BUILTIN_OWNERSHIP_I32 => (vec![], i32k),
         BUILTIN_OWNERSHIP_I64 => (vec![], i64k),
@@ -1285,6 +1294,7 @@ impl Program {
                 }
                 Some(dst)
             }
+            Op::AnyI64Const(dst,_)=>{if kind(dst)?!=Kind::Ref{return None;}Some(dst)},
             Op::StrConst(dst, _) => {
                 if kind(dst)? != Kind::Str {
                     return None;

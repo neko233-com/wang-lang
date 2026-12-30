@@ -35,3 +35,15 @@ fn explicit_context_and_list_identity_are_unchanged() {
     AssertEq(items.Len(), 3);
     AssertEq(items.Get(2), 11);
 }
+
+@Test
+fn inferred_narrow_array_width_bounds_are_exact() {
+    const s8: [int8] = [-128, 127];
+    const s16: [int16] = [-32768, 32767];
+    const u8s: [uint8] = [0, 255];
+    const u16s: [uint16] = [0, 65535];
+    AssertEq(s8[0], -128); AssertEq(s8[1], 127);
+    AssertEq(s16[0], -32768); AssertEq(s16[1], 32767);
+    AssertEq(u8s[0], 0); AssertEq(u8s[1], 255);
+    AssertEq(u16s[0], 0); AssertEq(u16s[1], 65535);
+}

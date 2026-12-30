@@ -37,6 +37,24 @@ impl Stamps{
         if !origin.u64_sequence()||!origin.matches_cell(value){return None;}
         match value{Value::Array(items)|Value::List(items)=>Some(items.clone()),_=>None}
     }
+    pub(super) fn create_narrow_array(&mut self,descriptor:Descriptor)->Option<Value>{self.record(descriptor,descriptor.fresh_narrow_array()?)}
+    pub(super) fn narrow_array(&self,value:&Value,wanted:Descriptor)->Option<Rc<Seq>>{
+        if !wanted.narrow_array()||self.origin(value)!=Some(wanted)||!wanted.matches_cell(value){return None;}
+        match value{Value::Array(items)=>Some(items.clone()),_=>None}
+    }
+    pub(super) fn retire_narrow_array(&mut self,value:&Value)->bool{
+        let Some(descriptor)=self.origin(value)else{return false;};
+        if !descriptor.narrow_array(){return false;}
+        let Some((key,_))=Cell::of(value)else{return false;};
+        self.cells.remove(&key).is_some()
+    }
+    pub(super) fn has_live_narrow_array(&self)->bool{self.cells.values().any(|(cell,descriptor)|descriptor.narrow_array()&&cell.alive())}
+    pub(super) fn crosses_narrow_boundary(&self,args:&[BcValue],handles:&HostHandleTable)->bool{
+        !self.is_empty()&&args.iter().any(|arg|match arg{
+            BcValue::Ref(h)=>handles.resolve(*h).and_then(|value|self.origin(value)).is_some_and(Descriptor::narrow_array),
+            _=>false,
+        })
+    }
     fn record(&mut self,descriptor:Descriptor,value:Value)->Option<Value>{
         let (key,cell)=Cell::of(&value)?;
         if self.cells.contains_key(&key){return None;}
@@ -146,7 +164,7 @@ pub(super) fn section(code:&bc::CodeUnit)->Result<Option<Vec<u8>>,Lib2Error>{
     let mut rows=Vec::new();
     for (method,body) in code.methods.iter().enumerate(){
         for (pc,ins) in body.code.iter().enumerate(){
-            if ins.op==bc::Op::CallBuiltin&&((bc::BUILTIN_TYPED_COLLECTION_NEW..=bc::BUILTIN_TYPED_COLLECTION_RESTORE).contains(&ins.imm)||(bc::BUILTIN_U64_SEQ_NEW..=bc::BUILTIN_U64_SEQ_GET).contains(&ins.imm)){
+            if ins.op==bc::Op::CallBuiltin&&((bc::BUILTIN_TYPED_COLLECTION_NEW..=bc::BUILTIN_TYPED_COLLECTION_RESTORE).contains(&ins.imm)||(bc::BUILTIN_U64_SEQ_NEW..=bc::BUILTIN_U64_SEQ_GET).contains(&ins.imm)||(bc::BUILTIN_NARROW_ARRAY_NEW..=bc::BUILTIN_U16_ARRAY_GET).contains(&ins.imm)){
                 if rows.len()>=65_536{return Err(Lib2Error::InvalidSchemaIdentities("too many typed collection erasure sites".into()));}
                 rows.push((method as u32,pc as u32,ins.imm));
             }

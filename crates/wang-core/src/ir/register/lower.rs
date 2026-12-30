@@ -229,6 +229,18 @@ fn static_type_name(ty: &Type) -> Option<&'static str> {
     })
 }
 
+fn narrow_array_ops(ty:&Type)->Option<(Kind,u32,u32)>{
+    use crate::hybrid::bytecode::*;
+    let Type::Array(inner)=ty else{return None;};
+    let kind=Kind::of(inner)?;
+    let (push,get)=match kind{
+        Kind::Integer(Integer::Signed(IntTy::I8))=>(BUILTIN_I8_ARRAY_PUSH,BUILTIN_I8_ARRAY_GET),
+        Kind::Integer(Integer::Signed(IntTy::I16))=>(BUILTIN_I16_ARRAY_PUSH,BUILTIN_I16_ARRAY_GET),
+        Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U8))=>(BUILTIN_U8_ARRAY_PUSH,BUILTIN_U8_ARRAY_GET),
+        Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U16))=>(BUILTIN_U16_ARRAY_PUSH,BUILTIN_U16_ARRAY_GET),
+        _=>return None,
+    };Some((kind,push,get))
+}
 fn u64_sequence_type(ty:&Type)->bool{
     matches!(ty,Type::Array(inner)|Type::List(inner) if **inner==Type::UInt(crate::types::UIntTy::U64))
 }
@@ -392,6 +404,7 @@ pub(super) fn compile(
     let mut lower = Lower {
         project,
         module: f.module,
+        is_global_initializer: false,
         kinds: params,
         result,
         scopes: vec![scope],
@@ -528,6 +541,7 @@ fn lexical_spill_plan(project:&CheckedProject,f:&FnDef,is_method:bool,wbc:bool)-
 struct Lower<'a> {
     project: &'a CheckedProject,
     module: usize,
+    is_global_initializer: bool,
     kinds: Vec<Kind>,
     result: Kind,
     scopes: Vec<HashMap<String, LocalBinding>>,
@@ -713,6 +727,7 @@ pub(crate) fn compile_global_inits(
     let mut lower = Lower {
         project,
         module,
+        is_global_initializer: true,
         kinds: Vec::new(),
         result: Kind::SIGNED64,
         scopes: vec![HashMap::new()],
@@ -738,17 +753,36 @@ pub(crate) fn compile_global_inits(
         collection_origins:HashSet::new(),
         scoped_classes:crate::ir::ScopedClassPlan::default(),shared_classes:typed,shared_owner_keys:HashMap::new(),collection_owner_specs:HashMap::new(),
     };
-    for (slot, g) in entries {
+    // Allocate all supported default reference values before evaluating a
+    // single explicit initializer. Every slot owns a distinct carrier; an
+    // earlier view retains the old backing when its source slot is replaced.
+    // Scalar defaults are already supplied by GlobalStorage; a declaration
+    // without a checked default must not be manufactured as Ref(0).
+    for (_, g) in entries {
+        lower.module = g.module;
+        let kind = Kind::of(&g.ty)?;
+        let has_reference_default = matches!(&g.ty,
+            Type::Str | Type::Json | Type::Bytes | Type::Array(_)
+            | Type::List(_) | Type::ReadOnlyList(_) | Type::Map(_, _)
+            | Type::ReadOnlyMap(_, _) | Type::Set(_) | Type::ReadOnlySet(_)
+            | Type::Queue(_));
+        if !has_reference_default && g.init.is_some() { continue; }
+        lower.frames.push(Vec::new());
+        let value = lower.default_global(&g.ty, kind, g.span)?;
+        lower.store_global_initializer(g, value)?;
+        let frame = lower.frames.pop()?;
+        lower.release_frame(frame);
+    }
+    // The checked project supplies the dependency/module/declaration order.
+    // A missing initializer never runs a second default construction.
+    for (_, g) in entries {
+        let Some(init) = &g.init else { continue; };
+        lower.module = g.module;
         lower.frames.push(Vec::new());
         let kind = Kind::of(&g.ty)?;
-        let value = if let Some(init) = &g.init {
-            let reg = lower.expr(init)?;
-            lower.coerce_literal(init, reg, kind)?
-        } else {
-            let _ = slot;
-            lower.default_global(&g.ty, kind, g.span)?
-        };
-        if let Some(spec)=lower.shared_collection_spec(&g.ty){lower.emit(Op::SharedCollectionGlobal{reg:value,module:g.module,name:g.name.clone().into_boxed_str(),spec,get:false,span:g.span})?;lower.end_owner_temps(0,g.span)?;}else{lower.emit(Op::GlobalSet{module:g.module,name:g.name.clone().into_boxed_str(),input:value,span:g.span})?;}
+        let value = lower.expr(init)?;
+        let value = lower.coerce_literal(init, value, kind)?;
+        lower.store_global_initializer(g, value)?;
         let frame = lower.frames.pop()?;
         lower.release_frame(frame);
     }
@@ -766,12 +800,30 @@ pub(crate) fn compile_global_inits(
 }
 
 impl Lower<'_> {
+    fn store_global_initializer(&mut self, g: &crate::checker::GlobalDef, value: Reg) -> Option<()> {
+        if let Some(spec) = self.shared_collection_spec(&g.ty) {
+            self.emit(Op::SharedCollectionGlobal { reg: value, module: g.module,
+                name: g.name.clone().into_boxed_str(), spec, get: false, span: g.span })?;
+            self.end_owner_temps(0, g.span)?;
+        } else {
+            self.emit(Op::GlobalSet { module: g.module, name: g.name.clone().into_boxed_str(),
+                input: value, span: g.span })?;
+        }
+        Some(())
+    }
+
     fn default_global(&mut self, ty: &Type, kind: Kind, span: Span) -> Option<Reg> {
         let dst = self.reg(kind)?;
         if let Some(spec)=self.shared_collection_spec(ty){self.owner_expressions+=1;self.shared_collection_owner(super::SharedCollectionOwnerOp::New,dst,None,spec,span)?;return Some(dst);}
         match ty {
             Type::Str => {
                 self.emit(Op::StrConst(dst, Box::from("")))?;
+            }
+            Type::Bytes => {
+                let zero = self.reg(Kind::SIGNED64)?;
+                self.emit(Op::Const(zero, 0))?;
+                self.emit(Op::Builtin { dst, builtin: BUILTIN_BYTES_NEW,
+                    args: vec![zero].into_boxed_slice(), span })?;
             }
             Type::Json => {
                 self.emit(Op::Builtin {
@@ -2946,6 +2998,10 @@ impl Lower<'_> {
                 self.emit(Op::Const(dst, i64::from(*value)))?;
                 Some(dst)
             }
+            // A checked global is not a lexical local, even if its type is
+            // Any. Preserve its actual Ref carrier and ordinary global slot
+            // access; the existing typed cast validates the payload.
+            ExprKind::Ident(_) if matches!(self.project.resolutions.get(expr.id as usize),Some(Res::Global{..})) => self.expr(expr),
             ExprKind::Ident(name) => self.read_local(name),
             _ => self.expr(expr),
         }
@@ -3299,6 +3355,12 @@ impl Lower<'_> {
         self.emit(Op::Const(reg,i64::from(descriptor.code())))?;Some(reg)
     }
     fn collection_new(&mut self,expr:&Expr,ty:&Type,dst:Reg,ordinary:u32)->Option<()>{
+        if self.wbc_annotations&&narrow_array_ops(ty).is_some(){
+            if self.collection_origins.contains(&expr.id){return None;}
+            let descriptor=crate::ir::erased_collection::Descriptor::of(ty)?;
+            let tag=self.collection_descriptor_reg(descriptor)?;
+            return self.emit(Op::Builtin{dst,builtin:crate::hybrid::bytecode::BUILTIN_NARROW_ARRAY_NEW,args:vec![tag].into_boxed_slice(),span:expr.span}).map(|_|());
+        }
         if self.wbc_annotations&&u64_sequence_type(ty){
             if self.collection_origins.contains(&expr.id){return None;}
             let descriptor=crate::ir::erased_collection::Descriptor::of(ty)?;
@@ -3387,6 +3449,9 @@ impl Lower<'_> {
                 return if want==Kind::Void{Some(reg)}else{self.coerce_kind(reg,want)}
             }
         }
+        // Narrow arrays have a local exact carrier, never a checked erased
+        // collection conversion or a direct Any-return/argument escape.
+        if self.wbc_annotations&&self.project.wbc_collection_erasure_sites.get(&expr.id).is_some_and(|ty|narrow_array_ops(ty).is_some()){return None;}
         let site=self.collection_erasure.then(||self.project.wbc_collection_erasure_sites.get(&expr.id)).flatten();
         if let Some(ty)=site{
             let descriptor=crate::ir::erased_collection::Descriptor::of(ty)?;descriptor.wbc_lanes()?;
@@ -3412,6 +3477,18 @@ impl Lower<'_> {
             self.scalar_sum_seen|=scalar;
         }
         let resolution = project.resolutions.get(id)?;
+        // Contextual checked signed literal only: it is impossible to feed
+        // an arbitrary register, unsigned WideInt, cast or reference into
+        // the private literal-pool opcode.
+        if (self.wbc_annotations || self.is_global_initializer)
+            && *ty == Type::Any && matches!(resolution, Res::None)
+        {
+            if let ExprKind::Int(value) = &expr.kind {
+                let dst = self.reg(Kind::Ref)?;
+                self.emit(Op::AnyI64Const(dst, *value))?;
+                return Some(dst);
+            }
+        }
         let kind = if matches!(ty, Type::Any)
             && matches!(
                 resolution,
@@ -3472,6 +3549,9 @@ impl Lower<'_> {
                 let exact = if self.wbc_annotations {
                     if matches!(ty, Type::InlineSum(InlineSum::Option(_))) {
                         plan.exact_wbc_flat_option(&project.types, ty)?
+                    } else if matches!(ty, Type::Struct(_)) {
+                        if self.shared_key(ty).is_some() || plan.arms().any(|arm| self.scoped_classes.constructors.contains_key(&arm.result.id)) { return None; }
+                        plan.exact_wbc_fresh_scalar_class(project, ty)?
                     } else {
                         plan.exact_wbc_scalar(&project.types, ty)?
                     }
@@ -3660,6 +3740,15 @@ impl Lower<'_> {
                 (ExprKind::Index { base, index }, _) => {
                     let base_ty = project.types.get(base.id as usize)?;
                     if let Some(spec)=self.shared_collection_spec(base_ty){return self.shared_collection_call(base,std::slice::from_ref(index.as_ref()),dst,kind,spec,"Get",expr.span);}
+                    if self.wbc_annotations{
+                        if let Some((element,_,get))=narrow_array_ops(base_ty){
+                            let base_reg=self.expr(base)?;let idx=self.index_arg(index)?;
+                            let value=self.reg(element)?;
+                            self.emit(Op::Builtin{dst:value,builtin:get,args:vec![base_reg,idx].into_boxed_slice(),span:expr.span})?;
+                            let value=self.coerce_kind(value,kind)?;
+                            self.emit(Op::Copy(dst,value))?;return Some(dst);
+                        }
+                    }
                     if self.wbc_annotations&&u64_sequence_type(base_ty){
                         let base_reg=self.expr(base)?;
                         let idx=self.index_arg(index)?;
@@ -3729,6 +3818,18 @@ impl Lower<'_> {
                     Op::BytesConst(dst, bytes.clone().into_boxed_slice())
                 }
                 (ExprKind::Array(items), Kind::Ref) => {
+                    if self.wbc_annotations{
+                        if let Some((element,push,_))=narrow_array_ops(ty){
+                            self.collection_new(expr,ty,dst,BUILTIN_ARRAY_NEW)?;
+                            for item in items{
+                                let value=self.expr(item)?;let value=self.coerce_literal(item,value,element)?;
+                                if self.kinds[value.index()]!=element{return None;}
+                                let scratch=self.reg(Kind::SIGNED64)?;
+                                self.emit(Op::Builtin{dst:scratch,builtin:push,args:vec![dst,value].into_boxed_slice(),span:expr.span})?;
+                            }
+                            return Some(dst);
+                        }
+                    }
                     let (inner, new_builtin) = match ty {
                         Type::List(inner) | Type::ReadOnlyList(inner) => {
                             (inner.as_ref(), BUILTIN_LIST_NEW)
@@ -5887,6 +5988,17 @@ impl Lower<'_> {
                         let def = project.structs.get(key)?;
                         if let Some(field) = crate::reflection::literal(field_expr) {
                             if let Some(write) = crate::reflection::FieldWrite::resolve(def, &field) {
+                                if matches!(write.slot,crate::reflection::FieldWriteSlot::Missing) {
+                                    // A checked literal has no evaluation
+                                    // effects. Evaluate receiver and value
+                                    // once, in language operand order, but
+                                    // never enter the generic mutation path.
+                                    let base=self.expr(receiver)?;
+                                    if self.kinds[base.index()]!=Kind::Ref{return None;}
+                                    self.expr(value_expr)?;
+                                    self.emit(Op::Const(dst,0))?;
+                                    return Some(dst);
+                                }
                                 if let crate::reflection::FieldWriteSlot::Writable { ty, .. } = write.slot {
                                     let base = self.expr(receiver)?;
                                     if self.kinds[base.index()] != Kind::Ref {
@@ -7868,6 +7980,23 @@ impl Lower<'_> {
                     return None;
                 };
                 let target = project.functions.get(&format!("m{module}::{name}"))?;
+                // This exact declaration has no emitted method or dynamic
+                // target. Transfer the evaluated optional owner locally just
+                // as its ordinary parameter-bind/return would have done.
+                if self.wbc_annotations && super::wbc_unused_rc_option_identity(project, target) {
+                    let ExprKind::Call { callee, .. } = &expr.kind else { return None; };
+                    let [arg] = call.arguments() else { return None; };
+                    if is_extern || module != self.module
+                        || !matches!(&callee.kind, ExprKind::Ident(callee_name) if callee_name == name)
+                        || project.types.get(arg.id as usize) != Some(&target.params[0].1)
+                        || ty != &target.ret || kind != Kind::InlineSum { return None; }
+                    let input = self.expr(arg)?;
+                    if self.kinds[input.index()] != Kind::InlineSum { return None; }
+                    self.emit(Op::Copy(dst, input))?;
+                    self.owner_op(BUILTIN_OWNER_BIND, dst, expr.span)?;
+                    self.owner_op(crate::hybrid::bytecode::BUILTIN_OWNER_DEMOTE_TEMP, dst, expr.span)?;
+                    return Some(dst);
+                }
                 if target.is_async
                     && (target.ret == Type::Void
                         || matches!(

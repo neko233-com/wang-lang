@@ -235,7 +235,7 @@ impl<'a> AotCompiler<'a> {
                 Jump(target) => *leaders.get_mut(*target)? = true,
                 Statement(_) | EndStatement | Const(..) | Copy(..) | CastInteger { .. }
                 | Unary { .. } | Binary { .. } | Return(_) => {}
-                StrConst(..) | BytesConst(..) | Builtin { .. } | SpillLoad{..} | SpillStore{..} | SpillClear{..} | NewObj { .. } | ReleaseOwnedObj { .. } | NewSharedClass { .. } | BindSharedClass { .. } | ReleaseSharedClass { .. } | GetSharedClassField { .. } | GetSharedClassRc { .. } | MoveSharedClass { .. } | ReleaseMaybeMovedClass { .. }
+                AnyI64Const(..) | StrConst(..) | BytesConst(..) | Builtin { .. } | SpillLoad{..} | SpillStore{..} | SpillClear{..} | NewObj { .. } | ReleaseOwnedObj { .. } | NewSharedClass { .. } | BindSharedClass { .. } | ReleaseSharedClass { .. } | GetSharedClassField { .. } | GetSharedClassRc { .. } | MoveSharedClass { .. } | ReleaseMaybeMovedClass { .. }
                 | FnRef { .. } | DelegateRef { .. } | DelegateCall { .. } | ScopedCallableRef { .. } | ScopedCallableCall { .. } | TaskLaunch { .. } | ReturnVoid
                 | SharedCollectionOwner { .. } | SharedCollectionCall { .. } | SharedCollectionGlobal { .. }
                 | GlobalGet { .. } | GlobalSet { .. }
@@ -415,7 +415,7 @@ impl<'a> AotCompiler<'a> {
                 // Ordinary native statements have no per-statement poll.
                 // Only the accepted iteration edge below retains its poll.
                 Statement(_) | EndStatement => {}
-                StrConst(..) | BytesConst(..) | Builtin { .. } | SpillLoad{..} | SpillStore{..} | SpillClear{..} | NewObj { .. } | ReleaseOwnedObj { .. } | NewSharedClass { .. } | BindSharedClass { .. } | ReleaseSharedClass { .. } | GetSharedClassField { .. } | GetSharedClassRc { .. } | MoveSharedClass { .. } | ReleaseMaybeMovedClass { .. }
+                AnyI64Const(..) | StrConst(..) | BytesConst(..) | Builtin { .. } | SpillLoad{..} | SpillStore{..} | SpillClear{..} | NewObj { .. } | ReleaseOwnedObj { .. } | NewSharedClass { .. } | BindSharedClass { .. } | ReleaseSharedClass { .. } | GetSharedClassField { .. } | GetSharedClassRc { .. } | MoveSharedClass { .. } | ReleaseMaybeMovedClass { .. }
                 | FnRef { .. } | DelegateRef { .. } | DelegateCall { .. } | ScopedCallableRef { .. } | ScopedCallableCall { .. } | TaskLaunch { .. } | ReturnVoid
                 | SharedCollectionOwner { .. } | SharedCollectionCall { .. } | SharedCollectionGlobal { .. }
                 | GlobalGet { .. } | GlobalSet { .. }

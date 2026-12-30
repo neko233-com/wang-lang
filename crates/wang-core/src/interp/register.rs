@@ -168,7 +168,8 @@ impl<H: Host> Vm<H> {
                 Op::Statement(span) => self.check_cancelled(module, span)?,
                 Op::EndStatement => self.observe_statement(),
                 Op::Const(dst, bits) => self.register_words[frame + dst.index()] = bits,
-                Op::StrConst(_, _)
+                Op::AnyI64Const(_,_)
+                | Op::StrConst(_, _)
                 | Op::BytesConst(_, _)
                 | Op::SharedCollectionOwner{..}|Op::SharedCollectionCall{..}|Op::SharedCollectionGlobal{..}| Op::SpillLoad{..} | Op::SpillStore{..} | Op::SpillClear{..} | Op::NewObj { .. } | Op::ReleaseOwnedObj { .. } | Op::NewSharedClass { .. } | Op::BindSharedClass { .. } | Op::ReleaseSharedClass { .. } | Op::GetSharedClassField { .. } | Op::GetSharedClassRc { .. } | Op::MoveSharedClass { .. } | Op::ReleaseMaybeMovedClass { .. }
                 | Op::GetField { .. }

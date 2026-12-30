@@ -21,6 +21,11 @@ fn read_local() -> any {
 @Test
 fn initialized_slots_keep_the_original_order() {
     AssertEq(trace, 1234);
+    AssertEq(zero as int64, 0);
+    AssertEq(snapshot as int64, 0);
+    AssertEq(local_copy as int64, 7);
+    AssertEq(later as int64, 3);
+    AssertEq(last as int64, 3);
 }
 
 fn main() {

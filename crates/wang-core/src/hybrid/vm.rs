@@ -672,6 +672,8 @@ struct OwnerFrame {
     // Views created in a synchronous cooperative helper are not statement
     // temporaries. Retire only exact unescaped cells at the helper boundary.
     cooperative_views:Vec<u64>,
+    // Exact fresh narrow arrays cannot cross the creator invocation.
+    narrow_arrays:Vec<u64>,
     wide_pod_records:Vec<u64>,
     shared_move_tickets:std::collections::BTreeSet<(usize,usize)>,
     using_leases:Vec<u64>,
@@ -711,6 +713,10 @@ pub struct HostHandleTable {
     live: usize,
     /// 字符串常量驻留缓存；句柄失效后惰性重建。
     strings: HashMap<String, u64>,
+    // Finite immutable literals from verified code pools. Both maps are
+    // owned by this root; no raw handle or mutable alias is accepted.
+    any_i64_literals: HashMap<i64,u64>,
+    any_i64_literal_handles: HashMap<u64,i64>,
     delegates:HashMap<(usize,u32),u64>,
     scoped_callables:HashMap<u64,ScopedCallableTag>,
     affine_objects:HashMap<usize,std::rc::Weak<crate::value::ObjectCell>>,
@@ -827,6 +833,20 @@ impl HostHandleTable {
         handle
     }
 
+    fn intern_any_i64_literal(&mut self,value:i64)->Result<u64,VmError>{
+        if let Some(handle)=self.any_i64_literals.get(&value).copied(){
+            if self.any_i64_literal_handles.get(&handle)==Some(&value)
+                && matches!(self.resolve(handle),Some(HostValue::Int(actual)) if *actual==value)
+            { return Ok(handle); }
+            // An invariant fault cannot silently replace a live/stale root.
+            return Err(VmError::Native("E_WBC_ANY_LITERAL: inconsistent literal owner cache".into()));
+        }
+        let handle=self.insert(HostValue::Int(value),TypeHandle(0));
+        self.any_i64_literals.insert(value,handle);
+        self.any_i64_literal_handles.insert(handle,value);
+        Ok(handle)
+    }
+
     pub fn resolve(&self, handle: u64) -> Option<&HostValue> {
         self.slot(handle).filter(|slot|slot.delegate.is_none()).map(|slot| &slot.value)
     }
@@ -876,7 +896,7 @@ impl HostHandleTable {
     }
 
     pub fn resolve_mut(&mut self, handle: u64) -> Option<&mut HostValue> {
-        if self.shared_classes.is_collection(handle){return None;}
+        if self.any_i64_literal_handles.contains_key(&handle)||self.shared_classes.is_collection(handle){return None;}
         let (index, generation) = unpack_handle(handle);
         let slot = self.slots.get_mut(index as usize)?;
         if !slot.occupied || slot.generation != generation || slot.delegate.is_some() {
@@ -906,6 +926,9 @@ impl HostHandleTable {
         self.free.push(index);
         self.live -= 1;
         self.strings.retain(|_, cached| *cached != handle);
+        if let Some(value)=self.any_i64_literal_handles.remove(&handle){
+            if self.any_i64_literals.get(&value)==Some(&handle){self.any_i64_literals.remove(&value);}
+        }
         true
     }
 
@@ -3961,6 +3984,10 @@ impl VmHost for HybridHost<'_> {
         let (signature,_)=delegate_definition(lib.image(),lib.program(),method).ok_or_else(||VmError::Native("E_DELEGATE_TARGET: invalid scalar delegate".into()))?;
         Ok(self.handles.intern_delegate(namespace,method,signature))
     }
+    fn reject_local_narrow_array_boundary(&self,args:&[BcValue])->Result<(),VmError>{
+        if self.handles.collection_stamps.crosses_narrow_boundary(args,self.handles){return Err(VmError::Native("E_NARROW_ARRAY: local narrow array cannot cross call/return/throw boundary".into()));}
+        Ok(())
+    }
     fn validate_private_nominal_args(&self,method:usize,args:&[BcValue])->Result<(),VmError>{
         let Some(symbols)=self.symbols else{return Ok(());};
         let Some(rows)=symbols.private_nominal_bounds.get(&method) else{return Ok(());};
@@ -4019,6 +4046,7 @@ impl VmHost for HybridHost<'_> {
         Ok(())
     }
     fn make_scoped_callable(&mut self,method:MethodHandle,captures:&[BcValue])->Result<u64,VmError>{
+        self.reject_local_narrow_array_boundary(captures)?;
         let lib=self.lib.ok_or_else(||VmError::Native("E_SCOPED_CALLABLE_TARGET: missing pinned library".into()))?;
         let (capture_sig,_)=scoped_callable_definition(lib.image(),lib.program(),method).ok_or_else(||VmError::Native("E_SCOPED_CALLABLE_TARGET: invalid private thunk".into()))?;
         let def=lib.image().method_by_handle(method).ok_or_else(||VmError::Native("missing callable method".into()))?;
@@ -4062,7 +4090,7 @@ impl VmHost for HybridHost<'_> {
         self.reject_scoped_callable_escape(value)?;
         Ok(value)
     }
-    fn reject_scoped_callable_suspend(&mut self)->Result<(),VmError>{if (self.handles.shared_classes.active()||self.handles.owner_frames.iter().any(|f|!f.shared_move_tickets.is_empty())){return Err(VmError::Native("E_WBC_SHARED_CLASS: shared slot suspension not admitted".into()));}if self.handles.class_scope.active(){return Err(VmError::Native("E_WBC_CLASS_OWNER: lexical class cannot suspend".into()));}if self.packed_live(){return Err(VmError::Native("E_PACKED_ESCAPE: packed owner cannot cross suspension".into()));}if !self.handles.using_leases.is_empty(){return Err(VmError::Native("E_RESOURCE_ESCAPE: using owner cannot cross suspension".into()));}if !self.handles.scoped_callables.is_empty()||self.handles.owner_frames.iter().any(|frame|!frame.wide_pod_records.is_empty()){return Err(VmError::Native("E_SCOPED_CALLABLE_ESCAPE: borrowed callable cannot cross suspension".into()));}Ok(())}
+    fn reject_scoped_callable_suspend(&mut self)->Result<(),VmError>{if self.handles.owner_frames.iter().any(|frame|!frame.narrow_arrays.is_empty()){return Err(VmError::Native("E_NARROW_ARRAY: local narrow array cannot suspend".into()));}if (self.handles.shared_classes.active()||self.handles.owner_frames.iter().any(|f|!f.shared_move_tickets.is_empty())){return Err(VmError::Native("E_WBC_SHARED_CLASS: shared slot suspension not admitted".into()));}if self.handles.class_scope.active(){return Err(VmError::Native("E_WBC_CLASS_OWNER: lexical class cannot suspend".into()));}if self.packed_live(){return Err(VmError::Native("E_PACKED_ESCAPE: packed owner cannot cross suspension".into()));}if !self.handles.using_leases.is_empty(){return Err(VmError::Native("E_RESOURCE_ESCAPE: using owner cannot cross suspension".into()));}if !self.handles.scoped_callables.is_empty()||self.handles.owner_frames.iter().any(|frame|!frame.wide_pod_records.is_empty()){return Err(VmError::Native("E_SCOPED_CALLABLE_ESCAPE: borrowed callable cannot cross suspension".into()));}Ok(())}
     fn reject_shared_class_boundary(&self,args:&[BcValue])->Result<(),VmError>{self.reject_shared_escape_args(args)}
     fn reject_using_value(&self,value:BcValue)->Result<(),VmError>{self.reject_class_escape(value)?;self.reject_using_escape(value)}
     fn finish_using_owner_frame(&mut self,result:Result<BcValue,VmError>)->Result<BcValue,VmError>{let result=self.finish_class_owner_frame(result);let result=if matches!(&result,Ok(value) if self.is_task_list(*value)){Err(VmError::Native("E_TASK_LIST_ESCAPE: local Task list cannot return".into()))}else if matches!(&result,Ok(value) if packed_wbc::is_private(*value)){Err(VmError::Native("E_PACKED_ESCAPE: packed carrier cannot return".into()))}else{result};self.finish_packed_frame();let result=self.finish_using_owners(result);self.finish_shared_class_frame(result)}
@@ -4195,6 +4223,15 @@ impl VmHost for HybridHost<'_> {
             return;
         }
         let frame = self.handles.owner_frames.pop().unwrap();
+        for handle in frame.narrow_arrays{
+            // Only NEW registered the exact handle. No alias/export path
+            // can transfer it; retire the weak stamp and slot once.
+            if let Some(value)=self.handles.resolve(handle).cloned(){
+                if self.handles.collection_stamps.retire_narrow_array(&value){
+                    self.handles.remove(handle);
+                }
+            }
+        }
         for handle in frame.scoped_callables{
             if Some(handle)==escape&&self.handles.owner_depth>0&&self.handles.scoped_callables.get(&handle).is_some_and(|tag|tag.signature.owned()){
                 self.handles.scoped_callables.get_mut(&handle).unwrap().creator_depth=self.handles.owner_depth;
@@ -4273,6 +4310,11 @@ impl VmHost for HybridHost<'_> {
         method: MethodHandle,
         args: &[BcValue],
     ) -> Result<BcValue, VmError> {
+        // Native registrants receive the entire mutable table, even for a
+        // nullary call. Do not expose live local narrow certified cells.
+        if self.handles.collection_stamps.has_live_narrow_array(){
+            return Err(VmError::Native("E_NARROW_ARRAY: live local narrow array cannot enter native callback scope".into()));
+        }
         self.reject_class_host_call()?;if args.iter().any(|v|matches!(*v,BcValue::Ref(h) if self.handles.shared_classes.contains(h))){return Err(VmError::Native("E_WBC_SHARED_CLASS: native callback slot escape".into()));}for &value in args{self.reject_class_escape(value)?;self.reject_using_escape(value)?;}
         if self.handles.has_nested_sum_values{for value in args{self.reject_nested_sum_escape(*value)?;}}
         if self.handles.collection_stamps.crosses_boundary(args,self.handles){return Err(VmError::Native("E_ANY_COLLECTION_IDENTITY: certified collection cannot enter native callback ABI".into()));}
@@ -4569,6 +4611,7 @@ impl VmHost for HybridHost<'_> {
         field: FieldHandle,
         value: BcValue,
     ) -> Result<(), VmError> {
+        self.reject_local_narrow_array_boundary(&[value])?;
         if matches!(value,BcValue::Ref(h) if self.handles.shared_classes.is_collection(h)){return Err(VmError::Native("E_WBC_CLASS_COLLECTION_OWNER: ordinary field storage refused".into()));}
         if self.class_set_field(object,field,value)?{return Ok(());}
         self.check_shared_field_cycle(object,field,value)?;
@@ -4704,6 +4747,13 @@ impl VmHost for HybridHost<'_> {
         Ok(())
     }
 
+    fn intern_any_i64_literal(&mut self,value:i64)->Result<u64,VmError>{
+        if super::bytecode::in_task()||self.worker_globals.is_some(){
+            return Err(VmError::Native("E_WBC_ANY_LITERAL: worker literal owner unsupported".into()));
+        }
+        self.handles.intern_any_i64_literal(value)
+    }
+
     fn intern_string(&mut self, value: &str) -> Result<u64, VmError> {
         Ok(self.handles.intern_string(value))
     }
@@ -4720,6 +4770,7 @@ impl VmHost for HybridHost<'_> {
         Ok(self.can_suspend_regs(regs))
     }
     fn can_suspend_regs(&self, regs:&[BcValue])->bool{
+        if self.handles.owner_frames.iter().any(|frame|!frame.narrow_arrays.is_empty())||self.handles.collection_stamps.crosses_narrow_boundary(regs,self.handles){return false;}
         if self.packed_live()||!self.handles.using_leases.is_empty()||regs.iter().any(|v|using_resource::is_lease(*v)||packed_wbc::is_private(*v)){return false;}
         if self.handles.has_nested_sum_values&&regs.iter().any(|v|self.reject_nested_sum_escape(*v).is_err()){return false;}
         if affine_frame::can_park(self,regs){return true;}
@@ -4754,6 +4805,13 @@ impl VmHost for HybridHost<'_> {
     }
 
     fn call_builtin(&mut self,builtin:u32,args:&[BcValue])->Result<BcValue,VmError>{
+        // Special host branches precede the ordinary collection guard; guard
+        // narrow local carriers here before any host effect or ownership change.
+        if self.handles.collection_stamps.crosses_narrow_boundary(args,self.handles)
+            && !(super::bytecode::BUILTIN_NARROW_ARRAY_NEW..=super::bytecode::BUILTIN_U16_ARRAY_GET).contains(&builtin)
+            && !self.handles.collection_stamps.guard(builtin,args,self.handles){
+            return Err(VmError::Native("E_NARROW_ARRAY: local narrow array host escape refused".into()));
+        }
         self.validate_shared_builtin(builtin,args)?;
         for &value in args{self.reject_class_escape(value)?;}
         if let Some(op)=crate::ir::packed_wbc::Op::decode(builtin){return self.packed_builtin(op,args);}
@@ -4862,6 +4920,57 @@ impl VmHost for HybridHost<'_> {
             return Ok(BcValue::Ref(raw));
         }
 
+        use super::bytecode::{BUILTIN_NARROW_ARRAY_NEW,BUILTIN_I8_ARRAY_PUSH,BUILTIN_I8_ARRAY_GET,BUILTIN_I16_ARRAY_PUSH,BUILTIN_I16_ARRAY_GET,BUILTIN_U8_ARRAY_PUSH,BUILTIN_U8_ARRAY_GET,BUILTIN_U16_ARRAY_PUSH,BUILTIN_U16_ARRAY_GET};
+        if (BUILTIN_NARROW_ARRAY_NEW..=BUILTIN_U16_ARRAY_GET).contains(&builtin){
+            use crate::ir::erased_collection::Descriptor;
+            let invalid=||VmError::Native("E_NARROW_ARRAY: exact local narrow array or range required".into());
+            if builtin==BUILTIN_NARROW_ARRAY_NEW{
+                let [BcValue::I32(code)]=args else{return Err(invalid());};
+                if self.handles.owner_depth==0||super::bytecode::in_coroutine_worker(){return Err(invalid());}
+                let descriptor=u16::try_from(*code).ok().and_then(Descriptor::from_code).filter(|d|d.narrow_array()).ok_or_else(invalid)?;
+                self.handles.active_owners().narrow_arrays.try_reserve(1).map_err(|_|invalid())?;
+                let value=self.handles.collection_stamps.create_narrow_array(descriptor).ok_or_else(invalid)?;
+                let handle=self.handles.insert(value,TypeHandle(0));
+                if handle==0{return Err(invalid());}
+                self.handles.active_owners().narrow_arrays.push(handle);
+                return Ok(BcValue::Ref(handle));
+            }
+            let (code,push)=match builtin{
+                BUILTIN_I8_ARRAY_PUSH=>(33,true),BUILTIN_I8_ARRAY_GET=>(33,false),
+                BUILTIN_I16_ARRAY_PUSH=>(49,true),BUILTIN_I16_ARRAY_GET=>(49,false),
+                BUILTIN_U8_ARRAY_PUSH=>(97,true),BUILTIN_U8_ARRAY_GET=>(97,false),
+                BUILTIN_U16_ARRAY_PUSH=>(113,true),BUILTIN_U16_ARRAY_GET=>(113,false),
+                _=>return Err(invalid()),
+            };
+            let [BcValue::Ref(handle),BcValue::I32(arg)]=args else{return Err(invalid());};
+            let value=self.handles.resolve(*handle).ok_or_else(invalid)?;
+            let descriptor=Descriptor::from_code(code).ok_or_else(invalid)?;
+            let items=self.handles.collection_stamps.narrow_array(value,descriptor).ok_or_else(invalid)?;
+            let canonical=|word:i32|->Option<HostValue>{Some(match code{
+                33=>HostValue::Int(i64::from(i8::try_from(word).ok()?)),
+                49=>HostValue::Int(i64::from(i16::try_from(word).ok()?)),
+                97=>HostValue::UInt(u64::from(u8::try_from(word).ok()?)),
+                113=>HostValue::UInt(u64::from(u16::try_from(word).ok()?)),
+                _=>return None,
+            })};
+            if push{
+                let element=canonical(*arg).ok_or_else(invalid)?;
+                let mut items=items.try_borrow_mut().map_err(|_|invalid())?;
+                if items.len()>=i32::MAX as usize{return Err(invalid());}
+                items.try_reserve(1).map_err(|_|invalid())?;
+                items.push(element);return Ok(BcValue::I64(0));
+            }
+            let index=usize::try_from(*arg).map_err(|_|invalid())?;
+            let items=items.try_borrow().map_err(|_|invalid())?;
+            let word=match (code,items.get(index).ok_or_else(invalid)?){
+                (33,HostValue::Int(v))=>i32::from(i8::try_from(*v).map_err(|_|invalid())?),
+                (49,HostValue::Int(v))=>i32::from(i16::try_from(*v).map_err(|_|invalid())?),
+                (97,HostValue::UInt(v))=>i32::from(u8::try_from(*v).map_err(|_|invalid())?),
+                (113,HostValue::UInt(v))=>i32::from(u16::try_from(*v).map_err(|_|invalid())?),
+                _=>return Err(invalid()),
+            };
+            return Ok(BcValue::I32(word));
+        }
         use super::bytecode::{BUILTIN_U64_SEQ_NEW,BUILTIN_U64_SEQ_PUSH,BUILTIN_U64_SEQ_GET};
         if matches!(builtin,BUILTIN_U64_SEQ_NEW|BUILTIN_U64_SEQ_PUSH|BUILTIN_U64_SEQ_GET){
             use crate::ir::erased_collection::Descriptor;
@@ -9485,6 +9594,17 @@ impl HybridRegistry {
         natives: Arc<Mutex<HashMap<MethodHandle, RegisteredNative>>>,
     ) -> Result<PreparedLoad, VmModuleError> {
         let image_id = lib.image_id();
+        // Literal handles belong to this root, not yet a retireable image
+        // generation. Refuse either hot or cold replacement involving this
+        // feature before any initializer, method binding, or epoch commit.
+        // A first install through the normal load() entry remains valid.
+        let has_literal=|loaded:&LoadedLib| loaded.code().methods.iter()
+            .any(|method|method.code.iter().any(|ins|ins.op==super::bytecode::Op::ConstAnyI64));
+        if let Some(old)=self.libs.get(&image_id){
+            if has_literal(old)||has_literal(&lib){
+                return Err(VmModuleError::BadImage("E_WBC_ANY_LITERAL_RELOAD: literal generation retirement unsupported".into()));
+            }
+        }
         let next_generation=if let Some(old)=self.libs.get(&image_id){
             old.generation().checked_add(1).ok_or_else(||VmModuleError::BadImage("installation generation exhausted".into()))?
         }else{1};
@@ -11135,6 +11255,91 @@ pub fn read() -> int { return active.Get(); }
     }
 
     #[test]
+    fn exact_narrow_array_width_and_stamp_precede_mutation(){
+        use crate::hybrid::bytecode::{BUILTIN_NARROW_ARRAY_NEW,BUILTIN_I8_ARRAY_PUSH,BUILTIN_I8_ARRAY_GET,BUILTIN_I16_ARRAY_PUSH,BUILTIN_I16_ARRAY_GET,BUILTIN_U8_ARRAY_PUSH,BUILTIN_U8_ARRAY_GET,BUILTIN_U16_ARRAY_PUSH,BUILTIN_U16_ARRAY_GET,BUILTIN_SEQ_PUSH_I32};
+        let count=Arc::new(std::sync::atomic::AtomicUsize::new(0));let counter=count.clone();
+        let natives=Arc::new(Mutex::new(HashMap::from([(MethodHandle(9),RegisteredNative{
+            sig:MethodSig::new(vec![],RegType::I64),
+            call:Box::new(move|_,_|{counter.fetch_add(1,std::sync::atomic::Ordering::SeqCst);Ok(BcValue::I64(8))})
+        })])));
+        let mut handles=HostHandleTable::new();let mut host=HybridHost::new(&mut handles,Some(natives),None);
+        assert_eq!(host.call_native(MethodHandle(9),&[]).unwrap(),BcValue::I64(8));
+        assert!(host.call_builtin(BUILTIN_NARROW_ARRAY_NEW,&[BcValue::I32(33)]).is_err()); // no owner
+        let baseline=host.handles.live;
+        host.enter_owner_frame(false);
+        let mut exact_handles=Vec::new();
+        assert!(host.call_builtin(BUILTIN_NARROW_ARRAY_NEW,&[BcValue::I32(34)]).is_err()); // List
+        let mut first=None;
+        for (code,push,get,min,max) in [(33,BUILTIN_I8_ARRAY_PUSH,BUILTIN_I8_ARRAY_GET,-128,127),
+            (49,BUILTIN_I16_ARRAY_PUSH,BUILTIN_I16_ARRAY_GET,-32768,32767),(97,BUILTIN_U8_ARRAY_PUSH,BUILTIN_U8_ARRAY_GET,0,255),(113,BUILTIN_U16_ARRAY_PUSH,BUILTIN_U16_ARRAY_GET,0,65535)]{
+            let a=host.call_builtin(BUILTIN_NARROW_ARRAY_NEW,&[BcValue::I32(code)]).unwrap();
+            let BcValue::Ref(raw)=a else{panic!("missing exact array");};
+            exact_handles.push(raw);
+            assert!(host.call_native(MethodHandle(9),&[]).is_err());
+            assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst),1);
+            assert!(host.set_field(0,FieldHandle(0),a).is_err());
+            assert!(host.set_global(0,a).is_err());
+            for v in [min,max]{host.call_builtin(push,&[a,BcValue::I32(v)]).unwrap();}
+            assert!(host.call_builtin(push,&[a,BcValue::I32(min-1)]).is_err());
+            assert!(host.call_builtin(push,&[a,BcValue::I32(max+1)]).is_err());
+            assert!(host.call_builtin(BUILTIN_SEQ_PUSH_I32,&[a,BcValue::I32(1)]).is_err());
+            assert_eq!(host.call_builtin(get,&[a,BcValue::I32(0)]).unwrap(),BcValue::I32(min));
+            assert_eq!(host.call_builtin(get,&[a,BcValue::I32(1)]).unwrap(),BcValue::I32(max));
+            assert!(host.call_builtin(get,&[a,BcValue::I32(2)]).is_err());
+            assert!(host.reject_local_narrow_array_boundary(&[a]).is_err());
+            if let Some(old)=first{assert!(host.call_builtin(push,&[old,BcValue::I32(1)]).is_err());}
+            else{first=Some(a);}
+        }
+        let foreign=BcValue::Ref(host.handles.insert(HostValue::array(vec![HostValue::Int(1)]),TypeHandle(0)));
+        assert!(host.call_builtin(BUILTIN_I8_ARRAY_GET,&[foreign,BcValue::I32(0)]).is_err());
+        let original=BcValue::Ref(exact_handles[0]);
+        assert!(host.reject_scoped_callable_suspend().is_err());
+        host.leave_owner_frame(&Ok(BcValue::I64(0)));
+        for raw in exact_handles{assert!(host.handles.resolve(raw).is_none());}
+        assert!(!host.handles.collection_stamps.has_live_narrow_array());
+        assert_eq!(host.handles.live,baseline+1); // ordinary foreign array only
+        let replacement=BcValue::Ref(host.handles.insert(HostValue::array(vec![HostValue::Int(1)]),TypeHandle(0)));
+        assert_ne!(replacement,original);
+        assert!(host.call_builtin(BUILTIN_I8_ARRAY_GET,&[original,BcValue::I32(0)]).is_err());
+        assert!(host.call_builtin(BUILTIN_I8_ARRAY_GET,&[replacement,BcValue::I32(0)]).is_err());
+        assert_eq!(host.call_native(MethodHandle(9),&[]).unwrap(),BcValue::I64(8));
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst),2);
+        let live=host.handles.live;
+        for code in [33,49,97,113]{
+            host.enter_owner_frame(false);
+            let a=host.call_builtin(BUILTIN_NARROW_ARRAY_NEW,&[BcValue::I32(code)]).unwrap();
+            assert!(host.reject_local_narrow_array_boundary(&[a]).is_err());
+            host.leave_owner_frame(&Err(VmError::Native("deliberate failure".into())));
+            assert_eq!(host.handles.live,live);
+            assert!(!host.handles.collection_stamps.has_live_narrow_array());
+        }
+        assert_eq!(host.call_native(MethodHandle(9),&[]).unwrap(),BcValue::I64(8));
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst),3);
+    }
+    #[test]
+    fn narrow_array_launch_refuses_before_fallback_and_retires_owner(){
+        use crate::hybrid::bytecode::{run,PoolConst,BUILTIN_NARROW_ARRAY_NEW};
+        let unit=CodeUnit{methods:vec![MethodCode{
+            sig:MethodSig::new(vec![RegType::Ref],RegType::I64),num_regs:4,
+            pool:vec![PoolConst::I64(7)],handlers:Vec::new(),
+            code:vec![Instruction::new(Op::Const32,1,0,0,33),
+                Instruction::new(Op::CallBuiltin,2,1,1,BUILTIN_NARROW_ARRAY_NEW),
+                Instruction::new(Op::TaskLaunch,3,0,1,2),
+                Instruction::new(Op::Const64,1,0,0,0),
+                Instruction::new(Op::Ret,1,1,0,0)]
+        }]};
+        let natives=HashMap::new();let fields=HashMap::new();
+        let ctx=VerifyContext{natives:&natives,fields:&fields};
+        let mut handles=HostHandleTable::new();let mut host=HybridHost::new(&mut handles,None,None);
+        // The worker operand is deliberately never resolved: the actual
+        // stamped array argument must reject before spawn or lazy fallback.
+        let error=run(&unit,0,&[BcValue::Ref(9)],&mut host,&ctx).unwrap_err();
+        assert!(format!("{error:?}").contains("E_NARROW_ARRAY"),"{error:?}");
+        assert_eq!(host.handles.live,0);
+        assert!(!host.handles.collection_stamps.has_live_narrow_array());
+        assert_eq!(host.handles.owner_depth,0);
+    }
+    #[test]
     fn unsigned_sequence_requires_descriptor_and_preserves_high_bits(){
         use crate::hybrid::bytecode::{BUILTIN_U64_SEQ_NEW,BUILTIN_U64_SEQ_PUSH,BUILTIN_U64_SEQ_GET};
         let mut handles=HostHandleTable::new();
@@ -12772,6 +12977,38 @@ fn main(){}
         let value = run_with_methods(&unit, 0, &[], &mut host, &ctx, &method_codes).unwrap();
         assert_eq!(value, BcValue::I32(66));
     }
+    #[test]
+    fn any_i64_literal_cache_is_root_local_immutable_and_generation_checked() {
+        let mut table=HostHandleTable::new();
+        let zero=table.intern_any_i64_literal(0).unwrap();
+        let seven=table.intern_any_i64_literal(7).unwrap();
+        for _ in 0..129 {
+            assert_eq!(table.intern_any_i64_literal(0).unwrap(),zero);
+            assert_eq!(table.intern_any_i64_literal(7).unwrap(),seven);
+        }
+        assert_eq!(table.live(),2);
+        assert!(table.resolve_mut(seven).is_none());
+        assert!(matches!(table.resolve(seven),Some(HostValue::Int(7))));
+        assert!(table.remove(seven));
+        assert!(table.resolve(seven).is_none());
+        let new=table.intern_any_i64_literal(7).unwrap();
+        assert_ne!(new,seven);
+        assert_eq!(table.live(),2);
+        let mut other=HostHandleTable::new();
+        let own=other.insert(HostValue::str("foreign"),TypeHandle(0));
+        assert!(matches!(other.resolve(own),Some(HostValue::Str(_))));
+        let other_zero=other.intern_any_i64_literal(0).unwrap();
+        assert_ne!(other_zero,own);
+        assert!(matches!(other.resolve(other_zero),Some(HostValue::Int(0))));
+        assert_eq!(other.live(),2);
+        assert_eq!(table.intern_any_i64_literal(0).unwrap(),zero);
+        assert!(matches!(table.resolve(new),Some(HostValue::Int(7))));
+        for value in [i64::MIN,i64::MAX] {
+            let h=table.intern_any_i64_literal(value).unwrap();
+            assert!(matches!(table.resolve(h),Some(HostValue::Int(v)) if *v==value));
+        }
+    }
+
     #[test]
     fn host_handle_lifecycle_listing_and_global_roots() {
         let mut table = HostHandleTable::new();

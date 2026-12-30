@@ -53,6 +53,8 @@ impl Descriptor{
         Some((if key==0{None}else{Some(lane(key)?)},lane((self.0>>4)&15)?))
     }
     pub(crate) fn u64_sequence(self)->bool{matches!(self.0,145|146)}
+    pub(crate) fn narrow_array(self)->bool{matches!(self.0,33|49|97|113)}
+    pub(crate) fn fresh_narrow_array(self)->Option<Value>{self.narrow_array().then(||Value::array(Vec::new()))}
     pub(crate) fn fresh_u64_sequence(self)->Option<Value>{
         match self.0 {145=>Some(Value::array(Vec::new())),146=>Some(Value::list(Vec::new())),_=>None}
     }

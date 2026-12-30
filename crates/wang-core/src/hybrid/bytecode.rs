@@ -294,6 +294,8 @@ pub enum Op {
     SpillStore=126,
     SpillClear=127,
     NewSharedCollection=128,CallSharedCollection=129,SharedCollectionParam=130,SharedCollectionReturn=131,SharedCollectionGlobalType=132,SharedCollectionGlobalGet=133,SharedCollectionGlobalSet=134,
+    /// Ref destination and exact I64 constant-pool index; no input register.
+    ConstAnyI64=135,
 }
 
 /// 宿主内置（字符串/集合等）静态签名，供验证器检查调用点。
@@ -930,6 +932,16 @@ pub const BUILTIN_U64_SEQ_NEW:u32=907;
 pub const BUILTIN_U64_SEQ_PUSH:u32=908;
 pub const BUILTIN_U64_SEQ_GET:u32=909;
 pub const BUILTIN_CHANNEL_CREATE_FIELD_STRING:u32=910;
+// Local exact narrow Array carriers, not generic I32 collection admission.
+pub const BUILTIN_NARROW_ARRAY_NEW:u32=911;
+pub const BUILTIN_I8_ARRAY_PUSH:u32=912;
+pub const BUILTIN_I8_ARRAY_GET:u32=913;
+pub const BUILTIN_I16_ARRAY_PUSH:u32=914;
+pub const BUILTIN_I16_ARRAY_GET:u32=915;
+pub const BUILTIN_U8_ARRAY_PUSH:u32=916;
+pub const BUILTIN_U8_ARRAY_GET:u32=917;
+pub const BUILTIN_U16_ARRAY_PUSH:u32=918;
+pub const BUILTIN_U16_ARRAY_GET:u32=919;
 const _:()=assert!(BUILTIN_NET_TLS_RAW_CLIENT_CONFIG==BUILTIN_SCALAR_SUM_END_TEMPS+1);
 pub(crate) fn raw_tls_builtin(name:&str)->Option<(u32,bool)>{
     Some(match name{
@@ -1296,6 +1308,9 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_U64_SEQ_NEW => BuiltinSig { params: &[I32], ret: R },
         BUILTIN_U64_SEQ_PUSH => BuiltinSig { params: &[R,I64], ret: I64 },
         BUILTIN_U64_SEQ_GET => BuiltinSig { params: &[R,I32], ret: I64 },
+        BUILTIN_NARROW_ARRAY_NEW => BuiltinSig{params:&[I32],ret:R},
+        BUILTIN_I8_ARRAY_PUSH|BUILTIN_I16_ARRAY_PUSH|BUILTIN_U8_ARRAY_PUSH|BUILTIN_U16_ARRAY_PUSH=>BuiltinSig{params:&[R,I32],ret:I64},
+        BUILTIN_I8_ARRAY_GET|BUILTIN_I16_ARRAY_GET|BUILTIN_U8_ARRAY_GET|BUILTIN_U16_ARRAY_GET=>BuiltinSig{params:&[R,I32],ret:I32},
         BUILTIN_SCALAR_SUM_BIND|BUILTIN_SCALAR_SUM_RELEASE=>BuiltinSig{params:R1,ret:R},
         BUILTIN_SCALAR_SUM_END_TEMPS=>BuiltinSig{params:&[],ret:I64},
         BUILTIN_OWNERSHIP_REF => BuiltinSig { params: &[], ret: R },
@@ -1790,6 +1805,7 @@ impl Op {
             126=>Op::SpillStore,
             127=>Op::SpillClear,
             128=>Op::NewSharedCollection,129=>Op::CallSharedCollection,130=>Op::SharedCollectionParam,131=>Op::SharedCollectionReturn,132=>Op::SharedCollectionGlobalType,133=>Op::SharedCollectionGlobalGet,134=>Op::SharedCollectionGlobalSet,
+            135=>Op::ConstAnyI64,
             _ => return None,
         })
     }
@@ -1809,7 +1825,7 @@ impl Op {
                 | Op::CallVirtual
                 | Op::CallIndirect
                 | Op::MakeDelegate | Op::CallDelegate | Op::MakeScopedCallable | Op::CallScopedCallable
-                | Op::CallBuiltin
+                | Op::CallBuiltin | Op::ConstAnyI64
                 | Op::NewOwnedObj | Op::ReleaseOwnedObj | Op::NewSharedClass | Op::BindSharedClass | Op::ReleaseSharedClass | Op::GetSharedClassField | Op::GetSharedClassRc | Op::MoveSharedClass | Op::ReleaseMaybeMovedClass
                 | Op::NewSharedCollection | Op::CallSharedCollection | Op::SharedCollectionParam | Op::SharedCollectionReturn | Op::SharedCollectionGlobalType | Op::SharedCollectionGlobalGet | Op::SharedCollectionGlobalSet
                 | Op::Throw
@@ -2024,6 +2040,7 @@ pub trait VmHost {
     fn make_delegate(&mut self,_method:MethodHandle)->Result<u64,VmError>{Err(VmError::Native("E_DELEGATE_TARGET: host does not support typed delegates".into()))}
     fn validate_channel_field_params(&self,_method:usize,_args:&[Value])->Result<(),VmError>{Ok(())}
     fn validate_private_nominal_args(&self,_method:usize,_args:&[Value])->Result<(),VmError>{Ok(())}
+    fn reject_local_narrow_array_boundary(&self,_args:&[Value])->Result<(),VmError>{Ok(())}
     fn prepare_private_wide_args(&mut self,_method:usize,_args:&[Value])->Result<Option<Vec<Value>>,VmError>{Ok(None)}
     fn finish_private_wide_result(&mut self,_method:usize,value:Value)->Result<Value,VmError>{Ok(value)}
     fn reject_private_wide_throw(&mut self,_value:Value)->Result<(),VmError>{Ok(())}
@@ -2067,6 +2084,10 @@ pub trait VmHost {
     fn authorize_field(&self,_method:usize,_object:u64,_field:FieldHandle)->Result<(),VmError>{Ok(())}
 
     /// 驻留字符串常量。生产宿主应按模块/常量索引缓存句柄，避免重复分配。
+    fn intern_any_i64_literal(&mut self, _value:i64) -> Result<u64, VmError> {
+        Err(VmError::Native("E_WBC_ANY_LITERAL: literal host unavailable".into()))
+    }
+
     fn intern_string(&mut self, _value: &str) -> Result<u64, VmError> {
         Err(VmError::Native(
             "string constants are not supported by this WBC host".into(),
@@ -2331,6 +2352,13 @@ pub fn verify_method_types(
                 if ins.imm as usize >= n {
                     return Err(BytecodeError::JumpOutOfRange { method, pc, target: ins.imm });
                 }
+            }
+            Op::ConstAnyI64 => {
+                reg(ins.a,pc)?;
+                if ins.b!=0||ins.c!=0 {return Err(BytecodeError::BadTag(ins.op as u8));}
+                let c=mc.pool.get(ins.imm as usize)
+                    .ok_or(BytecodeError::PoolOutOfRange{method,pc,index:ins.imm})?;
+                if !matches!(c,PoolConst::I64(_)){return Err(BytecodeError::BadTag(ins.op as u8));}
             }
             Op::Const64 => {
                 if ins.imm as usize >= mc.pool.len() {
@@ -2597,6 +2625,7 @@ pub fn verify_method_types(
                 write(&mut out, ins.a, t);
             }
             Op::Const32 => write(&mut out, ins.a, RegType::I32),
+            Op::ConstAnyI64 => write(&mut out, ins.a, RegType::Ref),
             Op::Const64 => {
                 let t = mc.pool[ins.imm as usize].reg_type();
                 write(&mut out, ins.a, t);
@@ -3129,7 +3158,7 @@ fn successors(ins: Instruction, pc: usize) -> Vec<usize> {
 
 fn writes_reg(ins: Instruction) -> Option<u8> {
     match ins.op {
-        Op::Mov | Op::Const32 | Op::Const64
+        Op::Mov | Op::Const32 | Op::Const64 | Op::ConstAnyI64
         | Op::AddI32 | Op::SubI32 | Op::MulI32 | Op::DivI32 | Op::ModI32
         | Op::DivU32 | Op::RemU32
         | Op::NegI32 | Op::WrapI32 | Op::TruncI64ToI32 | Op::WidenI32ToI64
@@ -5389,7 +5418,7 @@ fn run_method_state(
     method_codes: &HashMap<MethodHandle, u32>,
     depth: &mut usize,
 ) -> Result<Value, VmError> {
-    if resumed.is_none(){host.validate_channel_field_params(method_index,args)?;}
+    if resumed.is_none(){host.reject_local_narrow_array_boundary(args)?;host.validate_channel_field_params(method_index,args)?;}
     *depth += 1;
     if *depth > MAX_CALL_DEPTH {
         *depth -= 1;
@@ -5403,8 +5432,8 @@ fn run_method_state(
         Err(error)=>Err(error),
     };
     let result=match result{
-        Ok(value@Value::Ref(_))=>host.finish_scoped_callable_result(method_index,value).and_then(|value|host.finish_private_wide_result(method_index,value)),
-        Err(VmError::Thrown(value@Value::Ref(_)))=>match host.reject_scoped_callable_escape(value).and_then(|_|host.reject_private_wide_throw(value)){Ok(())=>Err(VmError::Thrown(value)),Err(error)=>Err(error)},
+        Ok(value@Value::Ref(_))=>host.reject_local_narrow_array_boundary(&[value]).and_then(|_|host.finish_scoped_callable_result(method_index,value)).and_then(|value|host.finish_private_wide_result(method_index,value)),
+        Err(VmError::Thrown(value@Value::Ref(_)))=>match host.reject_local_narrow_array_boundary(&[value]).and_then(|_|host.reject_scoped_callable_escape(value)).and_then(|_|host.reject_private_wide_throw(value)){Ok(())=>Err(VmError::Thrown(value)),Err(error)=>Err(error)},
         Err(error@VmError::Suspend(_))=>match host.reject_scoped_callable_suspend(){Ok(())=>Err(error),Err(blocked)=>Err(blocked)},
         other=>other,
     };
@@ -5473,6 +5502,13 @@ fn run_body(
             Op::Nop => host.poll_reload()?,
             Op::Mov => regs[a] = regs[b],
             Op::Const32 => regs[a] = Value::I32(ins.imm as i32),
+            Op::ConstAnyI64 => {
+                let Some(PoolConst::I64(value))=mc.pool.get(ins.imm as usize) else {
+                    return Err(VmError::Native("E_WBC_ANY_LITERAL: invalid literal pool".into()));
+                };
+                if ins.b!=0||ins.c!=0 {return Err(VmError::Native("E_WBC_ANY_LITERAL: invalid literal operands".into()));}
+                regs[a]=Value::Ref(host.intern_any_i64_literal(*value)?);
+            }
             Op::Const64 => {
                 regs[a] = match &mc.pool[ins.imm as usize] {
                     PoolConst::I64(v) => Value::I64(*v),
@@ -5729,10 +5765,10 @@ fn run_body(
                 regs[a] = Value::I64(i64::from(held));
             }
             Op::CallIndirect => {
-                host.reject_shared_class_boundary(&[regs[b]])?;host.reject_callable_escape_args(&[regs[b]])?;
+                host.reject_local_narrow_array_boundary(&[regs[b]])?;host.reject_shared_class_boundary(&[regs[b]])?;host.reject_callable_escape_args(&[regs[b]])?;
                 let target = expect_ref_opt(regs[b])?;
                 let call_args = regs[c..c + ins.imm as usize].to_vec();
-                host.reject_shared_class_boundary(&call_args)?;host.reject_callable_escape_args(&call_args)?;
+                host.reject_local_narrow_array_boundary(&call_args)?;host.reject_shared_class_boundary(&call_args)?;host.reject_callable_escape_args(&call_args)?;
                 let value = host.call_native(MethodHandle(target as u32), &call_args)?;
                 regs[a] = value;
             }
@@ -5785,14 +5821,14 @@ fn run_body(
             }
             Op::CallNative => {
                 let call_args = regs[b..b + c].to_vec();
-                host.reject_shared_class_boundary(&call_args)?;host.reject_callable_escape_args(&call_args)?;
+                host.reject_local_narrow_array_boundary(&call_args)?;host.reject_shared_class_boundary(&call_args)?;host.reject_callable_escape_args(&call_args)?;
                 let value = host.call_native(MethodHandle(ins.imm), &call_args)?;
                 // 签名已在验证期检查；Void 返回时结果寄存器不会被读取。
                 regs[a] = value;
             }
             Op::CallVirtual => {
                 let call_args = regs[b..b + c].to_vec();
-                host.reject_shared_class_boundary(&call_args)?;host.reject_callable_escape_args(&call_args)?;
+                host.reject_local_narrow_array_boundary(&call_args)?;host.reject_shared_class_boundary(&call_args)?;host.reject_callable_escape_args(&call_args)?;
                 let receiver = call_args.first().copied().ok_or(VmError::TypeFault {
                     expected: RegType::Ref,
                     found: RegType::Void,
@@ -5972,12 +6008,12 @@ fn run_body(
                 let resumable = ins.op == Op::TaskLaunchAsync;
                 let detached = ins.detached_task();
                 let pair_wait = ins.pair_wait_task();
-                host.reject_shared_class_boundary(&[regs[b]])?;host.reject_callable_escape_args(&[regs[b]])?;
+                host.reject_local_narrow_array_boundary(&[regs[b]])?;host.reject_shared_class_boundary(&[regs[b]])?;host.reject_callable_escape_args(&[regs[b]])?;
                 let function = expect_ref_opt(regs[b])?;
                 let start = ins.task_base();
                 let with_token = ins.op == Op::TaskLaunchWith;
                 let token = if with_token { Some(expect_ref_opt(regs[start])?) } else { None };
-                host.reject_shared_class_boundary(&regs[start..start+c])?;host.reject_callable_escape_args(&regs[start..start+c])?;
+                host.reject_local_narrow_array_boundary(&regs[start..start+c])?;host.reject_shared_class_boundary(&regs[start..start+c])?;host.reject_callable_escape_args(&regs[start..start+c])?;
                 let worker_args = regs[start + usize::from(with_token)..start + c].to_vec();
                 let handle = if pair_wait {
                     host.spawn_pair_wait_task(function, worker_args.clone(), unit, method_codes)
@@ -6011,7 +6047,7 @@ fn run_body(
             Op::SetGlobalI32 => host.set_global(ins.imm, regs[a])?,
             Op::SetGlobalI64 => host.set_global(ins.imm, regs[a])?,
             Op::SetGlobalF64 => host.set_global(ins.imm, regs[a])?,
-            Op::SetGlobalRef => {host.reject_shared_class_boundary(&[regs[a]])?;host.reject_callable_escape_args(&[regs[a]])?;host.set_global(ins.imm, regs[a])?;},
+            Op::SetGlobalRef => {host.reject_local_narrow_array_boundary(&[regs[a]])?;host.reject_shared_class_boundary(&[regs[a]])?;host.reject_callable_escape_args(&[regs[a]])?;host.set_global(ins.imm, regs[a])?;},
             Op::Ret => {
                 if ins.b == 0 {
                     return Ok(Value::I64(0));
@@ -6077,7 +6113,7 @@ fn run_body(
                 let variant = sum_variant(layout, ins.c)
                     .ok_or(BytecodeError::BadTag(ins.c))?;
                 let payload = sum_payload_reg(layout, variant).map(|_| regs[b]);
-                if let Some(v)=payload{host.reject_shared_class_boundary(&[v])?;host.reject_callable_escape_args(&[v])?;}
+                if let Some(v)=payload{host.reject_local_narrow_array_boundary(&[v])?;host.reject_shared_class_boundary(&[v])?;host.reject_callable_escape_args(&[v])?;}
                 regs[a] = host.inline_sum_make(layout.code(), u32::from(ins.c), payload)?;
             }
             Op::SumVariant => {
@@ -6199,6 +6235,29 @@ mod tests {
         };
         assert!(verify_unit(&[make(true)],&ctx).is_ok());
         assert!(matches!(verify_unit(&[make(false)],&ctx),Err(BytecodeError::UninitializedRegister{reg:255,..})));
+    }
+
+    #[test]
+    fn any_i64_literal_opcode_accepts_only_exact_i64_pool_and_zero_extra_operands(){
+        let(natives,fields)=empty_ctx();let ctx=VerifyContext{natives:&natives,fields:&fields};
+        let method=|pool,b,c,index|MethodCode{
+            sig:MethodSig::new(vec![],RegType::Ref),num_regs:1,
+            code:vec![Instruction::new(Op::ConstAnyI64,0,b,c,index),
+                      Instruction::new(Op::Ret,0,1,0,0)],
+            pool,handlers:vec![],
+        };
+        let code=method(vec![PoolConst::I64(i64::MIN)],0,0,0);
+        assert!(verify_unit(&[code.clone()],&ctx).is_ok());
+        let unit=CodeUnit{methods:vec![code]};
+        assert_eq!(CodeUnit::decode(&unit.encode()).unwrap(),unit);
+        for bad in [
+            method(vec![PoolConst::F64(1.0)],0,0,0),
+            method(vec![PoolConst::Str("7".into())],0,0,0),
+            method(vec![PoolConst::Bytes(vec![7])],0,0,0),
+            method(vec![PoolConst::I64(7)],1,0,0),
+            method(vec![PoolConst::I64(7)],0,1,0),
+            method(vec![PoolConst::I64(7)],0,0,1),
+        ]{assert!(verify_unit(&[bad],&ctx).is_err());}
     }
 
     #[test]

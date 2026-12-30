@@ -79,7 +79,7 @@ fn opcode_name(op: Op) -> &'static str {
     // 稳定短名只用于诊断，不参与编码。
     use Op::*;
     match op {
-        Nop => "nop", Mov => "mov", Const32 => "const32", Const64 => "const64",
+        Nop => "nop", Mov => "mov", Const32 => "const32", Const64 => "const64", ConstAnyI64 => "const.any.i64",
         AddI32 => "add.i32", SubI32 => "sub.i32", MulI32 => "mul.i32", DivI32 => "div.i32",
         ModI32 => "mod.i32", AddI64 => "add.i64", SubI64 => "sub.i64", MulI64 => "mul.i64",
         DivI64 => "div.i64", ModI64 => "mod.i64", AndI64 => "and.i64", OrI64 => "or.i64",
@@ -147,7 +147,7 @@ fn is_supported(op: Op, ret: RegType) -> bool {
         | SetGlobalRef | SumMake | SumVariant | SumPayload | SumEquals | TaskLaunch
         | NewSharedCollection | CallSharedCollection | SharedCollectionParam
         | SharedCollectionReturn | SharedCollectionGlobalType | SharedCollectionGlobalGet
-        | SharedCollectionGlobalSet
+        | SharedCollectionGlobalSet | ConstAnyI64
         | TaskLaunchWith | TaskLaunchAsync | Rethrow | FinallyEnd => false,
     }
 }
@@ -212,6 +212,7 @@ fn builtin_family(id: u32) -> Option<&'static str> {
         905..=906 => "ownership",
         907..=909 => "unsigned-sequence",
         910 => "checked Channel string field",
+        911..=919 => "checked narrow array",
         806..=808 => "checked collection erasure",
         809 => "checked Channel field",
         wang_core::hybrid::bytecode::BUILTIN_CRYPTO_SECURE_RANDOM_BYTES => "crypto-secure-random",
@@ -1212,14 +1213,14 @@ mod tests {
             (824,851,"packed lexical owner"),(852,859,"font-stock-native-only"),
             (860,863,"crypto-sha256-stream"),(864,864,"fs"),(865,865,"net/close"),
             (866,869,"lexical resource"),(870,877,"task-list"),(878,883,"net/tcp"),
-            (884,890,"task/cancel"),(891,893,"scalar-sum-owner"),(894,904,"tls-raw"),(905,906,"ownership"),(907,909,"unsigned-sequence"),(910,910,"checked Channel string field"),
+            (884,890,"task/cancel"),(891,893,"scalar-sum-owner"),(894,904,"tls-raw"),(905,906,"ownership"),(907,909,"unsigned-sequence"),(910,910,"checked Channel string field"),(911,919,"checked narrow array"),
         ] {
             for id in first..=last {
                 assert!(builtin_sig(id).is_some(),"WBC verifier missing builtin {id}");
                 assert_eq!(builtin_family(id),Some(family),"WBC builtin family {id}");
             }
         }
-        for id in [911, 1024, u32::MAX] {
+        for id in [920, 1024, u32::MAX] {
             assert_eq!(builtin_sig(id), None, "unexpected WBC builtin {id}");
             assert_eq!(builtin_family(id), None, "unknown builtin {id} must be rejected");
         }

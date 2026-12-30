@@ -171,6 +171,8 @@ pub enum Op {
     SpillStore { input:Reg, slot:u32, kind:Kind },
     SpillClear { slot:u32, kind:Kind },
     Const(Reg, i64),
+    /// Checked contextual WBC Any signed literal; no dynamic conversion.
+    AnyI64Const(Reg,i64),
     /// 字符串字面量（仅纯文本段；插值由各自 lowering 处理或拒绝）。
     StrConst(Reg, Box<str>),
     /// 字节串字面量（`b"..."`）。
@@ -569,6 +571,65 @@ fn entry_signature(f: &FnDef) -> Option<(Vec<Kind>, Kind)> {
         return None;
     }
     scalar_signature_allow_main(f)
+}
+
+/// Exact private generic declaration with no executable or signature use of
+/// its sole type parameter. This does not admit specialized templates,
+/// callbacks, general generic bodies, or ordinary scalar dispatch.
+fn unused_rc_option_identity_body(project: &CheckedProject, f: &FnDef) -> bool {
+    use crate::ast::{ExprKind, Stmt};
+    use crate::checker::Res;
+    if f.type_params.len() != 1 || f.is_pub || f.is_extern || f.is_async
+        || f.generic_instance.is_some() || f.is_specialization_template()
+        || !f.annotations.is_empty() || !f.take_params.is_empty() || !f.mutable_params.is_empty()
+        || f.dll.is_some() || f.name.starts_with("$") || f.name == "main"
+        || f.key != format!("m{}::{}", f.module, f.name)
+    { return false; }
+    let [(name, parameter)] = f.params.as_slice() else { return false; };
+    if parameter != &f.ret { return false; }
+    let Type::RcOption(payload) = parameter else { return false; };
+    let Type::Rc(inner) = payload.as_ref() else { return false; };
+    let Type::Struct(key) = inner.as_ref() else { return false; };
+    if !project.structs.get(key).is_some_and(|d| !d.is_value && d.type_params.is_empty()
+        && d.generic_instance.is_none()) { return false; }
+    let Some(body) = f.body.as_ref() else { return false; };
+    let [Stmt::Return { value: Some(value), .. }] = body.stmts.as_slice() else { return false; };
+    matches!(&value.kind, ExprKind::Ident(local) if local == name)
+        && project.types.get(value.id as usize) == Some(parameter)
+        && matches!(project.resolutions.get(value.id as usize), Some(Res::None))
+}
+
+/// A single cached WBC-only checked graph proof. A declaration with any
+/// first-class/ callback/extension use is not erased, and a project using
+/// runtime reflection cannot silently lose a named function declaration.
+pub(crate) fn wbc_unused_rc_option_identity(project: &CheckedProject, f: &FnDef) -> bool {
+    use crate::checker::Res;
+    if f.type_params.len() != 1 { return false; }
+    project.wbc_unused_rc_option_identities.get_or_init(|| {
+        let mut candidates: std::collections::HashSet<String> = project.functions.values()
+            .filter(|candidate| unused_rc_option_identity_body(project, candidate))
+            .map(|candidate| candidate.key.clone()).collect();
+        if candidates.is_empty() { return candidates; }
+        for resolution in &project.resolutions {
+            let target = match resolution {
+                Res::Builtin { name } if name.starts_with("Reflect.") => {
+                    candidates.clear();
+                    break;
+                }
+                Res::FnRef { module, name }
+                | Res::DelegateRef { module, name, .. }
+                | Res::ScopedCallableRef { module, name, .. }
+                | Res::Extension { module, name } => Some((*module, name)),
+                Res::ResultCombinator { callback_module, callback_name, .. }
+                | Res::OptionCombinator { callback_module, callback_name, .. } =>
+                    Some((*callback_module, callback_name)),
+                _ => None,
+            };
+            if let Some((module, name)) = target { candidates.remove(&format!("m{module}::{name}")); }
+            if candidates.is_empty() { break; }
+        }
+        candidates
+    }).contains(&f.key)
 }
 
 /// WBC compilation accepts any checked annotation as metadata; the ordinary

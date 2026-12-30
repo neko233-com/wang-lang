@@ -1069,6 +1069,7 @@ fn build_lib2_with_test_roots(
         // ordinary functions; only genuinely unlowered executable methods
         // count against strict WBC completeness.
         .filter(|f| top_level_key(f) && !f.is_specialization_template()
+            && !crate::ir::register::wbc_unused_rc_option_identity(project, f)
             && selection.is_none_or(|proof|proof.methods.contains(&f.key)))
         .map(|f| f.key.clone())
         .collect();
@@ -2978,6 +2979,72 @@ fn main() {}\n";
             .find(|n| n.ends_with(".fma"))
             .unwrap();
         assert_eq!(registry.call_export(&name, &[]).unwrap(), Value::I64(3));
+    }
+
+    #[test]
+    fn mandatory_global_buffer_defaults_before_effects() {
+        let source = include_str!("../../../../tests/F2GlobalBufferQuery.test.wang");
+        let project = build_sources("Main.wang", &[("Main.wang".into(), source.into())]).unwrap();
+        let build = Build::from_checked(project, PathBuf::from("."), "global-buffer-defaults", "0.0.0");
+        let (_, bytes, report) = build_wbc_executable(&build, ArchiveTarget::Server).unwrap();
+        assert!(report.aot_only.is_empty(), "{report:?}");
+        let mut registry = crate::hybrid::vm::HybridRegistry::new();
+        let summary = registry.load(&bytes).unwrap();
+        let entry = summary.exports.iter().find(|n| n.ends_with(".main")).unwrap();
+        assert_eq!(registry.call_export(entry, &[]).unwrap(), Value::I64(0));
+        let rejected = format!("{source}\nconst unsupported: ptr = Ptr.Null();");
+        let project = build_sources("Main.wang", &[("Main.wang".into(), rejected)]).unwrap();
+        let build = Build::from_checked(project, PathBuf::from("."), "global-buffer-negative", "0.0.0");
+        assert!(build_wbc_executable(&build, ArchiveTarget::Server).unwrap_err().contains("mandatory module global slot"));
+    }
+
+    #[test]
+    fn mandatory_global_any_literals_and_forwarding() {
+        let source = include_str!("../../../../tests/InitializedAnyGlobals.test.wang");
+        let project = build_sources("Main.wang", &[("Main.wang".into(), source.into())]).unwrap();
+        let build = Build::from_checked(project, PathBuf::from("."), "global-any-literal", "0.0.0");
+        let (_, bytes, report) = build_wbc_executable(&build, ArchiveTarget::Server).unwrap();
+        assert!(report.aot_only.is_empty(), "{report:?}");
+        let mut registry = crate::hybrid::vm::HybridRegistry::new();
+        let summary = registry.load(&bytes).unwrap();
+        let entry = summary.exports.iter().find(|n| n.ends_with(".main")).unwrap();
+        assert_eq!(registry.call_export(entry, &[]).unwrap(), Value::I64(0));
+        for source in ["const early: any = late; const late: any = 3;", "var missing: any;"] {
+            let errors = build_sources("Main.wang", &[("Main.wang".into(), source.into())]).unwrap_err();
+            assert!(errors.iter().any(|e| matches!(e.code.as_deref(), Some("E_GLOBAL_INIT_ORDER" | "E_GLOBAL_INIT_REQUIRED"))));
+        }
+    }
+
+    #[test]
+    fn any_literal_preserves_current_generation_and_refuses_replacements() {
+        let source = |literal:i64| format!("const slot: any = {literal}; pub fn selected() -> int64 {{ return slot as int64; }} fn main() {{}}");
+        let make = |source:&str| {
+            let p=build_sources("Main.wang",&[("Main.wang".into(),source.into())]).unwrap();
+            let build=Build::from_checked(p,PathBuf::from("."),"literal-reload","0.0.0");
+            let (_,bytes,report)=build_wbc_executable(&build,ArchiveTarget::Server).unwrap();
+            assert!(report.aot_only.is_empty(),"{report:?}");
+            bytes
+        };
+        let old=make(&source(7));
+        let changed=make(&source(8));
+        let plain=make("pub fn selected() -> int64 { return 9; } fn main() {}");
+        let mut registry=crate::hybrid::vm::HybridRegistry::new();
+        let summary=registry.load(&old).unwrap();
+        let entry=summary.exports.iter().find(|n|n.ends_with(".selected")).unwrap();
+        for bytes in [&changed,&plain]{
+            for preserve in [true,false]{
+                let error=if preserve{registry.load(bytes)}else{registry.load_cold(bytes)}.unwrap_err();
+                assert!(format!("{error:?}").contains("E_WBC_ANY_LITERAL_RELOAD"),"{error:?}");
+                assert_eq!(registry.call_export(entry,&[]).unwrap(),Value::I64(7));
+                assert_eq!(registry.archived_count(),0);
+            }
+        }
+        let mut registry=crate::hybrid::vm::HybridRegistry::new();
+        let summary=registry.load(&plain).unwrap();
+        let entry=summary.exports.iter().find(|n|n.ends_with(".selected")).unwrap();
+        assert!(format!("{:?}",registry.load(&changed).unwrap_err()).contains("E_WBC_ANY_LITERAL_RELOAD"));
+        assert_eq!(registry.call_export(entry,&[]).unwrap(),Value::I64(9));
+        assert_eq!(registry.archived_count(),0);
     }
 
     #[test]

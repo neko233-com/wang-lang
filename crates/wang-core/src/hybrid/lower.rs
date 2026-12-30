@@ -436,6 +436,11 @@ pub fn lower_scalar_graph_mapped(
                     );
                 }
             }
+            ScalarRegisterOp::AnyI64Const(dst,value)=>{
+                if kinds[dst.index()]!=ScalarRegisterKind::Ref{return Err(LowerError::BadShape("Any signed literal kind"));}
+                let index=intern_i64_pool(&mut pool,*value);
+                emit(&mut code,Op::ConstAnyI64,dst.index() as u8,0,0,index);
+            }
             ScalarRegisterOp::BytesConst(dst, bytes) => {
                 let constant = PoolConst::Bytes(bytes.to_vec());
                 let pool_index = match pool.iter().position(|c| match (c, &constant) {

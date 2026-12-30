@@ -1,6 +1,6 @@
 //! Branch decisions shared by match execution and native reachability.
 use crate::ast::{Expr, ExprKind, MatchArm, MatchPattern};
-use crate::checker::Res;
+use crate::checker::{CheckedProject, Res};
 use crate::types::{InlineVariant, Type};
 
 use super::PayloadCase;
@@ -152,12 +152,47 @@ impl<'a> MatchPlan<'a> {
         self.exact_scalar_result(types, result, false, true)
     }
 
-    fn exact_scalar_result(mut self, types: &[Type], result: &Type, float_result: bool, flat_option: bool) -> Option<Self> {
+    /// WBC-only ordered Bool match with a fresh, ordinary scalar-field class
+    /// constructor in every arm. The result cannot carry an owned reference,
+    /// generic/interface layout, arbitrary object alias, or lexical lease.
+    /// The caller also excludes its checked shared/lexical owner cohorts.
+    pub(crate) fn exact_wbc_fresh_scalar_class(self, project: &CheckedProject, result: &Type) -> Option<Self> {
+        let Type::Struct(key) = result else { return None; };
+        if project.types.get(self.subject.id as usize) != Some(&Type::Bool) { return None; }
+        let def = project.structs.get(key)?;
+        if def.is_value || !def.type_params.is_empty() || def.generic_instance.is_some()
+            || !def.implements.is_empty() || !def.annotations.is_empty() || def.fields.is_empty()
+            || def.fields.iter().any(|(_, ty, annotations)| !annotations.is_empty()
+                || !matches!(ty, Type::Bool | Type::Int(_) | Type::UInt(_) | Type::Float(_) | Type::Enum(_))) {
+            return None;
+        }
+        for arm in self.arms() {
+            if project.types.get(arm.result.id as usize) != Some(result)
+                || !matches!(project.resolutions.get(arm.result.id as usize), Some(Res::StructCtor { key: source }) if source == key) {
+                return None;
+            }
+            let ExprKind::StructLit { fields, .. } = &arm.result.kind else { return None; };
+            if fields.len() != def.fields.len() { return None; }
+            // Exact name and checked field type; the existing constructor
+            // emitter evaluates the selected arm in declaration order.
+            let mut written = std::collections::BTreeMap::new();
+            for (name, expr) in fields {
+                if written.insert(name.as_str(), expr).is_some() { return None; }
+            }
+            if def.fields.iter().any(|(name, ty, _)| written.get(name.as_str())
+                .is_none_or(|expr| project.types.get(expr.id as usize) != Some(ty))) {
+                return None;
+            }
+        }
+        self.exact_scalar_result(&project.types, result, false, true)
+    }
+
+    fn exact_scalar_result(mut self, types: &[Type], result: &Type, float_result: bool, checked_non_scalar_result: bool) -> Option<Self> {
         fn scalar(ty: &Type) -> bool {
             matches!(ty, Type::Bool | Type::Int(_) | Type::UInt(_) | Type::Enum(_))
         }
         let subject = types.get(self.subject.id as usize)?;
-        if !scalar(subject) || !(scalar(result) || (float_result && matches!(result, Type::Float(_))) || flat_option) || self.arms.is_empty() {
+        if !scalar(subject) || !(scalar(result) || (float_result && matches!(result, Type::Float(_))) || checked_non_scalar_result) || self.arms.is_empty() {
             return None;
         }
 
