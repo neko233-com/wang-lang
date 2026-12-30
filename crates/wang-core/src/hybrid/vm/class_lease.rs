@@ -82,6 +82,11 @@ impl HybridHost<'_>{
    let method=u32::try_from(method).map_err(|_|invalid("class method index overflow"))?;
    for (&(_,slot),&nominal) in auth.borrows.range((method,0)..=(method,usize::MAX)){
     let Some(BcValue::Ref(h))=args.get(slot).copied() else{return Err(invalid("missing marked class nominal argument"));};
+    if auth.mutables.contains_key(&(method,slot)){
+     let tag=self.handles.class_scope.tags.get(&h).ok_or_else(||invalid("mutable class parameter requires lexical root"))?;
+     if depth==0||tag.depth!=depth||tag.parent.is_some()||!self.handles.class_scope.frames.get(&depth).is_some_and(|f|f.roots.contains(&h)){return Err(invalid("mutable class parameter is not current whole root"));}
+     if args.iter().enumerate().any(|(other,value)|other!=slot&&matches!(*value,BcValue::Ref(v) if self.handles.class_scope.contains(v)&&(self.handles.class_scope.descendant(v,h)||self.handles.class_scope.descendant(h,v)))){return Err(invalid("overlapping mutable class parameters"));}
+    }
     if self.handles.class_scope.contains(h){continue;}
     let Some(HostValue::Obj(cell))=self.handles.resolve(h)else{return Err(invalid("marked class argument is not a live object"));};
     if cell.wbc_nominal.as_ref().is_none_or(|(ns,id)|!Arc::ptr_eq(ns,&symbols.nominal_namespace)||*id!=nominal)

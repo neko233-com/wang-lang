@@ -221,10 +221,11 @@ fn signature_of_kind(
     receiver: Option<TypeHandle>,
     declaration: bool,
 ) -> Option<(Vec<TypeRef>, TypeRef, AbiSignature)> {
+    let class_mut=!declaration&&receiver.is_none()&&crate::ir::wbc_class_mut_formals(project,f);
     if (!declaration && !f.is_extern && f.body.is_none())
         || !f.type_params.is_empty()
         || !f.take_params.is_empty()
-        || (!f.mutable_params.is_empty()
+        || (!f.mutable_params.is_empty()&&!class_mut
             && !f.mutable_params.iter().all(|&i| {
                 matches!(f.params.get(i), Some((_, Type::MemView | Type::Bytes)))
             }))
@@ -241,7 +242,10 @@ fn signature_of_kind(
         abi_params.push(AbiType::Ref);
     }
     for (slot,(_, ty)) in f.params.iter().enumerate() {
-        let (r,a)=if super::channel_field::source_kind(ty)==Some(super::channel_field::Kind::String)
+        let (r,a)=if class_mut&&f.mutable_params.binary_search(&slot).is_ok(){
+            let Type::Struct(key)=ty else{return None;};let nominal=*type_handles.get(key)?;
+            (TypeRef::Ref(nominal),AbiType::PrivateClassMut(nominal))
+        }else if super::channel_field::source_kind(ty)==Some(super::channel_field::Kind::String)
             &&super::channel_field::string_flow(project).parameters.contains(&(f.key.clone(),slot)){
             (TypeRef::Ref(super::channel_field::PARAM_STRING_CHANNEL),AbiType::Ref)
         }else{lane(ty)?};
@@ -1225,13 +1229,17 @@ fn build_lib2_with_test_roots(
     if !init_entries.is_empty() {
         for (i, key) in global_keys.iter().enumerate() {
             let g = &project.globals[key];
-            let reg_type = global_reg_code(&g.ty).ok_or_else(||
-                format!("E_WBC_INCOMPLETE: mandatory module global slot {key} cannot be represented"))?;
+            let rc_option_nominal = super::rc_option_global::source_nominal(project, g)
+                .and_then(|nominal| type_handles.get(nominal).copied());
+            let reg_type = if rc_option_nominal.is_some() { 9 }
+                else { global_reg_code(&g.ty).ok_or_else(||
+                    format!("E_WBC_INCOMPLETE: mandatory module global slot {key} cannot be represented"))? };
             global_entries.push(GlobalEntry {
                 slot: i as u32,
                 module: g.module as u32,
                 name: g.name.clone(),
                 reg_type,
+                rc_option_nominal,
                 mutable: g.mutable,
                 hot: g.hot,
             });

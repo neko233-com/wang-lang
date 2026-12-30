@@ -178,6 +178,7 @@ mod tests {
                 module: 0,
                 name: name.into(),
                 reg_type: 3,
+                rc_option_nominal: None,
                 mutable: false,
                 hot: false,
             })

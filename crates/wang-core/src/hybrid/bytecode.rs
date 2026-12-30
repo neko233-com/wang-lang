@@ -2165,6 +2165,10 @@ pub trait VmHost {
     }
 
     /// 写入全局变量槽位。
+    fn set_global_at(&mut self,_method:usize,_pc:usize,slot:u32,value:Value)->Result<(),VmError>{
+        self.set_global(slot,value)
+    }
+
     fn set_global(&mut self, slot: u32, _value: Value) -> Result<(), VmError> {
         Err(VmError::Native(format!(
             "WBC global slot {slot} is not supported by this host"
@@ -2235,6 +2239,8 @@ pub trait VmHost {
     /// explicit scheduler may override this independently of linked launch.
     /// Exact result kind, when the host has checked source method metadata.
     fn task_outcome_kind(&self, _method: u64) -> Option<TaskOutcomeKind> { None }
+    fn reject_private_class_mut_target(&self,_target:u64)->Result<(),VmError>{Ok(())}
+    fn validate_direct_class_mut_call(&self,_caller:usize,_pc:usize,_callee:usize,_args:&[Value])->Result<(),VmError>{Ok(())}
     fn stamp_task_list_provenance(&mut self,_value:Value)->Result<(),VmError>{Ok(())}
     fn stamp_task_field_provenance(&mut self,_method:usize,_pc:usize,_target:u64,_value:Value)->Result<(),VmError>{Ok(())}
 
@@ -3606,6 +3612,7 @@ fn linq_callback(unit: &CodeUnit, callback: Value, item: Value, host: &mut dyn V
             "WBC callback is not a function reference: {raw:#x}"
         )));
     }
+    host.reject_private_class_mut_target(raw)?;
     let handle = MethodHandle(raw as u32);
     if let Some(&local) = method_codes.get(&handle) {
         run_method(unit, local as usize, &[item], host, ctx, method_codes, depth)
@@ -5767,6 +5774,7 @@ fn run_body(
             Op::CallIndirect => {
                 host.reject_local_narrow_array_boundary(&[regs[b]])?;host.reject_shared_class_boundary(&[regs[b]])?;host.reject_callable_escape_args(&[regs[b]])?;
                 let target = expect_ref_opt(regs[b])?;
+                host.reject_private_class_mut_target(target)?;
                 let call_args = regs[c..c + ins.imm as usize].to_vec();
                 host.reject_local_narrow_array_boundary(&call_args)?;host.reject_shared_class_boundary(&call_args)?;host.reject_callable_escape_args(&call_args)?;
                 let value = host.call_native(MethodHandle(target as u32), &call_args)?;
@@ -5792,6 +5800,7 @@ fn run_body(
             Op::CallLocal => {
                 let callee = ins.imm as usize;
                 let call_args = regs[b..b + c].to_vec();
+                host.validate_direct_class_mut_call(method_index,pc,callee,&call_args)?;
                 host.begin_counted_parameter_transfer(&call_args);
                 let result=run_method(unit,callee,&call_args,host,ctx,method_codes,depth);
                 host.clear_retired_parameter_claims(&call_args,&mut regs);
@@ -6010,6 +6019,7 @@ fn run_body(
                 let pair_wait = ins.pair_wait_task();
                 host.reject_local_narrow_array_boundary(&[regs[b]])?;host.reject_shared_class_boundary(&[regs[b]])?;host.reject_callable_escape_args(&[regs[b]])?;
                 let function = expect_ref_opt(regs[b])?;
+                host.reject_private_class_mut_target(function)?;
                 let start = ins.task_base();
                 let with_token = ins.op == Op::TaskLaunchWith;
                 let token = if with_token { Some(expect_ref_opt(regs[start])?) } else { None };
@@ -6047,7 +6057,7 @@ fn run_body(
             Op::SetGlobalI32 => host.set_global(ins.imm, regs[a])?,
             Op::SetGlobalI64 => host.set_global(ins.imm, regs[a])?,
             Op::SetGlobalF64 => host.set_global(ins.imm, regs[a])?,
-            Op::SetGlobalRef => {host.reject_local_narrow_array_boundary(&[regs[a]])?;host.reject_shared_class_boundary(&[regs[a]])?;host.reject_callable_escape_args(&[regs[a]])?;host.set_global(ins.imm, regs[a])?;},
+            Op::SetGlobalRef => {host.reject_local_narrow_array_boundary(&[regs[a]])?;host.reject_shared_class_boundary(&[regs[a]])?;host.reject_callable_escape_args(&[regs[a]])?;host.set_global_at(method_index,pc,ins.imm,regs[a])?;},
             Op::Ret => {
                 if ins.b == 0 {
                     return Ok(Value::I64(0));

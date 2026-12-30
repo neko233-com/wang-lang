@@ -167,7 +167,7 @@ fn simple_type(ty:&TypeRef)->bool{
 fn direct_method(m:&crate::hybrid::image::MethodDef,facts:&ConcreteFacts)->bool{
     (m.flags.0 & !(MethodFlags::STATIC|MethodFlags::HOT_UPDATABLE|MethodFlags::EXPORTED)==0 || facts.methods.contains_key(&m.handle))
         && !m.has_delegate_abi() && !m.has_scoped_callable_abi() && !m.has_nested_sum_abi()
-        && !m.has_private_wide_pod_abi() && !m.has_private_nominal_bound()
+        && !m.has_private_class_mut_abi() && !m.has_private_wide_pod_abi() && !m.has_private_nominal_bound()
         && m.params.iter().all(simple_type) && simple_type(&m.ret)
 }
 fn closed_direct_methods(lib:&Lib2Image,facts:&ConcreteFacts)->Option<Vec<bool>>{

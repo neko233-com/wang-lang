@@ -1515,6 +1515,7 @@ struct AotCompiler<'a> {
     call_conv: CallConv,
     funcs: HashMap<String, (FuncId, Signature)>,
     global_slots: HashMap<String, cranelift_module::DataId>,
+    signed_any_globals:HashSet<String>,
     runtime: Runtime,
     reachable: Vec<FnDef>,
     private_symbols: private_symbols::Labels, // Sorted by the same keys as retained_by.
@@ -1736,6 +1737,9 @@ impl<'a> AotCompiler<'a> {
         let native_heap_classes=if !plugins&&module.target_config().pointer_type()==types::I64 {
             wang_core::ir::native_heap_class_admission(program)?
         }else{HashSet::new()};
+        let signed_any_globals=if !plugins&&module.target_config().pointer_type()==types::I64 {
+            any_integer::certify_signed_globals(program)
+        }else{HashSet::new()};
         let mut compiler = Self {
             program,native_heap_classes,
             trap_labels: program.modules.iter().map(|module| {
@@ -1764,6 +1768,7 @@ impl<'a> AotCompiler<'a> {
             call_conv,
             funcs: HashMap::new(),
             global_slots: HashMap::new(),
+            signed_any_globals,
             runtime,
             retained_by: BTreeMap::new(),
             reachable: Vec::new(),
@@ -10095,7 +10100,11 @@ fn map_method(
                 _ => Err("AOT cannot cast this value to float".to_string()),
             },
             (Type::Any, Type::Int(_) | Type::UInt(_)) => {
-                state.recover_integer_literal(self.program, cast, value, to)
+                if any_integer::recover_signed_global(self.program,cast,to,&self.signed_any_globals){
+                    Ok(value)
+                }else{
+                    state.recover_integer_literal(self.program, cast, value, to)
+                }
             }
             (_, Type::Int(_) | Type::UInt(_) | Type::LitInt(_)) => match from {
                 Type::Float(_) | Type::LitFloat(_) => {

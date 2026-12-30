@@ -329,7 +329,7 @@ fn abi_type_to_reg(ty: AbiType) -> RegType {
             | AbiScalar::U32,
         ) => RegType::I32,
         AbiType::Scalar(_) => RegType::I64,
-        AbiType::Ref | AbiType::Delegate(_) | AbiType::ScopedCallable(_) | AbiType::PrivateWidePod(_) | AbiType::NestedSum(_) | AbiType::Aggregate { .. } => RegType::Ref,
+        AbiType::Ref | AbiType::Delegate(_) | AbiType::ScopedCallable(_) | AbiType::PrivateWidePod(_) | AbiType::PrivateClassMut(_) | AbiType::NestedSum(_) | AbiType::Aggregate { .. } => RegType::Ref,
     }
 }
 
@@ -374,8 +374,12 @@ pub struct LoadedSymbols {
     channel_param_guards:HashMap<usize,Vec<usize>>,
     task_field_slots:HashSet<FieldHandle>,
     task_field_sites:HashSet<(usize,usize)>,
+    rc_option_global_slots:std::collections::BTreeMap<u32,TypeHandle>,
+    rc_option_global_init_sites:std::collections::BTreeMap<u32,(usize,usize)>,
+    rc_option_global_set_sites:std::collections::BTreeMap<(usize,usize),u32>,
     method_names: HashMap<MethodHandle, String>,
     local_methods: HashSet<MethodHandle>,
+    private_class_mut_methods:HashSet<MethodHandle>,
     method_outcomes: HashMap<MethodHandle, TaskOutcomeKind>,
     method_owners: HashMap<MethodHandle, TypeHandle>,
     delegate_boundaries:HashMap<usize,(Vec<(usize,crate::ir::delegate::DelegateSig)>,Option<crate::ir::delegate::DelegateSig>)>,
@@ -519,8 +523,12 @@ impl LoadedSymbols {
             channel_param_guards,
             task_field_slots:HashSet::new(),
             task_field_sites:HashSet::new(),
+            rc_option_global_slots:std::collections::BTreeMap::new(),
+            rc_option_global_init_sites:std::collections::BTreeMap::new(),
+            rc_option_global_set_sites:std::collections::BTreeMap::new(),
             method_names,
             local_methods,
+            private_class_mut_methods:image.methods.iter().filter(|m|m.has_private_class_mut_abi()).map(|m|m.handle).collect(),
             method_outcomes,
             method_owners,
             delegate_boundaries,
@@ -1438,6 +1446,7 @@ fn exact_channel_owner<'a>(handles:&'a HostHandleTable,symbols:&LoadedSymbols,ob
     Ok(cell)
 }
 
+fn rc_option_global_error()->VmError{VmError::Native("E_RC_OPTION_GLOBAL: expected exact live root-local RcOption global custody".into())}
 fn field_task_error()->VmError{VmError::Native("E_TASK_FIELD_IDENTITY: expected exact live ordinary Task field in pinned root/image".into())}
 fn exact_task_field_owner<'a>(handles:&'a HostHandleTable,symbols:&LoadedSymbols,object:u64,owner:TypeHandle)->Result<&'a Rc<crate::value::ObjectCell>,VmError>{
     if super::bytecode::in_task()||super::bytecode::in_coroutine_worker(){return Err(field_task_error());}
@@ -2374,6 +2383,11 @@ impl LoadedLib {
         let task_fields=super::task_field::plan(&lib.image,lib.program.as_ref(),&lib.code).map_err(VmModuleError::Load)?;
         if task_fields.marker.is_some()&&lib.native_slab.is_some(){return Err(VmModuleError::Run(field_task_error()));}
         symbols.task_field_slots=task_fields.fields;symbols.task_field_sites=task_fields.sites;
+        let rc_global=super::rc_option_global::plan(&lib.image,lib.program.as_ref(),&lib.code).map_err(VmModuleError::Load)?;
+        if rc_global.marker.is_some()&&lib.native_slab.is_some(){return Err(VmModuleError::Run(rc_option_global_error()));}
+        symbols.rc_option_global_slots=rc_global.slots;
+        symbols.rc_option_global_init_sites=rc_global.init_sites;
+        symbols.rc_option_global_set_sites=rc_global.set_sites;
         symbols.using_resource_enabled=lib.validate_using_resources().map_err(VmModuleError::Load)?;
         symbols.packed_wbc_enabled=lib.validate_packed_wbc().map_err(VmModuleError::Load)?;
         symbols.task_list_enabled=lib.validate_task_lists().map_err(VmModuleError::Load)?;
@@ -2593,6 +2607,7 @@ impl LoadedLib {
         // through this API, even via an unguarded caller.
         if !self.symbols.channel_param_guards.is_empty(){return Err(VmModuleError::Run(field_channel_error()));}
         if !self.symbols.task_field_slots.is_empty(){return Err(VmModuleError::Run(field_task_error()));}
+        if !self.symbols.rc_option_global_slots.is_empty(){return Err(VmModuleError::Run(rc_option_global_error()));}
         if self.symbols.class_owner.as_ref().is_some_and(|auth|!auth.borrows.is_empty()){
             return Err(VmModuleError::Run(VmError::Native("E_WBC_CLASS_OWNER: marked class borrow requires exact loaded host".into())));
         }
@@ -2608,9 +2623,17 @@ impl LoadedLib {
             || symbols.channel_param_guards!=self.symbols.channel_param_guards)
         {return Err(VmModuleError::Run(field_channel_error()));}
         if !self.symbols.task_field_slots.is_empty()&&host.symbols.is_none_or(|s|!Arc::ptr_eq(&s.nominal_namespace,&self.symbols.nominal_namespace)||s.task_field_slots!=self.symbols.task_field_slots||s.task_field_sites!=self.symbols.task_field_sites){return Err(VmModuleError::Run(field_task_error()));}
+        if !self.symbols.rc_option_global_slots.is_empty() && (
+            host.symbols.is_none_or(|s| !Arc::ptr_eq(&s.nominal_namespace,&self.symbols.nominal_namespace)
+                || s.rc_option_global_slots!=self.symbols.rc_option_global_slots
+                || s.rc_option_global_init_sites!=self.symbols.rc_option_global_init_sites
+                || s.rc_option_global_set_sites!=self.symbols.rc_option_global_set_sites)
+            || host.rc_option_globals.as_ref().and_then(|s|s.try_borrow().ok()).is_none_or(|s|
+                !s.matches(&self.symbols.nominal_namespace,&self.symbols.rc_option_global_slots)))
+        {return Err(VmModuleError::Run(rc_option_global_error()));}
         if let Some(auth)=self.symbols.class_owner.as_ref().filter(|auth|!auth.borrows.is_empty()){
             if host.symbols.is_none_or(|s|!Arc::ptr_eq(&s.nominal_namespace,&self.symbols.nominal_namespace)
-                ||s.class_owner.as_ref().is_none_or(|actual|actual.borrows!=auth.borrows)){
+                ||s.class_owner.as_ref().is_none_or(|actual|actual.borrows!=auth.borrows||actual.mutables!=auth.mutables||actual.var_calls!=auth.var_calls)){
                 return Err(VmModuleError::Run(VmError::Native("E_WBC_CLASS_OWNER: foreign marked class host authority".into())));
             }
         }
@@ -2625,7 +2648,7 @@ impl LoadedLib {
         if method.flags.contains(crate::hybrid::image::MethodFlags::SOURCE_ONLY) {
             return Err(VmModuleError::SourceOnlyMethod(handle));
         }
-        if method.has_delegate_abi()||method.has_scoped_callable_abi()||method.has_private_wide_pod_abi()||method.has_private_nominal_bound()||method.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal callable signature".into()));}
+        if method.has_private_class_mut_abi()||method.has_delegate_abi()||method.has_scoped_callable_abi()||method.has_private_wide_pod_abi()||method.has_private_nominal_bound()||method.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal callable signature".into()));}
         let code_ref = method.code.ok_or(VmModuleError::NoCode(handle))?;
         let method_index = code_ref.method as usize;
         let mc = self
@@ -2658,6 +2681,7 @@ impl LoadedLib {
             .image
             .methods
             .iter()
+            .filter(|m|!m.has_private_class_mut_abi())
             .filter_map(|m| m.code.map(|c| (m.handle, c.method)))
             .collect();
         crate::hybrid::bytecode::run_with_pinned_methods(
@@ -2701,7 +2725,7 @@ fn global_reg_type(code: u8) -> Option<RegType> {
         0 | 4 | 5 | 6 | 7 => RegType::I32,
         1 => RegType::I64,
         2 | 8 => RegType::F64,
-        3 => RegType::Ref,
+        3 | 9 => RegType::Ref,
         _ => return None,
     })
 }
@@ -2723,6 +2747,7 @@ pub(crate) struct GlobalStorage {
     static_byte_globals: Option<Arc<worker_byte_globals::Snapshot>>,
     slots: Vec<BcValue>,
     kinds: Vec<RegType>,
+    rc_option_slots:std::collections::BTreeSet<usize>,
 }
 
 impl GlobalStorage {
@@ -2732,17 +2757,20 @@ impl GlobalStorage {
             static_byte_globals: None,
             slots: Vec::with_capacity(entries.len()),
             kinds: Vec::with_capacity(entries.len()),
+            rc_option_slots:std::collections::BTreeSet::new(),
         };
         for g in entries {
             let ty = global_reg_type(g.reg_type).unwrap_or(RegType::Ref);
             storage.slots.push(default_global_value(ty));
             storage.kinds.push(ty);
+            if g.reg_type==9{storage.rc_option_slots.insert(g.slot as usize);}
         }
         storage
     }
 
     pub(crate) fn get(&self, slot: u32, expected: RegType) -> Result<BcValue, VmError> {
         let index = slot as usize;
+        if self.rc_option_slots.contains(&index){return Err(rc_option_global_error());}
         let kind = *self
             .kinds
             .get(index)
@@ -2758,6 +2786,7 @@ impl GlobalStorage {
 
     pub(crate) fn set(&mut self, slot: u32, value: BcValue) -> Result<(), VmError> {
         let index = slot as usize;
+        if self.rc_option_slots.contains(&index){return Err(rc_option_global_error());}
         let kind = *self
             .kinds
             .get(index)
@@ -3202,6 +3231,7 @@ pub struct HybridHost<'a> {
     /// 与主调用及同代 worker 共享的全局槽位状态。
     globals: Option<Arc<Mutex<GlobalStorage>>>,
     worker_globals: Option<worker_byte_globals::WorkerGlobals>,
+    rc_option_globals:Option<Rc<RefCell<super::rc_option_global::RootStorage>>>,
     host_args: Option<Arc<Vec<String>>>,
     reload_slot: Option<WbcReloadSlot>,
     /// 网络/WS 句柄注册表，与 WBC 宿主同代存活。
@@ -3316,6 +3346,7 @@ impl<'a> HybridHost<'a> {
             symbols,
             globals,
             worker_globals: None,
+            rc_option_globals:None,
             host_args: None,
             reload_slot: None,
             net: None,
@@ -3324,6 +3355,9 @@ impl<'a> HybridHost<'a> {
         }
     }
 
+    fn with_rc_option_globals(mut self,storage:Option<Rc<RefCell<super::rc_option_global::RootStorage>>>)->Self{
+        self.rc_option_globals=storage;self
+    }
     fn with_worker_globals(mut self, allow_static:bool)->Self {
         self.worker_globals=Some(worker_byte_globals::WorkerGlobals::new(allow_static));self
     }
@@ -4169,6 +4203,18 @@ impl VmHost for HybridHost<'_> {
         }
         Ok(())
     }
+    fn validate_direct_class_mut_call(&self,caller:usize,pc:usize,callee:usize,args:&[BcValue])->Result<(),VmError>{
+        let Some(auth)=self.symbols.and_then(|s|s.class_owner.as_ref())else{return Ok(());};
+        let index=u32::try_from(callee).map_err(|_|VmError::EntryOutOfRange(callee))?;
+        if auth.mutables.range((index,0)..=(index,usize::MAX)).next().is_some(){
+            if !auth.var_calls.contains(&(caller,pc,callee)){return Err(VmError::Native("E_WBC_CLASS_OWNER: unverified mutable class callsite".into()));}
+            self.validate_class_borrows(self.handles.owner_depth,callee,args)?;
+        }
+        Ok(())
+    }
+    fn reject_private_class_mut_target(&self,target:u64)->Result<(),VmError>{
+        if self.symbols.is_some_and(|s|s.private_class_mut_methods.contains(&MethodHandle(target as u32))){return Err(VmError::Native("E_WBC_CLASS_OWNER: mutable class formal requires direct CallLocal".into()));}Ok(())
+    }
     fn stamp_task_field_provenance(&mut self,method:usize,pc:usize,target:u64,value:BcValue)->Result<(),VmError>{
         let Some(symbols)=self.symbols.filter(|s|s.task_field_sites.contains(&(method,pc)))else{return Ok(());};
         if super::bytecode::in_task()||super::bytecode::in_coroutine_worker(){return Ok(());}
@@ -4316,10 +4362,11 @@ impl VmHost for HybridHost<'_> {
             return Err(VmError::Native("E_NARROW_ARRAY: live local narrow array cannot enter native callback scope".into()));
         }
         self.reject_class_host_call()?;if args.iter().any(|v|matches!(*v,BcValue::Ref(h) if self.handles.shared_classes.contains(h))){return Err(VmError::Native("E_WBC_SHARED_CLASS: native callback slot escape".into()));}for &value in args{self.reject_class_escape(value)?;self.reject_using_escape(value)?;}
+        self.reject_private_class_mut_target(u64::from(method.0))?;
         if self.handles.has_nested_sum_values{for value in args{self.reject_nested_sum_escape(*value)?;}}
         if self.handles.collection_stamps.crosses_boundary(args,self.handles){return Err(VmError::Native("E_ANY_COLLECTION_IDENTITY: certified collection cannot enter native callback ABI".into()));}
         if args.iter().any(|value|matches!(value,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(h))){return Err(VmError::Native("E_WIDE_POD_ESCAPE: wide POD cannot enter host callback ABI".into()));}
-        if self.lib.and_then(|lib|lib.image().method_by_handle(method)).is_some_and(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.has_nested_sum_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){
+        if self.lib.and_then(|lib|lib.image().method_by_handle(method)).is_some_and(|m|m.has_private_class_mut_abi()||m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.has_nested_sum_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){
             return Err(VmError::Native("E_DELEGATE_ABI: internal function type cannot cross a native trampoline".into()));
         }
         let Some(natives) = self.natives.as_ref() else {
@@ -8876,6 +8923,18 @@ impl VmHost for HybridHost<'_> {
     }
 
     fn get_global(&mut self, slot: u32, expected: RegType) -> Result<BcValue, VmError> {
+        if let Some((symbols,nominal))=self.symbols.and_then(|s|s.rc_option_global_slots.get(&slot).map(|n|(s,*n))){
+            if expected!=RegType::Ref||self.worker_globals.is_some()||super::bytecode::in_task()||self.handles.owner_depth==0{return Err(rc_option_global_error());}
+            let storage=self.rc_option_globals.as_ref().ok_or_else(rc_option_global_error)?;
+            let value={
+                let storage=storage.try_borrow().map_err(|_|rc_option_global_error())?;
+                if !storage.owns_slot(&symbols.nominal_namespace,slot,nominal){return Err(rc_option_global_error());}
+                storage.get(slot).ok_or_else(rc_option_global_error)?
+            };
+            // Every read has an independent counted temporary; the root value
+            // itself is never a HostHandleTable slot or a shared raw Ref.
+            return Ok(BcValue::Ref(self.handles.insert(HostValue::LocalRcOption(value),TypeHandle(0))));
+        }
         let Some(globals) = self.globals.as_ref() else {
             return Err(VmError::Native(format!(
                 "hybrid host: global slots are not attached (slot {slot})"
@@ -8906,7 +8965,25 @@ impl VmHost for HybridHost<'_> {
         Ok(value)
     }
 
+    fn set_global_at(&mut self,method:usize,pc:usize,slot:u32,value:BcValue)->Result<(),VmError>{
+        if let Some((symbols,nominal))=self.symbols.and_then(|s|s.rc_option_global_slots.get(&slot).map(|n|(s,*n))){
+            if symbols.rc_option_global_set_sites.get(&(method,pc))!=Some(&slot){return Err(rc_option_global_error());}
+            let init=symbols.rc_option_global_init_sites.get(&slot)==Some(&(method,pc));
+            if self.worker_globals.is_some()||super::bytecode::in_task()||self.handles.owner_depth==0{return Err(rc_option_global_error());}
+            let BcValue::Ref(handle)=value else{return Err(rc_option_global_error());};
+            let Some(HostValue::LocalRcOption(value))=self.handles.resolve(handle) else{return Err(rc_option_global_error());};
+            let storage=self.rc_option_globals.as_ref().ok_or_else(rc_option_global_error)?;
+            let mut storage=storage.try_borrow_mut().map_err(|_|rc_option_global_error())?;
+            if !storage.owns_slot(&symbols.nominal_namespace,slot,nominal)||!storage.set(slot,value,init){return Err(rc_option_global_error());}
+            return Ok(());
+        }
+        self.set_global(slot,value)
+    }
     fn set_global(&mut self, slot:u32,value:BcValue)->Result<(),VmError>{
+        if self.symbols.is_some_and(|s|s.rc_option_global_slots.contains_key(&slot)){return Err(rc_option_global_error());}
+        // A forged ordinary slot must not steal the new typed root owner or
+        // keep a counted option ticket alive through raw global aliasing.
+        if matches!(value,BcValue::Ref(h) if matches!(self.handles.resolve(h),Some(HostValue::LocalRcOption(_)))){return Err(rc_option_global_error());}
         if self.worker_globals.is_some() && matches!(value,BcValue::Ref(_)) {
             return Err(VmError::Native("E_WBC_WORKER_GLOBAL_OWNER: reference global write is not admitted from a worker".into()));
         }
@@ -9211,6 +9288,7 @@ struct PreparedLoad {
     lib: LoadedLib,
     generation: u32,
     storage: Arc<Mutex<GlobalStorage>>,
+    rc_option_globals:Option<Rc<RefCell<super::rc_option_global::RootStorage>>>,
     random: GameRandom,
 }
 
@@ -9234,6 +9312,7 @@ pub struct HybridRegistry {
     slab_context: Option<SlabHostContext>,
     /// `(image_id, generation)` → 全局变量槽位状态；同代主调用与 worker 共享。
     globals: HashMap<(u32, u32), Arc<Mutex<GlobalStorage>>>,
+    rc_option_globals:HashMap<(u32,u32),Rc<RefCell<super::rc_option_global::RootStorage>>>,
     /// 已校验的替换镜像邮箱；由宿主 watch 线程写入，WBC 在语句边界协作重载。
     reload_slot: WbcReloadSlot,
     /// 当前宿主进程参数，供 WBC `Sys.OsArgs`/`Os.Args` 与 VM 对齐。
@@ -9461,6 +9540,7 @@ impl HybridRegistry {
                 .map(|(id, lib)| (*id, lib.generation()))
                 .collect();
             self.globals.retain(|key, _| live.contains(key));
+            self.rc_option_globals.retain(|key,_|live.contains(key));
             let namespaces=self.libs.values().map(|lib|Arc::as_ptr(&lib.symbols().nominal_namespace) as usize).collect();
             self.handles.drain_delegates(&namespaces);
         }
@@ -9594,6 +9674,10 @@ impl HybridRegistry {
         natives: Arc<Mutex<HashMap<MethodHandle, RegisteredNative>>>,
     ) -> Result<PreparedLoad, VmModuleError> {
         let image_id = lib.image_id();
+        if preserve_hot && self.libs.get(&image_id).is_some_and(|old|
+            !old.symbols().rc_option_global_slots.is_empty()||!lib.symbols().rc_option_global_slots.is_empty()) {
+            return Err(VmModuleError::Run(rc_option_global_error()));
+        }
         // Literal handles belong to this root, not yet a retireable image
         // generation. Refuse either hot or cold replacement involving this
         // feature before any initializer, method binding, or epoch commit.
@@ -9649,6 +9733,9 @@ impl HybridRegistry {
         // 初始化全局槽位（在提交方法表前执行；失败不污染当前代）。
         let generation = lib.generation();
         let storage = Arc::new(Mutex::new(GlobalStorage::from_entries(lib.globals())));
+        let rc_option_globals=(!lib.symbols().rc_option_global_slots.is_empty()).then(||
+            Rc::new(RefCell::new(super::rc_option_global::RootStorage::new(
+                lib.symbols().nominal_namespace.clone(),&lib.symbols().rc_option_global_slots))));
         // Stage draws until admission, migration and method binding all succeed.
         let mut random = self.random;
         if let Some(init) = lib.global_init() {
@@ -9661,10 +9748,14 @@ impl HybridRegistry {
                 random,
             )
             .with_lib(&lib)
+            .with_rc_option_globals(rc_option_globals.clone())
             .with_host_args(self.host_args.clone())
             .with_net(Some(self.net.clone()));
             lib.call_method_concrete(init, &[], &mut host)?;
             random = host.random;
+        }
+        if rc_option_globals.as_ref().is_some_and(|s|s.try_borrow_mut().map_or(true,|mut s|!s.seal())){
+            return Err(VmModuleError::Run(rc_option_global_error()));
         }
         // Capture only the verified pure initializer's initial reference
         // contents, before any ordinary caller or hot-state migration.
@@ -9694,6 +9785,7 @@ impl HybridRegistry {
             lib,
             generation,
             storage,
+            rc_option_globals,
             random,
         })
     }
@@ -9703,6 +9795,7 @@ impl HybridRegistry {
             lib,
             generation,
             storage,
+            rc_option_globals,
             random,
         } = prepared;
         let image_id = lib.image_id();
@@ -9757,6 +9850,7 @@ impl HybridRegistry {
         let export_names = lib.export_names();
         let method_count = lib.image.methods.len();
         self.globals.insert((image_id, generation), storage);
+        if let Some(storage)=rc_option_globals{self.rc_option_globals.insert((image_id,generation),storage);}
         self.libs.insert(image_id, lib);
         self.random = random;
         Ok(LoadSummary {
@@ -9822,6 +9916,10 @@ impl HybridRegistry {
             .resolve_lib(image_id)
             .cloned()
             .ok_or_else(|| VmModuleError::ExportNotFound(format!("image {image_id}")))?;
+        if !lib.symbols().rc_option_global_slots.is_empty()
+            && !super::rc_option_global::exported_scalar(&lib.image,handle) {
+            return Err(VmModuleError::Run(rc_option_global_error()));
+        }
         if lib
             .image
             .method_by_handle(handle)
@@ -9829,7 +9927,7 @@ impl HybridRegistry {
         {
             return Err(VmModuleError::SourceOnlyMethod(handle));
         }
-        if lib.image.method_by_handle(handle).is_some_and(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.has_nested_sum_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal delegate signature".into()));}
+        if lib.image.method_by_handle(handle).is_some_and(|m|m.has_private_class_mut_abi()||m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.has_nested_sum_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal delegate signature".into()));}
         let native_usable = self.native_usable(&lib, handle);
         let dispatch = lib
             .fallback_table()
@@ -9889,6 +9987,7 @@ impl HybridRegistry {
                 self.random,
             )
             .with_lib(&lib)
+            .with_rc_option_globals(self.rc_option_globals.get(&global_key).cloned())
             .with_reload_slot(Some(self.reload_slot.clone()))
             .with_host_args(self.host_args.clone())
             .with_net(Some(self.net.clone()));
@@ -13010,6 +13109,100 @@ fn main(){}
     }
 
     #[test]
+    fn rc_option_global_root_local_lifetime_and_foreign_or_stale_refusal() {
+        use crate::driver::build_sources;
+        use crate::hybrid::build::build_lib2_project;
+        let source=r#"
+class Node { n:int32; }
+class Other { n:int32; }
+var g:Option<Rc<Node>> = Option.None();
+var trace:int32=0;
+fn hidden()->Option<Rc<Node>>{trace+=10;return g;}
+pub fn Fill()->int32{const owner=Rc.New(new Node{n:7});g=owner.Downgrade().Upgrade();trace+=1;return 42;}
+pub fn Trace()->int32{return trace;}
+fn main(){}
+"#;
+        let checked=build_sources("Main.wang",&[("Main.wang".into(),source.into())]).unwrap();
+        assert!(!checked.functions[ "m0::hidden" ].is_pub);
+        let (_,bytes,report)=build_lib2_project(checked,"rc-option-custody").unwrap();
+        assert!(report.aot_only.iter().all(|r|r.key.ends_with("::main")),"{:?}",report.aot_only);
+        let lib=LoadedLib::decode(&bytes).unwrap();
+        let symbols=lib.symbols();
+        let (&slot,&nominal)=symbols.rc_option_global_slots.iter().next().unwrap();
+        let init=symbols.rc_option_global_init_sites[&slot];
+        let set=symbols.rc_option_global_set_sites.iter().find_map(|(&site,&s)|(s==slot&&site!=init).then_some(site)).unwrap();
+        let other=lib.image.types.iter().find(|t|t.name=="Other").unwrap().id;
+        let same=|ns:Arc<()>,id:TypeHandle| Rc::new(RefCell::new(HostValue::wbc_obj(Obj{key:"fixture".into(),name:"fixture".into(),fields:Vec::new()},ns,id.0)));
+        let owner=same(symbols.nominal_namespace.clone(),nominal);
+        let weak=Rc::downgrade(&owner);
+        let foreign=same(Arc::new(()),nominal);
+        let wrong=same(symbols.nominal_namespace.clone(),other);
+        let root=Rc::new(RefCell::new(super::super::rc_option_global::RootStorage::new(symbols.nominal_namespace.clone(),&symbols.rc_option_global_slots)));
+        let raw=Arc::new(Mutex::new(GlobalStorage::from_entries(lib.globals())));
+        let mut handles=HostHandleTable::new();
+        let value=handles.insert_pinned(HostValue::LocalRcOption(LocalRcOption::Local(owner.clone())),TypeHandle(0));
+        let foreign=handles.insert_pinned(HostValue::LocalRcOption(LocalRcOption::Local(foreign)),TypeHandle(0));
+        let wrong=handles.insert_pinned(HostValue::LocalRcOption(LocalRcOption::Local(wrong)),TypeHandle(0));
+        let stale=handles.insert_pinned(HostValue::LocalRcOption(LocalRcOption::None),TypeHandle(0));assert!(handles.remove(stale));
+        let none=handles.insert_pinned(HostValue::LocalRcOption(LocalRcOption::None),TypeHandle(0));
+        assert!(!root.borrow().completed());
+        assert!(raw.lock().unwrap().get(slot,RegType::Ref).is_err());
+        assert!(raw.lock().unwrap().set(slot,BcValue::Ref(value)).is_err());
+        {
+            let mut host=HybridHost::new_with_globals(&mut handles,None,Some(symbols),Some(raw),GameRandom::default())
+                .with_rc_option_globals(Some(root.clone()));
+            host.enter_owner_frame(false);
+            assert!(!root.borrow().completed());
+            // Helper stores cannot satisfy the required explicit None.
+            host.set_global_at(set.0,set.1,slot,BcValue::Ref(value)).unwrap();
+            assert!(!root.borrow().completed());
+            assert!(host.set_global_at(init.0,init.1,slot,BcValue::Ref(value)).is_err());
+            host.set_global_at(init.0,init.1,slot,BcValue::Ref(none)).unwrap();
+            assert!(root.borrow_mut().seal());
+            assert!(host.set_global_at(init.0,init.1,slot,BcValue::Ref(none)).is_err());
+            host.set_global_at(set.0,set.1,slot,BcValue::Ref(value)).unwrap();
+            assert!(root.borrow().completed());
+            assert_eq!(Rc::strong_count(&owner),3);
+            for bad in [BcValue::Ref(foreign),BcValue::Ref(wrong),BcValue::Ref(stale),BcValue::Ref(0),BcValue::I64(7)]{
+                assert!(host.set_global_at(set.0,set.1,slot,bad).is_err());assert_eq!(Rc::strong_count(&owner),3);
+            }
+            let first=host.get_global(slot,RegType::Ref).unwrap();
+            let second=host.get_global(slot,RegType::Ref).unwrap();
+            assert_ne!(first,second);assert_eq!(Rc::strong_count(&owner),5);
+            host.set_global_at(set.0,set.1,slot,BcValue::Ref(none)).unwrap();
+            assert_eq!(Rc::strong_count(&owner),4);
+            host.leave_owner_frame(&Ok(BcValue::I64(0)));
+            assert_eq!(Rc::strong_count(&owner),2);
+            host.enter_owner_frame(false);
+            host.set_global_at(set.0,set.1,slot,BcValue::Ref(value)).unwrap();
+            host.leave_owner_frame(&Ok(BcValue::I64(0)));
+        }
+        assert!(handles.remove(value));drop(owner);
+        assert_eq!(weak.strong_count(),1);
+        drop(root);
+        assert!(weak.upgrade().is_none());
+        // Ordinary actual registry root survives the call and an explicitly
+        // refused hot replacement; cold replacement retires only after drain.
+        let mut registry=HybridRegistry::new();let installed=registry.load(&bytes).unwrap();
+        let export=installed.exports.iter().find(|n|n.ends_with(".Fill")).unwrap();
+        assert_eq!(registry.call_export(export,&[]).unwrap(),BcValue::I32(42));
+        let trace=installed.exports.iter().find(|n|n.ends_with(".Trace")).unwrap();
+        let init=lib.global_init().unwrap();
+        let hidden=lib.image.methods.iter().find(|m|m.name=="hidden").unwrap().handle;
+        for method in [init,hidden]{
+            assert!(registry.call_method_handle(installed.image_id,method,&[]).is_err());
+            assert!(registry.call_method_global(method,&[]).is_err());
+            assert_eq!(registry.call_export(trace,&[]).unwrap(),BcValue::I32(1));
+        }
+        let state=registry.rc_option_globals.get(&(installed.image_id,installed.generation)).unwrap();
+        let LocalRcOption::Local(held)=state.borrow().get(slot).unwrap() else{panic!("root owner");};
+        let weak=Rc::downgrade(&held);drop(held);assert_eq!(weak.strong_count(),1);
+        assert!(registry.load(&bytes).is_err());assert_eq!(weak.strong_count(),1);
+        registry.load_cold(&bytes).unwrap();assert_eq!(weak.strong_count(),1);
+        registry.drain_archived();assert!(weak.upgrade().is_none());
+    }
+
+    #[test]
     fn host_handle_lifecycle_listing_and_global_roots() {
         let mut table = HostHandleTable::new();
         let first = table.insert(HostValue::Int(1), TypeHandle(0));
@@ -13031,6 +13224,7 @@ fn main(){}
             module: 0,
             name: "g".into(),
             reg_type: 3,
+            rc_option_nominal: None,
             mutable: false,
             hot: false,
         }];

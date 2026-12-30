@@ -184,6 +184,8 @@ pub struct GlobalEntry {
     pub module: u32,
     pub name: String,
     pub reg_type: u8,
+    /// Only reg_type 9, exact root-local RcOption class payload.
+    pub rc_option_nominal: Option<TypeHandle>,
     pub mutable: bool,
     pub hot: bool,
 }
@@ -316,7 +318,9 @@ impl WbcProgram {
                     slot: g.slot,
                 });
             }
-            if g.reg_type > 8 {
+            if g.reg_type > 9
+                || (g.reg_type == 9) != g.rc_option_nominal.is_some()
+                || g.rc_option_nominal.is_some_and(|ty| ty.0 == 0 || !type_ids.contains(&ty.0) || g.hot || !g.mutable) {
                 return Err(ProgramError::GlobalSlotOutOfRange {
                     global: index as u32,
                     slot: g.slot,
@@ -520,6 +524,7 @@ impl WbcProgram {
             w.str(&g.name);
             w.u8(g.reg_type);
             w.u8(u8::from(g.mutable) | (u8::from(g.hot) << 1));
+            if g.reg_type == 9 { w.u32(g.rc_option_nominal.map_or(0, |ty| ty.0)); }
         }
         w.u32(self.global_init);
         w.buf
@@ -674,11 +679,16 @@ impl WbcProgram {
             let name = r.str()?;
             let reg_type = r.u8()?;
             let flags = r.u8()?;
+            let rc_option_nominal = if reg_type == 9 {
+                if flags != 1 { return Err(ProgramError::GlobalSlotOutOfRange { global: slot, slot }); }
+                Some(TypeHandle(r.u32()?))
+            } else { None };
             globals.push(GlobalEntry {
                 slot,
                 module,
                 name,
                 reg_type,
+                rc_option_nominal,
                 mutable: flags & 1 != 0,
                 hot: flags & 2 != 0,
             });

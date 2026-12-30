@@ -23,6 +23,18 @@ fn scalar(project:&CheckedProject,ty:&Type)->bool{
     }
 }
 
+/// Exact first stage: private synchronous direct scalar-class var formals.
+pub(crate) fn wbc_class_mut_formals(project:&CheckedProject,f:&FnDef)->bool{
+    !f.mutable_params.is_empty()&&f.take_params.is_empty()&&f.key==format!("m{}::{}",f.module,f.name)
+        &&!f.is_pub&&!f.is_extern&&!f.is_async&&f.body.is_some()&&f.type_params.is_empty()
+        &&f.generic_instance.is_none()&&f.annotations.is_empty()&&f.name!="main"
+        &&(f.ret==Type::Void||scalar(project,&f.ret))
+        &&f.mutable_params.iter().all(|&i|matches!(f.params.get(i),Some((_,Type::Struct(key))) if
+            project.structs.get(key).is_some_and(|d|!d.is_value&&d.type_params.is_empty()
+                &&d.generic_instance.is_none()&&d.implements.is_empty()&&d.annotations.is_empty()
+                &&!d.fields.is_empty()&&d.fields.len()<=16&&d.readonly_fields.is_empty()
+                &&d.private_fields.is_empty()&&d.fields.iter().all(|(_,ty,annotations)|annotations.is_empty()&&scalar(project,ty)))))
+}
 fn constructor_tree(project:&CheckedProject,expr:&Expr,depth:usize,rows:&mut BTreeMap<ExprId,ClassLayout>,fields:&mut usize)->Option<bool>{
     if depth>MAX_DEPTH||rows.len()>=MAX_NODES{return None;}
     let plan=ConstructorPlan::lower(project,expr).ok()?;
@@ -58,13 +70,13 @@ fn declaration_candidates<'a>(block:&'a Block,out:&mut Vec<(&'a str,&'a Expr)>,l
 
 #[derive(Clone,Copy)]
 enum Status { Visiting, Accepted, Rejected }
-struct Proof<'p>{project:&'p CheckedProject, memo:HashMap<(String,usize),Status>, visits:usize, source_move:Option<(ExprId,u32)>,native_borrow_alias:bool}
+struct Proof<'p>{project:&'p CheckedProject, memo:HashMap<(String,usize),Status>, visits:usize, source_move:Option<(ExprId,u32)>,native_borrow_alias:bool,allow_var:bool,var_seen:bool}
 impl Proof<'_>{
     fn tick(&mut self)->bool{if self.visits>=MAX_VISITS{return false;}self.visits+=1;true}
     fn summary(&mut self,callee:&FnDef,slot:usize)->bool{
         let key=(callee.key.clone(),slot);
         if let Some(status)=self.memo.get(&key){return matches!(status,Status::Accepted);}
-        if self.memo.len()>=MAX_SUMMARIES||callee.is_async||callee.is_extern||!callee.type_params.is_empty()||callee.generic_instance.is_some()||!callee.take_params.is_empty()||!callee.mutable_params.is_empty(){return false;}
+        if self.memo.len()>=MAX_SUMMARIES||callee.is_async||callee.is_extern||!callee.type_params.is_empty()||callee.generic_instance.is_some()||!callee.take_params.is_empty()||(!callee.mutable_params.is_empty()&&!(self.allow_var&&wbc_class_mut_formals(self.project,callee))){return false;}
         let Some((name,Type::Struct(owner)))=callee.params.get(slot)else{return false;};
         if callee.params.iter().enumerate().any(|(i,(n,_))|i!=slot&&n==name){return false;}
         self.memo.insert(key.clone(),Status::Visiting);
@@ -124,11 +136,18 @@ impl Proof<'_>{
                     let key=self.origin(arg,name,owner,0).map(str::to_owned);
                     let permit=if let Some(key)=key{
                         let Some(Res::Fn{module,name:target,is_extern:false,take_params,mutable_params,..})=self.project.resolutions.get(expr.id as usize)else{return false;};
-                        if !take_params.is_empty()||!mutable_params.is_empty(){return false;}
+                        if !take_params.is_empty(){return false;}
                         let target=format!("m{module}::{target}");
                         let project=self.project;
                         let Some(def)=project.functions.get(&target)else{return false;};
                         if def.params.len()!=args.len()||!def.params.get(i).is_some_and(|(_,ty)|ty==&Type::Struct(key)){return false;}
+                        if !mutable_params.is_empty(){
+                            if !self.allow_var||!wbc_class_mut_formals(project,def){return false;}
+                            if mutable_params.binary_search(&i).is_ok(){
+                                if !matches!(&arg.kind,ExprKind::Ident(binding) if binding==name){return false;}
+                                self.var_seen=true;
+                            }
+                        }
                         if !self.summary(def,i){return false;}true
                     }else{false};
                     if !self.expr(arg,name,owner,permit){return false;}
@@ -192,16 +211,18 @@ impl ScopedClassPlan{
         let Some(body)=&function.body else{return result;};
         let mut candidates=Vec::new();let mut limit=MAX_VISITS;
         if declaration_candidates(body,&mut candidates,&mut limit).is_none(){return result;}
-        let mut proof=Proof{project,memo:HashMap::new(),visits:MAX_VISITS-limit,source_move:None,native_borrow_alias};
+        let mut proof=Proof{project,memo:HashMap::new(),visits:MAX_VISITS-limit,source_move:None,native_borrow_alias,allow_var:!native_borrow_alias,var_seen:false};
         for (name,init) in candidates{
             if function.params.iter().any(|(n,_)|n==name){continue;}
             let Some(Type::Struct(owner))=project.types.get(init.id as usize)else{continue;};
             let mut rows=BTreeMap::new();let mut fields=0;
-            if constructor_tree(project,init,0,&mut rows,&mut fields)!=Some(true){continue;}
+            let Some(owning)=constructor_tree(project,init,0,&mut rows,&mut fields)else{continue;};
+            if !owning&&!proof.allow_var{continue;}
             if result.constructors.len().checked_add(rows.len()).is_none_or(|n|n>MAX_NODES){continue;}
             let used_fields:usize=result.constructors.values().map(|v|v.field_count).sum();
             if used_fields.checked_add(fields).is_none_or(|n|n>MAX_FIELDS){continue;}
-            if proof.block(body,name,owner,Some(init.id)){
+            proof.var_seen=false;
+            if proof.block(body,name,owner,Some(init.id))&&(owning||proof.var_seen){
                 result.roots.push(init.id);result.constructors.extend(rows);
             }
         }
@@ -247,7 +268,7 @@ impl SourceClassMoves {
             let Some(body)=&f.body else{continue;};
             let mut declarations=Vec::new();let mut limit=MAX_VISITS;
             if source_declarations(body,&mut declarations,&mut Vec::new(),&mut limit).is_none(){continue;}
-            let mut proof=Proof{project,memo:HashMap::new(),visits:MAX_VISITS-limit,source_move:None,native_borrow_alias:false};
+            let mut proof=Proof{project,memo:HashMap::new(),visits:MAX_VISITS-limit,source_move:None,native_borrow_alias:false,allow_var:false,var_seen:false};
             for (source,root,_) in &declarations {
                 if !matches!(root.kind,ExprKind::StructLit{..})||*source=="self"||f.params.iter().any(|(n,_)|n==*source){continue;}
                 let Some(Type::Struct(owner))=project.types.get(root.id as usize) else{continue;};

@@ -634,11 +634,13 @@ pub(crate) fn wbc_unused_rc_option_identity(project: &CheckedProject, f: &FnDef)
 
 /// WBC compilation accepts any checked annotation as metadata; the ordinary
 /// scalar graph query keeps its annotation refusal contract above.
-fn wbc_signature(f: &FnDef) -> Option<(Vec<Kind>, Kind)> {
-    if f.name == "main" {
-        return None;
-    }
-    scalar_signature_allow_main(f)
+pub(super) fn wbc_class_mut_signature(project:&CheckedProject,f:&FnDef)->Option<(Vec<Kind>,Kind)>{
+    if f.params.len()>MAX_ARGS||!crate::ir::wbc_class_mut_formals(project,f){return None;}
+    Some((f.params.iter().map(|(_,ty)|Kind::of(ty)).collect::<Option<Vec<_>>>()?,Kind::of(&f.ret)?))
+}
+fn wbc_signature(project:&CheckedProject,f: &FnDef) -> Option<(Vec<Kind>, Kind)> {
+    if f.name == "main" {return None;}
+    wbc_class_mut_signature(project,f).or_else(||scalar_signature_allow_main(f))
 }
 
 fn scalar_signature(f: &FnDef) -> Option<(Vec<Kind>, Kind)> {
@@ -684,7 +686,7 @@ pub(crate) fn compile_entry(project: &CheckedProject, f: &FnDef, body: &Body) ->
 
 /// Compile a scalar function for WBC lowering, ignoring annotation metadata.
 pub(crate) fn compile_wbc(project: &CheckedProject, f: &FnDef, body: &Body) -> Option<Program> {
-    compile_with_signature(project, f, body, wbc_signature(f)?, true)
+    compile_with_signature(project, f, body, wbc_signature(project,f)?, true)
 }
 
 /// Entry WBC compilation for `main`.

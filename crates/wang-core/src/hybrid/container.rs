@@ -102,6 +102,7 @@ const SECTION_SHARED_CLASS:u8=38;
 const SECTION_SCALAR_SPILL:u8=39;
 const SECTION_TYPED_CLASS_COLLECTION:u8=40;
 const SECTION_TASK_FIELD:u8=41;
+const SECTION_RC_OPTION_GLOBAL:u8=42;
 const PACKED_WBC_MARKER:&[u8]=b"wang.lexical-packed/1";
 fn packed_wbc_section(image:&WangImage,program:Option<&WbcProgram>,code:&CodeUnit)->Result<Option<Vec<u8>>,Lib2Error>{
     use crate::hybrid::bytecode::*;
@@ -918,7 +919,7 @@ impl Lib2Image {
     }
     pub(crate) fn validate_delegate_abi(&self)->Result<(),Lib2Error>{
         self.image.validate()?;
-        if self.image.methods.iter().any(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.has_nested_sum_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK))&&self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("typed delegate ABI is not a native slab boundary".into()));}
+        if self.image.methods.iter().any(|m|m.has_private_class_mut_abi()||m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.has_nested_sum_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK))&&self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("typed delegate ABI is not a native slab boundary".into()));}
         Ok(())
     }
     pub(crate) fn validate_schema_type_map(&self)->Result<(),Lib2Error>{
@@ -1145,6 +1146,10 @@ impl Lib2Image {
             if self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("E_TASK_FIELD_IDENTITY: no native slab ABI".into()));}
             sections.push((SECTION_TASK_FIELD,payload));
         }
+        if let Some(payload)=super::rc_option_global::plan(&self.image,self.program.as_ref(),&self.code)?.marker {
+            if self.native_slab.is_some() { return Err(super::rc_option_global::invalid()); }
+            sections.push((SECTION_RC_OPTION_GLOBAL,payload));
+        }
         if let Some(payload)=nested_scalar_sum_section(&self.image,self.program.as_ref(),&self.code)?{
             if self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("nested scalar sums have no native slab ABI".into()));}
             sections.push((SECTION_NESTED_SCALAR_SUM,payload));
@@ -1250,6 +1255,7 @@ impl Lib2Image {
         let mut collection_erasure_marker=None;
         let mut channel_field_marker=None;
         let mut task_field_marker=None;
+        let mut rc_option_global_marker=None;
         let mut nested_sum_marker=None;
         let mut using_resource_marker=None;
         let mut packed_wbc_marker=None;
@@ -1261,7 +1267,7 @@ impl Lib2Image {
         let mut scalar_spill_marker=None;
         let mut private_nominal_marker=None;
         let mut verified_virtual_marker=None;
-        let mut seen = [false; SECTION_TASK_FIELD as usize + 1];
+        let mut seen = [false; SECTION_RC_OPTION_GLOBAL as usize + 1];
         while r.remaining() > 0 {
             let id = r.u8()?;
             if id == 0 || id as usize >= seen.len() {
@@ -1306,6 +1312,7 @@ impl Lib2Image {
                 SECTION_COLLECTION_ERASURE=>collection_erasure_marker=Some(payload.to_vec()),
                 SECTION_CHANNEL_FIELD=>channel_field_marker=Some(payload.to_vec()),
                 SECTION_TASK_FIELD=>task_field_marker=Some(payload.to_vec()),
+                SECTION_RC_OPTION_GLOBAL=>rc_option_global_marker=Some(payload.to_vec()),
                 SECTION_NESTED_SCALAR_SUM=>nested_sum_marker=Some(payload.to_vec()),
                 SECTION_USING_RESOURCE=>using_resource_marker=Some(payload.to_vec()),
                 SECTION_PACKED_WBC=>packed_wbc_marker=Some(payload.to_vec()),
@@ -1532,6 +1539,11 @@ impl Lib2Image {
         }
         let expected_task_field=super::task_field::plan(&lib.image,lib.program.as_ref(),&lib.code)?.marker;
         if task_field_marker.as_deref()!=expected_task_field.as_deref()||expected_task_field.is_some()&&lib.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("E_TASK_FIELD_IDENTITY: required Task field marker missing, invalid or unexpected".into()));}
+        let expected_rc_option_global=super::rc_option_global::plan(&lib.image,lib.program.as_ref(),&lib.code)?.marker;
+        if rc_option_global_marker.as_deref()!=expected_rc_option_global.as_deref()
+            || expected_rc_option_global.is_some()&&lib.native_slab.is_some() {
+            return Err(super::rc_option_global::invalid());
+        }
         let expected_erasure=super::collection_erasure::section(&lib.code)?;
         if collection_erasure_marker.as_deref()!=expected_erasure.as_deref()||expected_erasure.is_some()&&lib.native_slab.is_some(){
             return Err(Lib2Error::InvalidSchemaIdentities("E_ANY_COLLECTION_IDENTITY: required collection erasure opcode marker missing, invalid or unexpected".into()));

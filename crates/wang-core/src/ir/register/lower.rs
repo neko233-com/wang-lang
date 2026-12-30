@@ -8040,6 +8040,8 @@ impl Lower<'_> {
                         .map(|(_, ty)| Kind::of(ty))
                         .collect::<Option<Vec<_>>>()?;
                     (params, Kind::of(&target.ret)?)
+                } else if self.wbc_annotations {
+                    super::wbc_class_mut_signature(project,target).or_else(||self.target_signature(target))?
                 } else {
                     self.target_signature(target)?
                 };

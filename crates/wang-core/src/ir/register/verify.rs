@@ -2024,7 +2024,9 @@ impl Program {
                     }
                 }
                 let function = project.functions.get(&format!("m{module}::{name}"))?;
-                let (params, returned) = self.target_signature(function)?;
+                let (params, returned) = if self.wbc_annotations{
+                    super::wbc_class_mut_signature(project,function).or_else(||self.target_signature(function))?
+                }else{self.target_signature(function)?};
                 if params.len() != args.len() || kind(dst)? != returned {
                     return None;
                 }
