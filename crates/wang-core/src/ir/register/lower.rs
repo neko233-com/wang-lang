@@ -503,6 +503,8 @@ enum LocalBinding {
     // Closed, checked lexical value only. Never a raw object/record/ref
     // carrier; each lane is one independent counted Arc owner register.
     OwnedPair { declaration: crate::ast::ExprId, owners: [Reg; 2] },
+    // Exact checked U32 tag and independent Arc claim; no whole-value carrier.
+    OwnedTagged { declaration: crate::ast::ExprId, tag: Reg, owner: Reg },
 }
 /// Only activated for a checked forward scalar method at lexical pressure.
 struct LexicalSpills{next:u32,scopes:Vec<Vec<(u32,Kind)>>}
@@ -995,7 +997,8 @@ impl Lower<'_> {
                     if self.wbc_annotations && crate::ir::owned_transfer(self.project, init, None).ok()?.is_some() =>
                 {
                     let plan=crate::ir::owned_transfer(self.project,init,None).ok()??;
-                    self.bind_owned_pair(name,init,plan,stmt.span)?;
+                    if plan.owns_first(){self.bind_owned_pair(name,init,plan,stmt.span)?;}
+                    else{self.bind_owned_tagged(name,init,plan,stmt.span)?;}
                     true
                 }
                 Statement::Bind { init, .. }
@@ -1236,8 +1239,8 @@ impl Lower<'_> {
     }
 
     fn binding(&self,name:&str)->Option<LocalBinding>{self.scopes.iter().rev().find_map(|scope|scope.get(name).copied())}
-    fn local(&self,name:&str)->Option<Reg>{match self.binding(name)?{LocalBinding::Register(reg)=>Some(reg),LocalBinding::Spill{..}|LocalBinding::OwnedPair{..}=>None}}
-    fn read_local(&mut self,name:&str)->Option<Reg>{match self.binding(name)?{LocalBinding::Register(reg)=>Some(reg),LocalBinding::Spill{slot,kind}=>{let dst=self.reg(kind)?;self.emit(Op::SpillLoad{dst,slot,kind})?;Some(dst)},LocalBinding::OwnedPair{..}=>None}}
+    fn local(&self,name:&str)->Option<Reg>{match self.binding(name)?{LocalBinding::Register(reg)=>Some(reg),LocalBinding::Spill{..}|LocalBinding::OwnedPair{..}|LocalBinding::OwnedTagged{..}=>None}}
+    fn read_local(&mut self,name:&str)->Option<Reg>{match self.binding(name)?{LocalBinding::Register(reg)=>Some(reg),LocalBinding::Spill{slot,kind}=>{let dst=self.reg(kind)?;self.emit(Op::SpillLoad{dst,slot,kind})?;Some(dst)},LocalBinding::OwnedPair{..}|LocalBinding::OwnedTagged{..}=>None}}
 
     fn owned_pair_slots(&self, source:&Expr, declaration:crate::ast::ExprId)->Option<[Reg;2]> {
         let ExprKind::Ident(name)=&source.kind else{return None;};
@@ -1300,6 +1303,60 @@ impl Lower<'_> {
         let next=self.acquire_owned_pair(&store.rhs,plan,span)?;
         for old in previous.into_iter().rev(){self.owner_op(BUILTIN_OWNER_RELEASE,old,span)?;}
         for (old,new) in previous.into_iter().zip(next){self.emit(Op::Copy(old,new))?;}
+        Some(())
+    }
+    fn owned_tagged_slots(&self,source:&Expr,declaration:crate::ast::ExprId)->Option<(Reg,Reg)>{
+        let ExprKind::Ident(name)=&source.kind else{return None;};
+        let LocalBinding::OwnedTagged{declaration:actual,tag,owner}=self.binding(name)? else{return None;};
+        let tag_kind=Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U32));
+        (actual==declaration&&self.kinds[tag.index()]==tag_kind&&self.kinds[owner.index()]==Kind::Ref).then_some((tag,owner))
+    }
+    fn acquire_owned_tagged(&mut self,rhs:&Expr,plan:crate::ir::OwnedTransfer<'_>,span:Span)->Option<(Reg,Reg)>{
+        use crate::ir::OwnedInput;
+        if plan.owns_first(){return None;}
+        let tag_kind=Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U32));
+        match plan.input{
+            OwnedInput::Copy{source}=>{
+                let (old_tag,old_owner)=self.owned_tagged_slots(rhs,source)?;
+                let tag=self.reg(tag_kind)?;
+                self.emit(Op::Copy(tag,old_tag))?;
+                let owner=self.acquire_pair_claim(old_owner,span)?;
+                Some((tag,owner))
+            }
+            OwnedInput::New{tag,owner,retained:_}=>{
+                // ConstructorPlan already verifies the declared unsigned slot;
+                // recheck the exact checked operand before contextual lowering.
+                if !crate::layout::unsigned_operand(crate::types::UIntTy::U32,self.project.types.get(tag.id as usize)?){return None;}
+                let value=self.expr(tag)?;
+                let tag_value=self.coerce_literal(tag,value,tag_kind)?;
+                if self.kinds[tag_value.index()]!=tag_kind{return None;}
+                // Declaration order, not literal spelling. Freeze the scalar
+                // before evaluating/acquiring the potentially fallible owner.
+                let tag_slot=self.reg(tag_kind)?;
+                self.emit(Op::Copy(tag_slot,tag_value))?;
+                let owner_value=self.expr(owner)?;
+                let owner_slot=self.acquire_pair_claim(owner_value,owner.span)?;
+                Some((tag_slot,owner_slot))
+            }
+            OwnedInput::Pair{..}=>None,
+        }
+    }
+    fn bind_owned_tagged(&mut self,name:&str,init:&Expr,plan:crate::ir::OwnedTransfer<'_>,span:Span)->Option<()>{
+        let declaration=plan.destination;
+        let (tag,owner)=self.acquire_owned_tagged(init,plan,span)?;
+        for lane in [tag,owner]{self.pin(lane);self.scope_pinned.last_mut()?.push(lane);}
+        self.owners.last_mut()?.push((owner,LexicalOwner::Strong));
+        if self.scopes.last_mut()?.insert(name.to_owned(),LocalBinding::OwnedTagged{declaration,tag,owner}).is_some(){return None;}
+        Some(())
+    }
+    fn replace_owned_tagged(&mut self,store:&Store,plan:crate::ir::OwnedTransfer<'_>,span:Span)->Option<()>{
+        let (old_tag,old_owner)=self.owned_tagged_slots(&store.target,plan.destination)?;
+        // Keep the old record intact until both new lanes are fully evaluated.
+        // Only the old Arc claim is retired. The tag is plain U32, never a Ref.
+        let (tag,owner)=self.acquire_owned_tagged(&store.rhs,plan,span)?;
+        self.owner_op(BUILTIN_OWNER_RELEASE,old_owner,span)?;
+        self.emit(Op::Copy(old_tag,tag))?;
+        self.emit(Op::Copy(old_owner,owner))?;
         Some(())
     }
     fn store_spill(&mut self,slot:u32,dst_kind:Kind,store:&Store,span:Span)->Option<()>{
@@ -1410,7 +1467,7 @@ impl Lower<'_> {
     fn store(&mut self, store: &Store, span: Span) -> Option<()> {
         if self.wbc_annotations {
             if let Some(plan)=crate::ir::owned_transfer(self.project,&store.rhs,Some(store)).ok()? {
-                return self.replace_owned_pair(store,plan,span);
+                return if plan.owns_first(){self.replace_owned_pair(store,plan,span)}else{self.replace_owned_tagged(store,plan,span)};
             }
         }
         match store.destination() {
@@ -3541,13 +3598,16 @@ impl Lower<'_> {
                     if self.wbc_annotations {
                         if let Ok(crate::ir::FieldPlan::Instance(member))=crate::ir::FieldPlan::lower(project,expr) {
                             if let Some(read)=crate::ir::owned_projection(project,expr.id,member).ok()? {
-                                let crate::ir::OwnedProjection::PairArc{declaration,first}=read else{return None;};
-                                let owners=self.owned_pair_slots(base,declaration)?;
-                                if kind!=Kind::Ref{return None;}
-                                // Checked source permits only Get / local
-                                // Downgrade on this lexical member. Borrow, do
-                                // not turn the pair into an owning generic Ref.
-                                self.emit(Op::Copy(dst,owners[usize::from(!first)]))?;
+                                use crate::ir::OwnedProjection;
+                                let lane=match read{
+                                    OwnedProjection::PairArc{declaration,first} if kind==Kind::Ref=>self.owned_pair_slots(base,declaration)?[usize::from(!first)],
+                                    OwnedProjection::Tag(declaration) if kind==Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U32))=>self.owned_tagged_slots(base,declaration)?.0,
+                                    OwnedProjection::BorrowArc(declaration) if kind==Kind::Ref=>self.owned_tagged_slots(base,declaration)?.1,
+                                    _=>return None,
+                                };
+                                // Exact tag snapshot or checked member Get /
+                                // local Downgrade only, never a whole-value Ref.
+                                self.emit(Op::Copy(dst,lane))?;
                                 return Some(dst);
                             }
                         }

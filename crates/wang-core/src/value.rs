@@ -616,6 +616,8 @@ pub enum Value {
     #[doc(hidden)]
     WbcFieldChannel(Rc<crate::hybrid::vm::WbcFieldChannel>),
     #[doc(hidden)]
+    WbcFieldTask(Rc<crate::hybrid::vm::WbcFieldTask>),
+    #[doc(hidden)]
     WbcTaskList(Rc<crate::hybrid::vm::WbcTaskList>),
     #[doc(hidden)]
     WbcClassCollection(Rc<crate::hybrid::vm::WbcClassCollection>),
@@ -850,6 +852,7 @@ impl Value {
             Value::Array(_) => crate::ir::SequenceKind::Array.concrete_name().unwrap().to_string(),
             Value::ErasedCollection(value)=>value.inner().type_name(),
             Value::WbcFieldChannel(_)=>Obj::CHANNEL_KEY.to_string(),
+            Value::WbcFieldTask(_)=>"Task".into(),
             Value::WbcTaskList(_)=>"List<Task>".to_string(),
             Value::WbcClassCollection(_)=>"checked class collection".to_string(),
             Value::List(_) => crate::ir::SequenceKind::List.concrete_name().unwrap().to_string(),
@@ -878,6 +881,7 @@ impl Value {
         match self {
             Value::ErasedCollection(value)=>value.inner().display(),
             Value::WbcFieldChannel(_)=>"<Channel>".to_string(),
+            Value::WbcFieldTask(_)=>"<checked Task field>".into(),
             Value::WbcTaskList(_)=>"<checked Task list>".to_string(),
             Value::WbcClassCollection(_)=>"<checked class collection>".to_string(),
             Value::Void => String::new(),

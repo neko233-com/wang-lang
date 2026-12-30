@@ -931,7 +931,8 @@ fn build_lib2_with_test_roots(
         let embed_fields=def.type_params.is_empty()&&def.generic_instance.is_none()
             &&!def.annotations.iter().any(|anno|matches!(anno.name.as_str(),"WangSchema"|"WangRecord"));
         for (fname, ty, _) in &def.fields {
-            let t = if let Some(kind)=super::channel_field::source_kind(ty).filter(|_|super::channel_field::eligible_class(def)){
+            let t = if super::task_field::eligible(def,ty){TypeRef::Ref(super::task_field::FIELD_TASK)}
+            else if let Some(kind)=super::channel_field::source_kind(ty).filter(|_|super::channel_field::eligible_class(def)){
                 TypeRef::Ref(kind.sentinel())
             }else{field_type_ref(ty,&type_handles)};
             let input = field_layout(&t);

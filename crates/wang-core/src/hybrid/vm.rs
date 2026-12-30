@@ -372,6 +372,8 @@ pub struct LoadedSymbols {
     field_names: HashMap<FieldHandle, (TypeHandle, String)>,
     channel_fields:HashMap<FieldHandle,super::channel_field::Kind>,
     channel_param_guards:HashMap<usize,Vec<usize>>,
+    task_field_slots:HashSet<FieldHandle>,
+    task_field_sites:HashSet<(usize,usize)>,
     method_names: HashMap<MethodHandle, String>,
     local_methods: HashSet<MethodHandle>,
     method_outcomes: HashMap<MethodHandle, TaskOutcomeKind>,
@@ -515,6 +517,8 @@ impl LoadedSymbols {
             field_names,
             channel_fields,
             channel_param_guards,
+            task_field_slots:HashSet::new(),
+            task_field_sites:HashSet::new(),
             method_names,
             local_methods,
             method_outcomes,
@@ -745,7 +749,7 @@ impl HostHandleTable {
         // Only the dedicated lexical class creation/field read path may
         // return a canonical private class handle. Generic inserts cannot
         // resurrect a stamped cell or mint another pinned/root alias.
-        if Self::reject_lexical_cell_insert(&value)||matches!(value,HostValue::WbcClassCollection(_)){return 0;}
+        if Self::reject_lexical_cell_insert(&value)||matches!(value,HostValue::WbcClassCollection(_)|HostValue::WbcFieldTask(_)){return 0;}
         let track = !pinned && self.owner_depth > 0 && (scoped_owner(&value)||(self.scalar_sum_owners&&scoped_scalar_sum(&value)));
         let helper_view=!pinned&&self.owner_depth>1&&super::bytecode::wbc_cooperative_active()&&matches!(&value,HostValue::MemView(_));
         let handle = self.insert_slot(value, ty, pinned);
@@ -1297,6 +1301,8 @@ struct WbcChannelState {
 #[derive(Debug)]
 #[doc(hidden)]
 pub struct WbcFieldChannel{raw:u64,pin:Pin}
+#[derive(Debug)]
+pub struct WbcFieldTask{raw:u64,pin:Pin}
 
 struct WbcChannel {
     waiters:super::channel_wait::ChannelWaiters,
@@ -1409,6 +1415,16 @@ fn exact_channel_owner<'a>(handles:&'a HostHandleTable,symbols:&LoadedSymbols,ob
     Ok(cell)
 }
 
+fn field_task_error()->VmError{VmError::Native("E_TASK_FIELD_IDENTITY: expected exact live ordinary Task field in pinned root/image".into())}
+fn exact_task_field_owner<'a>(handles:&'a HostHandleTable,symbols:&LoadedSymbols,object:u64,owner:TypeHandle)->Result<&'a Rc<crate::value::ObjectCell>,VmError>{
+    if super::bytecode::in_task()||super::bytecode::in_coroutine_worker(){return Err(field_task_error());}
+    exact_channel_owner(handles,symbols,object,owner).map_err(|_|field_task_error())
+}
+fn exact_field_task(value:BcValue,handles:&HostHandleTable,symbols:&LoadedSymbols)->Result<Pin,VmError>{
+    let root=handles.task_root.as_ref().ok_or_else(field_task_error)?;
+    if !super::bytecode::task_field_provenance_matches(value,root,&symbols.nominal_namespace){return Err(field_task_error());}
+    resource::borrow(value).ok_or_else(field_task_error)
+}
 fn wbc_channel_send_value(
     id: u32,
     args: &[BcValue],
@@ -2332,6 +2348,9 @@ impl LoadedLib {
         }}
         let virtual_plan=super::virtual_abi::plan(&lib.image,lib.program.as_ref(),&lib.code).map_err(VmModuleError::Load)?;
         let mut symbols=LoadedSymbols::from_image(&lib.image);
+        let task_fields=super::task_field::plan(&lib.image,lib.program.as_ref(),&lib.code).map_err(VmModuleError::Load)?;
+        if task_fields.marker.is_some()&&lib.native_slab.is_some(){return Err(VmModuleError::Run(field_task_error()));}
+        symbols.task_field_slots=task_fields.fields;symbols.task_field_sites=task_fields.sites;
         symbols.using_resource_enabled=lib.validate_using_resources().map_err(VmModuleError::Load)?;
         symbols.packed_wbc_enabled=lib.validate_packed_wbc().map_err(VmModuleError::Load)?;
         symbols.task_list_enabled=lib.validate_task_lists().map_err(VmModuleError::Load)?;
@@ -2550,6 +2569,10 @@ impl LoadedLib {
         // typed image's transitive parameter contract. Never enter such an image
         // through this API, even via an unguarded caller.
         if !self.symbols.channel_param_guards.is_empty(){return Err(VmModuleError::Run(field_channel_error()));}
+        if !self.symbols.task_field_slots.is_empty(){return Err(VmModuleError::Run(field_task_error()));}
+        if self.symbols.class_owner.as_ref().is_some_and(|auth|!auth.borrows.is_empty()){
+            return Err(VmModuleError::Run(VmError::Native("E_WBC_CLASS_OWNER: marked class borrow requires exact loaded host".into())));
+        }
         self.call_method_inner(handle,args,host)
     }
 
@@ -2561,6 +2584,13 @@ impl LoadedLib {
             !Arc::ptr_eq(&symbols.nominal_namespace,&self.symbols.nominal_namespace)
             || symbols.channel_param_guards!=self.symbols.channel_param_guards)
         {return Err(VmModuleError::Run(field_channel_error()));}
+        if !self.symbols.task_field_slots.is_empty()&&host.symbols.is_none_or(|s|!Arc::ptr_eq(&s.nominal_namespace,&self.symbols.nominal_namespace)||s.task_field_slots!=self.symbols.task_field_slots||s.task_field_sites!=self.symbols.task_field_sites){return Err(VmModuleError::Run(field_task_error()));}
+        if let Some(auth)=self.symbols.class_owner.as_ref().filter(|auth|!auth.borrows.is_empty()){
+            if host.symbols.is_none_or(|s|!Arc::ptr_eq(&s.nominal_namespace,&self.symbols.nominal_namespace)
+                ||s.class_owner.as_ref().is_none_or(|actual|actual.borrows!=auth.borrows)){
+                return Err(VmModuleError::Run(VmError::Native("E_WBC_CLASS_OWNER: foreign marked class host authority".into())));
+            }
+        }
         self.call_method_inner(handle,args,host)
     }
 
@@ -4111,6 +4141,17 @@ impl VmHost for HybridHost<'_> {
         }
         Ok(())
     }
+    fn stamp_task_field_provenance(&mut self,method:usize,pc:usize,target:u64,value:BcValue)->Result<(),VmError>{
+        let Some(symbols)=self.symbols.filter(|s|s.task_field_sites.contains(&(method,pc)))else{return Ok(());};
+        if super::bytecode::in_task()||super::bytecode::in_coroutine_worker(){return Ok(());}
+        let target_handle=u32::try_from(target).map(MethodHandle).map_err(|_|field_task_error())?;
+        // Unrelated ordinary tasks remain unchanged; only an actual local
+        // void worker can acquire field custody, never an ignored typed result.
+        if !symbols.local_methods.contains(&target_handle)||symbols.method_outcomes.get(&target_handle)!=Some(&TaskOutcomeKind::Unit){return Ok(());}
+        let root=self.handles.task_root.get_or_insert_with(||Arc::new(())).clone();
+        let provenance=Arc::new(super::bytecode::TaskFieldProvenance{root,namespace:symbols.nominal_namespace.clone()});
+        super::bytecode::stamp_task_field_provenance(value,target,provenance)
+    }
     fn task_outcome_kind(&self, method: u64) -> Option<TaskOutcomeKind> {
         let key = MethodHandle(u32::try_from(method).ok()?);
         self.symbols?.method_outcomes.get(&key).copied()
@@ -4429,6 +4470,17 @@ impl VmHost for HybridHost<'_> {
             .and_then(|s| s.field_name(field))
             .ok_or_else(|| VmError::Native(format!("unknown field handle {}", field.0)))?
             .clone();
+        if let Some(symbols)=self.symbols.filter(|s|s.task_field_slots.contains(&field)){
+            let (raw,pin)={
+                let cell=exact_task_field_owner(self.handles,symbols,object,field_owner)?;
+                let borrowed=cell.try_borrow().map_err(|_|field_task_error())?;
+                let Some(HostValue::WbcFieldTask(task))=borrowed.get(&name)else{return Err(field_task_error());};
+                let raw=task.raw;exact_field_task(BcValue::Ref(raw),self.handles,symbols)?;
+                (raw,task.pin.clone())
+            };
+            if self.handles.owner_depth==0{self.handles.process_roots.insert(raw,pin);}else{resource::handoff(Some(pin));}
+            return Ok(BcValue::Ref(raw));
+        }
         if let Some((symbols,kind))=self.symbols.and_then(|s|s.channel_fields.get(&field).copied().map(|kind|(s,kind))){
             let (raw,pin)={
                 let cell=exact_channel_owner(self.handles,symbols,object,field_owner)?;
@@ -4536,6 +4588,15 @@ impl VmHost for HybridHost<'_> {
             .and_then(|s| s.field_name(field))
             .ok_or_else(|| VmError::Native(format!("unknown field handle {}", field.0)))?
             .clone();
+        if let Some(symbols)=self.symbols.filter(|s|s.task_field_slots.contains(&field)){
+            let pin=exact_field_task(value,self.handles,symbols)?;
+            let BcValue::Ref(raw)=value else{return Err(field_task_error());};
+            let cell=exact_task_field_owner(self.handles,symbols,object,field_owner)?;
+            let mut borrowed=cell.try_borrow_mut().map_err(|_|field_task_error())?;
+            let slot=borrowed.get_mut(&name).ok_or_else(field_task_error)?;
+            if field_def_for(symbols,field)?.access==crate::hybrid::image::FieldAccess::Readonly&&!matches!(slot,HostValue::Void){return Err(field_task_error());}
+            *slot=HostValue::WbcFieldTask(Rc::new(WbcFieldTask{raw,pin}));return Ok(());
+        }
         if let Some((symbols,kind))=self.symbols.and_then(|s|s.channel_fields.get(&field).copied().map(|kind|(s,kind))){
             let pin=exact_field_channel(value,symbols,kind)?;
             let BcValue::Ref(raw)=value else{return Err(field_channel_error())};
@@ -4549,6 +4610,7 @@ impl VmHost for HybridHost<'_> {
         // Never silently turn a raw process Channel into Void in an untyped
         // field. Older broken field images fail explicitly; direct channels stay unchanged.
         if matches!(value,BcValue::Ref(raw) if (raw>>32)as u32==WBC_CHANNEL_HANDLE_TAG){return Err(field_channel_error());}
+        if matches!(value,BcValue::Ref(raw) if (raw>>32)as u32==super::bytecode::WBC_TASK_HANDLE_TAG){return Err(field_task_error());}
 
         if matches!(self.handles.resolve(object), Some(HostValue::WideRecord(_))) {
             if self.symbols.zip(self.handles.wide_pod_namespaces.get(&object)).is_none_or(|(symbols,namespace)|!Arc::ptr_eq(namespace,&symbols.nominal_namespace)){return Err(VmError::Native("E_WIDE_POD_SIGNATURE: foreign wide record namespace".into()));}
@@ -6495,6 +6557,12 @@ impl VmHost for HybridHost<'_> {
                 if symbols.is_some_and(|s|s.private_fields.check_reflected_write(s,&object,field.as_ref()).is_err()){
                     return Ok(BcValue::I64(0));
                 }
+                // Reflective writes have no verified Task field authority.
+                // Deny declared field slots (even empty) and any foreign
+                // wrapper still holding an exact task pin before mutation.
+                if symbols.is_some_and(|s|object.wbc_nominal.as_ref().and_then(|(_,id)|s.type_def(TypeHandle(*id))).is_some_and(|def|def.fields.iter().any(|f|f.name==field.as_ref()&&super::task_field::is_field(&f.ty)))){
+                    return Ok(BcValue::I64(0));
+                }
                 let mut borrowed = object
                     .try_borrow_mut()
                     .map_err(|_| VmError::Native("Reflect.FieldSet receiver is borrowed".into()))?;
@@ -6505,6 +6573,7 @@ impl VmHost for HybridHost<'_> {
                 else {
                     return Ok(BcValue::I64(0));
                 };
+                if matches!(slot,HostValue::WbcFieldTask(_))||matches!(value,HostValue::WbcFieldTask(_)){return Ok(BcValue::I64(0));}
                 *slot = value;
                 Ok(BcValue::I64(1))
             }
@@ -9744,6 +9813,89 @@ mod tests {
     use crate::hybrid::bytecode::{Instruction, MethodCode, Op};
 
     #[test]
+    fn marked_class_borrow_host_ingress_refuses_foreign_nominal_before_effects(){
+        use crate::driver::build_sources;
+        use crate::hybrid::build::build_lib2_project;
+        let source=r#"
+class Child { value:int32; }
+class Holder { child:Option<Rc<Child>>; }
+class Other { child:Option<Rc<Child>>; }
+var trace:int64=0;
+pub fn Read(h:Holder)->int32{trace+=1;return 7;}
+pub fn Trace()->int64{return trace;}
+pub fn MakeRoot()->Rc<Child>{return Rc.New(new Child{value:7});}
+pub fn MakeWeak(root:Rc<Child>)->Weak<Child>{return root.Downgrade();}
+pub fn Scope(w:Weak<Child>)->int32{const h=new Holder{child:w.Upgrade()};return Read(h);}
+fn main(){}
+"#;
+        let checked=build_sources("Main.wang",&[("Main.wang".into(),source.into())]).unwrap();
+        let (_,bytes,report)=build_lib2_project(checked,"marked-class-borrow-ingress").unwrap();
+        assert!(report.aot_only.iter().all(|r|r.key.ends_with("::main")),"{report:?}");
+        let mut registry=HybridRegistry::new();registry.load(&bytes).unwrap();
+        let lib=registry.record_library().unwrap();
+        let symbols=lib.symbols().clone();
+        let foreign=LoadedLib::decode(&bytes).unwrap();
+        let owner=lib.image().types.iter().find(|t|t.name=="Holder").unwrap().id;
+        let other=lib.image().types.iter().find(|t|t.name=="Other").unwrap().id;
+        let method=lib.image().methods.iter().find(|m|m.name=="Read").unwrap().code.unwrap().method;
+        assert_eq!(symbols.class_owner.as_ref().unwrap().borrows.get(&(method,0)),Some(&owner.0));
+        let find=|r:&HybridRegistry,suffix:&str|r.export_names().into_iter().find(|n|n.ends_with(suffix)).unwrap();
+        let read=find(&registry,".Read");let trace=find(&registry,".Trace");
+        let make=find(&registry,".MakeRoot");let weak=find(&registry,".MakeWeak");let scope=find(&registry,".Scope");
+        let root=registry.call_export(&make,&[]).unwrap();let weak=registry.call_export(&weak,&[root]).unwrap();
+        assert_eq!(registry.call_export(&scope,&[weak]).unwrap(),BcValue::I32(7));
+        let (good,wrong,stale)={
+            let mut host=HybridHost::new(registry.handles_mut(),None,Some(&symbols));
+            (host.new_object(owner).unwrap(),host.new_object(other).unwrap(),host.new_object(owner).unwrap())
+        };
+        assert!(registry.release_handle(stale));
+        let foreign_raw=HybridHost::new(registry.handles_mut(),None,Some(foreign.symbols())).new_object(owner).unwrap();
+        // Foreign allocation may reuse the stale slot with a new generation;
+        // never assert that distinct tables' numeric handles are unique.
+        assert_ne!(foreign_raw,stale);
+        assert_eq!(registry.call_export(&read,&[BcValue::Ref(good)]).unwrap(),BcValue::I32(7));
+        // Ordinary aliases rehydrated through the public host boundary may
+        // carry erased slot type 0; the immutable object tag still proves it.
+        let same=registry.resolve_handle(good).unwrap();let alias=registry.register_handle(same);
+        assert_eq!(registry.handles.type_of(alias),Some(TypeHandle(0)));
+        assert_eq!(registry.call_export(&read,&[BcValue::Ref(alias)]).unwrap(),BcValue::I32(7));
+        // A mere matching source name and nominal slot number do not mint
+        // the immutable WBC object identity.
+        let unmarked=registry.handles_mut().insert(HostValue::obj(Obj{key:"Holder".into(),name:"Holder".into(),fields:Vec::new()}),owner);
+        assert_eq!(registry.call_export(&trace,&[]).unwrap(),BcValue::I64(3));
+        let mut observed=Vec::new();
+        for (label,arg) in [("wrong nominal",wrong),("null",0),("stale",stale),("foreign image",foreign_raw),("untagged lookalike",unmarked)]{
+            let before=registry.call_export(&trace,&[]).unwrap();
+            let result=registry.call_export(&read,&[BcValue::Ref(arg)]);
+            let after=registry.call_export(&trace,&[]).unwrap();
+            if result.is_ok()||before!=after{observed.push((label,result,before,after));}
+        }
+        assert!(observed.is_empty(),"invalid marked formal ran effects: {observed:?}");
+        assert_eq!(registry.call_export(&trace,&[]).unwrap(),BcValue::I64(3));
+        // A generic public host can omit validation hooks, even if it
+        // forwards other operations to a concrete host. Refuse the image
+        // before entering the body, including an unguarded caller.
+        struct DefaultHost{entered:usize}
+        impl VmHost for DefaultHost{
+            fn enter_owner_frame(&mut self,_:bool){self.entered+=1;}
+            fn call_native(&mut self,_:MethodHandle,_:&[BcValue])->Result<BcValue,VmError>{panic!("unexpected native")}
+            fn new_object(&mut self,_:TypeHandle)->Result<u64,VmError>{panic!("unexpected allocation")}
+            fn get_field(&mut self,_:u64,_:FieldHandle)->Result<BcValue,VmError>{panic!("unexpected field read")}
+            fn set_field(&mut self,_:u64,_:FieldHandle,_:BcValue)->Result<(),VmError>{panic!("unexpected field write")}
+        }
+        let image=LoadedLib::decode(&bytes).unwrap();let mut host=DefaultHost{entered:0};
+        for (name,args) in [(&read,vec![BcValue::Ref(0)]),(&scope,vec![weak])]{
+            let error=image.call_export(name,&args,&mut host).unwrap_err();
+            assert!(format!("{error:?}").contains("E_WBC_CLASS_OWNER"));assert_eq!(host.entered,0);
+        }
+        let source="pub fn Probe()->int32{return 42;}fn main(){}";
+        let checked=build_sources("Main.wang",&[("Main.wang".into(),source.into())]).unwrap();
+        let (_,bytes,_)=build_lib2_project(checked,"marked-class-ordinary-custom").unwrap();
+        let image=LoadedLib::decode(&bytes).unwrap();let probe=image.export_names().into_iter().find(|n|n.ends_with(".Probe")).unwrap();
+        assert_eq!(image.call_export(&probe,&[],&mut host).unwrap(),BcValue::I32(42));assert_eq!(host.entered,1);
+    }
+
+    #[test]
     fn wide_task_outcome_host_rejects_other_kind_result_and_inactive_payload() {
         use crate::hybrid::bytecode::{BUILTIN_TASK_WIDE_TAG, BUILTIN_TASK_WIDE_READ_I64, BUILTIN_TASK_WIDE_READ_U64, BUILTIN_TASK_WIDE_READ_F64};
         use crate::ir::{WideTaskKind, WideTaskOutcome, WideTaskState};
@@ -11304,6 +11456,82 @@ pub fn read() -> int { return active.Get(); }
             assert!(host.call_builtin(BUILTIN_CHANNEL_RECEIVE_REF,&[same]).is_err());
         }
         assert!(handles.remove(obj));drop(handles.process_roots.remove(&raw_id));assert!(resource::borrow(raw).is_none());
+    }
+
+    #[test]
+    fn ordinary_task_field_exact_pin_foreign_stale_overwrite_and_drop(){
+        use crate::driver::build_sources;use crate::hybrid::{build::build_lib2_project,bytecode::*};
+        let source=r#"
+class Holder{Ticket:Task;}
+class Other{Ticket:Task;}
+class ReadonlyHolder{readonly Ticket:Task;}
+class Untyped{Ticket:int64;}
+fn Work(){}
+fn FieldWorker(t:Task){const h=new Holder{Ticket:t};const _=h.Ticket.IsDone();}
+pub fn WorkerRefused(t:Task)->bool{const worker=Task.Launch(FieldWorker,t);return !worker.Join()&&worker.IsFailed();}
+fn Wait(gate:Channel<int64>){for i in 0..1000{if(gate.Len()>0){const _=gate.Receive();return;}Time.SleepMs(1);}Panic("bounded gate timeout");}
+pub fn Launch()->Task{return Task.Launch(Work);}
+pub fn LaunchWait(gate:Channel<int64>)->Task{return Task.Launch(Wait,gate);}
+pub fn Gate()->Channel<int64>{return Channel.Create(1);}
+pub fn Open(gate:Channel<int64>){gate.Send(1);}
+pub fn JoinTask(t:Task)->bool{return t.Join();}
+pub fn Done(t:Task)->bool{return t.IsDone();}
+pub fn Deadline()->Task{return Task.AfterMs(1000);}
+pub fn TokenTask()->Task{const token=Cancel.Token();return Task.LaunchWith(token,Work);}
+pub fn Stop(t:Task)->bool{return t.Cancel();}
+fn main(){}
+"#;
+        let checked=build_sources("Main.wang",&[("Main.wang".into(),source.into())]).unwrap();
+        let (_,bytes,report)=build_lib2_project(checked,"ordinary-task-field").unwrap();
+        assert!(report.aot_only.iter().all(|r|r.key.ends_with("::main")),"{:?}",report.aot_only);
+        let mut reg=HybridRegistry::new();reg.load(&bytes).unwrap();let mut foreign=HybridRegistry::new();foreign.load(&bytes).unwrap();
+        let invoke=|r:&mut HybridRegistry,suffix:&str,args:&[BcValue]|{
+            let name=r.export_names().into_iter().find(|n|n.ends_with(suffix)).unwrap();r.call_export(&name,args).unwrap()
+        };
+        let first=invoke(&mut reg,".Launch",&[]);let second=invoke(&mut reg,".Launch",&[]);
+        assert_eq!(invoke(&mut reg,".JoinTask",&[first]),BcValue::I64(1));assert_eq!(invoke(&mut reg,".JoinTask",&[second]),BcValue::I64(1));
+        assert_eq!(invoke(&mut reg,".WorkerRefused",&[first]),BcValue::I64(1));
+        let stale=invoke(&mut reg,".Launch",&[]);assert_eq!(invoke(&mut reg,".JoinTask",&[stale]),BcValue::I64(1));
+        let remote=invoke(&mut foreign,".Launch",&[]);assert_eq!(invoke(&mut foreign,".JoinTask",&[remote]),BcValue::I64(1));
+        let token_task=invoke(&mut reg,".TokenTask",&[]);assert_eq!(invoke(&mut reg,".JoinTask",&[token_task]),BcValue::I64(1));
+        let deadline=invoke(&mut reg,".Deadline",&[]);
+        let gate=invoke(&mut reg,".Gate",&[]);let pending=invoke(&mut reg,".LaunchWait",&[gate]);
+        let raw=|v|match v{BcValue::Ref(h)=>h,_=>panic!("expected process handle")};
+        drop(reg.handles.process_roots.remove(&raw(stale)));assert!(resource::borrow(stale).is_none());
+        let symbols=reg.libs.values().next().unwrap().symbols().clone();
+        let typ=|name:&str|symbols.types.values().find(|t|t.name==name).unwrap().id;
+        let owner=typ("Holder");let other=typ("Other");let readonly=typ("ReadonlyHolder");let untyped=typ("Untyped");
+        let field=|ty|*symbols.field_names.iter().find(|(_,row)|row.0==ty&&row.1=="Ticket").unwrap().0;
+        let f=field(owner);let rf=field(readonly);let uf=field(untyped);
+        let (obj,wrong_obj,plain)={let mut host=HybridHost::new(&mut reg.handles,None,Some(&symbols));
+            let obj=host.new_object(owner).unwrap();let wrong_obj=host.new_object(other).unwrap();let plain=host.new_object(untyped).unwrap();
+            host.set_field(obj,f,first).unwrap();
+            for wrong in [remote,stale,deadline,token_task,gate,BcValue::Ref(0),BcValue::I64(7)]{
+                assert!(format!("{:?}",host.set_field(obj,f,wrong).unwrap_err()).contains("E_TASK_FIELD_IDENTITY"));
+            }
+            assert!(host.set_field(wrong_obj,f,first).is_err());assert!(host.get_field(wrong_obj,f).is_err());
+            assert!(host.set_field(plain,uf,first).is_err());
+            let sealed=host.new_object(readonly).unwrap();host.set_field(sealed,rf,first).unwrap();
+            assert!(host.set_field(sealed,rf,second).is_err());assert_eq!(host.get_field(sealed,rf).unwrap(),first);
+            assert!(host.handles.remove(sealed));
+            let name=BcValue::Ref(host.handles.intern_string("Ticket"));
+            assert_eq!(host.call_builtin(BUILTIN_REFLECT_FIELD_SET_REF,&[BcValue::Ref(obj),name,BcValue::Ref(0)]).unwrap(),BcValue::I64(0));
+            assert_eq!(host.get_field(obj,f).unwrap(),first);
+            (obj,wrong_obj,plain)
+        };
+        drop(reg.handles.process_roots.remove(&raw(first)));assert!(resource::borrow(first).is_some());
+        {let mut host=HybridHost::new(&mut reg.handles,None,Some(&symbols));host.set_field(obj,f,second).unwrap();}
+        assert!(resource::borrow(first).is_none(),"only old field pin retired");
+        drop(reg.handles.process_roots.remove(&raw(second)));assert!(resource::borrow(second).is_some());
+        {let mut host=HybridHost::new(&mut reg.handles,None,Some(&symbols));host.set_field(obj,f,pending).unwrap();}
+        assert!(resource::borrow(second).is_none());assert_eq!(invoke(&mut reg,".Done",&[pending]),BcValue::I64(0));
+        assert!(reg.handles.remove(obj));assert!(reg.handles.remove(wrong_obj));assert!(reg.handles.remove(plain));
+        // The independent caller pin keeps the pending task running after
+        // dropping the field. No implicit cancellation or terminal mutation.
+        assert_eq!(invoke(&mut reg,".Done",&[pending]),BcValue::I64(0));
+        invoke(&mut reg,".Open",&[gate]);assert_eq!(invoke(&mut reg,".JoinTask",&[pending]),BcValue::I64(1));
+        drop(reg.handles.process_roots.remove(&raw(pending)));assert!(resource::borrow(pending).is_none());
+        invoke(&mut reg,".Stop",&[deadline]);invoke(&mut reg,".JoinTask",&[deadline]);
     }
 
     fn symbols_with_hero() -> LoadedSymbols {

@@ -1837,11 +1837,11 @@ pub(crate) const TASK_DETACHED: u32 = 1 << 31;
 pub(crate) const TASK_PAIR_WAIT: u32 = 1 << 30;
 
 impl Instruction {
-    fn detached_task(&self) -> bool {
+    pub(super) fn detached_task(&self) -> bool {
         matches!(self.op, Op::TaskLaunch | Op::TaskLaunchWith) && self.imm & TASK_DETACHED != 0
     }
 
-    fn pair_wait_task(&self) -> bool {
+    pub(super) fn pair_wait_task(&self) -> bool {
         self.op == Op::TaskLaunch && !self.detached_task() && self.imm & TASK_PAIR_WAIT != 0
     }
 
@@ -2215,6 +2215,7 @@ pub trait VmHost {
     /// Exact result kind, when the host has checked source method metadata.
     fn task_outcome_kind(&self, _method: u64) -> Option<TaskOutcomeKind> { None }
     fn stamp_task_list_provenance(&mut self,_value:Value)->Result<(),VmError>{Ok(())}
+    fn stamp_task_field_provenance(&mut self,_method:usize,_pc:usize,_target:u64,_value:Value)->Result<(),VmError>{Ok(())}
 
     fn make_wide_task_outcome(&mut self, _value: crate::ir::WideTaskOutcome) -> Result<Value, VmError> {
         Err(VmError::Native("wide TaskOutcome requires an exact host adapter".into()))
@@ -3788,6 +3789,8 @@ fn task_outcome_ready_payload_rejects_missing_wrong_kind_and_range() {
 
 #[derive(Debug)]
 pub(super) struct TaskListProvenance{pub(super) root:Arc<()>,pub(super) namespace:Arc<()>}
+#[derive(Debug)]
+pub(super) struct TaskFieldProvenance{pub(super) root:Arc<()>,pub(super) namespace:Arc<()>}
 #[path = "completion.rs"]
 pub(super) mod completion;
 #[path = "coroutine.rs"]
@@ -3799,6 +3802,7 @@ struct WbcTask {
     #[cfg(any(unix,windows))]
     socket_wait:Option<Arc<crate::net::SocketWait>>,
     task_list_provenance:Option<Arc<TaskListProvenance>>,
+    task_field_provenance:Option<Arc<TaskFieldProvenance>>,
     outcome_kind: Option<TaskOutcomeKind>,
     detached: bool,
     pair_wait: bool,
@@ -3848,6 +3852,36 @@ pub(super) fn stamp_task_list_provenance(value:Value,provenance:Arc<TaskListProv
 pub(super) fn task_list_provenance_matches(value:Value,provenance:&TaskListProvenance)->bool{
     let Ok(id)=wbc_task_id(value)else{return false;};
     wbc_task_table().lock().ok().and_then(|table|table.get(&id).and_then(|t|t.task_list_provenance.as_ref()).map(|p|Arc::ptr_eq(&p.root,&provenance.root)&&Arc::ptr_eq(&p.namespace,&provenance.namespace))).unwrap_or(false)
+}
+// Only exact newly launched ordinary unit tasks may receive field provenance.
+pub(super) fn stamp_task_field_provenance(value:Value,target:u64,provenance:Arc<TaskFieldProvenance>)->Result<(),VmError>{
+    let bad=||VmError::Native("E_TASK_FIELD_IDENTITY: invalid ordinary Task launch provenance".into());
+    let id=wbc_task_id(value).map_err(|_|bad())?;
+    let _pin=resource::borrow(value).ok_or_else(bad)?;
+    let mut tasks=wbc_task_table().lock().map_err(|_|bad())?;
+    let task=tasks.get_mut(&id).ok_or_else(bad)?;
+    if task.method!=target||task.outcome_kind!=Some(TaskOutcomeKind::Unit)||!task.spawned||task.resumable||!task.detached||task.parent.is_some()||task.pair_wait||task.token.is_some()||task.deadline_at.is_some()||task.task_field_provenance.is_some(){return Err(bad());}
+    task.task_field_provenance=Some(provenance);Ok(())
+}
+pub(super) fn task_field_provenance_matches(value:Value,root:&Arc<()>,namespace:&Arc<()>)->bool{
+    let Ok(id)=wbc_task_id(value)else{return false;};
+    wbc_task_table().lock().ok().and_then(|table|table.get(&id).and_then(|task|task.task_field_provenance.as_ref()).map(|p|Arc::ptr_eq(&p.root,root)&&Arc::ptr_eq(&p.namespace,namespace))).unwrap_or(false)
+}
+#[cfg(test)]
+#[test]
+fn task_field_provenance_never_admits_lazy_inline_launch(){
+    let target=17;
+    let root=Arc::new(());let namespace=Arc::new(());
+    let raw=create_wbc_task(target,Some(TaskOutcomeKind::Unit),Vec::new(),None,false,true).unwrap();
+    let value=Value::Ref(raw);let pin=resource::claim(value).unwrap();
+    assert!(stamp_task_field_provenance(value,target,Arc::new(TaskFieldProvenance{root:root.clone(),namespace:namespace.clone()})).is_err());
+    assert!(!task_field_provenance_matches(value,&root,&namespace));
+    let id=wbc_task_id(value).unwrap();
+    {let table=wbc_task_table().lock().unwrap();let task=table.get(&id).unwrap();assert!(!task.spawned&&!task.started&&task.state==WbcTaskState::Pending);}
+    drop(pin);
+    // Existing lazy-task retirement cleans unstarted work; no field stamp
+    // or test path triggers inline execution/implicit cancellation call.
+    assert!(resource::borrow(value).is_none());
 }
 fn wbc_task_condvar() -> &'static Condvar {
     static COND: OnceLock<Condvar> = OnceLock::new();
@@ -4131,7 +4165,7 @@ fn create_wbc_task(
             WbcTask {
                     #[cfg(any(unix,windows))]
                     socket_wait:None,
-                    task_list_provenance:None,
+                    task_list_provenance:None,task_field_provenance:None,
                     outcome_kind,
                 detached, pair_wait:false, retire_on_terminal: false,completion_claimed:false,
                 captures: Vec::new(),
@@ -4169,7 +4203,7 @@ fn create_wbc_task(
         WbcTask {
                     #[cfg(any(unix,windows))]
                     socket_wait:None,
-                    task_list_provenance:None,
+                    task_list_provenance:None,task_field_provenance:None,
                     outcome_kind,
             detached, pair_wait:false, retire_on_terminal: false,completion_claimed:false,
             captures: argument_pins(&args, token),
@@ -4250,7 +4284,7 @@ where
                 WbcTask {
                     #[cfg(any(unix,windows))]
                     socket_wait:None,
-                    task_list_provenance:None,
+                    task_list_provenance:None,task_field_provenance:None,
                     outcome_kind,
                     detached, pair_wait, retire_on_terminal: false,completion_claimed:false,
                     captures: Vec::new(),
@@ -4290,7 +4324,7 @@ where
             WbcTask {
                     #[cfg(any(unix,windows))]
                     socket_wait:None,
-                    task_list_provenance:None,
+                    task_list_provenance:None,task_field_provenance:None,
                     outcome_kind,
                 detached, pair_wait, retire_on_terminal: false,completion_claimed:false,
                 captures: argument_pins(&args, token),
@@ -4496,7 +4530,7 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> Result<u64,VmError> {
             WbcTask {
                     #[cfg(any(unix,windows))]
                     socket_wait:None,
-                    task_list_provenance:None,
+                    task_list_provenance:None,task_field_provenance:None,
                     outcome_kind: Some(TaskOutcomeKind::Unit),
                 detached, pair_wait:false, retire_on_terminal: false,completion_claimed:false,
                 captures: Vec::new(),
@@ -4535,7 +4569,7 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> Result<u64,VmError> {
             WbcTask {
                     #[cfg(any(unix,windows))]
                     socket_wait:None,
-                    task_list_provenance:None,
+                    task_list_provenance:None,task_field_provenance:None,
                     outcome_kind: Some(TaskOutcomeKind::Unit),
                 detached, pair_wait:false, retire_on_terminal: false,completion_claimed:false,
                 captures: Vec::new(),
@@ -4601,7 +4635,7 @@ pub(super) fn create_socket_readiness(domain:&Arc<crate::net::SocketDomain>,sock
         }
         let parent=wbc_attach_parent(&mut table,wbc_current_task_id());
         table.insert(id,WbcTask{
-            socket_wait:Some(lease.clone()),task_list_provenance:None,outcome_kind:Some(TaskOutcomeKind::Int32),
+            socket_wait:Some(lease.clone()),task_list_provenance:None,task_field_provenance:None,outcome_kind:Some(TaskOutcomeKind::Int32),
             detached:false,pair_wait:false,retire_on_terminal:false,completion_claimed:false,captures:vec![token_pin],result_pin:None,method:u64::MAX,args:vec![],token:Some(expect_ref_opt(token)?),parent,children:0,
             child_cancelled:false,child_failed:false,body_done:false,body_error:false,body_cancelled_before_run:false,started:true,state:WbcTaskState::Pending,
             cancel_requested:false,result:None,thrown:None,deadline_at:Some(deadline_at),deadline_failure:0,spawned:true,resumer:None,suspended:None,resuming:false,resumable:false,drop_inputs:None
@@ -5952,6 +5986,7 @@ fn run_body(
                 } else {
                     host.spawn_task(function, worker_args.clone(), token, unit, method_codes, resumable)
                 };
+                let genuinely_spawned=handle.is_some();
                 regs[a] = Value::Ref(match handle {
                     Some(handle) => handle,
                     None if pair_wait=>return Err(VmError::Native("E_WBC_CHANNEL_SELECT_SCOPE: checked pair worker admission failed; no inline fallback".into())),
@@ -5959,6 +5994,7 @@ fn run_body(
                     None => create_wbc_task(function,Some(TaskOutcomeKind::Unit),worker_args,token,false,detached)?,
                 });
                 host.stamp_task_list_provenance(regs[a])?;
+                if genuinely_spawned&&ins.op==Op::TaskLaunch&&detached&&!pair_wait{host.stamp_task_field_provenance(method_index,pc,function,regs[a])?;}
             }
             Op::GetGlobalI32 => {
                 regs[a] = host.get_global(ins.imm, RegType::I32)?;

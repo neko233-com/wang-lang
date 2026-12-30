@@ -74,6 +74,22 @@ impl HybridHost<'_>{
  }
  pub(super) fn mark_class_field_initialized(&mut self,handle:u64,field:FieldHandle){if let Some(tag)=self.handles.class_scope.tags.get_mut(&handle){tag.initialized.insert(field.0);}}
  pub(super) fn validate_class_borrows(&self,depth:usize,method:usize,args:&[BcValue])->Result<BTreeSet<u64>,VmError>{let mut roots=BTreeSet::new();let Some(symbols)=self.symbols else{for value in args{self.reject_class_escape(*value)?;}return Ok(roots);};
+  // A marked borrow slot also admits an ordinary same-image nominal
+  // object; the mark is not a requirement that every caller use a lease.
+  // But every such slot must establish exact nominal provenance before
+  // any callee effects, even if the body never reads the parameter.
+  if let Some(auth)=symbols.class_owner.as_ref(){
+   let method=u32::try_from(method).map_err(|_|invalid("class method index overflow"))?;
+   for (&(_,slot),&nominal) in auth.borrows.range((method,0)..=(method,usize::MAX)){
+    let Some(BcValue::Ref(h))=args.get(slot).copied() else{return Err(invalid("missing marked class nominal argument"));};
+    if self.handles.class_scope.contains(h){continue;}
+    let Some(HostValue::Obj(cell))=self.handles.resolve(h)else{return Err(invalid("marked class argument is not a live object"));};
+    if cell.wbc_nominal.as_ref().is_none_or(|(ns,id)|!Arc::ptr_eq(ns,&symbols.nominal_namespace)||*id!=nominal)
+       || self.handles.type_of(h).is_none_or(|ty|ty.0!=0&&ty.0!=nominal)
+       || cell.class_lease.try_borrow().map_or(true,|stamp|stamp.is_some())
+    {return Err(invalid("foreign or stale marked class nominal argument"));}
+   }
+  }
   for(i,value)in args.iter().enumerate(){if let BcValue::Ref(h)=*value{if self.handles.class_scope.contains(h){let ns=self.class_namespace()?;if depth==0||!self.handles.class_scope.allowed(depth,h){return Err(invalid("ungranted class caller subtree"));}self.handles.exact_lexical_cell(h,&ns)?;let nominal=self.handles.class_scope.tags.get(&h).ok_or_else(||invalid("unknown lexical class tag"))?.nominal;if symbols.class_owner.as_ref().and_then(|auth|u32::try_from(method).ok().and_then(|method|auth.borrows.get(&(method,i))))!=Some(&nominal.0){return Err(invalid("unverified direct class borrow parameter"));}self.validate_complete_class(h,&ns,symbols.class_owner.as_ref().ok_or_else(||invalid("missing class authority"))?)?;roots.insert(h);}}}Ok(roots)
  }
  pub(super) fn install_class_borrows(&mut self,method:usize,args:&[BcValue])->Result<(),VmError>{let depth=self.handles.owner_depth;let caller=depth.checked_sub(1).ok_or_else(||invalid("missing class caller frame"))?;let roots=self.validate_class_borrows(caller,method,args)?;self.handles.class_scope.grant_frame(depth,roots);Ok(())}
