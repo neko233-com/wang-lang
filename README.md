@@ -2,7 +2,7 @@
 
 **English** · [Simplified Chinese](README-cn.md) · [Traditional Chinese](docs/i18n/README-zh-Hant.md) · [Japanese](docs/i18n/README-ja.md) · [Korean](docs/i18n/README-ko.md) · [Spanish](docs/i18n/README-es.md) · [Brazilian Portuguese](docs/i18n/README-pt-BR.md) · [French](docs/i18n/README-fr.md) · [German](docs/i18n/README-de.md) · [Italian](docs/i18n/README-it.md) · [Russian](docs/i18n/README-ru.md) · [Indonesian](docs/i18n/README-id.md) · [Hindi](docs/i18n/README-hi.md) · [Arabic](docs/i18n/README-ar.md)
 
-English and Simplified Chinese include the full reference. Other editions cover building, scripting, packages, tests, and deployment. Check [published releases](https://github.com/neko233-com/wang/releases) before installing: older binaries may lack the script commands below.
+English and Simplified Chinese include the full reference. Other editions cover building, scripting, packages, tests, and deployment. Start with the [Wang 1.1.0 direct downloads and first run](#install) below; the [release index](https://github.com/neko233-com/wang-mig/releases) lists the available targets and version-specific evidence.
 
 Wang is a game-first programming language for **clients, backends, and game engines**. Iterate in the interpreter, compile native binaries with Cranelift, and package reloadable business logic as `.wanglib` modules. WebAssembly is an optional `[experimental]` target.
 
@@ -12,7 +12,7 @@ Wang is a game-first programming language for **clients, backends, and game engi
 - [Editor plugins and TypeScript API](editors/README.md): Rider / IntelliJ IDEA, VS Code, OpenIDEA and a browser library. Use `git submodule update --init --recursive` to fetch the pinned sources. Single-file navigation and local rename are partial; this is not a project-wide LSP.
 - [Change log](CHANGELOG.md), [change & audit records](docs/change-records.md), and [OpenIDEA marketplace guide](docs/openidea-marketplace.md): released changes, compatibility notes, verification evidence, and clean-room plugin distribution. Agent-oriented CLI queries are indexed in [docs/agent-cli.md](docs/agent-cli.md).
 
-> Language and toolchain source: **1.0.11 candidate**; the global stable release remains **1.0.10** pending qualification of all five official desktop targets. Remaining stability gaps are tracked in [PLAN.md](PLAN.md). The interpreter, native AOT, `.wanglib`, Git packages, annotations/reflection, interfaces, logging, TCP/UDP/WebSocket, JSON/YAML, containers, parallel tests, workspace projects, embedded C ABI, tasks, Docker scaffolding, `pprof`, and `analysis` are real and exercised. The Wasm bundle is an optional experimental target (`[experimental]`), not maintained as a primary path this cycle. Anything marked `[planned]`, `[partial]`, or `[blocked]` is not production-ready. Do not treat this README as a promise that every target is complete.
+> Language and toolchain source: **1.1.0**. Verified scoped **1.1.0** packages are available for Linux x64/ARM64 and macOS ARM64 (separate frozen sources); the global Latest remains **1.0.10**. See [Install](#install) for direct downloads. An available target is not a claim of a complete five-platform release. Remaining stability gaps are tracked in [PLAN.md](PLAN.md). The interpreter, native AOT, `.wanglib`, Git packages, annotations/reflection, interfaces, logging, TCP/UDP/WebSocket, JSON/YAML, containers, parallel tests, workspace projects, embedded C ABI, tasks, Docker scaffolding, `pprof`, and `analysis` are real and exercised. The Wasm bundle is an optional experimental target (`[experimental]`), not maintained as a primary path this cycle. Anything marked `[planned]`, `[partial]`, or `[blocked]` is not production-ready. Do not treat this README as a promise that every target is complete.
 
 ## Migrate to Wang 1.0.10
 
@@ -511,14 +511,48 @@ Platform compliance is a hard design constraint:
 - Deployment uses the `cf` CLI only; `wrangler` is forbidden in this repository.
 - Downloads auto-select GitHub direct or mirrors (`ghfast.top`, `gh-proxy.com`) and keep old versions selectable.
 - Installers keep `versions/v<version>/` and a `current` link, with `--list` / `--use` / `--rollback` rollback; `wang update` updates, switches or rolls back a managed installation. Windows supports both PowerShell 7 (`pwsh`) and Windows PowerShell (`powershell`); `install.cmd` prefers `pwsh.exe` and falls back to `powershell.exe`.
-- Linux release binaries are static and self-contained (`x86_64` and `aarch64`; musl is an implementation detail, not a user-facing variant); Windows is MSVC x64/ARM64; macOS is arm64/x64. A release is not published until every gate passes.
+- Linux release binaries are static and self-contained (`x86_64` and `aarch64`; musl is an implementation detail, not a user-facing variant); the five desktop target scope is Windows x64/ARM64, Linux x64/ARM64, and macOS ARM64. Scoped releases publish individually qualified targets without waiting for unrelated platforms. A complete managed release has its canonical checksum manifest; a scoped release uses target-specific checksums.
 - Release assets are named `wang-<version>-<target>.msi` (Windows) or `.tar.gz` (Unix). Installers depend on this naming.
 
 ## Install
 
-**Published downloads:** See [GitHub Releases](https://github.com/neko233-com/wang/releases). The published [v0.1.0](https://github.com/neko233-com/wang/releases/tag/v0.1.0) uses the former backend. Use its [version-matched guide](https://github.com/neko233-com/wang/blob/v0.1.0/README.md), and verify the package against that release's SHA256SUMS before unpacking. Its Windows x64 package is a ZIP, not an MSI.
+### First run with Wang 1.1.0
 
-**Current toolchain release:** **1.0.10** (patch). Build this checkout from [source](#build-from-source) or use the matching release assets. You can [package a local Windows MSI](docs/install.md#3-msi-本地出包) without GitHub Actions; the historical v1.0.0 extraction checks in that guide do not establish an installation, upgrade, or rollback pass for 1.0.10.
+Download a verified, **target-scoped** desktop build. Choose the target matching your operating system and `uname -m`.
+
+| Target | Direct archive | Target checksums | Release notes / receipts |
+|---|---|---|---|
+| Linux x64 (`x86_64`) | [Download](https://github.com/neko233-com/wang-mig/releases/download/v1.1.0/wang-1.1.0-x86_64-unknown-linux-musl.tar.gz) | [SHA256SUMS](https://github.com/neko233-com/wang-mig/releases/download/v1.1.0/wang-1.1.0-x86_64-unknown-linux-musl.SHA256SUMS) | [Scope and evidence](https://github.com/neko233-com/wang-mig/releases/tag/v1.1.0) |
+| Linux ARM64 (`aarch64`) | [Download](https://github.com/neko233-com/wang-mig/releases/download/v1.1.0/wang-1.1.0-aarch64-unknown-linux-musl.tar.gz) | [SHA256SUMS](https://github.com/neko233-com/wang-mig/releases/download/v1.1.0/wang-1.1.0-aarch64-unknown-linux-musl.SHA256SUMS) | [Scope and evidence](https://github.com/neko233-com/wang-mig/releases/tag/v1.1.0) |
+| macOS Apple Silicon (`arm64`) | [Download](https://github.com/neko233-com/wang-mig/releases/download/v1.1.0-macos-arm64/wang-1.1.0-aarch64-apple-darwin.tar.gz) | [SHA256SUMS](https://github.com/neko233-com/wang-mig/releases/download/v1.1.0-macos-arm64/wang-1.1.0-aarch64-apple-darwin.SHA256SUMS) | [Scope and evidence](https://github.com/neko233-com/wang-mig/releases/tag/v1.1.0-macos-arm64) |
+
+The Linux and macOS releases have different frozen source commits. Their release notes identify the exact source, build receipt and qualification; neither release claims all five desktop targets or a completed install/upgrade/rollback test. For other targets, check the [release index](https://github.com/neko233-com/wang-mig/releases) for individually published packages. The global GitHub Latest remains [1.0.10](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.10); the ordinary installer/updater needs a complete canonical checksum manifest and is not the 1.1.0 scoped-install path.
+
+1. In a new download directory, put the archive, its target-specific checksum file and **every file listed in that checksum file** from the same release. The release page supplies the matching receipt and shared files. Do not execute the bundled installer scripts for a scoped release.
+2. Verify the hashes before extracting. Linux x64 is shown; substitute the exact archive and checksums for your target. On macOS use `shasum -a 256 -c "$sums"` instead of `sha256sum -c "$sums"`.
+
+```sh
+archive=wang-1.1.0-x86_64-unknown-linux-musl.tar.gz
+sums=wang-1.1.0-x86_64-unknown-linux-musl.SHA256SUMS
+sha256sum -c "$sums" &&
+  mkdir wang-1.1.0 &&
+  tar -xzf "$archive" -C wang-1.1.0 &&
+  ./wang-1.1.0/wang version
+```
+
+The CLI should report `wang 1.1.0`. Keep the runtime sidecar alongside the extracted CLI if one is present.
+
+3. Save this small source file as `Hello.wang` next to the extracted directory:
+
+```wang
+fn main() {
+    Io.Println("Hello, Wang!");
+}
+```
+
+Run it with `./wang-1.1.0/wang run Hello.wang`. Continue with the [beginner tutorial](https://wang.neko233.com/tutorial/) or [language reference](docs/language-reference.md). These first-run instructions are not additional platform-qualification receipts.
+
+To build this checkout instead, see [Build from source](#build-from-source). For a local Windows MSI, see [the packaging guide](docs/install.md#3-msi-本地出包).
 
 ## Build from source
 
@@ -698,7 +732,7 @@ Language extensions and engine work are separate from the stability decision.
 
 ## Known limitations (do not ignore)
 
-- The `1.0.11` candidate workspace contains the interpreter, AOT subset, embed ABI, and toolchain described here; it is not a production engine and several backend surfaces below are still `[planned]` / `[partial]`.
+- The `1.1.0` source workspace contains the interpreter, AOT subset, embed ABI, and toolchain described here; it is not a production engine and several backend surfaces below are still `[planned]` / `[partial]`.
 - Native network coverage is partial. Do not infer WebSocket or TLS support from interpreter results. Check the target-specific [AOT notes](docs/aot-cranelift.md) before deploying.
 - Wasm has no networking and no parallel scheduling. `wang func` is a single-threaded FIFO task queue; `time.sleep_ms` is a cooperative yield point, not a real delay.
 - `.wanglib` replacement is whole-module, not per-function. The AOT host interpreter is embedded in the executable by default; `--no-plugins` removes it.
