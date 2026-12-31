@@ -1,0 +1,242 @@
+name: Wang raw FFI exact-shape R2 integrated witness (compile only)
+on:
+  workflow_dispatch:
+    inputs:
+      base: {description: Exact reviewed tooling main commit, required: true, type: string}
+      base_tree: {description: Exact reviewed tooling main tree, required: true, type: string}
+      candidate: {description: Exact reviewed three-path transient source commit, required: true, type: string}
+      tree: {description: Exact reviewed transient source tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: wang-raw-ffi-r2-integrated-witness
+  cancel-in-progress: false
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      CWANG: '0'
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+      BASE: ${{ inputs.base }}
+      BASE_TREE: ${{ inputs.base_tree }}
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+    steps:
+      - name: Verify exact public main and transient diagnostic reference
+        id: authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-mig
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$BASE"
+          test "$GITHUB_WORKFLOW_SHA" = "$BASE"
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          python3 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1],encoding="utf-8"))["repository"]
+          assert r["full_name"]=="neko233-com/wang-mig" and r["private"] is False and r["default_branch"]=="main"
+          PY
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE_TREE" =~ ^[0-9a-f]{40}$ && "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          test "$BASE" != "$CANDIDATE"
+          remote=https://github.com/neko233-com/wang-mig.git
+          ref="refs/tags/validation-ffi-raw-r2-${CANDIDATE:0:8}"
+          test "$(git ls-remote --heads "$remote" refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$BASE")"
+          test "$(git ls-remote --tags --refs "$remote" "$ref")" = "$(printf '%s\t%s' "$CANDIDATE" "$ref")"
+          printf 'validation_ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+          test -n "$RUNNER_TEMP"
+          root="$RUNNER_TEMP/wang-ffi-r2-witness-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$root" && test ! -L "$root"
+          mkdir -m 700 "$root"
+          printf 'WITNESS_ROOT=%s\nCARGO_TARGET_DIR=%s\nCARGO_HOME=%s\n' "$root" "$root/target" "$root/cargo" >> "$GITHUB_ENV"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 8388608
+      - name: Checkout exact advertised validation reference
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.authority.outputs.validation_ref }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Verify exact three transient paths and reviewed readset
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test "$(git rev-parse "$BASE^{tree}")" = "$BASE_TREE"
+          test "$(git rev-list --parents -n1 HEAD)" = "$CANDIDATE $BASE"
+          test -z "$(git status --porcelain)"
+          expected=$(printf 'M\tcrates/wang-core/src/ffi.rs\nM\tcrates/wang-core/src/ffi_ptr.rs\nM\tdocs/ffi.md\n' | LC_ALL=C sort)
+          test "$(git diff --no-renames --name-status "$BASE" HEAD | LC_ALL=C sort)" = "$expected"
+          workflow=.github/workflows/ffi-raw-r2-witness-build.yml
+          test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          test "$(git rev-parse "$BASE:$workflow")" = "$(git rev-parse "HEAD:$workflow")"
+          test "$(git rev-parse "$BASE:Cargo.toml")" = feba608eb15ff5fa5e7c33b126ab3cef74184901
+          test "$(git rev-parse "HEAD:Cargo.toml")" = feba608eb15ff5fa5e7c33b126ab3cef74184901
+          test "$(git rev-parse "$BASE:Cargo.lock")" = ef603288088b02706e7cb44f7869d82c9f7bee05
+          test "$(git rev-parse "HEAD:Cargo.lock")" = ef603288088b02706e7cb44f7869d82c9f7bee05
+          test "$(git rev-parse "$BASE:.gitattributes")" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+          test "$(git rev-parse "HEAD:.gitattributes")" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+          test "$(git rev-parse "$BASE:crates/wang-core/Cargo.toml")" = 3875c67fb4f965ee68724dbd468ae7c5e02e930e
+          test "$(git rev-parse "HEAD:crates/wang-core/Cargo.toml")" = 3875c67fb4f965ee68724dbd468ae7c5e02e930e
+          test "$(git rev-parse "$BASE:crates/wang-core/src/ffi.rs")" = eaae822385c92122bcb08de80145eb5b932e36d7
+          test "$(git rev-parse "HEAD:crates/wang-core/src/ffi.rs")" = 0a1a5bec12c58d48101bc9b3303fab657b36eacb
+          test "$(sha256sum "crates/wang-core/src/ffi.rs" | cut -d' ' -f1)" = cadce86f4523f04d0c530158a73dcb09e1e0937763fa80af8b13a89ae14d6b09
+          test "$(wc -c < "crates/wang-core/src/ffi.rs" | tr -d '[:space:]')" = 20003
+          test "$(git rev-parse "$BASE:crates/wang-core/src/ffi_ptr.rs")" = 7f263724a845054d6e062899a2ba3bc586b0bc50
+          test "$(git rev-parse "HEAD:crates/wang-core/src/ffi_ptr.rs")" = 51238e8fdbcf93c69e34dd098def451e4a61cae9
+          test "$(sha256sum "crates/wang-core/src/ffi_ptr.rs" | cut -d' ' -f1)" = f7794ab3c8edc3b82366618639223faad1a465505e79db63bf8ecebf6b4bbf67
+          test "$(wc -c < "crates/wang-core/src/ffi_ptr.rs" | tr -d '[:space:]')" = 13537
+          test "$(git rev-parse "$BASE:docs/ffi.md")" = 9c69b722044f8a6ef686e94b9e2f6317af9ea20e
+          test "$(git rev-parse "HEAD:docs/ffi.md")" = 7588e06d96a89e84660d1f01ceec8cf0a168fddd
+          test "$(sha256sum "docs/ffi.md" | cut -d' ' -f1)" = 4a481acf326d4ec42ceec6d91395fee11fa284fb95e87106790059d395302790
+          test "$(wc -c < "docs/ffi.md" | tr -d '[:space:]')" = 27238
+          test "$(git rev-parse "$BASE:crates/wang-core/src/value.rs")" = 6c88189db7b2aca1b7d963b1f5eaf0a3a5529e7d
+          test "$(git rev-parse "HEAD:crates/wang-core/src/value.rs")" = 6c88189db7b2aca1b7d963b1f5eaf0a3a5529e7d
+          test "$(git rev-parse "$BASE:crates/wang-core/src/ffi/vm_import.rs")" = 8e8f5805ec7f86130aa218f5d9cfea4d8897dac1
+          test "$(git rev-parse "HEAD:crates/wang-core/src/ffi/vm_import.rs")" = 8e8f5805ec7f86130aa218f5d9cfea4d8897dac1
+          test "$(git rev-parse "$BASE:crates/wang-core/src/ffi/signature.rs")" = 9392debc3480265ce4903bcc680c7e0169a8aa4c
+          test "$(git rev-parse "HEAD:crates/wang-core/src/ffi/signature.rs")" = 9392debc3480265ce4903bcc680c7e0169a8aa4c
+          test "$(git rev-parse "$BASE:crates/wang-core/src/ffi_abi.rs")" = 7d73b251c7a71b30a0ebffe835f7db912f725490
+          test "$(git rev-parse "HEAD:crates/wang-core/src/ffi_abi.rs")" = 7d73b251c7a71b30a0ebffe835f7db912f725490
+          test "$(git rev-parse "$BASE:crates/wang-core/src/ffi_loader.rs")" = 1f8325284275c89ad65cbaf8c6538197d2fa44f3
+          test "$(git rev-parse "HEAD:crates/wang-core/src/ffi_loader.rs")" = 1f8325284275c89ad65cbaf8c6538197d2fa44f3
+          test "$(git rev-parse "$BASE:crates/wang-core/src/interp.rs")" = 13a8df5f24c5d34d8f3cfda858612823cb9fe9a2
+          test "$(git rev-parse "HEAD:crates/wang-core/src/interp.rs")" = 13a8df5f24c5d34d8f3cfda858612823cb9fe9a2
+          test "$(git rev-parse "$BASE:crates/wang-core/src/builtins.rs")" = 423eaaf74f5b3dba02e204294e81868499bf02a7
+          test "$(git rev-parse "HEAD:crates/wang-core/src/builtins.rs")" = 423eaaf74f5b3dba02e204294e81868499bf02a7
+          test "$(git rev-parse "$BASE:crates/wang-core/src/hybrid/vm.rs")" = ffcfa556ebeb9d51a809dde609c52ba2d3ccfb76
+          test "$(git rev-parse "HEAD:crates/wang-core/src/hybrid/vm.rs")" = ffcfa556ebeb9d51a809dde609c52ba2d3ccfb76
+          test "$(git rev-parse "$BASE:crates/wang-core/src/checker.rs")" = b58748c1d6fc0488865f102c358f170e3a5b3380
+          test "$(git rev-parse "HEAD:crates/wang-core/src/checker.rs")" = b58748c1d6fc0488865f102c358f170e3a5b3380
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/pointer.rs")" = 5f547fa8d582e2a6c4cf767501a6dcb5a38a49b5
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/pointer.rs")" = 5f547fa8d582e2a6c4cf767501a6dcb5a38a49b5
+          test "$(git rev-parse "$BASE:docs/cwang.md")" = f53611c34ba3ab14bb8b58bfb8bc05d6e0570423
+          test "$(git rev-parse "HEAD:docs/cwang.md")" = f53611c34ba3ab14bb8b58bfb8bc05d6e0570423
+          test "$(git rev-parse "$BASE:crates/wang-core/src/lib.rs")" = 2d66b76e593b5eb057b536b0f3266befc9149394
+          test "$(git rev-parse "HEAD:crates/wang-core/src/lib.rs")" = 2d66b76e593b5eb057b536b0f3266befc9149394
+      - name: Verify pinned Rust and fetch locked target graph
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          rustc +1.97.0 -vV | tee "$WITNESS_ROOT/rustc.txt"
+          grep -Fx 'host: x86_64-unknown-linux-gnu' "$WITNESS_ROOT/rustc.txt"
+          grep -Fx 'commit-hash: 2d8144b7880597b6e6d3dfd63a9a9efae3f533d3' "$WITNESS_ROOT/rustc.txt"
+          cargo +1.97.0 fetch --locked --target x86_64-unknown-linux-gnu
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 6291456
+      - name: Compile only one transient wang-core libtest
+        timeout-minutes: 17
+        run: |
+          set -euo pipefail
+          set +e
+          timeout 15m cargo +1.97.0 test --offline --locked --target x86_64-unknown-linux-gnu -p wang-core --lib --no-run --message-format=json > "$WITNESS_ROOT/build.jsonl" 2> "$WITNESS_ROOT/build.err"
+          status=$?
+          set -e
+          printf 'compile exit=%s\n' "$status"
+          sha256sum "$WITNESS_ROOT/build.jsonl" "$WITNESS_ROOT/build.err"
+          if [ "$status" -ne 0 ]; then
+            tail -n 80 "$WITNESS_ROOT/build.err"
+            python3 -I -B - <<'PY' || true
+          import collections,json,os,pathlib
+          messages=collections.deque(maxlen=20)
+          p=pathlib.Path(os.environ['WITNESS_ROOT'])/'build.jsonl'
+          with p.open(encoding='utf-8',errors='replace') as f:
+              for line in f:
+                  try:d=json.loads(line)
+                  except json.JSONDecodeError:continue
+                  if d.get('reason')=='compiler-message' and d.get('message',{}).get('level')=='error':
+                      m=d['message'];text=m.get('rendered') or m.get('message') or ''
+                      messages.append(text.encode('utf-8',errors='replace')[:4096].decode('utf-8',errors='replace'))
+          print('Bounded cargo compiler errors:',len(messages))
+          for message in messages:print(message)
+          PY
+            exit "$status"
+          fi
+          python3 -I -B - <<'PY'
+          import hashlib,json,os,pathlib,re,shutil,stat,struct,subprocess
+          P=pathlib.Path
+          root=P(os.environ['WITNESS_ROOT']).resolve(strict=True)
+          target=P(os.environ['CARGO_TARGET_DIR']).resolve(strict=True)
+          def need(ok,msg):
+              if not ok: raise RuntimeError(msg)
+          def info(p,cap):
+              s=p.lstat();need(stat.S_ISREG(s.st_mode) and not p.is_symlink() and s.st_size<=cap,'regular bounded witness file')
+              h=hashlib.sha256()
+              with p.open('rb') as f:
+                  for b in iter(lambda:f.read(1048576),b''):h.update(b)
+              need(p.stat().st_size==s.st_size,'witness size changed')
+              return {'bytes':s.st_size,'sha256':h.hexdigest()}
+          outlog=root/'build.jsonl';err=root/'build.err'
+          logs={p.name:info(p,32*1024*1024) for p in (outlog,err)}
+          rows=[]
+          with outlog.open(encoding='utf-8') as f:
+              for line in f:
+                  d=json.loads(line)
+                  if d.get('reason')=='compiler-artifact' and d.get('target',{}).get('name')=='wang_core' and d.get('profile',{}).get('test') is True and d.get('executable'):
+                      rows.append(d)
+          need(len(rows)==1,'expected unique wang_core libtest executable')
+          exe=P(rows[0]['executable']);need(exe.is_absolute() and exe.resolve(strict=True).is_relative_to(target),'artifact outside owned target')
+          for p in (exe,*exe.parents):
+              need(not p.is_symlink(),'symlink artifact/ancestor')
+              if p==root:break
+          else:raise RuntimeError('artifact ancestor not owned root')
+          need(re.fullmatch(r'wang_core-[0-9a-f]{16}',exe.name) is not None,'unexpected libtest leaf')
+          with exe.open('rb') as f:b=f.read(20)
+          need(len(b)==20 and b[:7]==b'\x7fELF\x02\x01\x01' and struct.unpack_from('<H',b,18)[0]==62 and struct.unpack_from('<H',b,16)[0] in (2,3),'not x86_64 ELF')
+          cap=192*1024*1024
+          artifact=info(exe,cap);need(artifact['bytes']>0,'empty binary')
+          out=root/'out';out.mkdir(mode=0o700)
+          shutil.copyfile(exe,out/'wang-core-ffi-r2');need(info(out/'wang-core-ffi-r2',cap)==artifact,'binary copy mismatch')
+          shutil.copyfile(root/'rustc.txt',out/'rustc.txt')
+          with (out/'elf.txt').open('xb') as f:subprocess.run(['/usr/bin/readelf','-h','-d','--version-info',str(exe)],stdout=f,stderr=subprocess.STDOUT,check=True,timeout=15)
+          files={p.name:info(p,cap if p.name=='wang-core-ffi-r2' else 1024*1024) for p in out.iterdir()}
+          tests=[{'name':'ffi::tests::raw_vm_exact_abi_shapes_and_refusal','CWANG':'1','isolated':'WANG_TEST_RAW_EXACT_ABI'},
+                 {'name':'ffi::tests::raw_call_forwards_fourteen_integer_arguments','CWANG':'0','isolated':'WANG_TEST_RAW_CALL_CWANG'},
+                 {'name':'ffi::tests::raw_call_forwards_fourteen_integer_arguments','CWANG':'1','isolated':'WANG_TEST_RAW_CALL_CWANG'}]
+          receipt={'format':'wang-raw-ffi-r2-integrated-compile-witness/1','base':os.environ['BASE'],'base_tree':os.environ['BASE_TREE'],'candidate':os.environ['CANDIDATE'],'tree':os.environ['EXPECTED_TREE'],'workflow_sha256':os.environ['EXPECTED_WORKFLOW'],'run_id':os.environ['GITHUB_RUN_ID'],'run_attempt':int(os.environ['GITHUB_RUN_ATTEMPT']),'host':'x86_64-unknown-linux-gnu','compile_exit':0,'actual_tests':0,'scope':'exact three-path integrated libtest compile only; separate Kiri actual required','files':files,'build_log_metadata':logs,'selected_tests':tests}
+          with (out/'receipt.json').open('x',encoding='utf-8') as f:json.dump(receipt,f,sort_keys=True,separators=(',',':'));f.write('\n')
+          need((out/'receipt.json').stat().st_size<=16384,'receipt cap')
+          print(json.dumps(receipt,sort_keys=True))
+          PY
+          test -z "$(git status --porcelain)"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 3145728
+      - name: Retain only exact libtest and metadata for separate Kiri
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success()
+        with:
+          name: ffi-raw-r2-witness-attempt-${{ github.run_attempt }}
+          path: ${{ env.WITNESS_ROOT }}/out/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 6
+          overwrite: false
+          include-hidden-files: false
+      - name: Clean exact owned witness directory
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -z "${WITNESS_ROOT:-}" ]; then exit 0; fi
+          test -n "$RUNNER_TEMP"
+          test "$WITNESS_ROOT" = "$RUNNER_TEMP/wang-ffi-r2-witness-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test "$CARGO_TARGET_DIR" = "$WITNESS_ROOT/target"
+          test "$CARGO_HOME" = "$WITNESS_ROOT/cargo"
+          test ! -L "$WITNESS_ROOT"
+          test "$(realpath -m "$WITNESS_ROOT")" = "$(realpath -m "$RUNNER_TEMP")/wang-ffi-r2-witness-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if [ -d "$WITNESS_ROOT" ]; then rm -rf -- "$WITNESS_ROOT"; fi
