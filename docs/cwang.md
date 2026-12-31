@@ -845,8 +845,23 @@ One main-thread window, a maximum of 4096 per axis and 8,388,608 pixels, one
 drawable pixel per logical point, opaque RGBA tiles, committed-frame readback
 and explicit owner close are supported. A resize invalidates pending uploads
 and advances the epoch. Command maps to the editor control modifier. ICO
-replacement returns Unsupported. Retina backing resolution, full IME preedit,
-multi-window support and physical input certification remain open.
+replacement returns Unsupported. Retina backing resolution, multi-window
+support and physical input certification remain open.
+
+Apple also accepts WGCP/2 for an editor-managed text focus. Offset 28 of
+the same 96-byte header packs logical x, y and owner in 12, 12 and 8 bits
+respectively, least significant field first. Zero disables interpretation.
+Nonzero anchors require a nonzero owner and an in-bounds point. Publish
+the anchor with the completed frame, including a zero-dirty-tile update.
+WGCP/1 continues to require a zero reserved word and allows unmanaged input.
+
+NSTextInputClient exposes only the active marked span. The client maps
+UTF-16 selected ranges to WGIE kind 8 with UTF-8 byte start and length in
+A/B. Kind 7 commits text and kind 9 drops preedit. Each text payload is
+bounded to 1024 bytes. Click, focus loss, resize and owner changes cancel
+composition. Managed input consumes composition keys before editor shortcuts.
+The editor retains ownership of document selection, history and validation.
+Surrounding-document replacement and reconversion are unsupported.
 
 For an arm64 maintainer refresh, use the ordinary Apple stock source closure
 and the same virtual slot layout as the Metal maintainer build. Concatenate

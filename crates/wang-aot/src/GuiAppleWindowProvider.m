@@ -11,7 +11,8 @@ typedef struct {
 static struct {
     int64_t handle, epoch, active, issued, pending, painted, sequence;
     unsigned width, height, extent, count;
-    bool visible, focused, closing;
+    bool visible, focused, closing, pendingManaged;
+    uint32_t pendingAnchor;
     uint8_t *front, *stage, missing[32];
     Event queue[32];
 } s;
@@ -62,7 +63,15 @@ static void syncState(bool initial) {
         s.focused=window.keyWindow; append(10,s.focused,0);
     }
 }
-@interface WangCanvas : NSView <NSWindowDelegate>
+static void translate(NSEvent *event);
+@interface WangCanvas : NSView <NSWindowDelegate,NSTextInputClient> {
+    NSString *_marked;
+    NSRange _selection;
+    uint32_t _anchor;
+    BOOL _managed;
+}
+- (void)applyAnchor:(uint32_t)anchor managed:(BOOL)managed;
+- (void)cancelComposition;
 @end
 @implementation WangCanvas
 - (BOOL)isFlipped { return YES; }
@@ -98,19 +107,94 @@ static void syncState(bool initial) {
     if (bytes) CFRelease(bytes);
     if (rgb) CGColorSpaceRelease(rgb);
 }
+// Only the marked string belongs to AppKit. The editor owns the document,
+// selection and undo stack. NSRange counts UTF-16 units; WGIE uses UTF-8.
+- (BOOL)hasMarkedText { return _marked.length!=0; }
+- (NSRange)markedRange {
+    return self.hasMarkedText ? NSMakeRange(0,_marked.length) : NSMakeRange(NSNotFound,0);
+}
+- (NSRange)selectedRange { return _selection; }
+- (NSArray<NSAttributedStringKey> *)validAttributesForMarkedText { return @[]; }
+- (NSUInteger)characterIndexForPoint:(NSPoint)point { return NSNotFound; }
+- (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actual {
+    if (actual) *actual=NSMakeRange(_selection.location,0);
+    NSRect caret=NSMakeRect(_anchor & 4095,(_anchor>>12)&4095,1,18);
+    return [self.window convertRectToScreen:[self convertRect:caret toView:nil]];
+}
+- (NSAttributedString *)attributedSubstringForProposedRange:(NSRange)range actualRange:(NSRangePointer)actual {
+    if (actual) *actual=NSMakeRange(NSNotFound,0);
+    if (!self.hasMarkedText || range.location>=_marked.length) return nil;
+    range.length=MIN(range.length,_marked.length-range.location);
+    NSString *part=[_marked substringWithRange:range];
+    if (![part canBeConvertedToEncoding:NSUTF8StringEncoding]) return nil;
+    if (actual) *actual=range;
+    return [[NSAttributedString alloc] initWithString:part];
+}
+- (void)unmarkText {
+    if (self.hasMarkedText) append(9,0,0);
+    _marked=nil; _selection=NSMakeRange(0,0);
+}
+- (void)cancelComposition {
+    if (!self.hasMarkedText) return;
+    [self unmarkText];
+    [self.inputContext discardMarkedText];
+}
+- (void)windowDidResignKey:(NSNotification *)notification { [self cancelComposition]; }
+- (void)windowDidResize:(NSNotification *)notification { [self cancelComposition]; }
+- (void)applyAnchor:(uint32_t)anchor managed:(BOOL)managed {
+    if (_managed!=managed || (_anchor>>24)!=(anchor>>24)) [self cancelComposition];
+    BOOL moved=_anchor!=anchor;
+    _anchor=anchor; _managed=managed;
+    if (moved) [self.inputContext invalidateCharacterCoordinates];
+}
+- (BOOL)acceptsText { return !_managed || (_anchor>>24)!=0; }
 - (void)keyDown:(NSEvent *)event {
-    if (!(event.modifierFlags & (NSEventModifierFlagCommand|NSEventModifierFlagControl)))
+    BOOL composing=self.hasMarkedText;
+    if (!_managed && !composing) translate(event);
+    unsigned before=s.count;
+    if ([self acceptsText] && !(event.modifierFlags & (NSEventModifierFlagCommand|NSEventModifierFlagControl)))
         [self interpretKeyEvents:@[event]];
+    // Return, Escape, number keys, arrows, space and deletion can belong
+    // exclusively to the input method. Never dispatch them a second time.
+    if (_managed && !composing && !self.hasMarkedText && before==s.count) translate(event);
 }
 - (void)doCommandBySelector:(SEL)command {}
-- (void)insertText:(id)value {
+- (NSString *)textValue:(id)value replacing:(NSRange)range {
     NSString *str=[value isKindOfClass:NSAttributedString.class] ? [value string] : value;
-    if (!str.length || str.length>1024 ||
-        [str rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location!=NSNotFound) return;
-    NSData *text=[str dataUsingEncoding:NSUTF8StringEncoding];
-    if (!text.length || text.length>1024) return;
+    if (![str isKindOfClass:NSString.class] || str.length>1024) return nil;
+    // Reject C0/C1 and line breaks without rejecting ZWJ in emoji.
+    for (NSUInteger i=0;i<str.length;i++) {
+        unichar ch=[str characterAtIndex:i];
+        if (ch<32 || (ch>=127 && ch<=159) || ch==0x2028 || ch==0x2029) return nil;
+    }
+    if (range.location==NSNotFound) return str;
+    if (range.location>_marked.length || range.length>_marked.length-range.location) return nil;
+    return [(_marked ?: @"") stringByReplacingCharactersInRange:range withString:str];
+}
+- (void)setMarkedText:(id)value selectedRange:(NSRange)range replacementRange:(NSRange)replacement {
+    if (![self acceptsText]) return;
+    NSString *str=[self textValue:value replacing:replacement];
+    NSData *bytes=[str dataUsingEncoding:NSUTF8StringEncoding];
+    if (!bytes.length || bytes.length>1024 || range.location>str.length ||
+        range.length>str.length-range.location) { [self unmarkText]; return; }
+    NSData *prefix=[[str substringToIndex:range.location] dataUsingEncoding:NSUTF8StringEncoding];
+    NSData *selected=[[str substringWithRange:range] dataUsingEncoding:NSUTF8StringEncoding];
+    if (!prefix || !selected) { [self unmarkText]; return; }
+    Event *e=append(8,(int)prefix.length,(int)selected.length);
+    if (!e) return;
+    e->length=(unsigned)bytes.length; memcpy(e->text,bytes.bytes,e->length);
+    _marked=[str copy]; _selection=range;
+}
+- (void)insertText:(id)value { [self insertText:value replacementRange:NSMakeRange(NSNotFound,0)]; }
+- (void)insertText:(id)value replacementRange:(NSRange)replacement {
+    if (![self acceptsText]) return;
+    NSString *str=[self textValue:value replacing:replacement];
+    NSData *bytes=[str dataUsingEncoding:NSUTF8StringEncoding];
+    if (!bytes.length || bytes.length>1024) { [self unmarkText]; return; }
     Event *e=append(7,0,0);
-    if (e) { e->length=(unsigned)text.length; memcpy(e->text,text.bytes,e->length); }
+    if (!e) return;
+    e->length=(unsigned)bytes.length; memcpy(e->text,bytes.bytes,e->length);
+    _marked=nil; _selection=NSMakeRange(0,0);
 }
 @end
 
@@ -152,6 +236,7 @@ int32_t wg_cpu_window_open(int32_t w,int32_t h,const char *title,size_t len,int3
 int32_t wg_cpu_window_close(int64_t handle) {
     CHECK_HANDLE();
     @autoreleasepool {
+        [(WangCanvas *)window.contentView cancelComposition];
         window.delegate=nil; [window close]; window=nil; NSApp.mainMenu=nil;
         discard(); free(s.front); memset(&s,0,sizeof(s));
     }
@@ -205,7 +290,7 @@ static void translate(NSEvent *event) {
         4,22,7,9,11,10,29,27,6,25,100,5,20,26,8,21,
         28,23,30,31,32,33,35,34,46,38,36,45,37,39,48,18,
         24,47,12,19,40,15,13,52,14,51,49,54,56,17,16,55,
-        43,44,53,42,0,41,[76]=88,[117]=76,[123]=80,79,81,82
+        43,44,53,42,0,41,[76]=88,[115]=74,[117]=76,[119]=77,[123]=80,79,81,82
     };
     Event *e=NULL;
     int kind=0;
@@ -259,7 +344,12 @@ int32_t wg_cpu_window_poll(int64_t handle,int64_t expected,int32_t limit,uint8_t
             NSEvent *event=[NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast
                 inMode:NSDefaultRunLoopMode dequeue:YES];
             if (!event) break;
-            translate(event); [NSApp sendEvent:event];
+            BOOL click=event.type==NSEventTypeLeftMouseDown;
+            if (click) [(WangCanvas *)window.contentView cancelComposition];
+            if (event.type!=NSEventTypeKeyDown) translate(event);
+            [NSApp sendEvent:event];
+            // Let the owner publish a new focus/anchor before the next key.
+            if (click || event.type==NSEventTypeKeyDown) break;
         }
         [NSApp updateWindows]; syncState(false);
     }
@@ -286,9 +376,13 @@ static unsigned tiles(unsigned n) { return (n+s.extent-1)/s.extent; }
 int32_t wg_cpu_window_begin(int64_t handle,const uint8_t *m,size_t len) {
     CHECK_HANDLE();
     unsigned count=tiles(s.width)*tiles(s.height);
-    if (!m || len!=96 || memcmp(m,"WGCP",4) || get32(m+4)!=(1|(96<<16)) ||
+    if (!m || len!=96 || memcmp(m,"WGCP",4)) return WG_INVALID;
+    const bool managed=get32(m+4)==(2|(96<<16));
+    const uint32_t anchor=get32(m+28);
+    if ((!managed && (get32(m+4)!=(1|(96<<16)) || anchor)) ||
+        (anchor && (!(anchor>>24) || (anchor&4095)>=s.width || ((anchor>>12)&4095)>=s.height)) ||
         get32(m+8)!=s.width || get32(m+12)!=s.height || get32(m+16)!=s.extent ||
-        get32(m+20)!=count || get32(m+28) || get64(m+32)!=handle || s.pending) return WG_INVALID;
+        get32(m+20)!=count || get64(m+32)!=handle || s.pending) return WG_INVALID;
     if (get64(m+40)!=s.epoch || get64(m+48)!=s.active || get64(m+56)<=s.issued) return WG_STALE_REV;
     unsigned dirty=0;
     for (unsigned i=0;i<256;i++) {
@@ -306,6 +400,7 @@ int32_t wg_cpu_window_begin(int64_t handle,const uint8_t *m,size_t len) {
         if (dirty<count) memcpy(s.stage,s.front,bytes);
     }
     memcpy(s.missing,m+64,32);
+    s.pendingAnchor=anchor; s.pendingManaged=managed;
     s.pending=s.issued=get64(m+56);
     return WG_OK;
 }
@@ -347,6 +442,9 @@ int32_t wg_cpu_window_commit(int64_t handle,int64_t epoch,int64_t rev) {
     bool changed=s.stage!=NULL;
     if (changed) { free(s.front); s.front=s.stage; s.stage=NULL; }
     s.active=rev; s.pending=0;
+    @autoreleasepool {
+        [(WangCanvas *)window.contentView applyAnchor:s.pendingAnchor managed:s.pendingManaged];
+    }
     if (changed || !s.painted) @autoreleasepool {
         [window.contentView setNeedsDisplay:YES]; [window displayIfNeeded];
     } else s.painted=rev;
