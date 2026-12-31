@@ -56,7 +56,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
-          test "$GITHUB_REPOSITORY" = neko233-com/wang-mig
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
           test "$GITHUB_REF" = refs/heads/main
           test "$GITHUB_SHA" = "$AUTHORITY"
           test "$GITHUB_WORKFLOW_SHA" = "$AUTHORITY"
@@ -66,7 +66,7 @@ jobs:
           python3 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
           import json,sys
           r=json.load(open(sys.argv[1],encoding="utf-8"))["repository"]
-          assert r["full_name"]=="neko233-com/wang-mig" and r["private"] is False and r["default_branch"]=="main"
+          assert r["full_name"]=="neko233-com/wang-lang" and r["private"] is False and r["default_branch"]=="main"
           PY
           [[ "$AUTHORITY" =~ ^[0-9a-f]{40}$ && "$AUTHORITY_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
           # R6 reruns the *same immutable* R5 source and asset tree. The
@@ -77,7 +77,7 @@ jobs:
           test "$CANDIDATE" = d2b3a218c77d611c5fe73d7523870d9974d76792
           test "$EXPECTED_TREE" = a1d0bb9e89289fb7061fae22b2f214de120e20a0
           test "$AUTHORITY" != "$CANDIDATE"
-          remote=https://github.com/neko233-com/wang-mig.git
+          remote=https://github.com/neko233-com/wang-lang.git
           ref="refs/tags/validation-audio-output-capability-${CANDIDATE:0:8}"
           test "$(git ls-remote --heads "$remote" refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$AUTHORITY")"
           test "$(git ls-remote --tags --refs "$remote" "$ref")" = "$(printf '%s\t%s' "$CANDIDATE" "$ref")"
@@ -92,10 +92,10 @@ jobs:
                   data=response.read(cap+1)
               if len(data)>cap:raise RuntimeError("authority response exceeds bounded read")
               return data
-          metadata=json.loads(read("https://api.github.com/repos/neko233-com/wang-mig/git/commits/"+authority,65536))
+          metadata=json.loads(read("https://api.github.com/repos/neko233-com/wang-lang/git/commits/"+authority,65536))
           if metadata["sha"]!=authority or metadata["tree"]["sha"]!=os.environ["AUTHORITY_TREE"]:
               raise RuntimeError("authority commit/tree mismatch")
-          raw=read("https://raw.githubusercontent.com/neko233-com/wang-mig/"+authority+"/.github/workflows/audio-output-capability-witness-build.yml",65536)
+          raw=read("https://raw.githubusercontent.com/neko233-com/wang-lang/"+authority+"/.github/workflows/audio-output-capability-witness-build.yml",65536)
           if hashlib.sha256(raw).hexdigest()!=os.environ["EXPECTED_WORKFLOW"]:
               raise RuntimeError("current authority workflow hash mismatch")
           print("Exact tooling authority commit/tree/raw workflow passed")

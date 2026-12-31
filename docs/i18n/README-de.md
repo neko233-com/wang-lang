@@ -4,7 +4,7 @@
 
 Wang ist eine Programmiersprache für Spielclients, Serverdienste und Entwicklungswerkzeuge. Du kannst Spielregeln im Interpreter ausprobieren und unterstützten Code in native Programme übersetzen.
 
-[wang.neko233.com](https://wang.neko233.com/) · [Veröffentlichungen](https://github.com/neko233-com/wang/releases) · [Beispiele](../../examples/) · [MIT](../../LICENSE)
+[wang.neko233.com](https://wang.neko233.com/) · [Veröffentlichungen](https://github.com/neko233-com/wang-lang/releases) · [Beispiele](../../examples/) · [MIT](../../LICENSE)
 
 > **1.0.10** — Diese Nummer bezeichnet den Stand des Quellcodes, nicht unbedingt die neueste Veröffentlichung. Ältere Binärdateien enthalten möglicherweise nicht alle hier gezeigten Skriptfunktionen.
 
@@ -94,4 +94,4 @@ Wasm ist [experimental]. Die Referenzzählung löst keine Zyklen auf. Vergleiche
 
 Nenne bei Fehlern Version, Betriebssystem, ein minimales Beispiel und das erwartete Ergebnis. Auch Links zu öffentlichen Projekten mit Wang sind willkommen. Ausführliche Dokumente sind überwiegend auf Englisch und in vereinfachtem Chinesisch verfügbar.
 
-[Ausführliches englisches Handbuch](../../README.md) · [Standardbibliothek](../stdlib.md) · [Editoren](../editor-plugins.md) · [Wang Script](../script.md) · [AOT](../aot-cranelift.md) · [Fehler melden](https://github.com/neko233-com/wang/issues)
+[Ausführliches englisches Handbuch](../../README.md) · [Standardbibliothek](../stdlib.md) · [Editoren](../editor-plugins.md) · [Wang Script](../script.md) · [AOT](../aot-cranelift.md) · [Fehler melden](https://github.com/neko233-com/wang-lang/issues)

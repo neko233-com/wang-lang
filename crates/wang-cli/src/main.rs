@@ -3499,7 +3499,7 @@ ARG WANG_VERSION={version}
 ARG TARGETARCH
 RUN apk add --no-cache curl tar \
     && case "$TARGETARCH" in arm64) ARCH=aarch64 ;; *) ARCH=x86_64 ;; esac \
-    && curl -fsSL "https://github.com/neko233-com/wang/releases/download/v${{WANG_VERSION}}/wang-${{WANG_VERSION}}-${{ARCH}}-unknown-linux-musl.tar.gz" -o /tmp/wang.tar.gz \
+    && curl -fsSL "https://github.com/neko233-com/wang-lang/releases/download/v${{WANG_VERSION}}/wang-${{WANG_VERSION}}-${{ARCH}}-unknown-linux-musl.tar.gz" -o /tmp/wang.tar.gz \
     && mkdir -p /out \
     && tar -xzf /tmp/wang.tar.gz -C /out \
     && find /out -name wang -type f -perm -111 -exec cp {{}} /out/wang \;

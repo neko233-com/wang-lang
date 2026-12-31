@@ -45,7 +45,7 @@ jobs:
               if ($v -cnotmatch '^[0-9a-f]{40}$') { throw 'Exact Git identity required' }
           }
           if ($env:EXPECTED_WORKFLOW -cnotmatch '^[0-9a-f]{64}$') { throw 'Exact workflow digest required' }
-          $remote = 'https://github.com/neko233-com/wang-mig.git'
+          $remote = 'https://github.com/neko233-com/wang-lang.git'
           $validationRef = 'refs/tags/validation-win64-ffi-' + $env:CANDIDATE.Substring(0,8)
           $head = @(git ls-remote --heads $remote refs/heads/main)
           $tag = @(git ls-remote --tags --refs $remote $validationRef)

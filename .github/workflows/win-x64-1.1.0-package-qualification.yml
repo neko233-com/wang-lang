@@ -28,7 +28,7 @@ jobs:
           function Info($p){$f=Get-Item -LiteralPath $p -Force;Need (!$f.PSIsContainer -and !($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $f.Length -gt 0 -and $f.Length -le 536870912) 'bounded ordinary file';[ordered]@{bytes=$f.Length;sha256=(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()}}
           function Same($a,$b){$a.bytes -eq $b.bytes -and $a.sha256 -ceq $b.sha256}
           $commit='c87ea09ebd03df72ff6949ee6a7720bfe43f50bb';$tree='23c3ae012cc10445a1572ae9d288817256ac8d43';$target='x86_64-pc-windows-msvc';$run=52973283766;$artifact=18334582169
-          Need ($env:GITHUB_EVENT_NAME -ceq 'workflow_dispatch' -and $env:GITHUB_REPOSITORY -ceq 'neko233-com/wang-mig' -and $env:GITHUB_REF -ceq 'refs/heads/main' -and $env:EXPECTED_WORKFLOW -cmatch '^[0-9a-f]{40}$' -and $env:GITHUB_SHA -ceq $env:EXPECTED_WORKFLOW -and $env:GITHUB_WORKFLOW_SHA -ceq $env:EXPECTED_WORKFLOW -and $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64') 'qualification authority'
+          Need ($env:GITHUB_EVENT_NAME -ceq 'workflow_dispatch' -and $env:GITHUB_REPOSITORY -ceq 'neko233-com/wang-lang' -and $env:GITHUB_REF -ceq 'refs/heads/main' -and $env:EXPECTED_WORKFLOW -cmatch '^[0-9a-f]{40}$' -and $env:GITHUB_SHA -ceq $env:EXPECTED_WORKFLOW -and $env:GITHUB_WORKFLOW_SHA -ceq $env:EXPECTED_WORKFLOW -and $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64') 'qualification authority'
           $base=(Get-Item -LiteralPath $env:RUNNER_TEMP).FullName
           $root=Join-Path $base ('wang-win64-qualification-'+$env:GITHUB_RUN_ID+'-'+$env:GITHUB_RUN_ATTEMPT)
           $proof=Join-Path $base ('wang-win64-qualification-proof-'+$env:GITHUB_RUN_ID+'-'+$env:GITHUB_RUN_ATTEMPT)
@@ -50,9 +50,9 @@ jobs:
            [IO.Directory]::CreateDirectory((Join-Path $root 'home'))|Out-Null
            Need ($PSVersionTable.PSVersion -ge [version]'7.4') 'binary native stdout redirection'
            $receipt.stage='artifact'
-           $meta=gh api "repos/neko233-com/wang-mig/actions/runs/$run"|ConvertFrom-Json -AsHashtable
+           $meta=gh api "repos/neko233-com/wang-lang/actions/runs/$run"|ConvertFrom-Json -AsHashtable
            Need ($meta.id -eq $run -and $meta.head_sha -ceq $commit -and $meta.event -ceq 'workflow_dispatch' -and $meta.conclusion -ceq 'success' -and $meta.run_attempt -eq 1 -and $meta.repository.id -eq 1485867597 -and $meta.head_repository.id -eq 1485867597) 'package run identity'
-           $u="repos/neko233-com/wang-mig/actions/artifacts/$artifact";$a=gh api $u|ConvertFrom-Json -AsHashtable
+           $u="repos/neko233-com/wang-lang/actions/artifacts/$artifact";$a=gh api $u|ConvertFrom-Json -AsHashtable
            Need ($a.id -eq $artifact -and !$a.expired -and $a.name -ceq 'wang-desktop-packages-attempt-1' -and $a.size_in_bytes -eq 56445867 -and $a.digest -ceq 'sha256:cdd772ba2a88b4f97e3d603bb6fd5063e5febaad524f25cda4777aa62262b084' -and $a.workflow_run.id -eq $run -and $a.workflow_run.head_sha -ceq $commit -and $a.workflow_run.repository_id -eq 1485867597) 'artifact identity'
            $zip=Join-Path $root 'aggregate.zip';gh api "$u/zip" > $zip
            $receipt.aggregate=Info $zip;Need (Same $receipt.aggregate @{bytes=56445867;sha256='cdd772ba2a88b4f97e3d603bb6fd5063e5febaad524f25cda4777aa62262b084'}) 'aggregate raw digest'

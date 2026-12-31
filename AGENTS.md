@@ -42,7 +42,7 @@
 ## 0.1 混合 AOT 与 WangLib 规范（2026-12-22，最终版热更方案，不可逆地基）
 
 - **最终版热更方案**：AOT 原生 + 内嵌 WangVM 解释执行 **WBC**（`WANGWBC1` / `wanglib/1` / `wbc/1`）就是最终版热更，不存在「第二代/二代热更」之类分期或替代方案；Hybrid AOT/WBC 是唯一正式热更路径，原生优先、按最高性能设计（寄存器字节码、WyABI 零封送、精确 safepoint 栈图、热点可选 native 化）。旧 `WANGLIB\x01` 源码归档与 `WANGLIB\x02` 冷启动线格式均已废弃并物理删除，不保留读取/写入/兼容分支。
-- **Wang 语言必须在兄弟目录**：引擎/消费方仓库的 `../wang` 是唯一约定位置；不存在就浅克隆 `git clone --depth 1 https://github.com/neko233-com/wang.git ../wang`，禁止把语言仓库嵌进引擎仓库。
+- **Wang 语言必须在兄弟目录**：引擎/消费方仓库的 `../wang` 是唯一约定位置；不存在就浅克隆 `git clone --depth 1 https://github.com/neko233-com/wang-lang.git ../wang`，禁止把语言仓库嵌进引擎仓库。
 - **唯一真源**：`CheckedProject` / checked typed HIR 是两个后端的唯一来源；`WANGWBC1`（`wanglib/1`）是唯一发行与热更容器，承载 WBC v1 字节码、safepoint 栈图、类型/布局/泛型元数据与可选调试信息，不承载旧源码归档。
 - **P0 地基代码在 `crates/wang-core/src/hybrid/`**：`abi.rs`（WyABI v1、`classify`、`MethodTable`、代际 `HandleTable`）、`image.rs`（`wangmeta`、`compute_struct_layout`、`layout_hash`、`InstantiationTable`）、`stackmap.rs`（safepoint + 根扫描）、`bytecode.rs`（WBC v1、双遍验证器、参考解释器）、`container.rs`（`wanglib/1` 容器）。
 - **红线**：改调用约定/布局必须递增 `WY_ABI_VERSION`；AOT 与 VM 必须共用 `classify`、`compute_struct_layout`、`layout_hash`，不得各自推导；`wangmeta` 不裁剪，泛型定义全量保留、闭合按 `InstantiationTable` 按需实例化；跨 AOT/VM 长期存活的引用只放 `HandleTable`；解释器写引用前槽位必须是 `Ref` 并有 safepoint 栈图；热更覆盖范围仅限镜像 `exports` 公共 API，`MethodTable::rebind` 的 generation 必须严格递增。

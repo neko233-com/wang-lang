@@ -57,7 +57,7 @@ if (-not $offline -and $EffectivePolicy -in @("Restricted", "AllSigned")) {
 }
 
 if (-not $offline) {
-    $Repo = "neko233-com/wang-mig"
+    $Repo = "neko233-com/wang-lang"
     $Api = "https://api.github.com/repos/$Repo/releases"
     $Headers = @{ "User-Agent" = "wang-installer"; "Accept" = "application/vnd.github+json" }
     if ($env:GITHUB_TOKEN) {

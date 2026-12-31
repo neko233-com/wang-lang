@@ -1,6 +1,6 @@
 #requires -Version 7.4
 $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$true
-if($env:GITHUB_REPOSITORY -cne 'neko233-com/wang-mig'){throw 'Require exact public Wang repository'}
+if($env:GITHUB_REPOSITORY -cne 'neko233-com/wang-lang'){throw 'Require exact public Wang repository'}
 if($env:MAC_WASM_RUN_ID -cnotmatch '^[1-9][0-9]{0,15}$' -or $env:MAC_WASM_RUNTIME_BYTES -cnotmatch '^[1-9][0-9]{0,7}$' -or
     [long]$env:MAC_WASM_RUNTIME_BYTES -lt 8 -or [long]$env:MAC_WASM_RUNTIME_BYTES -gt 16MB){throw 'Invalid exact Mac Wasm input identity'}
 if($env:MAC_PRIMARY_RECEIPT_SHA256 -and $env:MAC_PRIMARY_RECEIPT_SHA256 -cnotmatch "^[0-9a-f]{64}$"){throw "Invalid optional complete primary SHA"}
@@ -9,7 +9,7 @@ foreach($hash in @($env:MAC_WASM_MANIFEST_SHA256,$env:MAC_WASM_RUNTIME_SHA256,$e
 }
 function Hash([string]$Path){(Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()}
 if((Hash $PSCommandPath) -cne $env:WANG_GATE_ACQUIRE_SHA256 -or (& git hash-object --no-filters $PSCommandPath) -cne (& git rev-parse "$($env:WANG_GATE_COMMIT):scripts/acquire-final-wasm-input.ps1")){throw 'Gate acquisition script identity changed'}
-$repo='neko233-com/wang-mig'
+$repo='neko233-com/wang-lang'
 $run=& gh api "repos/$repo/actions/runs/$($env:MAC_WASM_RUN_ID)"|ConvertFrom-Json
 if($run.id.ToString() -cne $env:MAC_WASM_RUN_ID -or !((($run.status -cin @('queued','in_progress')) -and $null -eq $run.conclusion) -or ($run.status -ceq 'completed' -and $run.conclusion -cin @('success','failure'))) -or $run.head_branch -cne 'main' -or
     $run.event -cne 'workflow_dispatch' -or $run.head_sha -cne $env:CANDIDATE_COMMIT -or $run.path -cne '.github/workflows/final-primary.yml' -or

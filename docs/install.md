@@ -1,6 +1,6 @@
 # 安装、升级与回滚
 
-> 官网：`https://wang.neko233.com`。Release：`https://github.com/neko233-com/wang/releases`。
+> 官网：`https://wang.neko233.com`。Release：`https://github.com/neko233-com/wang-lang/releases`。
 > 脚本：`scripts/install.ps1`、`scripts/install.sh`、`install.cmd`；站点根目录同文件由 `scripts/build-site.ps1` 复制。
 
 ## 0. 一键安装、更新与回滚
@@ -42,9 +42,9 @@ wang update --source-dir DIR        # 从受信本机 Release 镜像安装（vX/
 
 ## 1. 公开版本
 
-[已发布的 v0.1.0](https://github.com/neko233-com/wang/releases/tag/v0.1.0)使用旧后端。它的
-[发布资产](https://github.com/neko233-com/wang/releases/expanded_assets/v0.1.0)包含 Windows x64 ZIP、
-macOS／Linux 归档及 SHA256SUMS，没有 MSI。只使用同一 tag 的[版本说明](https://github.com/neko233-com/wang/blob/v0.1.0/README.md)、
+[已发布的 v0.1.0](https://github.com/neko233-com/wang-lang/releases/tag/v0.1.0)使用旧后端。它的
+[发布资产](https://github.com/neko233-com/wang-lang/releases/expanded_assets/v0.1.0)包含 Windows x64 ZIP、
+macOS／Linux 归档及 SHA256SUMS，没有 MSI。只使用同一 tag 的[版本说明](https://github.com/neko233-com/wang-lang/blob/v0.1.0/README.md)、
 归档及校验表；校验所下载的确切文件后再解包。若使用发布中的安装脚本，也从同一 tag 的资产取得，不混用开发树脚本。
 
 ## 2. 当前补丁工具链

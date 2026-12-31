@@ -4,7 +4,7 @@
 
 Wang はゲームクライアント、バックエンド、開発ツール向けのプログラミング言語です。インタープリターでゲームのルールを試し、対応するコードをネイティブ実行ファイルにコンパイルできます。
 
-[wang.neko233.com](https://wang.neko233.com/) · [リリース](https://github.com/neko233-com/wang/releases) · [サンプル](../../examples/) · [MIT](../../LICENSE)
+[wang.neko233.com](https://wang.neko233.com/) · [リリース](https://github.com/neko233-com/wang-lang/releases) · [サンプル](../../examples/) · [MIT](../../LICENSE)
 
 > **1.0.10** — この番号はソースツリーのバージョンです。公開済みの最新版とは限りません。古いバイナリでは一部のスクリプト機能が使えません。
 
@@ -94,4 +94,4 @@ Wasm は [experimental] です。参照カウントでは循環参照を回収�
 
 不具合の報告にはバージョン、OS、最小の再現例、期待する結果を添えてください。実際に利用している公開プロジェクトの紹介も歓迎します。詳細資料は主に英語と簡体字中国語です。
 
-[英語の詳細ガイド](../../README.md) · [標準ライブラリ](../stdlib.md) · [エディター](../editor-plugins.md) · [Wang Script](../script.md) · [AOT](../aot-cranelift.md) · [不具合の報告](https://github.com/neko233-com/wang/issues)
+[英語の詳細ガイド](../../README.md) · [標準ライブラリ](../stdlib.md) · [エディター](../editor-plugins.md) · [Wang Script](../script.md) · [AOT](../aot-cranelift.md) · [不具合の報告](https://github.com/neko233-com/wang-lang/issues)

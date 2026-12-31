@@ -42,7 +42,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
-          test "$GITHUB_REPOSITORY" = neko233-com/wang-mig
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
           test "$GITHUB_REF" = refs/heads/main
           test "$GITHUB_SHA" = "$BASE"
           test "$GITHUB_WORKFLOW_SHA" = "$BASE"
@@ -51,11 +51,11 @@ jobs:
           python3 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
           import json,sys
           r=json.load(open(sys.argv[1],encoding="utf-8"))["repository"]
-          assert r["full_name"]=="neko233-com/wang-mig" and r["private"] is False and r["default_branch"]=="main"
+          assert r["full_name"]=="neko233-com/wang-lang" and r["private"] is False and r["default_branch"]=="main"
           PY
           [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE_TREE" =~ ^[0-9a-f]{40}$ && "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
           test "$BASE" != "$CANDIDATE"
-          remote=https://github.com/neko233-com/wang-mig.git
+          remote=https://github.com/neko233-com/wang-lang.git
           ref="refs/tags/validation-ffi-raw-r2-${CANDIDATE:0:8}"
           test "$(git ls-remote --heads "$remote" refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$BASE")"
           test "$(git ls-remote --tags --refs "$remote" "$ref")" = "$(printf '%s\t%s' "$CANDIDATE" "$ref")"

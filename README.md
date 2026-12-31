@@ -2,7 +2,7 @@
 
 **English** · [Simplified Chinese](README-cn.md) · [Traditional Chinese](docs/i18n/README-zh-Hant.md) · [Japanese](docs/i18n/README-ja.md) · [Korean](docs/i18n/README-ko.md) · [Spanish](docs/i18n/README-es.md) · [Brazilian Portuguese](docs/i18n/README-pt-BR.md) · [French](docs/i18n/README-fr.md) · [German](docs/i18n/README-de.md) · [Italian](docs/i18n/README-it.md) · [Russian](docs/i18n/README-ru.md) · [Indonesian](docs/i18n/README-id.md) · [Hindi](docs/i18n/README-hi.md) · [Arabic](docs/i18n/README-ar.md)
 
-English and Simplified Chinese include the full reference. Other editions cover building, scripting, packages, tests, and deployment. Start with the [Wang 1.1.0 direct downloads and first run](#install) below; the [release index](https://github.com/neko233-com/wang-mig/releases) lists the available targets and version-specific evidence.
+English and Simplified Chinese include the full reference. Other editions cover building, scripting, packages, tests, and deployment. Start with the [Wang 1.1.0 direct downloads and first run](#install) below; the [release index](https://github.com/neko233-com/wang-lang/releases) lists the available targets and version-specific evidence.
 
 Wang is a game-first programming language for **clients, backends, and game engines**. Iterate in the interpreter, compile native binaries with Cranelift, and package reloadable business logic as `.wanglib` modules. WebAssembly is an optional `[experimental]` target.
 
@@ -522,11 +522,11 @@ Download a verified, **target-scoped** desktop build. Choose the target matching
 
 | Target | Direct archive | Target checksums | Release notes / receipts |
 |---|---|---|---|
-| Linux x64 (`x86_64`) | [Download](https://github.com/neko233-com/wang-mig/releases/download/v1.1.0/wang-1.1.0-x86_64-unknown-linux-musl.tar.gz) | [SHA256SUMS](https://github.com/neko233-com/wang-mig/releases/download/v1.1.0/wang-1.1.0-x86_64-unknown-linux-musl.SHA256SUMS) | [Scope and evidence](https://github.com/neko233-com/wang-mig/releases/tag/v1.1.0) |
-| Linux ARM64 (`aarch64`) | [Download](https://github.com/neko233-com/wang-mig/releases/download/v1.1.0/wang-1.1.0-aarch64-unknown-linux-musl.tar.gz) | [SHA256SUMS](https://github.com/neko233-com/wang-mig/releases/download/v1.1.0/wang-1.1.0-aarch64-unknown-linux-musl.SHA256SUMS) | [Scope and evidence](https://github.com/neko233-com/wang-mig/releases/tag/v1.1.0) |
-| macOS Apple Silicon (`arm64`) | [Download](https://github.com/neko233-com/wang-mig/releases/download/v1.1.0-macos-arm64/wang-1.1.0-aarch64-apple-darwin.tar.gz) | [SHA256SUMS](https://github.com/neko233-com/wang-mig/releases/download/v1.1.0-macos-arm64/wang-1.1.0-aarch64-apple-darwin.SHA256SUMS) | [Scope and evidence](https://github.com/neko233-com/wang-mig/releases/tag/v1.1.0-macos-arm64) |
+| Linux x64 (`x86_64`) | [Download](https://github.com/neko233-com/wang-lang/releases/download/v1.1.0/wang-1.1.0-x86_64-unknown-linux-musl.tar.gz) | [SHA256SUMS](https://github.com/neko233-com/wang-lang/releases/download/v1.1.0/wang-1.1.0-x86_64-unknown-linux-musl.SHA256SUMS) | [Scope and evidence](https://github.com/neko233-com/wang-lang/releases/tag/v1.1.0) |
+| Linux ARM64 (`aarch64`) | [Download](https://github.com/neko233-com/wang-lang/releases/download/v1.1.0/wang-1.1.0-aarch64-unknown-linux-musl.tar.gz) | [SHA256SUMS](https://github.com/neko233-com/wang-lang/releases/download/v1.1.0/wang-1.1.0-aarch64-unknown-linux-musl.SHA256SUMS) | [Scope and evidence](https://github.com/neko233-com/wang-lang/releases/tag/v1.1.0) |
+| macOS Apple Silicon (`arm64`) | [Download](https://github.com/neko233-com/wang-lang/releases/download/v1.1.0-macos-arm64/wang-1.1.0-aarch64-apple-darwin.tar.gz) | [SHA256SUMS](https://github.com/neko233-com/wang-lang/releases/download/v1.1.0-macos-arm64/wang-1.1.0-aarch64-apple-darwin.SHA256SUMS) | [Scope and evidence](https://github.com/neko233-com/wang-lang/releases/tag/v1.1.0-macos-arm64) |
 
-The Linux and macOS releases have different frozen source commits. Their release notes identify the exact source, build receipt and qualification; neither release claims all five desktop targets or a completed install/upgrade/rollback test. For other targets, check the [release index](https://github.com/neko233-com/wang-mig/releases) for individually published packages. The global GitHub Latest remains [1.0.10](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.10); the ordinary installer/updater needs a complete canonical checksum manifest and is not the 1.1.0 scoped-install path.
+The Linux and macOS releases have different frozen source commits. Their release notes identify the exact source, build receipt and qualification; neither release claims all five desktop targets or a completed install/upgrade/rollback test. For other targets, check the [release index](https://github.com/neko233-com/wang-lang/releases) for individually published packages. The global GitHub Latest remains [1.0.10](https://github.com/neko233-com/wang-lang/releases/tag/v1.0.10); the ordinary installer/updater needs a complete canonical checksum manifest and is not the 1.1.0 scoped-install path.
 
 1. In a new download directory, put the archive, its target-specific checksum file and **every file listed in that checksum file** from the same release. The release page supplies the matching receipt and shared files. Do not execute the bundled installer scripts for a scoped release.
 2. Verify the hashes before extracting. Linux x64 is shown; substitute the exact archive and checksums for your target. On macOS use `shasum -a 256 -c "$sums"` instead of `sha256sum -c "$sums"`.
@@ -770,4 +770,4 @@ Language extensions and engine work are separate from the stability decision.
 
 MIT, copyright (c) 2026 neko233-com. See `LICENSE`.
 
-Repository: https://github.com/neko233-com/wang
+Repository: https://github.com/neko233-com/wang-lang

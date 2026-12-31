@@ -4,7 +4,7 @@
 # versions stay on disk and can be selected again for rollback.
 set -eu
 
-REPO="neko233-com/wang-mig"
+REPO="neko233-com/wang-lang"
 API="https://api.github.com/repos/$REPO/releases"
 RELEASES="https://github.com/$REPO/releases"
 VERSION="latest"

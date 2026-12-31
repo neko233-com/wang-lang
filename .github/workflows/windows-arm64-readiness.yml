@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   readiness:
-    if: ${{ github.repository == 'neko233-com/wang-mig' && github.event.repository.private == false && github.event.repository.visibility == 'public' }}
+    if: ${{ github.repository == 'neko233-com/wang-lang' && github.event.repository.private == false && github.event.repository.visibility == 'public' }}
     runs-on: windows-11-arm
     timeout-minutes: 8
     steps:

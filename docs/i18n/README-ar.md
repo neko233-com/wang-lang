@@ -4,7 +4,7 @@
 
 لغة Wang مخصصة لتطوير تطبيقات الألعاب وخدمات الخوادم وأدوات البرمجة. يمكنك تجربة قواعد اللعبة في المفسّر ثم ترجمة الشيفرة المدعومة إلى برنامج تنفيذي أصلي للمنصة.
 
-[wang.neko233.com](https://wang.neko233.com/) · [الإصدارات](https://github.com/neko233-com/wang/releases) · [أمثلة](../../examples/) · [MIT](../../LICENSE)
+[wang.neko233.com](https://wang.neko233.com/) · [الإصدارات](https://github.com/neko233-com/wang-lang/releases) · [أمثلة](../../examples/) · [MIT](../../LICENSE)
 
 > **1.0.10** — هذا رقم نسخة الشيفرة المصدرية وليس إعلانًا عن إصدار جديد. قد لا تتوفر بعض أوامر البرامج النصية في الإصدارات القديمة.
 
@@ -94,4 +94,4 @@ fn main() {
 
 عند الإبلاغ عن خلل، أرفق رقم النسخة ونظام التشغيل وأصغر مثال يوضح المشكلة والنتيجة المتوقعة. نرحب أيضًا بروابط المشاريع العامة التي تستخدم Wang. تتوفر الوثائق التفصيلية أساسًا بالإنجليزية والصينية المبسطة.
 
-[الدليل الكامل بالإنجليزية](../../README.md) · [المكتبة القياسية](../stdlib.md) · [المحررات](../editor-plugins.md) · [Wang Script](../script.md) · [AOT](../aot-cranelift.md) · [الإبلاغ عن مشكلة](https://github.com/neko233-com/wang/issues)
+[الدليل الكامل بالإنجليزية](../../README.md) · [المكتبة القياسية](../stdlib.md) · [المحررات](../editor-plugins.md) · [Wang Script](../script.md) · [AOT](../aot-cranelift.md) · [الإبلاغ عن مشكلة](https://github.com/neko233-com/wang-lang/issues)

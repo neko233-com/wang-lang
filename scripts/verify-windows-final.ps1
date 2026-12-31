@@ -570,7 +570,7 @@ Set-Content -LiteralPath (Join-Path $upload 'SHA256SUMS') -Value "$($receipt.msi
 $releaseRoot=Join-Path $work 'offline-releases';$old=Join-Path $releaseRoot $env:PREVIOUS_TAG;$current=Join-Path $releaseRoot $tag
 $null=New-Item -ItemType Directory -Path $old,$current
 $oldName="wang-$($env:PREVIOUS_TAG.Substring(1))-$target.msi"
-$base="https://github.com/neko233-com/wang-mig/releases/download/$($env:PREVIOUS_TAG)"
+$base="https://github.com/neko233-com/wang-lang/releases/download/$($env:PREVIOUS_TAG)"
 $curl=Join-Path $env:SystemRoot 'System32/curl.exe'
 & $curl --proto '=https' --proto-redir '=https' --location --fail --silent --show-error --max-time 90 --max-filesize 268435456 -o (Join-Path $old $oldName) "$base/$oldName"
 & $curl --proto '=https' --proto-redir '=https' --location --fail --silent --show-error --max-time 30 --max-filesize 1048576 -o (Join-Path $old 'SHA256SUMS') "$base/SHA256SUMS"

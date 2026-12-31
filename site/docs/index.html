@@ -32,7 +32,7 @@
     </nav>
     <div class="header-actions">
       <a class="version-pill" href="/#download"><span class="dot"></span> v1.0.10</a>
-      <a class="gh-link" href="https://github.com/neko233-com/wang-mig" target="_blank" rel="noreferrer" aria-label="GitHub">GitHub ↗</a>
+      <a class="gh-link" href="https://github.com/neko233-com/wang-lang" target="_blank" rel="noreferrer" aria-label="GitHub">GitHub ↗</a>
     </div>
   </header>
 
@@ -72,8 +72,8 @@
       <a href="#status">状态与边界</a>
       <a href="/docs/api/">API 参考 · English / 中文</a>
       <a href="/highlight/">代码高亮主题</a>
-      <a href="https://github.com/neko233-com/wang-mig/tree/main/docs" target="_blank" rel="noreferrer">完整文档 ↗</a>
-      <a href="https://github.com/neko233-com/wang-mig/tree/main/openspec" target="_blank" rel="noreferrer">OpenSpec ↗</a>
+      <a href="https://github.com/neko233-com/wang-lang/tree/main/docs" target="_blank" rel="noreferrer">完整文档 ↗</a>
+      <a href="https://github.com/neko233-com/wang-lang/tree/main/openspec" target="_blank" rel="noreferrer">OpenSpec ↗</a>
     </aside>
 
     <main class="docs-main">
@@ -83,7 +83,7 @@
         <p>一份 <code>.wang</code>，三种执行方式，一个语义基线。下面是能直接跑的最小闭环，不是概念稿。</p>
       </div>
 
-      <p class="doc-note">本页对应 Wang 1.0.10 正式版。解释器定义语义，Cranelift 编译原生程序。WebAssembly 继续标注为实验目标，平台能力与未完成项按当前源码文档说明。<a href="https://github.com/neko233-com/wang-mig/blob/main/docs/platform-capabilities.md">查看平台矩阵 ↗</a> · <a href="https://github.com/neko233-com/wang-mig/blob/v1.0.10/CHANGELOG.md">查看 1.0.10 更新 ↗</a> · <a href="/engine/">BlackEngine 游戏引擎 ↗</a></p>
+      <p class="doc-note">本页对应 Wang 1.0.10 正式版。解释器定义语义，Cranelift 编译原生程序。WebAssembly 继续标注为实验目标，平台能力与未完成项按当前源码文档说明。<a href="https://github.com/neko233-com/wang-lang/blob/main/docs/platform-capabilities.md">查看平台矩阵 ↗</a> · <a href="https://github.com/neko233-com/wang-lang/blob/v1.0.10/CHANGELOG.md">查看 1.0.10 更新 ↗</a> · <a href="/engine/">BlackEngine 游戏引擎 ↗</a></p>
 
       <section id="install" class="docs-section">
         <h2>安装</h2>
@@ -415,7 +415,7 @@ wang build-bin examples/Hello.wang --backend native -o build/gateway --no-plugin
         <pre><code>wang build examples/Tour.wang --target wasm -o site/playground
 node tests/wasm_smoke.mjs site/playground</code></pre>
         <p>产物是自包含 <code>index.html</code> + <code>wang_wasm.wasm</code> + <code>bundle.json</code>。浏览器必须经 HTTP 提供目录，<code>file://</code> 会被拦截。该目标不是主推交付路径，兼容性与体积优化本轮不维护。</p>
-        <p>Unity WebGL：每个 Wasm 实例一份单线程 VM，<code>wang func</code> 为 FIFO 协作队列；接入 ABI 与 StreamingAssets 布局见 <a href="https://github.com/neko233-com/wang-mig/blob/main/docs/unity-webgl.md">docs/unity-webgl.md</a>。</p>
+        <p>Unity WebGL：每个 Wasm 实例一份单线程 VM，<code>wang func</code> 为 FIFO 协作队列；接入 ABI 与 StreamingAssets 布局见 <a href="https://github.com/neko233-com/wang-lang/blob/main/docs/unity-webgl.md">docs/unity-webgl.md</a>。</p>
       </section>
 
       <section id="packages" class="docs-section">
@@ -423,7 +423,7 @@ node tests/wasm_smoke.mjs site/playground</code></pre>
         <p>依赖就是 Git 仓库的 public tag，不需要中心化 registry；内网 Git 同样可用。工作区清单 <code>wang.project.toml</code> 支持 <code>[workspace] members</code>、<code>[modules] allow/deny/profiles</code> 门禁与 <code>[build] before/after/on_fail</code> 生命周期钩子；<code>wang new &lt;path&gt; --template plugin</code> 脚手架插件包。</p>
         <pre><code><span class="comment">// wang.toml</span>
 [dependencies]
-ecs = { git = <span class="str">"https://github.com/neko233-com/wang-mig-ecs"</span>, tag = <span class="str">"v0.1.0"</span> }</code></pre>
+ecs = { git = <span class="str">"https://github.com/neko233-com/wang-ecs"</span>, tag = <span class="str">"v0.1.0"</span> }</code></pre>
         <pre><code>wang get
 wang get --update
 wang add github.com/neko233-com/wang-ecs@v0.1.0</code></pre>
@@ -446,7 +446,7 @@ wang add github.com/neko233-com/wang-ecs@v0.1.0</code></pre>
         <p>其余官方库是 <code>libraries/</code> 下的独立 Git 仓库，不是 submodule。主仓库只跟踪清单与同步脚本；库自己拥有 tag、issue 与发布节奏。消费方式与普通 Git 依赖一致：</p>
         <pre><code><span class="comment">// wang.toml</span>
 [dependencies]
-redis = { git = <span class="str">"https://github.com/neko233-com/wang-mig-redis"</span>, tag = <span class="str">"v0.1.0"</span> }</code></pre>
+redis = { git = <span class="str">"https://github.com/neko233-com/wang-redis"</span>, tag = <span class="str">"v0.1.0"</span> }</code></pre>
         <p>本地开发用 <code>path</code> 依赖。<code>libraries/libraries.json</code> 列出独立仓库，清单条数不等于已验证数量。全量验收需逐库比较解释器与 Cranelift 原生产物；还未检出的库不能计入通过。</p>
         <pre><code>.\scripts\sync-libraries.ps1          <span class="comment"># clone missing</span>
 .\scripts\sync-libraries.ps1 -Pull    <span class="comment"># fetch + fast-forward</span></code></pre>
@@ -525,12 +525,12 @@ wang analysis examples/Hello.wang --serve --addr 127.0.0.1:19998 --idle-timeout 
             <tr><td>功能状态</td><td><code>[partial]</code>、<code>[planned]</code> 和 <code>[blocked]</code> 明确标出适用范围，不代表生产完成。</td></tr>
           </tbody>
         </table></div>
-        <p>完整的目标支持、宿主能力与限制见 <a href="https://github.com/neko233-com/wang-mig/blob/v1.0.10/docs/platform-capabilities.md">平台能力矩阵 ↗</a>。全部用户可见改动见 <a href="https://github.com/neko233-com/wang-mig/blob/v1.0.10/CHANGELOG.md">Wang 1.0.10 更新记录 ↗</a>。</p>
+        <p>完整的目标支持、宿主能力与限制见 <a href="https://github.com/neko233-com/wang-lang/blob/v1.0.10/docs/platform-capabilities.md">平台能力矩阵 ↗</a>。全部用户可见改动见 <a href="https://github.com/neko233-com/wang-lang/blob/v1.0.10/CHANGELOG.md">Wang 1.0.10 更新记录 ↗</a>。</p>
       </section>
 
       <div class="docs-next">
         <a href="/playground/">在浏览器里运行 →</a>
-        <a href="https://github.com/neko233-com/wang-mig" target="_blank" rel="noreferrer">GitHub 源码 ↗</a>
+        <a href="https://github.com/neko233-com/wang-lang" target="_blank" rel="noreferrer">GitHub 源码 ↗</a>
         <a href="/#download">下载最新版 →</a>
       </div>
     </main>
@@ -538,7 +538,7 @@ wang analysis examples/Hello.wang --serve --addr 127.0.0.1:19998 --idle-timeout 
 
   <footer class="site-footer">
     <div class="footer-brand"><a class="brand" href="/"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M3 6l6.5 20L16 10l6.5 16L29 6" fill="none" stroke="currentColor" stroke-width="3.2"/></svg><span>WANG</span></a><p>为游戏客户端与后端设计的一门语言。</p></div>
-    <div class="footer-cols"><div><h4>产品</h4><a href="/#runtime">执行模型</a><a href="/#reload">热重载</a><a href="/#download">下载</a><a href="/playground/">Playground</a></div><div><h4>文档</h4><a href="/tutorial/">新手教程</a><a href="/docs/#install">安装</a><a href="/docs/#language">语言</a><a href="/docs/#packages">包管理</a><a href="https://github.com/neko233-com/wang-mig/tree/main/openspec" target="_blank" rel="noreferrer">OpenSpec</a></div><div><h4>项目</h4><a href="https://github.com/neko233-com/wang-mig" target="_blank" rel="noreferrer">Wang 源码</a><a href="https://github.com/neko233-com/wang-gui" target="_blank" rel="noreferrer">wang-gui</a><a href="https://github.com/neko233-com/wang-mig/releases" target="_blank" rel="noreferrer">Releases</a><a href="https://github.com/neko233-com/wang-mig/blob/main/LICENSE" target="_blank" rel="noreferrer">MIT License</a></div></div>
+    <div class="footer-cols"><div><h4>产品</h4><a href="/#runtime">执行模型</a><a href="/#reload">热重载</a><a href="/#download">下载</a><a href="/playground/">Playground</a></div><div><h4>文档</h4><a href="/tutorial/">新手教程</a><a href="/docs/#install">安装</a><a href="/docs/#language">语言</a><a href="/docs/#packages">包管理</a><a href="https://github.com/neko233-com/wang-lang/tree/main/openspec" target="_blank" rel="noreferrer">OpenSpec</a></div><div><h4>项目</h4><a href="https://github.com/neko233-com/wang-lang" target="_blank" rel="noreferrer">Wang 源码</a><a href="https://github.com/neko233-com/wang-gui" target="_blank" rel="noreferrer">wang-gui</a><a href="https://github.com/neko233-com/wang-lang/releases" target="_blank" rel="noreferrer">Releases</a><a href="https://github.com/neko233-com/wang-lang/blob/main/LICENSE" target="_blank" rel="noreferrer">MIT License</a></div></div>
     <div class="footer-bottom"><span>© 2026 neko233-com</span><span>wang.neko233.com</span><span>v1.0.10</span></div>
   </footer>
 

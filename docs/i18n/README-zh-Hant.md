@@ -4,7 +4,7 @@
 
 Wang 是為遊戲用戶端、後端服務和開發工具設計的程式語言。你可以用直譯器驗證玩法，用相同的語言撰寫命令列工具，再將支援的程式編譯成原生執行檔。
 
-[wang.neko233.com](https://wang.neko233.com/) · [發行版本](https://github.com/neko233-com/wang/releases) · [範例](../../examples/) · [MIT](../../LICENSE)
+[wang.neko233.com](https://wang.neko233.com/) · [發行版本](https://github.com/neko233-com/wang-lang/releases) · [範例](../../examples/) · [MIT](../../LICENSE)
 
 > **1.0.10** — 這是工作區的版本，不代表已正式發行。請先查看發行說明；較舊的執行檔可能沒有下列腳本功能。
 
@@ -94,4 +94,4 @@ Wasm [experimental]。參考計數不回收循環參考。發布前請在目標�
 
 歡迎以慣用語言回報問題，請附上版本、平台、最小範例與預期結果。若公開專案已使用 Wang，可自願提供連結。下方詳細文件以英文或簡體中文為主。
 
-[完整英文手冊](../../README.md) · [標準函式庫](../stdlib.md) · [編輯器](../editor-plugins.md) · [Wang Script](../script.md) · [AOT](../aot-cranelift.md) · [回報問題](https://github.com/neko233-com/wang/issues)
+[完整英文手冊](../../README.md) · [標準函式庫](../stdlib.md) · [編輯器](../editor-plugins.md) · [Wang Script](../script.md) · [AOT](../aot-cranelift.md) · [回報問題](https://github.com/neko233-com/wang-lang/issues)

@@ -7,7 +7,7 @@ peers and package checks do not confuse maintainer tooling with CWANG=0.
 import hashlib, json, os, pathlib, re, shutil, signal, stat, struct, subprocess, sys, tarfile, tempfile, time, zipfile, gzip
 P=pathlib.Path
 E=os.environ
-VERSION='1.0.11'; TAG='v'+VERSION; REPO='neko233-com/wang-mig'
+VERSION='1.0.11'; TAG='v'+VERSION; REPO='neko233-com/wang-lang'
 ARCH=E['QUAL_ARCH']; NAME=E['QUAL_NAME']; TARGET=ARCH+'-unknown-linux-musl'; MACHINE={'x86_64':62,'aarch64':183}[ARCH]
 NATIVE={'x86_64':'linux','aarch64':'linux-arm64'}[ARCH]; HOST=ARCH+'-unknown-linux-gnu'
 ROOT=P.cwd().resolve(); TEMP=P(E['RUNNER_TEMP']).resolve(strict=True); WORK=TEMP/'wang-linux-final-work'; UP=TEMP/'wang-linux-final-upload'; LOG=UP/'receipts'

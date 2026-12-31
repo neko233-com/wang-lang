@@ -1,6 +1,6 @@
 # Windows evidence: private C02 IOCP foundation
 
-Stable parent: [0fe210b](https://github.com/neko233-com/wang/commit/0fe210b174c95c4f2b4fdd22a066533a00cc4c80), tested on NEKO233 x64 with MSVC. Reproduce with the local Windows toolchain:
+Stable parent: [0fe210b](https://github.com/neko233-com/wang-lang/commit/0fe210b174c95c4f2b4fdd22a066533a00cc4c80), tested on NEKO233 x64 with MSVC. Reproduce with the local Windows toolchain:
 
     pwsh -NoProfile -File scripts/verify-main.ps1 -Jobs 5 -Stable
     pwsh -NoProfile -File scripts/verify-windows-private-local-io.ps1

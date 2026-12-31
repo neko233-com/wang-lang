@@ -45,7 +45,7 @@ OpenIDEA 插件独立仓库为 [`neko233-com/wang-openidea`](https://github.com/
 
 [插件工作流](../.github/workflows/editors.yml) 在相关变更及每周检查时按最新稳定版 Rider SDK 编译；Dependabot 每周检查 gitlink 并提出更新 PR，不自动合并。维护者先推子仓库，再提交主仓 gitlink。CLI 与包的发行版本来自根 Cargo 元数据。发布流程把四种包及 `updatePlugins.xml` 加入同一份草稿和校验清单，不自动公开。
 
-JetBrains [自定义更新源](https://plugins.jetbrains.com/docs/intellij/custom-plugin-repository.html) 必须先有公开 HTTPS 索引和对应 ZIP。维护者发布并设为 Latest 后，确认 `https://github.com/neko233-com/wang/releases/latest/download/updatePlugins.xml` 可访问，再添加到 Manage Plugin Repositories。是否自动安装由 IDE 设置决定。磁盘安装不等于已订阅。VS Code、OpenIDEA 和 npm 目前按版本手动安装，未接入市场自动发布。不得把本地打包、CI 或生成索引写成已上架。
+JetBrains [自定义更新源](https://plugins.jetbrains.com/docs/intellij/custom-plugin-repository.html) 必须先有公开 HTTPS 索引和对应 ZIP。维护者发布并设为 Latest 后，确认 `https://github.com/neko233-com/wang-lang/releases/latest/download/updatePlugins.xml` 可访问，再添加到 Manage Plugin Repositories。是否自动安装由 IDE 设置决定。磁盘安装不等于已订阅。VS Code、OpenIDEA 和 npm 目前按版本手动安装，未接入市场自动发布。不得把本地打包、CI 或生成索引写成已上架。
 
 GitHub 统计与 IDE 识别相互独立。按 [Linguist 贡献规则](https://github.com/github-linguist/linguist/blob/main/CONTRIBUTING.md#language-extension-and-filename-usage-requirements)，常规源码扩展名需要过去一年索引至少 2,000 个非 fork 公开文件，且分布于不同作者和项目。达到门槛后再准备语言元数据、样本与 TextMate 语法；不以批量生成文件凑数。
 ## Agent CLI：语义重命名预览

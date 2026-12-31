@@ -16,7 +16,7 @@
 - 迁移流程。运行 `wang refactor migrate-syntax File.wang` 查看只读预览，逐文件审核后更新源码、生成器与依赖。预览保留注释和字符串。手动复核字符串中的反射键，尤其是 `@editor.show_if` 改为 `@Editor.ShowIf` 的场景。再执行 `wang check File.wang --ownership` 和相关 VM、native 用例。
 - Apple Silicon 回归。旧版本的 VM 和原生目标曾返回不同的版本。原生运行库版本现在由 workspace 构建时校验。新编译器执行 `wang test tests/RuntimeInfo.test.wang --strict` 与 `--native` 各通过 2 项，版本一致。命令行生成的 ByteMsg233 所有权检查和原始 wire 测试通过。VS Code、TypeScript、Rider 2026.1 和 OpenIDEA 本地打包通过，未发布到扩展市场。
 - 可重现门禁。`cargo test --locked -p wang-core --test canonical_declarations --test const_diagnostic_hints` 的 7 项声明与诊断测试通过。启用 `WANG_WBC_STDLIB_FULL=1` 运行 `cargo test -p wang-core --test wbc_builtin_suites -- --nocapture`，34 个内置库共 387 项直接测试与 3,976 项补充测试通过，另外两个裸指针套件按能力边界被拒绝。执行证据在候选构建的 `build/rc110/`，正式跨平台产物和激活、回退、恢复结果以同一标签的 Release 工作流为准。
-- 更新命令与安装脚本统一使用 `neko233-com/wang-mig` 的正式发行地址。下载镜像仅用于公开归档，校验清单由正式来源提供。Unix 在临时 HOME 下验证真实 1.0.9 归档与候选版本切换、回退、再次激活。生成网页从浏览器运行时加载、执行、编辑到重置的六组 Node 回归通过。AOT 与 VM 比较通过 27 个样例和 32 个工作线程。
+- 更新命令与安装脚本统一使用 `neko233-com/wang-lang` 的正式发行地址。下载镜像仅用于公开归档，校验清单由正式来源提供。Unix 在临时 HOME 下验证真实 1.0.9 归档与候选版本切换、回退、再次激活。生成网页从浏览器运行时加载、执行、编辑到重置的六组 Node 回归通过。AOT 与 VM 比较通过 27 个样例和 32 个工作线程。
 - WBC 文件访问权限改为按宿主注册表隔离。独立实例的授权和撤销互不影响，挂起恢复及工作线程继续继承原权限。新增双注册表回归先复现失败，修复后通过。Apple Silicon 执行 `cargo test --locked -p wang-core --lib` 通过 561 项，按原有条件略过 3 项。
 - 回滚时同时切回上一版工具链及与其语法匹配的源码、依赖和归档。未开启旧语法回退，未改变嵌入 ABI 版本。本次桌面发布不包含移动设备验收。
 
@@ -80,7 +80,7 @@
 | `1.0.2` | 2026-12-26 | `v1.0.2`（`8a05566f`） | 已发布 | Release 工作流 `51935460200` 全绿（6 目标构建 + Draft Release）；15 个资产，SHA256SUMS 校验全部 OK；macOS arm64 与 Kiri Linux x64 资产实跑 `wang 1.0.2`/`Hello.wang` 通过；`site/releases.json` 已同步 |
 | `1.0.3` | 2026-12-26 | `v1.0.3`（`f203d059`） | 已发布 | Release 工作流 `51944729907` 全绿（6 目标构建 + Draft Release）；15 个资产，SHA256SUMS 14/14 OK；macOS arm64 与 Kiri Linux x64 资产实跑 `wang 1.0.3`/`Hello.wang` 通过；`site/releases.json` 已同步；Kiri Stable 在 `1bed9f49` 56875/2 skipped/native 56875 0 unsupported |
 | `1.0.4` | 2026-12-26 | `v1.0.4`（`91b3d877`） | 已发布 | Release 工作流 `51953233589` 全绿（6 目标构建 + Draft Release）；15 个资产，SHA256SUMS 14/14 OK；macOS arm64 与 Kiri Linux x64 资产实跑 `wang 1.0.4`/`Hello.wang` 通过；`site/releases.json` 已同步；Kiri Stable 在 `77c0adf8` 56877/2 skipped/native 56877 0 unsupported |
-| `1.0.5` | 2026-12-27 | [`v1.0.5`](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.5)（`10f7ca07`） | 已发布 | [Release 52091511359](https://github.com/neko233-com/wang-mig/actions/runs/52091511359) 10 项通过，六目标共 15 个资产，SHA256SUMS 14/14 一致。 |
+| `1.0.5` | 2026-12-27 | [`v1.0.5`](https://github.com/neko233-com/wang-lang/releases/tag/v1.0.5)（`10f7ca07`） | 已发布 | [Release 52091511359](https://github.com/neko233-com/wang-lang/actions/runs/52091511359) 10 项通过，六目标共 15 个资产，SHA256SUMS 14/14 一致。 |
 
 ## 3. 改革记录（不可逆地基）
 
@@ -104,13 +104,13 @@
 ### 未发布 · Wasm 持久会话
 
 - 合入 `codex/persistent-wasm-entry`（`c03c2163`、`0d688854`、`368bc875`）。宿主通过 `wang_abi_version()` 检查版本 2，再按[会话接口](wasm.md)加载、重复执行和卸载。原有一次性入口保持冷启动语义。
-- 原分支的 1,120 帧及 BlueStacks Air 记录仅适用于当时的候选，见 [368bc875 的台账](https://github.com/neko233-com/wang-mig/blob/368bc875/docs/change-records.md)。本次合并不发布语言版本。
+- 原分支的 1,120 帧及 BlueStacks Air 记录仅适用于当时的候选，见 [368bc875 的台账](https://github.com/neko233-com/wang-lang/blob/368bc875/docs/change-records.md)。本次合并不发布语言版本。
 - 2026-12-28 在 Windows x64 执行 `cargo test -p wang-wasm --locked --offline -j 1`，3 项通过。重新构建 wasm32 运行时后用 Node 直接实例化，验证全局计数连续 1,120 帧、坏包拒绝后继续到 1,121、两次独立冷启动和卸载后拒绝执行。未复测 Unity 或 Android。运行时 SHA-256 为 `23a49d775c3ea5e17c21d21c0f08bb651aca5523cf8ff428f9ef28b8807d9a23`。
 
 ### 1.0.7（编辑器入口与测试运行器修复）
 
-- 2026-12-27 发布提交 [619fab35](https://github.com/neko233-com/wang-mig/commit/619fab352b5380875c4fbd72a1813f03cfedec5a)。[发布流水线](https://github.com/neko233-com/wang-mig/actions/runs/52116096156) 的 12 项工作通过。六个桌面目标完成构建，Windows x64、macOS arm64 和 Linux x64 另验安装、回退及恢复。其余三种架构未在本轮实装。
-- [公开发布](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.7) 共 17 个文件。已复核所有下载文件的大小、GitHub 摘要、16 项 SHA256SUMS、两个 SDK 的来源和内部文件摘要。SHA256SUMS 文件本身的 SHA-256 为 `391e491746fc03f804dcae66052923cbfc0414c5b4d793618eeeff49a1d6c9be`。
+- 2026-12-27 发布提交 [619fab35](https://github.com/neko233-com/wang-lang/commit/619fab352b5380875c4fbd72a1813f03cfedec5a)。[发布流水线](https://github.com/neko233-com/wang-lang/actions/runs/52116096156) 的 12 项工作通过。六个桌面目标完成构建，Windows x64、macOS arm64 和 Linux x64 另验安装、回退及恢复。其余三种架构未在本轮实装。
+- [公开发布](https://github.com/neko233-com/wang-lang/releases/tag/v1.0.7) 共 17 个文件。已复核所有下载文件的大小、GitHub 摘要、16 项 SHA256SUMS、两个 SDK 的来源和内部文件摘要。SHA256SUMS 文件本身的 SHA-256 为 `391e491746fc03f804dcae66052923cbfc0414c5b4d793618eeeff49a1d6c9be`。
 - macOS arm64 上 `cargo test --workspace --all-targets --locked --offline` 通过 2,777 项，文档测试通过。Kiri Linux x64 的 Wang 1.0.7 编译器运行发布快照，VM 通过 56,951 项，跳过 2 项，失败 0。原生另验 Hello 和 Channels 示例。验证日志见 `target/rc107/rc-workspace.log`、`linux-rc-vm.log` 和 `linux-sample.log`。
 
 - `examples/Channels.wang` 在空读与检查关闭状态之间遇到最后一批写入会提前结束。工作区复现总和 3，固定时序夹具复现总和 0，正确值 10。示例改用关闭后检查剩余队列，保留通道本身的关闭语义。原动态 `Reflect.IsType` 探测不能直接用于原生构建，改用严格负值哨兵和 `ReceiveOr(-1)`，保留原 VM 与 WBC 的动态通道用例。用 `cargo test -p wang-cli --test wbc_dynamic_channel` 同时验证原例及固定时序的 VM 与 WBC 输出。
@@ -124,7 +124,7 @@
 
 ### 1.0.6（SDK 补丁）
 
-- [发布流水线](https://github.com/neko233-com/wang-mig/actions/runs/52111714754)通过，已核对 [1.0.6 正式版](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.6) 的 17 个文件和 16 项 SHA-256。
+- [发布流水线](https://github.com/neko233-com/wang-lang/actions/runs/52111714754)通过，已核对 [1.0.6 正式版](https://github.com/neko233-com/wang-lang/releases/tag/v1.0.6) 的 17 个文件和 16 项 SHA-256。
 
 - 2026-12-27 · macOS 原生绘制性能。每次 `Ptr.Resolve` 都会调用 dyld，改为按线程和运行时持有的库句柄缓存不超过 63 字节的导出名。每线程 128 项，冲突仍校验完整名称。无需修改调用代码。长名保持直接解析，内嵌 NUL 报错。显式打开和卸载的库不参与缓存。
 

@@ -116,7 +116,7 @@ cargo test
   node tests\wasm_smoke.mjs dist\wasm-tour
   ```
 
-- **Wang 正式发布与官网同步**：官网只经手动 `workflow_dispatch` 指定已发布稳定标签，冻结标签真实提交并验证全局 Latest、清单同步、Playground 构建和站点冒烟后，以 `cf` CLI 部署到 `wang.neko233.com`。同步失败不得部署。限定平台版本须独立明确范围，不得提升为全局 Latest。现有 Cloudflare secrets、最小权限及 `neko233-com/wang-mig` 官方仓库约束不变。
+- **Wang 正式发布与官网同步**：官网只经手动 `workflow_dispatch` 指定已发布稳定标签，冻结标签真实提交并验证全局 Latest、清单同步、Playground 构建和站点冒烟后，以 `cf` CLI 部署到 `wang.neko233.com`。同步失败不得部署。限定平台版本须独立明确范围，不得提升为全局 Latest。现有 Cloudflare secrets、最小权限及 `neko233-com/wang-lang` 官方仓库约束不变。
 
 - **交叉编译门禁**：发布前 Linux 必须是静态自包含产物（Rust 发布构建使用 `x86_64-unknown-linux-musl` 与 `aarch64-unknown-linux-musl` 只是实现方式，不是用户可选变体）；Windows 为 `x86_64-pc-windows-msvc` 与 `aarch64-pc-windows-msvc`。macOS 仅支持 Apple Silicon，发布 `aarch64-apple-darwin`。静态验证用 `file`，必须显示 `statically linked` 或 `static-pie linked`；禁止发布依赖 glibc 的 Linux 二进制。Windows ARM64 资产从 v0.1.1 起纳入矩阵，v0.1.0 仅有五个平台。用户侧 `--target linux` / `linux-arm64` 默认即静态自包含，不暴露 musl 变体；glibc 目标仅在实际引用 `dlopen` 解析符号或插件宿主时动态链接 libc（防止双 glibc 崩溃），纯 CLI 仍静态。
 - **async 续体冒烟**：`run examples\Async.wang` 运行受检挂起/恢复续体，必须输出 `player = Neko, score = 427` 与 `async continuation ok`；`run examples\SyncCalls.wang` 保留同步调用输出 `sync calls ok`：

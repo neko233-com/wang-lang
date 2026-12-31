@@ -32,14 +32,14 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
-          test "$GITHUB_REPOSITORY" = neko233-com/wang-mig
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
           test "$GITHUB_REF" = refs/heads/main
           test "$GITHUB_SHA" = "$CANDIDATE"
           test "$GITHUB_WORKFLOW_SHA" = "$CANDIDATE"
           test "$RUNNER_ARCH" = X64
           test "$(uname -m)" = x86_64
           [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
-          test "$(git ls-remote --heads https://github.com/neko233-com/wang-mig.git refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$CANDIDATE")"
+          test "$(git ls-remote --heads https://github.com/neko233-com/wang-lang.git refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$CANDIDATE")"
       - name: Checkout exact frozen tooling only
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:

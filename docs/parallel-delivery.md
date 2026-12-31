@@ -20,7 +20,7 @@
 pwsh -NoProfile -File ./scripts/integrate-features.ps1 -Lanes 'feat/packet-codec,feat/task-queue'
 ```
 
-脚本使用已登录的 GitHub CLI 和 Git。它只为 `neko233-com/wang` 创建或复用当前账号发起的普通 PR，目标为 `main`，默认输出 PR URL、来源与基线 SHA 后停止。每个本地分支必须与同名远端分支一致，且包含当前远端 `main`。脚本不代为推送，不扫描其他 PR，不删除分支或工作树。
+脚本使用已登录的 GitHub CLI 和 Git。它只为 `neko233-com/wang-lang` 创建或复用当前账号发起的普通 PR，目标为 `main`，默认输出 PR URL、来源与基线 SHA 后停止。每个本地分支必须与同名远端分支一致，且包含当前远端 `main`。脚本不代为推送，不扫描其他 PR，不删除分支或工作树。
 
 ## 审查与显式合并
 
