@@ -81,7 +81,7 @@
         "wang",
         "libwang_host.dylib"
       ],
-      "asset_pins": null,
+      "asset_pins": "baa47a885ea9f7a682f5ecb44cc740a20e065c5c394393f95784e37a82afab2d",
       "musl": null,
       "wix": null
     }
@@ -92,6 +92,7 @@
     "git_map_sha256": "baa47a885ea9f7a682f5ecb44cc740a20e065c5c394393f95784e37a82afab2d"
   },
   "approved_targets": [
+    "aarch64-apple-darwin",
     "aarch64-unknown-linux-musl",
     "x86_64-unknown-linux-musl"
   ]

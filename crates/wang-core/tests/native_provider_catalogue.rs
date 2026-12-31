@@ -7,7 +7,7 @@ fn catalogue_is_closed_unique_and_target_specific() {
         assert!(OPERATIONS[..i].iter().all(|b| b.name != a.name && b.wbc_id != a.wbc_id && b.symbol != a.symbol));
         assert!(!a.family.supports(false, true, true));
         assert!(!a.family.supports(true, false, false));
-        assert_eq!(a.family.supports(true, true, false), a.family != Family::Window);
+        assert!(a.family.supports(true, true, false));
         assert_eq!(a.family.supports(true, false, true), a.family != Family::Font);
     }
     assert!(lookup("Sys.AudioOpen").is_none()); assert!(lookup("Sys.GuiSurfaceOpenExtra").is_none());
