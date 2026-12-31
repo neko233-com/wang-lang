@@ -1,0 +1,241 @@
+name: LSP CRLF logical-line witness (compile only)
+on:
+  workflow_dispatch:
+    inputs:
+      base: {description: Exact reviewed tooling main commit, required: true, type: string}
+      base_tree: {description: Exact reviewed tooling main tree, required: true, type: string}
+      candidate: {description: Exact reviewed two-path transient commit, required: true, type: string}
+      tree: {description: Exact reviewed two-path transient tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: lsp-crlf-witness
+  cancel-in-progress: false
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      CWANG: '0'
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+      BASE: ${{ inputs.base }}
+      BASE_TREE: ${{ inputs.base_tree }}
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+    steps:
+      - name: Verify exact main and transient diagnostic reference
+        id: authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-mig
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$BASE"
+          test "$GITHUB_WORKFLOW_SHA" = "$BASE"
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE_TREE" =~ ^[0-9a-f]{40}$ && "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          test "$BASE" != "$CANDIDATE"
+          remote=https://github.com/neko233-com/wang-mig.git
+          ref="refs/tags/validation-lsp-crlf-${CANDIDATE:0:8}"
+          test "$(git ls-remote --heads "$remote" refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$BASE")"
+          test "$(git ls-remote --tags --refs "$remote" "$ref")" = "$(printf '%s\t%s' "$CANDIDATE" "$ref")"
+          printf 'validation_ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+          test -n "$RUNNER_TEMP"
+          root="$RUNNER_TEMP/wang-lsp-crlf-witness"
+          test ! -e "$root" && test ! -L "$root"
+          mkdir -m 700 "$root"
+          printf 'WITNESS_ROOT=%s\nCARGO_TARGET_DIR=%s\n' "$root" "$root/target" >> "$GITHUB_ENV"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 10485760
+      - name: Checkout exact advertised diagnostic reference
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.authority.outputs.validation_ref }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Verify exact two transient source paths and readset
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test "$(git rev-parse "$BASE^{tree}")" = "$BASE_TREE"
+          test "$(git rev-list --parents -n1 HEAD)" = "$CANDIDATE $BASE"
+          test -z "$(git status --porcelain)"
+          expected=$(printf 'M\tcrates/wang-cli/src/lsp.rs\nM\tcrates/wang-cli/tests/lsp.rs\n' | LC_ALL=C sort)
+          test "$(git diff --no-renames --name-status "$BASE" HEAD | LC_ALL=C sort)" = "$expected"
+          workflow=.github/workflows/lsp-crlf-witness-build.yml
+          test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          test "$(git rev-parse "$BASE:$workflow")" = "$(git rev-parse "HEAD:$workflow")"
+          test "$(git rev-parse "$BASE:Cargo.toml")" = feba608eb15ff5fa5e7c33b126ab3cef74184901
+          test "$(git rev-parse "HEAD:Cargo.toml")" = feba608eb15ff5fa5e7c33b126ab3cef74184901
+          test "$(git rev-parse "$BASE:Cargo.lock")" = ef603288088b02706e7cb44f7869d82c9f7bee05
+          test "$(git rev-parse "HEAD:Cargo.lock")" = ef603288088b02706e7cb44f7869d82c9f7bee05
+          test "$(git rev-parse "$BASE:.gitattributes")" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+          test "$(git rev-parse "HEAD:.gitattributes")" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+          test "$(git rev-parse "$BASE:crates/wang-cli/Cargo.toml")" = 6c0611e6cd42755a12540e63e32ce0e44490b29c
+          test "$(git rev-parse "HEAD:crates/wang-cli/Cargo.toml")" = 6c0611e6cd42755a12540e63e32ce0e44490b29c
+          test "$(git rev-parse "$BASE:crates/wang-cli/build.rs")" = 7607a8a6b4c7dfc6c68690a1f8c0ebc7a7b8139a
+          test "$(git rev-parse "HEAD:crates/wang-cli/build.rs")" = 7607a8a6b4c7dfc6c68690a1f8c0ebc7a7b8139a
+          test "$(git rev-parse "$BASE:crates/wang-cli/src/main.rs")" = 1a2b413b67a38f991662cbedf2006361b9546370
+          test "$(git rev-parse "HEAD:crates/wang-cli/src/main.rs")" = 1a2b413b67a38f991662cbedf2006361b9546370
+          test "$(git rev-parse "$BASE:crates/wang-core/Cargo.toml")" = 3875c67fb4f965ee68724dbd468ae7c5e02e930e
+          test "$(git rev-parse "HEAD:crates/wang-core/Cargo.toml")" = 3875c67fb4f965ee68724dbd468ae7c5e02e930e
+          test "$(git rev-parse "$BASE:crates/wang-core/src/editor.rs")" = 9c8ccaaa69a2e772d15e5974f3f8f32a8771a350
+          test "$(git rev-parse "HEAD:crates/wang-core/src/editor.rs")" = 9c8ccaaa69a2e772d15e5974f3f8f32a8771a350
+          test "$(git rev-parse "$BASE:crates/wang-core/src/source.rs")" = bfae9e2265f91bd0cc379b11485b64ea3e5306e1
+          test "$(git rev-parse "HEAD:crates/wang-core/src/source.rs")" = bfae9e2265f91bd0cc379b11485b64ea3e5306e1
+          test "$(git rev-parse "$BASE:crates/wang-core/src/parser.rs")" = 707668b6c63ceb831b146c057a5c4c5494da2655
+          test "$(git rev-parse "HEAD:crates/wang-core/src/parser.rs")" = 707668b6c63ceb831b146c057a5c4c5494da2655
+          test "$(git rev-parse "$BASE:crates/wang-core/src/formatter.rs")" = 2eaa5a40be5b2d664a9eddabe0fb382901dd7dc6
+          test "$(git rev-parse "HEAD:crates/wang-core/src/formatter.rs")" = 2eaa5a40be5b2d664a9eddabe0fb382901dd7dc6
+          test "$(git rev-parse "$BASE:crates/wang-aot/Cargo.toml")" = 7cabfeb7921a66821a51c1b5a0286628e1a7af92
+          test "$(git rev-parse "HEAD:crates/wang-aot/Cargo.toml")" = 7cabfeb7921a66821a51c1b5a0286628e1a7af92
+          test "$(git rev-parse "$BASE:crates/wang-cli/src/lsp.rs")" = 16e3e5cacc74bc5701931451811f206f3aaca66b
+          test "$(git show "$BASE:crates/wang-cli/src/lsp.rs" | sha256sum | cut -d' ' -f1)" = 9e792de153b7fd0b42edb7fa05498b4c3b82d00213fe9a03185b14c17300a162
+          test "$(git rev-parse "HEAD:crates/wang-cli/src/lsp.rs")" = 801fe6aed754964195c4b6b1fd72b0c406c0fe76
+          test "$(sha256sum "crates/wang-cli/src/lsp.rs" | cut -d' ' -f1)" = d0c445d367a5bab23d051dea4ef6a548436386934559a3104bef3ebd56f15769
+          test "$(wc -c < "crates/wang-cli/src/lsp.rs" | tr -d '[:space:]')" = 21266
+          test "$(git rev-parse "$BASE:crates/wang-cli/tests/lsp.rs")" = 9afe5448e105997e9e5deaa780e7f64faa166dc4
+          test "$(git show "$BASE:crates/wang-cli/tests/lsp.rs" | sha256sum | cut -d' ' -f1)" = eec50e198c8e8f4dc045835aedb8cb03b0a0027ec7e73aa3d9428752e5e4a5e7
+          test "$(git rev-parse "HEAD:crates/wang-cli/tests/lsp.rs")" = 67d2df0368f0d2ab14c2febb27febbd18cc227fd
+          test "$(sha256sum "crates/wang-cli/tests/lsp.rs" | cut -d' ' -f1)" = 937b1e81cffd1e07ed7a4ca001c2ba3fdbe9c748d15aa714f9fb65ab400facb2
+          test "$(wc -c < "crates/wang-cli/tests/lsp.rs" | tr -d '[:space:]')" = 9773
+      - name: Exact pinned Rust and locked graph
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          rustc +1.97.0 -vV | tee "$WITNESS_ROOT/rustc.txt"
+          grep -Fx 'host: x86_64-unknown-linux-gnu' "$WITNESS_ROOT/rustc.txt"
+          grep -Fx 'commit-hash: 2d8144b7880597b6e6d3dfd63a9a9efae3f533d3' "$WITNESS_ROOT/rustc.txt"
+          cargo +1.97.0 fetch --locked --target x86_64-unknown-linux-gnu
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 8388608
+      - name: Compile exact LSP unit and integration witnesses, never run on hosted runner
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          set +e
+          timeout 18m cargo +1.97.0 test --offline --locked --target x86_64-unknown-linux-gnu -p wang-cli --bin wang --test lsp --no-run --message-format=json > "$WITNESS_ROOT/build.jsonl" 2> "$WITNESS_ROOT/build.err"
+          status=$?
+          set -e
+          printf 'compile exit=%s\n' "$status"
+          sha256sum "$WITNESS_ROOT/build.jsonl" "$WITNESS_ROOT/build.err"
+          if [ "$status" -ne 0 ]; then
+            tail -n 80 "$WITNESS_ROOT/build.err"
+            python3 -I -B - <<'PY' || true
+          import collections,json,os,pathlib
+          messages=collections.deque(maxlen=20)
+          path=pathlib.Path(os.environ['WITNESS_ROOT'])/'build.jsonl'
+          with path.open(encoding='utf-8',errors='replace') as f:
+              for line in f:
+                  try:d=json.loads(line)
+                  except json.JSONDecodeError:continue
+                  if d.get('reason')=='compiler-message' and d.get('message',{}).get('level')=='error':
+                      m=d['message'];text=m.get('rendered') or m.get('message') or ''
+                      messages.append(text.encode('utf-8',errors='replace')[:4096].decode('utf-8',errors='replace'))
+          print('Bounded cargo compiler errors:',len(messages))
+          for message in messages:print(message)
+          PY
+            exit "$status"
+          fi
+          python3 -I -B - <<'PY'
+          import hashlib,json,mmap,os,pathlib,re,shutil,stat,struct,subprocess
+          P=pathlib.Path
+          root=P(os.environ['WITNESS_ROOT']).resolve(strict=True)
+          target=P(os.environ['CARGO_TARGET_DIR']).resolve(strict=True)
+          def need(ok,msg):
+              if not ok: raise RuntimeError(msg)
+          def info(p,cap):
+              s=p.lstat();need(stat.S_ISREG(s.st_mode) and not p.is_symlink() and s.st_size<=cap,'regular bounded witness file')
+              h=hashlib.sha256()
+              with p.open('rb') as f:
+                  for chunk in iter(lambda:f.read(1048576),b''):h.update(chunk)
+              need(p.stat().st_size==s.st_size,'witness length changed')
+              return {'bytes':s.st_size,'sha256':h.hexdigest()}
+          outlog=root/'build.jsonl';err=root/'build.err'
+          logs={p.name:info(p,32*1024*1024) for p in (outlog,err)}
+          roles={'wang-unit':[],'lsp-integration':[],'wang-cli':[]}
+          with outlog.open(encoding='utf-8') as f:
+              for line in f:
+                  d=json.loads(line)
+                  if d.get('reason')!='compiler-artifact' or not d.get('executable'):continue
+                  t=d.get('target',{}); name=t.get('name'); kind=t.get('kind'); profile=d.get('profile',{})
+                  if name=='wang' and kind==['bin'] and profile.get('test') is True:
+                      roles['wang-unit'].append(d)
+                  elif name=='lsp' and kind==['test'] and profile.get('test') is True:
+                      roles['lsp-integration'].append(d)
+                  elif name=='wang' and kind==['bin'] and profile.get('test') is False:
+                      roles['wang-cli'].append(d)
+          need(all(len(v)==1 for v in roles.values()),'expected unique unit, integration and non-test CLI')
+          out=root/'out';out.mkdir(mode=0o700)
+          origins={}; hashes={}
+          for role,rows in roles.items():
+              exe=P(rows[0]['executable'])
+              need(exe.is_absolute() and exe.resolve(strict=True).is_relative_to(target),'artifact outside owned target')
+              for p in (exe,*exe.parents):
+                  need(not p.is_symlink(),'symlink artifact/ancestor')
+                  if p==root:break
+              else:raise RuntimeError('artifact ancestor not owned root')
+              if role=='wang-cli':
+                  need(exe==target/'x86_64-unknown-linux-gnu'/'debug'/'wang','unexpected non-test CLI path')
+              else:
+                  prefix='wang-' if role=='wang-unit' else 'lsp-'
+                  need(exe.parent==target/'x86_64-unknown-linux-gnu'/'debug'/'deps' and re.fullmatch(re.escape(prefix)+r'[0-9a-f]{16}',exe.name),'unexpected test executable path')
+              with exe.open('rb') as f:b=f.read(20)
+              need(len(b)==20 and b[:7]==b'\x7fELF\x02\x01\x01' and struct.unpack_from('<H',b,18)[0]==62 and struct.unpack_from('<H',b,16)[0] in (2,3),'not x86_64 ELF')
+              identity=info(exe,256*1024*1024);need(identity['bytes']>0,'empty executable')
+              hashes[role]=identity;origins[role]=str(exe)
+          need(len(set(origins.values()))==3 and len({v['sha256'] for v in hashes.values()})==3,'aliased executable identity')
+          need(sum(v['bytes'] for v in hashes.values())<=512*1024*1024,'combined witness executable cap')
+          with P(origins['lsp-integration']).open('rb') as f:
+              with mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as mm:
+                  need(mm.find(os.fsencode(origins['wang-cli']))>=0,'CARGO_BIN_EXE_wang path absent in integration executable')
+          for role,origin in origins.items():
+              exe=P(origin)
+              shutil.copyfile(exe,out/role);need(info(out/role,256*1024*1024)==hashes[role],'artifact copy mismatch')
+              p=out/(role+'.elf.txt')
+              with p.open('xb') as f:subprocess.run(['readelf','-h','-d','--version-info',str(exe)],stdout=f,stderr=subprocess.STDOUT,check=True,timeout=20)
+          for p in (outlog,err,root/'rustc.txt'):
+              shutil.copyfile(p,out/p.name)
+          files={p.name:info(p,256*1024*1024 if p.name in roles else 32*1024*1024) for p in out.iterdir()}
+          receipt={'format':'wang-lsp-crlf-witness/1','base':os.environ['BASE'],'base_tree':os.environ['BASE_TREE'],'candidate':os.environ['CANDIDATE'],'tree':os.environ['EXPECTED_TREE'],'workflow_sha256':os.environ['EXPECTED_WORKFLOW'],'run_id':os.environ['GITHUB_RUN_ID'],'run_attempt':int(os.environ['GITHUB_RUN_ATTEMPT']),'host':'x86_64-unknown-linux-gnu','compile_exit':0,'actual_tests':0,'scope':'compile-only two-path transient LSP witness; Kiri execution separate','tests':['lsp::line_index_tests::logical_lines_preserve_raw_utf16_offsets_and_crlf_interior','lsp::line_index_tests::mixed_breaks_empty_lines_and_no_final_newline','lsp_serves_single_document_editor_features'],'guest_cli_path':origins['wang-cli'],'origins':origins,'files':files}
+          with (out/'receipt.json').open('x',encoding='utf-8') as f:json.dump(receipt,f,sort_keys=True,separators=(',',':'));f.write('\n')
+          print(json.dumps(receipt,sort_keys=True))
+          PY
+          test -z "$(git status --porcelain)"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 4194304
+      - name: Retain exact compile witness for separate Kiri execution
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: lsp-crlf-witness-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wang-lsp-crlf-witness/out/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Clean only exact owned witness directory
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -z "${WITNESS_ROOT:-}" ]; then exit 0; fi
+          test -n "$RUNNER_TEMP"
+          test "$WITNESS_ROOT" = "$RUNNER_TEMP/wang-lsp-crlf-witness"
+          test "$CARGO_TARGET_DIR" = "$WITNESS_ROOT/target"
+          test ! -L "$WITNESS_ROOT"
+          test "$(realpath -m "$WITNESS_ROOT")" = "$(realpath -m "$RUNNER_TEMP")/wang-lsp-crlf-witness"
+          if [ -d "$WITNESS_ROOT" ]; then rm -rf -- "$WITNESS_ROOT"; fi
