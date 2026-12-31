@@ -2,6 +2,21 @@
 
 **[1.0.11](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.11) 已按用户授权分阶段公开：已公开 macOS arm64 与 Linux x64 musl 的各自实际验证包，以及同源码实际验证的 [Web Embed SDK ABI 2](https://github.com/neko233-com/wang-mig/releases/download/v1.0.11/wang-web-embed-sdk-1.0.11-wasm32-unknown-unknown.zip)（产品源码 `4491d07a`），不移动此标签，不覆盖已验证资产；全局 Latest 与默认更新仍为 [1.0.10](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.10)，历史 [1.0.9](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.9) 保留。后续 1.0.12 修复需独立冻结，不能把修改后源码生成的二进制混入 1.0.11。** 本次语法迁移统一使用 `const`、`var` 和逐段 PascalCase 注解。发布状态以 [GitHub Releases](https://github.com/neko233-com/wang-mig/releases) 为准。本页只把**语言本体必要缺口**列为 P0/P1；产品化、外部库、引擎和应用单列，不再混入语言阻塞项。证据入口：[EVIDENCE.md](EVIDENCE.md)、[基础契约](docs/foundation.md)、[语言参考](docs/language-reference.md)、[WBC 目标](docs/wbc-full-runtime-target.md)、`openspec/changes/*`。
 
+## Language contract change review / 语言契约变更待审（2026-12-31 22:16）
+
+**Owner approval required / 必须先经用户确认。** Wang 1.1+ 的已发布语言契约优先稳定。所有语言契约新增/变更（含语法、语义、编译器内置、ABI、WBC、模块与锁、运行时权限及改变公开契约的修复）先明确必要性、风险、兼容/拒绝、迁移、定向实际验证与发行边界；用户对该项明确同意后才能合入产品源码、开始新功能见证或发布。维护者工具、现有契约内的实现修复、发行包装及独立生态/BlackEngine 仍按原门禁推进；高风险长期必要变更可以提案，但不等于已经批准。历史计划中已废弃的预稳定期语法/API 不重新引入；本节优先于历史阶段口径。
+
+**Version gate / 版本顺序（22:18 用户确认）：** 先完成既定五个桌面目标的 Wang 1.1.0 全部发行，各目标仍独立就绪、已合格先发；新增语言特性归 1.1.1，不混入已冻结 1.1.0。即使已获原则同意，也在五目标发行完成前暂缓其新见证、产品合入及发行；实质改变语言契约或风险范围必须重新确认。优先 BlackEngine 与独立生态开发。
+
+### Owner decisions / 用户审批状态（不属于 Wang 1.1.0）
+
+- [ ] **Apple typed audio output availability / Apple 默认音频路由：用户 22:21 明确拒绝公开 Sys builtin，改为独立库架构。** 不新增 `Sys.AudioOutputDefaultAvailability(1)` 等音频专用语言内置；高层音频编解码、设备选择、路由和播放 API 归独立 `wang-audio`、设备库及 BlackEngine 音频模块，逐层独立版本和验收。参考官方文档：[Java Sound](https://docs.oracle.com/en/java/javase/26/docs/api/java.desktop/javax/sound/sampled/AudioSystem.html) 是 JDK Java Desktop 标准库 API，不是 Java 语法/语言内置；[Go 标准库](https://pkg.go.dev/std) 与 [Rust std](https://doc.rust-lang.org/std/) 不提供同类通用音频设备库，通常交由生态库。Wang 优先类似 Go/Rust 的库边界，并参考 C#/.NET 10+ 的[基础运行时库与独立扩展包](https://learn.microsoft.com/en-us/dotnet/standard/runtime-libraries-overview)、[NuGet 版本化库](https://learn.microsoft.com/en-us/dotnet/articles/standard/library-guidance/nuget)及 Unity 的[可选包与依赖管理](https://docs.unity.com/en-us/engine/6000.0/manual/packages-list/packages/upm-concepts)。这些是模块化参考，不引入 .NET/Unity/NuGet 运行时依赖。现有冻结 Apple ARM64 候选的已取得 provider/asset/构建证据可作为内部研究材料，已运行纯构建见证可结束，不代表音频 I/O/设备或公开接口通过；不得新增 ID、改变现有 ABI/权限或提升产品。若已验证的独立库无法在现有契约合理获得系统能力，只单列新的通用、审计过的原生能力原语和权限/拒绝/跨目标边界 PLAN，待用户明确批准后才进入 1.1.1 或后续版本；不借库名绕开语言门禁。
+- [ ] **Typed runtime FFI grant / 类型化运行时外部函数授权 — APPROVED IN PRINCIPLE FOR 1.1.1 / 用户原则同意，尚未合入。** 目的为确需调用用户自带外部 ABI 的生态提供显式、受限且可审计的能力，不把任意动态库加载加入默认 stock0。拟采用精确 manifest/library SHA、规范绝对路径、显式 CLI 授权和精确标量签名：仅 macOS ARM64 的一次性 Source VM 调用，0/1 个 int32/int64/uint32/uint64 参数，同类型标量或 void 返回，精确已列入的调用约定；float、指针、借用、回调、WBC、AOT、其他平台及更广泛调用形状均未获批准，须独立 PLAN，缺授权、导出数据、权限、签名/宽度不符、借用/指针、未支持加载路径在副作用前拒绝。风险是外部进程内代码执行、路径 TOCTOU、ABI/数据符号误调、授权逃逸及默认安全回归；不承诺库本身安全。保留既有 stock0 默认拒绝、旧公开 ABI/WBC/权限边界及旧程序；新增能力必须明确 opt-in/versioned、无自动 hosted 回退，不扩大官方 stock0 依赖。验收计划：精确旧基线与新增9路径候选的独立纯构建（core libtest/CLI、无动态加载）、小型本机纯测试与已知自有标量 dylib 真实调用、签名/路径/哈希/数据导出/缺授权等负例及无残留清理；其他平台、AOT/任意指针/普通归档仍不冒充支持。用户 22:18 对确有必要的该精确受限授权方案原则同意，适用 Wang 1.1.1；但必须等五目标 1.1.0 全部已发再启动新见证、合入候选与独立版本验证，任何实质契约/权限/风险范围变化需另行用户确认。不进入 1.1.0 已冻结目标发行，目前无实跑/产品通过声明。
+
+**BlackEngine / Surrounding ecosystem:** 不默认将相机、陀螺仪、媒体、游戏业务等领域 API 提升为语言内置；按独立模块与版本化平台适配器推进。UGC 可复用数据层（身份、schema、版本/迁移、序列化和校验契约）与本地数据服务、网络服务、商业化服务分别可选，依赖方向从适配器指向基础数据契约，离线可用、按需启用、不耦合引擎核心；真实具体能力由独立生态 PLAN/实际验收确定，不计语言完成率。
+
+上述两项都不计正式完成率，既有独立发行资产和标签不可改写；优先完成当前 Wang 1.1.0 的独立目标发行（尤其仍待就绪的 Windows 目标），并行推进不依赖未批准契约的 BlackEngine 与周边库。
+
 ## 当前发行与维护（2026-12-30）
 
 - 1.0.11 macOS arm64 已实际验证：源码/WBC/native 各 57,025 精确用例身份，870/870 原始任务完备，所有明确限定拒绝、跳过与控制匹配，无未分类项。TLS1.3、独立 H2、同栈 H3、安装/回滚/恢复、实际 Web ABI 均有独立证据。Linux x64 亦已实际编译、原生运行、独立 TLS/H2、同栈 H3、安装/回滚/恢复及指定平台 Rust 夹具（54 步均通过，独立静态 musl CLI；无 host sidecar，符合已有目标契约）。原生 provider 仍标明 experimental；五平台完整验收、默认 Latest、完整 Rust 平台矩阵、21 条 P0 正式签收均不能由此替代。独立 WangFetch 不在该 stock0 包内。同源码 Web Embed SDK 已以单独受限范围公开：[SDK 独立证据](https://github.com/neko233-com/wang-mig/releases/download/v1.0.11/wang-release-web-embed-sdk.json)，实际 Node 执行三类浏览器 bundle 和 ABI 2 WBC/UTF-8/scratch 界限/实例隔离；这不是物理浏览器、原生移动端或其他 SDK 全量验收，仍只有两个桌面目标实际公开。
