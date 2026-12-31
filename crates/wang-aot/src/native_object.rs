@@ -64,6 +64,8 @@ impl NativeObject {
         self.module.define_function_bytes(id,alignment,bytes,relocs).map_err(|e|e.to_string())
     }
     pub(crate) fn define_function(&mut self, id: FuncId, ctx: &mut Context) -> Result<(), String> {
+        #[cfg(test)]
+        crate::arm64_fallible_import_inventory::observe_generated(self, id, &ctx.func)?;
         let triple = self.module.isa().triple();
         if triple.binary_format != BinaryFormat::Coff
             || !matches!(triple.architecture, Architecture::Aarch64(_))
