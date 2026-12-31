@@ -380,9 +380,54 @@ def sdk_build(f,tool,E,work,out):
 
 def payload_ok(policy_payload,actual):
     return actual in ({"wang"},{"wang","libwang_host.so"}) if policy_payload==["wang","optional:libwang_host.so"] else actual==set(policy_payload)
+def prepare_wix(r,E,work):
+    # Resolve the standard native SDK host before compiling Wang. WiX 5.0.2
+    # targets net6.0 with vendor RollForward=Major; use the installed supported
+    # newer runtime, never install the obsolete runtime or change global state.
+    program=E.get("PROGRAMFILES") or E.get("ProgramFiles")
+    need(program and P(program).is_absolute(),"missing native Program Files")
+    root=owned_dir(P(program)/"dotnet").resolve(strict=True)
+    dotnet=root/"dotnet.exe"
+    def native_host(path):
+        n=regular(path,32*1024*1024)
+        with path.open("rb") as fd:
+            dos=read_at(fd,n,0,64);need(dos[:2]==b"MZ","Windows build tool DOS header")
+            at=struct.unpack_from("<I",dos,60)[0]
+            need(64<=at<=1048576,"Windows build tool PE header offset")
+            head=read_at(fd,n,at,6)
+            need(head[:4]==b"PE\\0\\0" and struct.unpack_from("<H",head,4)[0]==({"X64":0x8664,"ARM64":0xaa64}[r["arch"]]),"Windows build tool machine mismatch")
+    native_host(dotnet)
+    W={k:v for k,v in E.items() if not k.upper().startswith("DOTNET_ROOT") and k.upper()!="DOTNET_ROLL_FORWARD"}
+    W.update(DOTNET_ROOT=str(root),DOTNET_ROLL_FORWARD="Major")
+    W["DOTNET_ROOT_"+r["arch"]]=str(root)
+    # Preserve the actual tool/runtime inventory in the runner log.
+    command([dotnet,"--list-runtimes"],env=W,timeout=30)
+    wixdir=work/"wix"
+    command([dotnet,"tool","install","wix","--version",r["wix"]["version"],"--tool-path",wixdir],env=W,timeout=300)
+    wix=wixdir/"wix.exe";native_host(wix)
+    # The existing MSI script hides launcher stderr. Probe the same exact
+    # executable and environment before the expensive Rust compile and retain
+    # bounded actual stdout/stderr and exit for a first-red diagnostic.
+    stdout=work/"wix-version.stdout";stderr=work/"wix-version.stderr";exit_code=None
+    with stdout.open("xb") as o,stderr.open("xb") as e:
+        try:exit_code=subprocess.run([str(wix),"--version"],env=W,stdout=o,stderr=e,timeout=30).returncode
+        except subprocess.TimeoutExpired:pass
+    def probe_log(path):
+        n=path.stat().st_size
+        with path.open("rb") as fd:data=fd.read(4096)
+        print(path.name+" bytes="+str(n)+" sample="+json.dumps(data.decode("utf-8",errors="replace")),flush=True)
+        return n,data
+    print("WiX version launcher exit="+str(exit_code),flush=True)
+    out_n,out_bytes=probe_log(stdout);err_n,_=probe_log(stderr)
+    need(out_n<=4096 and err_n<=4096,"WiX version diagnostic exceeded bound")
+    version=out_bytes.decode("utf-8",errors="replace").strip()
+    need(exit_code==0 and re.fullmatch(re.escape(r["wix"]["version"])+r"(?:\\+[A-Za-z0-9.-]+)?",version) is not None,"WiX build tool version prerequisite failed")
+    return wix,W
 def package(fpath,wd,target,work,out):
     f=check_freeze(fpath);need(target in f["selected_targets"],"target not approved in freeze");r=f["policy"]["targets"][target];w=check_wasm(f,fpath,wd)
-    E,tool,rv=build_env(f,target,work);add_target(tool,target,E);linker=musl_env(r,target,E,work) if r["os"]=="Linux" else None
+    E,tool,rv=build_env(f,target,work)
+    wix,W=prepare_wix(r,E,work) if r["os"]=="Windows" else (None,None)
+    add_target(tool,target,E);linker=musl_env(r,target,E,work) if r["os"]=="Linux" else None
     command(["pwsh","-NoProfile","-File","scripts/stage-release-wasm-input.ps1","-InputDirectory",wd,"-ExpectedCommit",f["source_commit"]],env=E)
     need(digest(P(WASM_PATH))==w,"derived Wasm mismatch");identity(f["source_commit"],f["source_tree"],True)
     args=["rustup","run",tool,"cargo","build","--locked","--release","-p","wang-cli","-p","wang-host","--target",target,"-j2"]
@@ -395,10 +440,8 @@ def package(fpath,wd,target,work,out):
         if leaf=="wang":(stage/leaf).chmod(0o755)
     records={leaf:digest(stage/leaf) for leaf in leaves};roles=stage_identities(stage,target,records);name=archive_name(target);archive=out/name
     if r["os"]=="Windows":
-        wixdir=work/"wix";command(["dotnet","tool","install","wix","--version",r["wix"]["version"],"--tool-path",wixdir],env=E,timeout=300)
-        wix=wixdir/"wix.exe";regular(wix)
         msi_build=work/"msi-built";msi_build.mkdir()
-        command(["pwsh","-NoProfile","-File","scripts/build-msi.ps1","-Arch","arm64" if target.startswith("aarch64") else "x64","-Version",VERSION,"-SourceDir",stage,"-WixPath",wix,"-OutDir",msi_build],env=E,timeout=300)
+        command(["pwsh","-NoProfile","-File","scripts/build-msi.ps1","-Arch","arm64" if target.startswith("aarch64") else "x64","-Version",VERSION,"-SourceDir",stage,"-WixPath",wix,"-OutDir",msi_build],env=W,timeout=300)
         built=msi_build/name;regular(built);have=digest(built);shutil.copyfile(built,archive);need(digest(archive)==have,"MSI copy changed")
     else:
         with tarfile.open(archive,"x:gz",format=tarfile.USTAR_FORMAT) as z:
