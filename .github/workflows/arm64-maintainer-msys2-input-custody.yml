@@ -1,0 +1,133 @@
+name: Windows ARM64 signed MSYS2 input custody (metadata only)
+on:
+  workflow_dispatch:
+    inputs:
+      candidate: {description: Exact reviewed tooling main commit, required: true, type: string}
+      tree: {description: Exact reviewed tooling main tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: win-arm64-msys2-input-custody
+  cancel-in-progress: false
+jobs:
+  custody:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash
+    env:
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+      SCRIPT_SHA: 85e173c054188d899e4dea3eebb94e292880e8edbe6f85908e5cfe14547163d4
+    steps:
+      - name: Verify exact manual public runner authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-mig
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$CANDIDATE"
+          test "$GITHUB_WORKFLOW_SHA" = "$CANDIDATE"
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          test "$(git ls-remote --heads https://github.com/neko233-com/wang-mig.git refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$CANDIDATE")"
+      - name: Checkout exact frozen tooling only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.candidate }}
+          persist-credentials: false
+          submodules: false
+          lfs: false
+          fetch-depth: 1
+      - name: Freeze exact script and preserve historical producer guard
+        id: prepare
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test -z "$(git status --porcelain)"
+          workflow=.github/workflows/arm64-maintainer-msys2-input-custody.yml
+          script=scripts/maintainer-arm64-msys2-input-custody.py
+          test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          test "$(sha256sum "$script" | cut -d' ' -f1)" = "$SCRIPT_SHA"
+          test "$(git rev-parse "HEAD:$script")" = d3a6afcf8fa393ab462ab83a8d0602dc8e0245cb
+          test "$(git rev-parse HEAD:scripts/maintainer-arm64-provenance-probe.py)" = a96769326a475aef887ba858c75a4f7e10e0a814
+          test "$(git rev-parse HEAD:.github/workflows/arm64-maintainer-provenance-probe.yml)" = 032178ee80a2f192fe6306c69f6374264ec2d4b1
+          test "$(git rev-parse HEAD:.gitattributes)" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+          test -x /usr/bin/gpg && test -x /usr/bin/zstd
+          python3 -I -B -c 'import sys; assert sys.version_info >= (3,12)'
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 524288
+          test -n "$RUNNER_TEMP"
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$owned" && test ! -L "$owned"
+          mkdir -m 700 "$owned"
+          printf '%s\n' "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$CANDIDATE" > "$owned/OWNER"
+          mkdir -m 700 "$owned/evidence"
+          printf '%s\n' "scope=signed input inventory metadata only; no compile/link/execution or vendor archive redistribution" "commit=$CANDIDATE" "tree=$EXPECTED_TREE" "script_sha256=$SCRIPT_SHA" "workflow_sha256=$EXPECTED_WORKFLOW" > "$owned/evidence/authority.txt"
+      - name: Fetch signed pinned input packages, verify and inspect bytes without extraction
+        timeout-minutes: 9
+        run: |
+          set -euo pipefail
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test "$(sha256sum scripts/maintainer-arm64-msys2-input-custody.py | cut -d' ' -f1)" = "$SCRIPT_SHA"
+          python3 -I -B scripts/maintainer-arm64-msys2-input-custody.py "$owned" "$owned/evidence"
+          test -f "$owned/evidence/CustodyInspection.json"
+          test ! -f "$owned/evidence/Failure.json"
+          test -z "$(git status --porcelain)"
+      - name: Verify only compact allowed identity and license metadata can leave the runner
+        id: scope
+        if: always() && steps.prepare.outcome == 'success'
+        run: |
+          set -euo pipefail
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python3 -I -B - "$owned/evidence" <<'PY'
+          import pathlib,stat,sys,json
+          p=pathlib.Path(sys.argv[1])
+          allowed={'authority.txt','Keyring.json','crt.json','headers.json','compiler-rt.json','CustodyInspection.json','Failure.json'}
+          assert p.is_dir() and not p.is_symlink()
+          sizes={}
+          for f in p.iterdir():
+              assert f.name in allowed and not f.is_symlink() and stat.S_ISREG(f.lstat().st_mode)
+              n=f.stat().st_size
+              assert 0<n<=262144
+              if f.suffix=='.json':
+                  json.loads(f.read_text(encoding='utf-8'))
+              sizes[f.name]=n
+          assert 'authority.txt' in sizes and sum(sizes.values())<=1048576
+          assert not ('CustodyInspection.json' in sizes and 'Failure.json' in sizes)
+          if 'CustodyInspection.json' in sizes:
+              assert {'Keyring.json','crt.json','headers.json','compiler-rt.json'}<=set(sizes)
+          print('allowed metadata files=',sorted(sizes),'bytes=',sum(sizes.values()))
+          PY
+      - name: Retain compact signed-input evidence, never package bytes
+        if: always() && steps.scope.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: win-arm64-msys2-input-custody-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wang-arm64-msys2-custody-${{ github.run_id }}-${{ github.run_attempt }}/evidence/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 6
+          overwrite: false
+          include-hidden-files: false
+      - name: Clean only exact owned custody scratch
+        if: always()
+        run: |
+          set -euo pipefail
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test -n "$RUNNER_TEMP"
+          test ! -L "$owned"
+          test "$(realpath -m "$owned")" = "$(realpath -m "$RUNNER_TEMP")/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if test -d "$owned" && test -f "$owned/OWNER" && test ! -L "$owned/OWNER"; then
+            test "$(cat "$owned/OWNER")" = "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$CANDIDATE"
+            rm -rf -- "$owned"
+          fi
