@@ -26,7 +26,7 @@ jobs:
       CANDIDATE: ${{ inputs.candidate }}
       EXPECTED_TREE: ${{ inputs.tree }}
       EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
-      SCRIPT_SHA: 80b473d2711d9c4079b590f8c19addcb09971a5c4ecb9ca18c11618e4395ea8c
+      SCRIPT_SHA: 4e614ad4559029898b25f4c0c23e1efb78c0322663f529fce88cad5b0faffba9
     steps:
       - name: Verify exact manual public runner authority
         run: |
@@ -59,7 +59,7 @@ jobs:
           script=scripts/maintainer-arm64-msys2-input-custody.py
           test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
           test "$(sha256sum "$script" | cut -d' ' -f1)" = "$SCRIPT_SHA"
-          test "$(git rev-parse "HEAD:$script")" = dfc4b10749847f7596c5f0ee6cce0a75205a323e
+          test "$(git rev-parse "HEAD:$script")" = faa7142c20f8c83441c177cb17fee1180af9bcb6
           test "$(git rev-parse HEAD:scripts/maintainer-arm64-provenance-probe.py)" = a96769326a475aef887ba858c75a4f7e10e0a814
           test "$(git rev-parse HEAD:.github/workflows/arm64-maintainer-provenance-probe.yml)" = 032178ee80a2f192fe6306c69f6374264ec2d4b1
           test "$(git rev-parse HEAD:.gitattributes)" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71

@@ -425,7 +425,7 @@ def main(root, evidence):
                 "package_raw": a, "detached_signature_raw": s, "valid_signature": signature,
                 "scope": "cryptographically authenticated package bytes only; inventory/license gates not yet passed"}
         write_json(evidence / (role + "-auth.json"), auth)
-        inv = inventory(role, archive, expanded, gpg_env(work, work / "gnupg"))
+        inv = inventory(role, archive, expanded, streamed, gpg_env(work, work / "gnupg"))
         pkg = inv["candidate_entries_not_linked"][".PKGINFO"]["metadata"]
         buildinfo = inv["candidate_entries_not_linked"][".BUILDINFO"]["metadata"]
         recipe = buildinfo.get("pkgbuild_sha256sum", [])
