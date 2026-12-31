@@ -54,6 +54,11 @@ MAX_LOG = 4 * 1024 * 1024
 MAX_JSON = 512 * 1024
 MAX_PE = 32 * 1024 * 1024
 MAX_OBJ = 16 * 1024 * 1024
+# The exact frozen assembly intentionally contains four file-backed 4MiB
+# reserves; its own bounded COFF overhead is separate from all other inputs.
+MAX_SLOT_OBJ = MAX_OBJ + 1024 * 1024
+SLOT_UNIT = "win_arm64_base_slots.S"
+SLOT_BYTES = 4 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 200 * 1024 * 1024
 MAX_TOOL_EXPANDED = 900 * 1024 * 1024
 MAX_TOOL_FILE = 256 * 1024 * 1024
@@ -761,6 +766,72 @@ def attribution(c, paths, log, mapfile, pe_imports, units):
             "reading_count":sum(read.values()),"loaded_reasons":[list(x) for x in loaded],
             "map_archive_rows":len(map_rows),"short_import_rows":sorted(imp),"unassigned_pe_imports":missing}
 
+def input_object_cap(path,root):
+    if path==root/(SLOT_UNIT+".obj"):
+        need(git(raw(root/"src"/SLOT_UNIT,MAX_OBJ))==SOURCE_GIT[SOURCE_DIR+SLOT_UNIT],
+             "exact slot assembly source identity")
+        return MAX_SLOT_OBJ
+    return MAX_OBJ
+
+def slot_object_contract(b):
+    # Exact source reserve profile, ordinary AA64 COFF (not bigobj). No
+    # arbitrary oversize object admission or inferred output normalization.
+    need(MAX_OBJ<len(b)<=MAX_SLOT_OBJ and len(b)>=20,"slot object raw extent")
+    machine,nsec,_,symoff,nsyms,optional,_=struct.unpack_from("<HHIIIHH",b)
+    end=20+40*nsec
+    need(machine==0xaa64 and 0<nsec<=32 and optional==0 and end<=len(b),
+         "slot object exact AA64 COFF header")
+    ranges=[(0,end)];found={}
+    required={b".wangrx",b".wangro",b".wangrw",b".wangrel"}
+    def region(start,size):
+        if size:
+            need(start>=end and start+size<=len(b),"slot object range extent")
+            ranges.append((start,start+size))
+    for i in range(nsec):
+        at=20+40*i
+        name=b[at:at+8].rstrip(b"\x00")
+        size,ptr,rel,lines,nrel,nline,flags=struct.unpack_from("<IIIIHHI",b,at+16)
+        region(ptr,size)
+        region(rel,10*nrel)
+        region(lines,6*nline)
+        if name in required:
+            need(name not in found and size==SLOT_BYTES and ptr>0 and
+                 flags&0x60!=0 and flags&0x80==0,"slot exact initialized four-section contract")
+            found[name]=size
+    need(set(found)==required,"slot four exact sections missing")
+    need(0<nsyms<=8192 and symoff>=end and symoff+18*nsyms+4<=len(b),
+         "slot COFF symbol extent")
+    strings=symoff+18*nsyms
+    strsize=struct.unpack_from("<I",b,strings)[0]
+    need(strsize>=4 and strings+strsize<=len(b),"slot COFF string extent")
+    region(symoff,18*nsyms+strsize)
+    ordered=sorted(ranges)
+    need(all(a[1]<=b[0] for a,b in zip(ordered,ordered[1:])),"slot COFF overlapping file ranges")
+    return {k.decode("ascii"):v for k,v in sorted(found.items())}
+
+def unit_observation(path,cap):
+    # Metadata only before object/depfile admission; never follow a symlink or
+    # hash an oversize file. Missing/zero/wrong type are distinct observations.
+    try:
+        m=path.lstat()
+    except FileNotFoundError:
+        return {"kind":"absent","bytes":None,"sha256":None}
+    kind="symlink" if stat.S_ISLNK(m.st_mode) else ("regular" if stat.S_ISREG(m.st_mode) else "other")
+    h=digest(path,cap)["sha256"] if kind=="regular" and 0<m.st_size<=cap else None
+    return {"kind":kind,"bytes":m.st_size,"sha256":h}
+
+def unit_receipt(evidence,root,unit,ordinal,argv,obj,dep,log,cap):
+    need(unit in UNITS and ordinal in (1,2),"compiler unit identity")
+    row={"scope":"compiler unit command and file metadata only; no object or dependency bytes",
+         "unit":unit,"ordinal":ordinal,"argv":argv,
+         "object":unit_observation(obj,cap),"depfile":unit_observation(dep,MAX_LOG),
+         "log":unit_observation(log,MAX_LOG),"slot_raw_sha256":None,"slot_raw_hex":None}
+    if unit==SLOT_UNIT and row["log"]["kind"]=="regular" and 0<row["log"]["bytes"]<=65536:
+        b=raw(log,65536)
+        need(all(x in (9,10,13) or 32<=x<=126 for x in b),"slot compiler log metadata encoding")
+        row["slot_raw_sha256"]=sha(b);row["slot_raw_hex"]=b.hex()
+    emit(evidence/("CompilerUnit-"+str(ordinal)+"-"+unit+".json"),row)
+
 def one(c, renderer, source_bytes, names, prior, packages, observed, root, tool, rustlaunch, ziglaunch, resource, evidence, ordinal):
     fresh(root)
     env=child_env(root)
@@ -785,8 +856,15 @@ def one(c, renderer, source_bytes, names, prior, packages, observed, root, tool,
             if unit=="runtime_types.c":flags+=["-include","stddef.h"]
         args=ziglaunch+flags+["-v","-MD","-MF",str(dep),"-c",str(sr/unit),"-o",str(obj)]
         log=root/(unit+".log")
-        trace=run(args,root,env,log,120)
-        need(c.object_role(raw(obj,MAX_OBJ))=="AA64-coff","compiled native AA64 source object")
+        cap=input_object_cap(obj,root)
+        try:
+            trace=run(args,root,env,log,120)
+        finally:
+            unit_receipt(evidence,root,unit,ordinal,args,obj,dep,log,cap)
+        object_bytes=raw(obj,cap)
+        need(c.object_role(object_bytes)=="AA64-coff","compiled native AA64 source object")
+        if unit==SLOT_UNIT:
+            slot_object_contract(object_bytes)
         depinfo=dependency_graph(dep,obj,root,sr,resource,hdr)
         need(any(r["class"]=="source" and r["path"]==unit for r in depinfo["rows"]),"source dep absent")
         depinfo["search"]=verify_search(trace,search,not unit.endswith(".S"))
@@ -795,11 +873,11 @@ def one(c, renderer, source_bytes, names, prior, packages, observed, root, tool,
         objects.append(obj)
     inputs=[root/(r[4:]+".obj") if r.startswith("OBJ:") else root/r for r in LINK]
     archives=[p for p in inputs if p not in objects]
-    before={str(p):digest(p,MAX_OBJ) for p in inputs}
+    before={str(p):digest(p,input_object_cap(p,root)) for p in inputs}
     exe=root/"raw.exe";mp=root/"raw.map";linklog=root/"link.log"
     argv=rustlaunch+["-flavor","link",*LINK_FLAGS,*map(str,inputs),"/out:"+str(exe),"/map:"+str(mp),"/verbose"]
     trace=run(argv,root,env,linklog,120)
-    need(all(digest(P(p),MAX_OBJ)==r for p,r in before.items()),"raw input drift during linking")
+    need(all(digest(P(p),input_object_cap(P(p),root))==r for p,r in before.items()),"raw input drift during linking")
     rawpe=raw(exe,MAX_PE);pe=renderer.Pe(rawpe)
     need(pe.dir(6)==(0,0),"raw PE debug directory present")
     imports=sorted(renderer.imports(pe))
@@ -813,7 +891,7 @@ def one(c, renderer, source_bytes, names, prior, packages, observed, root, tool,
                   "commands":commands,"link_command":argv,"exact_link_inputs":before,
                   "selected_input_map_sha256":sha(json.dumps(all_selected,sort_keys=True,separators=(",",":")).encode()),
                   "selected_input_count":len(all_selected),"dependencies":deps,
-                  "actual_objects":{o.name:digest(o,MAX_OBJ) for o in objects},
+                  "actual_objects":{o.name:digest(o,input_object_cap(o,root)) for o in objects},
                   "raw_pe":digest(exe,MAX_PE),"raw_map":digest(mp,MAX_OBJ),"raw_link_log":digest(linklog,MAX_LOG),
                   "compact_raw":{"bytes":len(compact),"sha256":sha(compact)},
                   "unwind_rows":pdata,"exports":len(mapped),"typed_map":mapped,
@@ -823,7 +901,7 @@ def one(c, renderer, source_bytes, names, prior, packages, observed, root, tool,
     emit(evidence/("BaseObserved"+str(ordinal)+".json"),evidence_row)
     evidence_row["member_attribution"]=attribution(c,archives+objects,trace,mp,imports,objects)
     emit(evidence/("BasePass"+str(ordinal)+".json"),evidence_row)
-    return evidence_row,rawpe,raw(mp,MAX_OBJ),{o.name:raw(o,MAX_OBJ) for o in objects}
+    return evidence_row,rawpe,raw(mp,MAX_OBJ),{o.name:raw(o,input_object_cap(o,root)) for o in objects}
 
 def main(repo,root,evidence):
     need(sys.version_info>=(3,12) and repo.is_absolute() and repo.resolve()==repo and P(__file__).resolve()==repo/"scripts/maintainer-arm64-authenticated-base214.py",
