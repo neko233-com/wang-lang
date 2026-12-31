@@ -236,6 +236,7 @@ fn diagnostics_notification(uri: &str, text: &str) -> Value {
     let file = SourceFile::new(uri, text.to_string());
     let (_, diagnostics) = parser::parse_file(file);
     let map = editor::utf16_map(text);
+    let lines = LogicalLineIndex::new(text);
     let items: Vec<Value> = diagnostics
         .iter()
         .map(|diagnostic| {
@@ -251,7 +252,7 @@ fn diagnostics_notification(uri: &str, text: &str) -> Value {
                 })
                 .unwrap_or((0, 0));
             let mut item = Map::new();
-            item.insert("range".into(), range_json(text, start, end));
+            item.insert("range".into(), lines.range_json(start, end));
             item.insert(
                 "severity".into(),
                 json!(match diagnostic.severity {
@@ -285,65 +286,89 @@ fn document_text<'a>(documents: &'a HashMap<String, String>, params: &Value) -> 
     documents.get(uri)
 }
 
-fn cursor_offset(text: &str, params: &Value) -> Option<usize> {
-    let line = params.pointer("/position/line")?.as_u64()? as usize;
-    let character = params.pointer("/position/character")?.as_u64()? as usize;
-    position_to_offset(text, line, character)
+fn cursor_offset(lines: &LogicalLineIndex, params: &Value) -> Option<usize> {
+    let line = usize::try_from(params.pointer("/position/line")?.as_u64()?).ok()?;
+    let character = usize::try_from(params.pointer("/position/character")?.as_u64()?).ok()?;
+    lines.position_to_offset(line, character)
 }
 
-fn position_to_offset(text: &str, line: usize, character: usize) -> Option<usize> {
-    let mut start = 0usize;
-    for _ in 0..line {
-        let newline = text[start..].find('\n')?;
-        start += newline + 1;
-    }
-    let end = text[start..]
-        .find('\n')
-        .map(|offset| start + offset)
-        .unwrap_or(text.len());
-    let line_text = text[start..end].trim_end_matches('\r');
-    if character > line_text.encode_utf16().count() {
-        return None;
-    }
-    Some(text[..start].encode_utf16().count() + character)
+// LSP coordinates count UTF-16 units in logical lines, while the editor and
+// parser maps count absolute UTF-16 units in the original, unmodified text.
+// Each line excludes its terminator; CRLF consumes two absolute units but
+// is one line break. Lone CR and LF are each one line break.
+struct LogicalLineIndex {
+    lines: Vec<(usize, usize)>,
+    surrogate_interiors: Vec<usize>,
 }
 
-fn offset_to_position(text: &str, offset: usize) -> (usize, usize) {
-    let mut count = 0usize;
-    let mut line = 0usize;
-    let mut character = 0usize;
-    for ch in text.chars() {
-        if count >= offset {
-            break;
+impl LogicalLineIndex {
+    fn new(text: &str) -> Self {
+        let mut lines = Vec::new();
+        let mut surrogate_interiors = Vec::new();
+        let mut start = 0usize;
+        let mut offset = 0usize;
+        let mut chars = text.chars().peekable();
+        while let Some(ch) = chars.next() {
+            if ch == '\r' || ch == '\n' {
+                lines.push((start, offset));
+                offset += 1;
+                if ch == '\r' && chars.peek() == Some(&'\n') {
+                    chars.next();
+                    offset += 1;
+                }
+                start = offset;
+            } else {
+                let width = ch.len_utf16();
+                if width == 2 {
+                    surrogate_interiors.push(offset + 1);
+                }
+                offset += width;
+            }
         }
-        let width = ch.len_utf16();
-        if count + width > offset {
-            break;
-        }
-        count += width;
-        if ch == '\n' {
-            line += 1;
-            character = 0;
-        } else {
-            character += width;
-        }
+        // An empty document and a terminal newline both have a final empty line.
+        lines.push((start, offset));
+        Self { lines, surrogate_interiors }
     }
-    (line, character)
+
+    fn position_to_offset(&self, line: usize, character: usize) -> Option<usize> {
+        let &(start, end) = self.lines.get(line)?;
+        // LSP 3.17 Position clamps an oversized character to the logical EOL.
+        // A UTF-16 surrogate interior is not a UTF-8 scalar boundary: refuse
+        // such editor input rather than silently targeting an adjacent symbol.
+        let offset = start + character.min(end - start);
+        if self.surrogate_interiors.binary_search(&offset).is_ok() {
+            return None;
+        }
+        Some(offset)
+    }
+
+    fn offset_to_position(&self, offset: usize) -> (usize, usize) {
+        let line = self.lines.partition_point(|&(start, _)| start <= offset) - 1;
+        let (start, end) = self.lines[line];
+        // A raw offset between CR and LF is not an LSP position. Clamp to
+        // preceding EOL; only the offset after LF maps to the next line.
+        // Preserve the existing preceding-scalar clamp for surrogate interiors.
+        let mut offset = offset.min(end);
+        if self.surrogate_interiors.binary_search(&offset).is_ok() {
+            offset -= 1;
+        }
+        (line, offset - start)
+    }
+
+    fn range_json(&self, start: usize, end: usize) -> Value {
+        let (start_line, start_character) = self.offset_to_position(start);
+        let (end_line, end_character) = self.offset_to_position(end.max(start));
+        json!({
+            "start": { "line": start_line, "character": start_character },
+            "end": { "line": end_line, "character": end_character }
+        })
+    }
 }
 
-fn range_json(text: &str, start: usize, end: usize) -> Value {
-    let (start_line, start_character) = offset_to_position(text, start);
-    let (end_line, end_character) = offset_to_position(text, end.max(start));
-    json!({
-        "start": { "line": start_line, "character": start_character },
-        "end": { "line": end_line, "character": end_character }
-    })
-}
-
-fn location(text: &str, uri: &str, offset: usize, name: &str) -> Value {
+fn location(lines: &LogicalLineIndex, uri: &str, offset: usize, name: &str) -> Value {
     json!({
         "uri": uri,
-        "range": range_json(text, offset, offset + name.encode_utf16().count())
+        "range": lines.range_json(offset, offset + name.encode_utf16().count())
     })
 }
 
@@ -351,16 +376,18 @@ fn definition(documents: &HashMap<String, String>, params: &Value) -> Option<Val
     let text = document_text(documents, params)?;
     let uri = params.pointer("/textDocument/uri")?.as_str()?;
     let index = Index::new(text).ok()?;
-    let offset = cursor_offset(text, params)?;
+    let lines = LogicalLineIndex::new(text);
+    let offset = cursor_offset(&lines, params)?;
     let symbol = index.query(offset, None).ok()?;
-    Some(location(text, uri, symbol.offsets[0], &symbol.name))
+    Some(location(&lines, uri, symbol.offsets[0], &symbol.name))
 }
 
 fn references(documents: &HashMap<String, String>, params: &Value) -> Option<Value> {
     let text = document_text(documents, params)?;
     let uri = params.pointer("/textDocument/uri")?.as_str()?;
     let index = Index::new(text).ok()?;
-    let offset = cursor_offset(text, params)?;
+    let lines = LogicalLineIndex::new(text);
+    let offset = cursor_offset(&lines, params)?;
     let symbol = index.query(offset, None).ok()?;
     let include_declaration = params
         .pointer("/context/includeDeclaration")
@@ -374,7 +401,7 @@ fn references(documents: &HashMap<String, String>, params: &Value) -> Option<Val
     Some(Value::Array(
         offsets
             .iter()
-            .map(|&offset| location(text, uri, offset, &symbol.name))
+            .map(|&offset| location(&lines, uri, offset, &symbol.name))
             .collect(),
     ))
 }
@@ -390,7 +417,8 @@ fn rename(documents: &HashMap<String, String>, params: &Value) -> Result<Value, 
         .and_then(Value::as_str)
         .ok_or("missing newName")?;
     let index = Index::new(text)?;
-    let offset = cursor_offset(text, params).ok_or("invalid cursor position")?;
+    let lines = LogicalLineIndex::new(text);
+    let offset = cursor_offset(&lines, params).ok_or("invalid cursor position")?;
     let symbol = index
         .query(offset, Some(new_name))
         .map_err(|e| e.to_string())?;
@@ -400,7 +428,7 @@ fn rename(documents: &HashMap<String, String>, params: &Value) -> Result<Value, 
         .iter()
         .map(|&offset| {
             json!({
-                "range": range_json(text, offset, offset + width),
+                "range": lines.range_json(offset, offset + width),
                 "newText": new_name
             })
         })
@@ -411,7 +439,8 @@ fn rename(documents: &HashMap<String, String>, params: &Value) -> Result<Value, 
 fn hover(documents: &HashMap<String, String>, params: &Value) -> Option<Value> {
     let text = document_text(documents, params)?;
     let index = Index::new(text).ok()?;
-    let offset = cursor_offset(text, params)?;
+    let lines = LogicalLineIndex::new(text);
+    let offset = cursor_offset(&lines, params)?;
     let symbol = index.query(offset, None).ok()?;
     let mut value = format!("**{}** `{}`", symbol.kind, symbol.name);
     if let Some(detail) = symbol.detail() {
@@ -420,7 +449,7 @@ fn hover(documents: &HashMap<String, String>, params: &Value) -> Option<Value> {
     let start = symbol.offsets[0];
     Some(json!({
         "contents": { "kind": "markdown", "value": value },
-        "range": range_json(text, start, start + symbol.name.encode_utf16().count())
+        "range": lines.range_json(start, start + symbol.name.encode_utf16().count())
     }))
 }
 
@@ -443,14 +472,14 @@ fn symbol_kind(kind: &str) -> u32 {
 fn document_symbols(documents: &HashMap<String, String>, params: &Value) -> Option<Value> {
     let text = document_text(documents, params)?;
     let index = Index::new(text).ok()?;
+    let lines = LogicalLineIndex::new(text);
     Some(Value::Array(
         index
             .symbols
             .iter()
             .map(|symbol| {
                 let start = symbol.offsets[0];
-                let range = range_json(
-                    text,
+                let range = lines.range_json(
                     start,
                     start + symbol.name.encode_utf16().count(),
                 );
@@ -474,7 +503,8 @@ fn formatting(documents: &HashMap<String, String>, params: &Value) -> Option<Val
     if !formatted.changed {
         return Some(json!([]));
     }
-    let end = offset_to_position(text, text.encode_utf16().count());
+    let lines = LogicalLineIndex::new(text);
+    let end = lines.offset_to_position(text.encode_utf16().count());
     Some(json!([{
         "range": {
             "start": { "line": 0, "character": 0 },
@@ -482,4 +512,53 @@ fn formatting(documents: &HashMap<String, String>, params: &Value) -> Option<Val
         },
         "newText": formatted.text
     }]))
+}
+
+#[cfg(test)]
+mod line_index_tests {
+    use super::*;
+
+    #[test]
+    fn logical_lines_preserve_raw_utf16_offsets_and_crlf_interior() {
+        for (newline, width) in [("\n", 1), ("\r\n", 2), ("\r", 1)] {
+            let text = format!("中😀{newline}X{newline}");
+            let index = LogicalLineIndex::new(&text);
+            let next = 3 + width;
+            let end = next + 1 + width;
+            assert_eq!(index.lines, [(0, 3), (next, next + 1), (end, end)]);
+            for (offset, position) in [(0, (0, 0)), (1, (0, 1)), (3, (0, 3)),
+                (next, (1, 0)), (next + 1, (1, 1)), (end, (2, 0))] {
+                assert_eq!(index.offset_to_position(offset), position);
+                assert_eq!(index.position_to_offset(position.0, position.1), Some(offset));
+            }
+            assert_eq!(index.position_to_offset(0, 2), None);
+            assert_eq!(index.offset_to_position(2), (0, 1));
+            assert_eq!(index.position_to_offset(0, usize::MAX), Some(3));
+            assert_eq!(index.position_to_offset(3, 0), None);
+            assert_eq!(index.offset_to_position(usize::MAX), (2, 0));
+            if width == 2 {
+                assert_eq!(index.offset_to_position(4), (0, 3));
+                assert_eq!(index.position_to_offset(0, 4), Some(3));
+                assert_eq!(index.offset_to_position(next + 2), (1, 1));
+            }
+            assert_eq!(index.range_json(3, next), json!({
+                "start":{"line":0,"character":3},"end":{"line":1,"character":0}
+            }));
+        }
+    }
+
+    #[test]
+    fn mixed_breaks_empty_lines_and_no_final_newline() {
+        let index = LogicalLineIndex::new("\r\n\rX\n中");
+        assert_eq!(index.lines, [(0, 0), (2, 2), (3, 4), (5, 6)]);
+        assert_eq!(index.position_to_offset(2, 1), Some(4));
+        assert_eq!(index.position_to_offset(3, 1), Some(6));
+        assert_eq!(index.offset_to_position(1), (0, 0));
+        assert_eq!(index.offset_to_position(6), (3, 1));
+        let empty = LogicalLineIndex::new("");
+        assert_eq!(empty.position_to_offset(0, 0), Some(0));
+        assert_eq!(empty.offset_to_position(0), (0, 0));
+        assert_eq!(empty.position_to_offset(1, 0), None);
+        assert_eq!(cursor_offset(&index, &json!({"position":{"line":-1,"character":0}})), None);
+    }
 }
