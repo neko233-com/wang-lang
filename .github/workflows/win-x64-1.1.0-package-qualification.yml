@@ -1,0 +1,147 @@
+name: Wang 1.1.0 Windows x64 exact package qualification
+on:
+  workflow_dispatch:
+    inputs:
+      expected_workflow:
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: wang-win64-1.1.0-qualification
+  cancel-in-progress: false
+jobs:
+  qualify:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact frozen MSI and execute tiny stock native Hello (no install or compiler rebuild)
+        shell: pwsh
+        env:
+          EXPECTED_WORKFLOW: ${{ inputs.expected_workflow }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          function Need($ok,$reason){if(!$ok){throw $reason}}
+          function Info($p){$f=Get-Item -LiteralPath $p -Force;Need (!$f.PSIsContainer -and !($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $f.Length -gt 0 -and $f.Length -le 536870912) 'bounded ordinary file';[ordered]@{bytes=$f.Length;sha256=(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()}}
+          function Same($a,$b){$a.bytes -eq $b.bytes -and $a.sha256 -ceq $b.sha256}
+          $commit='c87ea09ebd03df72ff6949ee6a7720bfe43f50bb';$tree='23c3ae012cc10445a1572ae9d288817256ac8d43';$target='x86_64-pc-windows-msvc';$run=52973283766;$artifact=18334582169
+          Need ($env:GITHUB_EVENT_NAME -ceq 'workflow_dispatch' -and $env:GITHUB_REPOSITORY -ceq 'neko233-com/wang-mig' -and $env:GITHUB_REF -ceq 'refs/heads/main' -and $env:EXPECTED_WORKFLOW -cmatch '^[0-9a-f]{40}$' -and $env:GITHUB_SHA -ceq $env:EXPECTED_WORKFLOW -and $env:GITHUB_WORKFLOW_SHA -ceq $env:EXPECTED_WORKFLOW -and $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64') 'qualification authority'
+          $base=(Get-Item -LiteralPath $env:RUNNER_TEMP).FullName
+          $root=Join-Path $base ('wang-win64-qualification-'+$env:GITHUB_RUN_ID+'-'+$env:GITHUB_RUN_ATTEMPT)
+          $proof=Join-Path $base ('wang-win64-qualification-proof-'+$env:GITHUB_RUN_ID+'-'+$env:GITHUB_RUN_ATTEMPT)
+          Need ($env:GITHUB_RUN_ID -match '^[0-9]+$' -and $env:GITHUB_RUN_ATTEMPT -match '^[0-9]+$' -and !(Test-Path -LiteralPath $root) -and !(Test-Path -LiteralPath $proof)) 'owned scratch'
+          [IO.Directory]::CreateDirectory($root)|Out-Null;[IO.Directory]::CreateDirectory($proof)|Out-Null
+          $receipt=[ordered]@{format='wang-win64-package-qualification/1';source_commit=$commit;source_tree=$tree;package_run=$run;artifact=$artifact;qualification_run=$env:GITHUB_RUN_ID;qualification_attempt=$env:GITHUB_RUN_ATTEMPT;workflow_commit=$env:GITHUB_SHA;runner_arch=$env:RUNNER_ARCH;scope='native Windows x64 read-only MSI payload, no install or rebuild';cwang='0';stage='authority';status='failed';commands=@()}
+          function Invoke-Bounded([string]$exe,[string[]]$argv,[string]$cwd,[int]$timeout,[bool]$isolated){
+           $pinfo=[Diagnostics.ProcessStartInfo]::new();$pinfo.FileName=$exe;$pinfo.WorkingDirectory=$cwd;$pinfo.UseShellExecute=$false;$pinfo.CreateNoWindow=$true;$pinfo.RedirectStandardOutput=$true;$pinfo.RedirectStandardError=$true
+           foreach($arg in $argv){$pinfo.ArgumentList.Add($arg)}
+           if($isolated){$pinfo.Environment.Clear();$pinfo.Environment['SystemRoot']=$env:SystemRoot;$pinfo.Environment['WINDIR']=$env:SystemRoot;$pinfo.Environment['PATH']='';$pinfo.Environment['CWANG']='0';foreach($key in @('TEMP','TMP','HOME','USERPROFILE','LOCALAPPDATA','APPDATA','WANG_CACHE_DIR')){$pinfo.Environment[$key]=Join-Path $root 'home'}}
+           $p=[Diagnostics.Process]::Start($pinfo);$o=[IO.MemoryStream]::new();$e=[IO.MemoryStream]::new();$ot=$p.StandardOutput.BaseStream.CopyToAsync($o);$et=$p.StandardError.BaseStream.CopyToAsync($e);$sw=[Diagnostics.Stopwatch]::StartNew()
+           try{while(!$p.HasExited -or !$ot.IsCompleted -or !$et.IsCompleted){Start-Sleep -Milliseconds 100;Need ($sw.Elapsed.TotalSeconds -lt $timeout -and $o.Length -le 65536 -and $e.Length -le 65536) 'child deadline/output bound'};$ot.GetAwaiter().GetResult();$et.GetAwaiter().GetResult();Need ($o.Length -le 65536 -and $e.Length -le 65536) 'final output bound'
+           $receipt.commands+=@([ordered]@{exe=[IO.Path]::GetFileName($exe);argv=$argv;exit=$p.ExitCode;stdout_hex=[Convert]::ToHexString($o.ToArray()).ToLowerInvariant();stderr_hex=[Convert]::ToHexString($e.ToArray()).ToLowerInvariant()})
+           Need ($p.ExitCode -eq 0) ('child failed '+[IO.Path]::GetFileName($exe));return [Text.Encoding]::UTF8.GetString($o.ToArray())
+           }finally{if(!$p.HasExited){$p.Kill($true);$p.WaitForExit()};$p.Dispose();$o.Dispose();$e.Dispose()}
+          }
+          function Pe($path,[bool]$dll){$r=[IO.BinaryReader]::new([IO.File]::OpenRead($path));try{$s=$r.BaseStream;Need ($s.Length -ge 256 -and $r.ReadUInt16() -eq 0x5a4d) 'MZ';$s.Position=60;$p=$r.ReadUInt32();Need ($p -ge 64 -and $p -lt $s.Length-26) 'PE offset';$s.Position=$p;Need ($r.ReadUInt32() -eq 0x4550 -and $r.ReadUInt16() -eq 0x8664) 'PE x64';$s.Position=$p+22;$flags=$r.ReadUInt16();Need (($flags -band 2) -ne 0 -and (($flags -band 0x2000) -ne 0) -eq $dll -and $r.ReadUInt16() -eq 0x20b) 'PE32+ role';[ordered]@{machine='8664';format='PE32+';dll=$dll;flags=$flags}}finally{$r.Dispose()}}
+          try{
+           [IO.Directory]::CreateDirectory((Join-Path $root 'home'))|Out-Null
+           Need ($PSVersionTable.PSVersion -ge [version]'7.4') 'binary native stdout redirection'
+           $receipt.stage='artifact'
+           $meta=gh api "repos/neko233-com/wang-mig/actions/runs/$run"|ConvertFrom-Json -AsHashtable
+           Need ($meta.id -eq $run -and $meta.head_sha -ceq $commit -and $meta.event -ceq 'workflow_dispatch' -and $meta.conclusion -ceq 'success' -and $meta.run_attempt -eq 1 -and $meta.repository.id -eq 1485867597 -and $meta.head_repository.id -eq 1485867597) 'package run identity'
+           $u="repos/neko233-com/wang-mig/actions/artifacts/$artifact";$a=gh api $u|ConvertFrom-Json -AsHashtable
+           Need ($a.id -eq $artifact -and !$a.expired -and $a.name -ceq 'wang-desktop-packages-attempt-1' -and $a.size_in_bytes -eq 56445867 -and $a.digest -ceq 'sha256:cdd772ba2a88b4f97e3d603bb6fd5063e5febaad524f25cda4777aa62262b084' -and $a.workflow_run.id -eq $run -and $a.workflow_run.head_sha -ceq $commit -and $a.workflow_run.repository_id -eq 1485867597) 'artifact identity'
+           $zip=Join-Path $root 'aggregate.zip';gh api "$u/zip" > $zip
+           $receipt.aggregate=Info $zip;Need (Same $receipt.aggregate @{bytes=56445867;sha256='cdd772ba2a88b4f97e3d603bb6fd5063e5febaad524f25cda4777aa62262b084'}) 'aggregate raw digest'
+           $msi="wang-1.1.0-$target.msi";$rn="wang-1.1.0-$target.receipt.json";$sn="wang-1.1.0-$target.SHA256SUMS";$sdk="wang-embed-sdk-1.1.0-$target.zip";$names=@($msi,$rn,$sn,$sdk,'install.sh','install.ps1','LICENSE','scope-summary.json')
+           $z=[IO.Compression.ZipFile]::OpenRead($zip);$seen=@{};try{Need ($z.Entries.Count -eq 8) 'eight leaves';foreach($entry in $z.Entries){$n=$entry.FullName;Need ($n -cin $names -and !$seen.ContainsKey($n) -and $entry.Length -gt 0 -and $entry.Length -le 536870912 -and (($entry.ExternalAttributes -shr 16 -band 0xF000) -in @(0,0x8000))) 'archive leaf';$seen[$n]=1;[IO.Compression.ZipFileExtensions]::ExtractToFile($entry,(Join-Path $root $n),$false)}}finally{$z.Dispose()}
+           $r=Get-Content -LiteralPath (Join-Path $root $rn) -Raw|ConvertFrom-Json -AsHashtable;$s=Get-Content -LiteralPath (Join-Path $root 'scope-summary.json') -Raw|ConvertFrom-Json -AsHashtable
+           Need ($r.format -ceq 'wang-desktop-package/1' -and $r.source_commit -ceq $commit -and $r.source_tree -ceq $tree -and $r.run_id -eq "$run" -and $r.run_attempt -eq 1 -and $r.version -ceq '1.1.0' -and $r.target -ceq $target -and $r.runner -ceq 'windows-2025' -and $r.cwang -ceq '0' -and $r.build_exit -eq 0 -and $r.package_exit -eq 0 -and $r.functional_validation -ceq 'not_run_in_packaging' -and $r.installed_validation -ceq 'not_run_in_packaging' -and $r.build_host.os -ceq 'Windows' -and $r.build_host.runner_arch -ceq 'X64' -and 'release: 1.97.0' -cin $r.build_host.rustc -and 'commit-hash: 2d8144b7880597b6e6d3dfd63a9a9efae3f533d3' -cin $r.build_host.rustc -and $r.selected_targets.Count -eq 1 -and $r.selected_targets[0] -ceq $target) 'package receipt'
+           Need ($s.format -ceq 'wang-desktop-packages-scoped/1' -and $s.source_commit -ceq $commit -and $s.source_tree -ceq $tree -and $s.run_id -eq "$run" -and $s.run_attempt -eq 1 -and $s.selected_targets.Count -eq 1 -and $s.selected_targets[0] -ceq $target -and $s.package_builds -eq 1 -and $s.required_desktop_sdk_builds -eq 1 -and $s.targets.Count -eq 1 -and $s.target_status.Count -eq 1 -and $s.target_status[0].package_state -ceq 'package_custody_verified' -and $s.target_status[0].status_receipt.package_outcome -ceq 'success' -and $s.target_status[0].status_receipt.upload_outcome -ceq 'success' -and $s.target_status[0].status_receipt.job_status -ceq 'success' -and $s.assets.Count -eq 7 -and $s.functional_validation -ceq 'separate_receipts_not_run_here') 'collector scope'
+           $hashes=[ordered]@{};foreach($n in $names){$hashes[$n]=Info (Join-Path $root $n);if($n -cne 'scope-summary.json'){Need (Same $hashes[$n] $s.assets[$n]) ('collected hash '+$n)}};$receipt.assets=$hashes
+           [string[]]$sumNames=@($names|Where-Object {$_ -cne $sn -and $_ -cne 'scope-summary.json'});[Array]::Sort($sumNames,[StringComparer]::Ordinal);$expect=($sumNames|ForEach-Object {$hashes[$_].sha256+'  '+$_}) -join [char]10;$expect+=[char]10
+           Need ([IO.File]::ReadAllText((Join-Path $root $sn),[Text.Encoding]::ASCII) -ceq $expect) 'canonical sums'
+           Need ($r.archive.name -ceq $msi -and (Same $r.archive $hashes[$msi]) -and (Same $hashes[$msi] @{bytes=38137856;sha256='809101941812b88826fdb382d5d55879a2b15947f4a4ee897d9574e412574bf0'}) -and $r.sdk.archive.name -ceq $sdk -and (Same $r.sdk.archive $hashes[$sdk]) -and $r.sdk.abi_version -eq 2 -and $r.sdk.exports.Count -eq 31 -and $r.sdk.build_exit -eq 0 -and $r.sdk.package_exit -eq 0) 'MSI/SDK receipt'
+           $receipt.stage='msi-readonly'
+           $payload=[ordered]@{'wang.exe'=@{bytes=107219456;sha256='b6c6a6f9c35360fc9985c85ea44df89876d5af013be2e6bc4ae842b0534d57c0'};'wang_host.dll'=@{bytes=15673856;sha256='593ac4ee25c887c17d1c6cdf4b3031b6a9c134985473e8df4ef99d3ebbb1c619'}}
+           Need ($r.payload.Count -eq 2 -and (Same $r.payload['wang.exe'] $payload['wang.exe']) -and (Same $r.payload['wang_host.dll'] $payload['wang_host.dll'])) 'payload pinned receipt'
+           Add-Type -TypeDefinition @'
+          using System;
+          using System.IO;
+          using System.Text;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+          public static class ReadOnlyWangMsi {
+           [DllImport("msi.dll",CharSet=CharSet.Unicode,ExactSpelling=true)] static extern uint MsiOpenDatabaseW(string path,IntPtr persist,out uint db);
+           [DllImport("msi.dll",CharSet=CharSet.Unicode,ExactSpelling=true)] static extern uint MsiDatabaseOpenViewW(uint db,string sql,out uint view);
+           [DllImport("msi.dll",ExactSpelling=true)] static extern uint MsiViewExecute(uint view,uint record);
+           [DllImport("msi.dll",ExactSpelling=true)] static extern uint MsiViewFetch(uint view,out uint record);
+           [DllImport("msi.dll",CharSet=CharSet.Unicode,ExactSpelling=true)] static extern uint MsiRecordGetStringW(uint rec,uint field,StringBuilder text,ref uint chars);
+           [DllImport("msi.dll",ExactSpelling=true)] static extern int MsiRecordGetInteger(uint rec,uint field);
+           [DllImport("msi.dll",ExactSpelling=true)] static extern uint MsiRecordReadStream(uint rec,uint field,byte[] data,ref uint bytes);
+           [DllImport("msi.dll",ExactSpelling=true)] static extern uint MsiCloseHandle(uint handle);
+           static void Need(bool pass,string reason){if(!pass)throw new InvalidDataException(reason);}
+           static void Ok(uint status,string reason){Need(status==0,reason+" status "+status);}
+           static string Str(uint rec,uint field){uint cap=1024;var b=new StringBuilder(1024);Ok(MsiRecordGetStringW(rec,field,b,ref cap),"MSI field");return b.ToString();}
+           static void Query(uint db,string sql,Action<uint> row){uint view=0;Ok(MsiDatabaseOpenViewW(db,sql,out view),"MSI read-only view");try{Ok(MsiViewExecute(view,0),"MSI read-only query");for(int i=0;;i++){uint record;uint status=MsiViewFetch(view,out record);if(status==259)break;Ok(status,"MSI fetch");try{Need(i<8,"MSI table extent");row(record);}finally{MsiCloseHandle(record);}}}finally{MsiCloseHandle(view);}}
+           public static long ExtractCabinet(string msi,string cabinet){
+            uint db=0;Ok(MsiOpenDatabaseW(msi,IntPtr.Zero,out db),"open MSI READONLY");try{
+             var files=new Dictionary<string,int>(StringComparer.Ordinal);var seq=new HashSet<int>();
+             Query(db,"SELECT `File`, `FileSize`, `Sequence` FROM `File`",r=>{var n=Str(r,1);Need(n=="WangExeFile"||n=="WangHostFile","unexpected MSI file");files.Add(n,MsiRecordGetInteger(r,2));Need(seq.Add(MsiRecordGetInteger(r,3)),"duplicate MSI sequence");});
+             Need(files.Count==2&&files["WangExeFile"]==107219456&&files["WangHostFile"]==15673856&&seq.SetEquals(new[]{1,2}),"MSI payload inventory");
+             string name=null;
+             Query(db,"SELECT `Cabinet`, `LastSequence` FROM `Media`",r=>{Need(name==null&&MsiRecordGetInteger(r,2)==2,"MSI media extent");var v=Str(r,1);Need(v.Length>1&&v.Length<=129&&v[0]=='#',"not embedded cabinet");name=v.Substring(1);foreach(char c in name)Need((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='.'||c=='_'||c=='-',"unreviewed cabinet name");Need(name!="."&&name!="..","unsafe cabinet name");});
+             Need(name!=null,"missing media");
+             long total=0;int count=0;
+             Query(db,"SELECT `Data` FROM `_Streams` WHERE `Name` = '"+name+"'",r=>{
+               Need(++count==1,"duplicate embedded cabinet");using(var f=new FileStream(cabinet,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                 byte[] b=new byte[65536];while(true){uint len=(uint)b.Length;Ok(MsiRecordReadStream(r,1,b,ref len),"MSI stream");if(len==0)break;total+=len;Need(total<=38137856,"cabinet bound");f.Write(b,0,(int)len);}
+               }
+             });Need(count==1&&total>0,"missing cabinet");return total;
+            }finally{MsiCloseHandle(db);}
+           }
+          }
+          '@
+           $cab=Join-Path $root 'payload.cab';$receipt.cabinet_bytes=[ReadOnlyWangMsi]::ExtractCabinet((Join-Path $root $msi),$cab)
+           $bin=Join-Path $root 'bin';[IO.Directory]::CreateDirectory($bin)|Out-Null;$expand=Join-Path $env:SystemRoot 'System32\expand.exe'
+           $null=Invoke-Bounded $expand @('-F:WangExeFile',$cab,$bin) $root 30 $true
+           $null=Invoke-Bounded $expand @('-F:WangHostFile',$cab,$bin) $root 30 $true
+           Need (@(Get-ChildItem -LiteralPath $bin -Force).Count -eq 2) 'CAB extraction extent'
+           Move-Item -LiteralPath (Join-Path $bin 'WangExeFile') -Destination (Join-Path $bin 'wang.exe');Move-Item -LiteralPath (Join-Path $bin 'WangHostFile') -Destination (Join-Path $bin 'wang_host.dll')
+           $receipt.payload=[ordered]@{};foreach($n in $payload.Keys){$p=Join-Path $bin $n;$i=Info $p;Need (Same $i $payload[$n]) ('payload hash '+$n);$receipt.payload[$n]=[ordered]@{file=$i;pe=(Pe $p ($n -ceq 'wang_host.dll'))}}
+           $receipt.stage='native-hello'
+           [IO.Directory]::CreateDirectory((Join-Path $root 'home'))|Out-Null;$source=Join-Path $root 'Hello.wang';$out=Join-Path $root 'out';$hello=@'
+          fn main() {
+              const name = "wang";
+              var total: int = 0;
+              for i in 0..5 {
+                  total += i;
+              }
+              Io.Println("hello {name}, total = {total}");
+          }
+          '@
+           [IO.File]::WriteAllText($source,($hello.Replace([string][char]13,'').TrimEnd([char]10)+[char]10),[Text.UTF8Encoding]::new($false))
+           $receipt.hello_source=Info $source;Need (Same $receipt.hello_source @{bytes=158;sha256='384fd6158de36c5d5925977558d9318a8a957fd48c729d20cbbb3dc396e24b06'}) 'Hello source bytes'
+           $wang=Join-Path $bin 'wang.exe';$v=Invoke-Bounded $wang @('--version') $root 15 $true;Need ($v.Trim() -ceq 'wang 1.1.0') 'version'
+           $t=Invoke-Bounded $wang @('targets','--json') $root 15 $true|ConvertFrom-Json -AsHashtable;$w=@($t.native|Where-Object {$_.triple -ceq $target})
+           Need ($t.format -ceq 'wang-targets/1' -and $t.host -ceq 'x86_64-windows' -and $t.inspection -ceq 'configuration-only' -and $w.Count -eq 1 -and $w[0].toolchain -ceq 'in-tree-pe' -and $w[0].cwang -ceq '0' -and $null -eq $w[0].compiler_setting) 'stock target'
+           $null=Invoke-Bounded $wang @('build',$source,'--target','windows','--out',$out,'--no-plugins') $root 90 $true
+           $exes=@(Get-ChildItem -LiteralPath $out -File -Filter '*.exe');Need ($exes.Count -eq 1) 'native output count';$exe=$exes[0].FullName;$receipt.native=[ordered]@{file=(Info $exe);pe=(Pe $exe $false)}
+           $actual=Invoke-Bounded $exe @() $root 15 $true;Need ($actual -ceq ('hello wang, total = 10'+[char]10) -or $actual -ceq ('hello wang, total = 10'+[char]13+[char]10)) 'native Hello stdout'
+           Need ($receipt.commands[-1].stderr_hex -ceq '') 'native Hello stderr'
+           $receipt.stage='completed';$receipt.status='passed'
+          }finally{
+           [IO.File]::WriteAllText((Join-Path $proof 'qualification.json'),($receipt|ConvertTo-Json -Depth 20 -Compress)+[char]10,[Text.UTF8Encoding]::new($false))
+           if((Split-Path -Parent $root) -ceq $base -and (Split-Path -Leaf $root) -match '^wang-win64-qualification-[0-9]+-[0-9]+$' -and (Test-Path -LiteralPath $root) -and !((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint)){Remove-Item -LiteralPath $root -Recurse -Force}
+          }
+      - name: Retain compact qualification receipt only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: win-x64-qualification-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wang-win64-qualification-proof-${{ github.run_id }}-${{ github.run_attempt }}/qualification.json
+          if-no-files-found: error
+          retention-days: 7
