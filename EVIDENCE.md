@@ -4,18 +4,18 @@
 
 [初始估分](#进度基线) · [S01–S103](#切片记录) · [换机记录](#换机交接) · [按批次查证](#foshan-批次) · [旧版远景](#旧版远景)
 
-截至 W46，原文取自 [主线记录 6c78a4e](https://github.com/neko233-com/wang/commit/6c78a4e12823562426ce6efc089682c88e9f8c91)。下列节号和交叉引用沿用[当时的完整计划](https://github.com/neko233-com/wang/blob/6c78a4e12823562426ce6efc089682c88e9f8c91/PLAN.md)。现行合同、工作项和验收条件继续在根计划维护；本账本保留原始估分、测试边界、失败记录和当时的勾选顺序。
+截至 W46，原文取自 [主线记录 6c78a4e](https://github.com/neko233-com/wang-lang/commit/6c78a4e12823562426ce6efc089682c88e9f8c91)。下列节号和交叉引用沿用[当时的完整计划](https://github.com/neko233-com/wang-lang/blob/6c78a4e12823562426ce6efc089682c88e9f8c91/PLAN.md)。现行合同、工作项和验收条件继续在根计划维护；本账本保留原始估分、测试边界、失败记录和当时的勾选顺序。
 
 ## 近期公开主线：Windows 局部验收
 
 | 主线提交 / Git 树 | 已核对的范围 |
 |---|---|
-| [`bd20b96b`](https://github.com/neko233-com/wang/commit/bd20b96bc5a4c2eb81a6c4bbcce4ab1b0533812e) / `19f245ab88a95850367ea0e86269020b597015c7` | Windows x64 本机跨修复轮次累计 116 个不同的定向用例通过，并保留修复前的失败记录；两个行为样本各在 VM 与真实独立 Win64 PE 对拍。Windows 长路径 Git 缓存的完整定向组通过。不是在最终提交上重跑全部 116 项。 |
-| [`cb8b113f`](https://github.com/neko233-com/wang/commit/cb8b113f48c7f7e740f6b86c7413bce496451ffc) / `dbd5389098c9bbdd39e4643a9a640fedc4a6de61` | 该精确树的 18 项受影响范围检查通过：1 项真实 stock 执行、7 项 Core、6 项解析器、4 项 AOT。核对了测试进程退出与临时产物清理。 |
-| [`28cef9bc`](https://github.com/neko233-com/wang/commit/28cef9bc8c1ab5387696ededa9d79bbec8107618) / `3215f9c9196a51f54b8cdc2ee4d84e000c6ad6e9` | 本机 Win64 独立重建宏关闭（OFF）的 FS 对象，合并后的 191,964 字节与版本库 stock 对象逐字节相同（SHA-256 `D5FD83F6D16115CF9E89855F6D8BBEF1FC731A76BC0C47DC0169B4C82F67B1FB`）。编译器退出 0、双 EOF 后，仅回收一个已核准的同作业 `vctip.exe` 辅助进程，编译作业不记为自然退役；合并自然退出 0、双 EOF，最终均无残留进程，本轮对象及临时目录已清理。 |
-| [`ebe09a18`](https://github.com/neko233-com/wang/commit/ebe09a18d4d1db62125c618ec398f99ce80f86f7) / `fbdc524ff9b27fae57973f884afdf5095dad910d` | 五项 Windows 定向用例通过：stock C02 选中分支、D08 可移植块证明，以及普通 ABI 2 在途请求跨不兼容候选拒绝、兼容版本保状态提交与旧代退出。不是通用任务控制流或原生插件卸载验收。 |
-| [`fe77114`](https://github.com/neko233-com/wang/commit/fe77114f1ca474145719a4f47cbe74b260b23df1) / `f1d9b1176cf18692eb6505c98f71f26be6475c56` | 十项 Windows 定向用例通过，覆盖显式类 `Option` 存储、非法字符精确 UTF-8 区间与恢复后的磁盘导入阻断、有界的持久块索引。普通独立 Win64 PE 实跑输出 `class-option:42`，所用生产源码与 `46c1bea2` 相同；该后续提交只修订测试。8 TiB 仅为内存中的虚拟偏移，不是磁盘体量或吞吐实测。 |
-| [`37a47612`](https://github.com/neko233-com/wang/commit/37a47612c0e6db3654205387c363295b9c9cc078) / `3e3d85e33546e6a47b33479759e34f7d0e066344` | 十二项 Windows 定向用例通过。验证普通双槽 FIFO 取消后同组另一任务仍可等待；Win64 受检 DLL 的 0/1 参数 `float32`／`float64` 在源码 VM、ABI 2、独立 PE 均输出 `win64 scalar float ffi: ok`。六次小样本真实资源 CLI 进程覆盖打包、索引登记与复用、读取与拒绝，以 65,539 字节分片验证边界。 |
+| [`bd20b96b`](https://github.com/neko233-com/wang-lang/commit/bd20b96bc5a4c2eb81a6c4bbcce4ab1b0533812e) / `19f245ab88a95850367ea0e86269020b597015c7` | Windows x64 本机跨修复轮次累计 116 个不同的定向用例通过，并保留修复前的失败记录；两个行为样本各在 VM 与真实独立 Win64 PE 对拍。Windows 长路径 Git 缓存的完整定向组通过。不是在最终提交上重跑全部 116 项。 |
+| [`cb8b113f`](https://github.com/neko233-com/wang-lang/commit/cb8b113f48c7f7e740f6b86c7413bce496451ffc) / `dbd5389098c9bbdd39e4643a9a640fedc4a6de61` | 该精确树的 18 项受影响范围检查通过：1 项真实 stock 执行、7 项 Core、6 项解析器、4 项 AOT。核对了测试进程退出与临时产物清理。 |
+| [`28cef9bc`](https://github.com/neko233-com/wang-lang/commit/28cef9bc8c1ab5387696ededa9d79bbec8107618) / `3215f9c9196a51f54b8cdc2ee4d84e000c6ad6e9` | 本机 Win64 独立重建宏关闭（OFF）的 FS 对象，合并后的 191,964 字节与版本库 stock 对象逐字节相同（SHA-256 `D5FD83F6D16115CF9E89855F6D8BBEF1FC731A76BC0C47DC0169B4C82F67B1FB`）。编译器退出 0、双 EOF 后，仅回收一个已核准的同作业 `vctip.exe` 辅助进程，编译作业不记为自然退役；合并自然退出 0、双 EOF，最终均无残留进程，本轮对象及临时目录已清理。 |
+| [`ebe09a18`](https://github.com/neko233-com/wang-lang/commit/ebe09a18d4d1db62125c618ec398f99ce80f86f7) / `fbdc524ff9b27fae57973f884afdf5095dad910d` | 五项 Windows 定向用例通过：stock C02 选中分支、D08 可移植块证明，以及普通 ABI 2 在途请求跨不兼容候选拒绝、兼容版本保状态提交与旧代退出。不是通用任务控制流或原生插件卸载验收。 |
+| [`fe77114`](https://github.com/neko233-com/wang-lang/commit/fe77114f1ca474145719a4f47cbe74b260b23df1) / `f1d9b1176cf18692eb6505c98f71f26be6475c56` | 十项 Windows 定向用例通过，覆盖显式类 `Option` 存储、非法字符精确 UTF-8 区间与恢复后的磁盘导入阻断、有界的持久块索引。普通独立 Win64 PE 实跑输出 `class-option:42`，所用生产源码与 `46c1bea2` 相同；该后续提交只修订测试。8 TiB 仅为内存中的虚拟偏移，不是磁盘体量或吞吐实测。 |
+| [`37a47612`](https://github.com/neko233-com/wang-lang/commit/37a47612c0e6db3654205387c363295b9c9cc078) / `3e3d85e33546e6a47b33479759e34f7d0e066344` | 十二项 Windows 定向用例通过。验证普通双槽 FIFO 取消后同组另一任务仍可等待；Win64 受检 DLL 的 0/1 参数 `float32`／`float64` 在源码 VM、ABI 2、独立 PE 均输出 `win64 scalar float ffi: ok`。六次小样本真实资源 CLI 进程覆盖打包、索引登记与复用、读取与拒绝，以 65,539 字节分片验证边界。 |
 
 各批覆盖可能重叠，不合计去重总数，也不推定后续候选通过。普通 D07 C 宿主的独立小样本实证见[夹具运行记录](crates/wang-embed/tests/fixtures/ordinary_app_rollback.md#observed-windows-x64-receipt-2026-12-17)，不算受保护发行。本节不是 Windows 整仓、MSI 实装、长稳或跨平台签收；没有启用私有 typed-frame `ROLE`，没有运行 GitHub Actions。按 [PLAN.md](PLAN.md)，总进度估算仍为 **79.30%**，完整基础契约仍为 **7/25**。
 
@@ -47,28 +47,28 @@
 
 | 证据 | 精确范围 |
 |---|---|
-| [Windows 稳定主线 20d7bce](https://github.com/neko233-com/wang/commit/20d7bcefb5bc4f1cb284f7a61fd4205fe540ef07) | NEKO233 x64：VM 和原生逐项匹配，各 56,337；4 个预期 VM 跳过、原生 0 unsupported、0 失败，217 项严格规格。日常只一轮，不算发布。 |
-| [Win64 双渲染 009331d](https://github.com/neko233-com/wang/commit/009331d55988597bc55666906a50ad61f1dfa8db) | 真 Demo3D 场景、材质、键盘和玩法在独立嵌入宿主通过 WGL 与 D3D12；隐藏窗口实际 GPU 回读，重置逐字节一致。不是正式播放器换装。 |
-| [Win64 完整性补充 59b3e86](https://github.com/neko233-com/wang/commit/59b3e863ea3f87ce1e6c6ca418fea64abba402c1) | NEKO233 x64：同一批 VM / 原生各 56,339，4 个预期 VM 跳过、0 失败/unsupported、221 项严格规格；并实测新增 Canvas 粒子与跨进程 Demo3D 存档。 |
-| [Windows 稳定批次 cb265ea](https://github.com/neko233-com/wang/commit/cb265ea876f8991ae8e83d3ca896b9a5d8d9c176) | NEKO233 x64：VM / 原生各 56,344，4 个预期 VM 跳过、0 失败/unsupported、226 项严格规格；实际 Demo2D D3D12 精灵通过硬件回读。 |
-| [Windows 稳定批次 217b65e](https://github.com/neko233-com/wang/commit/217b65e68bbcb2305a3a5e9695986d0c1d8c59fd) | NEKO233 x64：VM / 默认 PE 分别 56,352，四个预期 VM 跳过、0 失败／不支持，240 项严格规格；本机 C 和 .NET 验证均通过。 |
-| [Windows 稳定批次 c1c0381](https://github.com/neko233-com/wang/commit/c1c038198d3f1b597da0c24f0b62d39e359e5d48) | NEKO233 x64：VM／默认 PE 按用例身份各 56,370，通过同一批次 .NET 和 C 验证；四个预期 VM 跳过、0 失败／不支持，267 项严格规格。不是整个 Windows 语言验收。 |
-| [Windows 稳定批次 0fe210b](https://github.com/neko233-com/wang/commit/0fe210b174c95c4f2b4fdd22a066533a00cc4c80) | NEKO233 x64：VM／默认 PE 按身份各 56,372，四个预期 VM 跳过，0 失败／不支持；真实 C、.NET 与单独的私有 IOCP 验证通过。 |
-| [Windows 稳定批次 5a224a7](https://github.com/neko233-com/wang/commit/5a224a749a76b1f9c25df0534d24528abbcb7b8e) | NEKO233 x64：VM／默认 PE 按身份各 56,373，四个预期 VM 跳过，0 失败／不支持；真实 C、.NET 与独立私有 IOCP 双确认均通过。 |
-| [Windows 稳定批次 2e85dc0](https://github.com/neko233-com/wang/commit/2e85dc0d165d1f91dc65a73cdc94c183b2e76c5d) | NEKO233 x64：VM／默认 PE 按身份各 56,378，四个预期跳过、0 失败／不支持；一轮本机门禁，真实 C 和 .NET 均通过。 |
-| [Windows 稳定批次 9b16440](https://github.com/neko233-com/wang/commit/9b164404e42592a074839acb6100d0afc8c7aaac) | NEKO233 x64：VM／默认 PE 按身份各 56,378，四个预期跳过、0 失败／不支持，真实 C／.NET 与新增实际计时器、监听专项通过。 |
-| [Windows 稳定批次 df56498](https://github.com/neko233-com/wang/commit/df5649893271042602d0772c7598a1ff28f54102) | NEKO233 x64：VM／默认 PE 按身份各 56,379，四个预期跳过、0 失败／不支持，真实 C／.NET；新增同模块叶函数直调专项。 |
-| [Windows 稳定批次 010f0ff](https://github.com/neko233-com/wang/commit/010f0ff739ceb1599ed28f7f5f60942d6bc636bd) | NEKO233 x64：VM／默认 PE 按身份各 56,381，四个预期跳过、0 失败／不支持，真实 C／.NET、独立 Task 基线均通过。 |
-| [Windows 稳定批次 f93dbab](https://github.com/neko233-com/wang/commit/f93dbab653fd861be216afbab3cc8e7bf0b93e2c) | NEKO233 x64：VM／默认 PE 按身份各 56,381，四个预期跳过、0 失败／不支持，真实 C／.NET、万帧回放与私有 Task 父边专项通过。 |
-| [Windows 稳定批次 02840b3](https://github.com/neko233-com/wang/commit/02840b34c58cd275ef016c21bbcb797781e0f237) | NEKO233 x64：VM／默认 PE 按身份各 56,381，四个预期跳过、0 失败／不支持，真实 C／.NET、单项目 JSONL 和原生按值 SIMD 专项通过。 |
-| [Windows 稳定批次 6f89020](https://github.com/neko233-com/wang/commit/6f89020c59999afab8f3120536949e1cdd2e3074) | NEKO233 x64：VM／默认 PE 按身份各 56,381，四个预期跳过、0 失败／不支持，真实 C／.NET 与离线路径锁专项通过。 |
-| [Windows 稳定批次 d0ec00f](https://github.com/neko233-com/wang/commit/d0ec00f1a7c83767cdc24d82a7acac07b03cdf5b) | NEKO233 x64：VM／默认 PE 按身份各 56,382，四个预期跳过、0 失败／不支持，真实 C／.NET 与只读局部紧密值数组专项通过。 |
-| [Windows 稳定批次 1133eba](https://github.com/neko233-com/wang/commit/1133ebae50ce85e7c3c297d0a1bb2dcd845dfe3b) | NEKO233 x64：VM／默认 PE 按身份各 56,383，四个预期跳过、0 失败／不支持，真实 C／.NET、紧密值数组行替换与 Task 参数通过。 |
-| [Windows 稳定批次 a811c02](https://github.com/neko233-com/wang/commit/a811c02e970ccd1f6c52a0413fa7d60b023605e4) | NEKO233 x64：VM／默认 PE 按身份各 56,383，四个预期跳过、0 失败／不支持，真实 C／.NET 与嵌套导入源码诊断通过。 |
-| [Windows 稳定批次 e028ccb](https://github.com/neko233-com/wang/commit/e028ccb3d2d1f26523453f0c3330c6cc037c5d62) | NEKO233 x64：VM／默认 PE 按身份各 56,386，四个预期跳过、0 失败／不支持；真实 C／.NET 与泛型比较、Round 专项通过。 |
-| [Windows 稳定批次 b365033](https://github.com/neko233-com/wang/commit/b365033eb43a5727ca3cc0ac626a87142ec98741) | NEKO233 x64：VM／默认 PE 按身份各 56,386，四个预期跳过、0 失败／不支持；真实 C／.NET、CLI 内容监听与受检普通 Task 叶函数通过。 |
-| [Windows 稳定批次 8f11910](https://github.com/neko233-com/wang/commit/8f119104ef26032cbba7e4c6d761a2ef011b3b8a) | NEKO233 x64：VM／默认 PE 按身份各 56,387，四个预期跳过、0 失败／不支持，真实 C／.NET，原生内容热换与寄存器 match 专项通过。 |
-| [Windows 稳定批次 dd2098a](https://github.com/neko233-com/wang/commit/dd2098a006f4ccaa2359dc35b812b91d4e22039e) | NEKO233 x64：VM／默认 PE 按身份各 56,387，四个预期跳过、0 失败／不支持，真实 C／.NET，关联 Task 叶函数错误传播专项通过。 |
+| [Windows 稳定主线 20d7bce](https://github.com/neko233-com/wang-lang/commit/20d7bcefb5bc4f1cb284f7a61fd4205fe540ef07) | NEKO233 x64：VM 和原生逐项匹配，各 56,337；4 个预期 VM 跳过、原生 0 unsupported、0 失败，217 项严格规格。日常只一轮，不算发布。 |
+| [Win64 双渲染 009331d](https://github.com/neko233-com/wang-lang/commit/009331d55988597bc55666906a50ad61f1dfa8db) | 真 Demo3D 场景、材质、键盘和玩法在独立嵌入宿主通过 WGL 与 D3D12；隐藏窗口实际 GPU 回读，重置逐字节一致。不是正式播放器换装。 |
+| [Win64 完整性补充 59b3e86](https://github.com/neko233-com/wang-lang/commit/59b3e863ea3f87ce1e6c6ca418fea64abba402c1) | NEKO233 x64：同一批 VM / 原生各 56,339，4 个预期 VM 跳过、0 失败/unsupported、221 项严格规格；并实测新增 Canvas 粒子与跨进程 Demo3D 存档。 |
+| [Windows 稳定批次 cb265ea](https://github.com/neko233-com/wang-lang/commit/cb265ea876f8991ae8e83d3ca896b9a5d8d9c176) | NEKO233 x64：VM / 原生各 56,344，4 个预期 VM 跳过、0 失败/unsupported、226 项严格规格；实际 Demo2D D3D12 精灵通过硬件回读。 |
+| [Windows 稳定批次 217b65e](https://github.com/neko233-com/wang-lang/commit/217b65e68bbcb2305a3a5e9695986d0c1d8c59fd) | NEKO233 x64：VM / 默认 PE 分别 56,352，四个预期 VM 跳过、0 失败／不支持，240 项严格规格；本机 C 和 .NET 验证均通过。 |
+| [Windows 稳定批次 c1c0381](https://github.com/neko233-com/wang-lang/commit/c1c038198d3f1b597da0c24f0b62d39e359e5d48) | NEKO233 x64：VM／默认 PE 按用例身份各 56,370，通过同一批次 .NET 和 C 验证；四个预期 VM 跳过、0 失败／不支持，267 项严格规格。不是整个 Windows 语言验收。 |
+| [Windows 稳定批次 0fe210b](https://github.com/neko233-com/wang-lang/commit/0fe210b174c95c4f2b4fdd22a066533a00cc4c80) | NEKO233 x64：VM／默认 PE 按身份各 56,372，四个预期 VM 跳过，0 失败／不支持；真实 C、.NET 与单独的私有 IOCP 验证通过。 |
+| [Windows 稳定批次 5a224a7](https://github.com/neko233-com/wang-lang/commit/5a224a749a76b1f9c25df0534d24528abbcb7b8e) | NEKO233 x64：VM／默认 PE 按身份各 56,373，四个预期 VM 跳过，0 失败／不支持；真实 C、.NET 与独立私有 IOCP 双确认均通过。 |
+| [Windows 稳定批次 2e85dc0](https://github.com/neko233-com/wang-lang/commit/2e85dc0d165d1f91dc65a73cdc94c183b2e76c5d) | NEKO233 x64：VM／默认 PE 按身份各 56,378，四个预期跳过、0 失败／不支持；一轮本机门禁，真实 C 和 .NET 均通过。 |
+| [Windows 稳定批次 9b16440](https://github.com/neko233-com/wang-lang/commit/9b164404e42592a074839acb6100d0afc8c7aaac) | NEKO233 x64：VM／默认 PE 按身份各 56,378，四个预期跳过、0 失败／不支持，真实 C／.NET 与新增实际计时器、监听专项通过。 |
+| [Windows 稳定批次 df56498](https://github.com/neko233-com/wang-lang/commit/df5649893271042602d0772c7598a1ff28f54102) | NEKO233 x64：VM／默认 PE 按身份各 56,379，四个预期跳过、0 失败／不支持，真实 C／.NET；新增同模块叶函数直调专项。 |
+| [Windows 稳定批次 010f0ff](https://github.com/neko233-com/wang-lang/commit/010f0ff739ceb1599ed28f7f5f60942d6bc636bd) | NEKO233 x64：VM／默认 PE 按身份各 56,381，四个预期跳过、0 失败／不支持，真实 C／.NET、独立 Task 基线均通过。 |
+| [Windows 稳定批次 f93dbab](https://github.com/neko233-com/wang-lang/commit/f93dbab653fd861be216afbab3cc8e7bf0b93e2c) | NEKO233 x64：VM／默认 PE 按身份各 56,381，四个预期跳过、0 失败／不支持，真实 C／.NET、万帧回放与私有 Task 父边专项通过。 |
+| [Windows 稳定批次 02840b3](https://github.com/neko233-com/wang-lang/commit/02840b34c58cd275ef016c21bbcb797781e0f237) | NEKO233 x64：VM／默认 PE 按身份各 56,381，四个预期跳过、0 失败／不支持，真实 C／.NET、单项目 JSONL 和原生按值 SIMD 专项通过。 |
+| [Windows 稳定批次 6f89020](https://github.com/neko233-com/wang-lang/commit/6f89020c59999afab8f3120536949e1cdd2e3074) | NEKO233 x64：VM／默认 PE 按身份各 56,381，四个预期跳过、0 失败／不支持，真实 C／.NET 与离线路径锁专项通过。 |
+| [Windows 稳定批次 d0ec00f](https://github.com/neko233-com/wang-lang/commit/d0ec00f1a7c83767cdc24d82a7acac07b03cdf5b) | NEKO233 x64：VM／默认 PE 按身份各 56,382，四个预期跳过、0 失败／不支持，真实 C／.NET 与只读局部紧密值数组专项通过。 |
+| [Windows 稳定批次 1133eba](https://github.com/neko233-com/wang-lang/commit/1133ebae50ce85e7c3c297d0a1bb2dcd845dfe3b) | NEKO233 x64：VM／默认 PE 按身份各 56,383，四个预期跳过、0 失败／不支持，真实 C／.NET、紧密值数组行替换与 Task 参数通过。 |
+| [Windows 稳定批次 a811c02](https://github.com/neko233-com/wang-lang/commit/a811c02e970ccd1f6c52a0413fa7d60b023605e4) | NEKO233 x64：VM／默认 PE 按身份各 56,383，四个预期跳过、0 失败／不支持，真实 C／.NET 与嵌套导入源码诊断通过。 |
+| [Windows 稳定批次 e028ccb](https://github.com/neko233-com/wang-lang/commit/e028ccb3d2d1f26523453f0c3330c6cc037c5d62) | NEKO233 x64：VM／默认 PE 按身份各 56,386，四个预期跳过、0 失败／不支持；真实 C／.NET 与泛型比较、Round 专项通过。 |
+| [Windows 稳定批次 b365033](https://github.com/neko233-com/wang-lang/commit/b365033eb43a5727ca3cc0ac626a87142ec98741) | NEKO233 x64：VM／默认 PE 按身份各 56,386，四个预期跳过、0 失败／不支持；真实 C／.NET、CLI 内容监听与受检普通 Task 叶函数通过。 |
+| [Windows 稳定批次 8f11910](https://github.com/neko233-com/wang-lang/commit/8f119104ef26032cbba7e4c6d761a2ef011b3b8a) | NEKO233 x64：VM／默认 PE 按身份各 56,387，四个预期跳过、0 失败／不支持，真实 C／.NET，原生内容热换与寄存器 match 专项通过。 |
+| [Windows 稳定批次 dd2098a](https://github.com/neko233-com/wang-lang/commit/dd2098a006f4ccaa2359dc35b812b91d4e22039e) | NEKO233 x64：VM／默认 PE 按身份各 56,387，四个预期跳过、0 失败／不支持，真实 C／.NET，关联 Task 叶函数错误传播专项通过。 |
 | [原生 MSI](docs/validation/windows-x64-compiler-msi-4b341e1.md)、[Hub](docs/validation/windows-x64-hub-views-4b341e1.md)、[Editor](docs/validation/windows-x64-editor-headless-4b341e1.md) | 证据精确绑定 4b341e1：Wang 编译器 x64 MSI 实际建包、只读解包并编译执行；Hub 无窗口实际项目视图；Editor 无窗口 VM / 原生各 42 项和直接生成 GUI PE。没有安装或真实窗口操作。 |
 
 - [x] **S01** 共用部分已检查执行计划：表达式基础运算、分支/循环、调用操作数、赋值次序、构造、模式/字段/序列、数值失败边、部分任务失败控制。见 [语句 IR](docs/executable-statement-flow.md)、[数值行为](docs/numeric-failure-edges.md)。
@@ -221,7 +221,7 @@
 
 ### 未随 main 迁移的本机状态
 
-- [x] 主仓 `main` 与 P01 源补丁已交接；十包验证基线是 [`ef76048`](https://github.com/neko233-com/wang/commit/ef76048f9e60138d8f331e1cd03bc12a56c9a8d3)。本轮仅维护忽略规则与计划，不增加功能进度；不把后续文档提交当成重新跑过 Windows Stable。
+- [x] 主仓 `main` 与 P01 源补丁已交接；十包验证基线是 [`ef76048`](https://github.com/neko233-com/wang-lang/commit/ef76048f9e60138d8f331e1cd03bc12a56c9a8d3)。本轮仅维护忽略规则与计划，不增加功能进度；不把后续文档提交当成重新跑过 Windows Stable。
 - [ ] 独立库：NEKO233 的 `wang-cache`、`wang-guava`、`wang-mysql`、`wang-redis` 均有未提交源码或测试。主仓只追踪 [目录清单](libraries/libraries.json) 和 [说明](libraries/README.md)；拉取主仓不会带走这些改动。换机前保留原盘，等独立仓写入获准后再逐库审查差异、验证 VM / Win64 原生及实际消费者，按各自仓库提交与推送。MySQL、Redis 的真实服务验证与离线协议用例分开，不把本地 smoke 当正式验收。
 - [ ] 旧实验树和暂存：嵌入迭代器字符串、Task 门禁耗时、原生测试失败传播、原生缓存各有本机草稿；先对当前 `main` 与相关正式契约去重，再按优先级复现有用的部分。其他旧运行时实验和两份旧 stash 原样留在旧机，不自动套用；不要恢复退役后端、旧二进制或未验收的实现。
 - [ ] 若接手编辑器，使用 `git submodule update --init -- editors/jetbrains editors/openidea editors/typescript editors/vscode` 拉取主仓固定的提交。注册项目按需初始化；独立官方库使用 `pwsh -NoProfile -File ./scripts/sync-libraries.ps1`，没有复制本机修改的作用。

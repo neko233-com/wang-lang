@@ -242,12 +242,12 @@ fn unix_installer_requires_matching_release_and_verified_archive_before_activati
             case "$MODE" in api-rate-limit) echo 403; exit 0 ;; api-*|redirect-*) exit 22 ;; esac
             printf '%s\n' "$METADATA" > "$dest"
             echo 200 ;;
-        https://github.com/neko233-com/wang-mig/releases/latest)
+        https://github.com/neko233-com/wang-lang/releases/latest)
             case "$MODE" in
                 redirect-foreign) echo '302 https://example.org/releases/tag/v1.2.3' ;;
-                redirect-unsafe) echo '302 https://github.com/neko233-com/wang-mig/releases/tag/v1.2.3/../v9' ;;
-                redirect-unstable) echo '302 https://github.com/neko233-com/wang-mig/releases/tag/v1.2.3-rc.1' ;;
-                redirect-ok) echo '302 https://github.com/neko233-com/wang-mig/releases/tag/v1.2.3' ;;
+                redirect-unsafe) echo '302 https://github.com/neko233-com/wang-lang/releases/tag/v1.2.3/../v9' ;;
+                redirect-unstable) echo '302 https://github.com/neko233-com/wang-lang/releases/tag/v1.2.3-rc.1' ;;
+                redirect-ok) echo '302 https://github.com/neko233-com/wang-lang/releases/tag/v1.2.3' ;;
                 *) exit 22 ;;
             esac ;;
         */SHA256SUMS)
@@ -266,7 +266,7 @@ fn unix_installer_requires_matching_release_and_verified_archive_before_activati
     let archive = release_tar_gz(b"#!/bin/sh\necho wang 1.2.3\n", b"host");
     let hash = format!("{:x}", Sha256::digest(&archive));
     let asset = format!("wang-1.2.3-{}.tar.gz", host_target());
-    let base = "https://github.com/neko233-com/wang-mig/releases/download/v1.2.3";
+    let base = "https://github.com/neko233-com/wang-lang/releases/download/v1.2.3";
     let check = format!("{hash}  {asset}\n");
     let mut failures = Vec::new();
     for mode in ["missing", "failed", "empty", "unlisted", "malformed", "conflict", "mismatch",
@@ -325,7 +325,7 @@ fn unix_installer_requires_matching_release_and_verified_archive_before_activati
             || prefix.join("versions/v1.2.3").exists() != installed
             || (mode == "unsafe-tag" && !requests.is_empty())
             || (!installed && !matches!(mode, "mismatch" | "bad-package-http") && requests.contains(&asset))
-            || (requests.lines().any(|url| url == "https://github.com/neko233-com/wang-mig/releases/latest")
+            || (requests.lines().any(|url| url == "https://github.com/neko233-com/wang-lang/releases/latest")
                 != mode.starts_with("redirect-"))
         {
             failures.push(format!("{mode}: {}", text(&output.stderr)));
@@ -338,7 +338,7 @@ fn unix_installer_requires_matching_release_and_verified_archive_before_activati
             };
             let urls = requests.lines().collect::<Vec<_>>();
             let api = if version == "latest" { "latest" } else { "tags/v1.2.3" };
-            if !urls.contains(&format!("https://api.github.com/repos/neko233-com/wang-mig/releases/{api}").as_str())
+            if !urls.contains(&format!("https://api.github.com/repos/neko233-com/wang-lang/releases/{api}").as_str())
                 || !urls.contains(&format!("{proxy}{base}/{asset}").as_str())
                 || !urls.contains(&format!("{base}/SHA256SUMS").as_str())
                 || urls.iter().filter(|url| url.ends_with("/SHA256SUMS")).count() != 1

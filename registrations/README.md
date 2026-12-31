@@ -30,7 +30,7 @@ following [request #10107](https://github.com/compiler-explorer/compiler-explore
 See also [WinGet #505418](https://github.com/microsoft/winget-pkgs/issues/505418).
 Follow the upstream links for live status. A request is not an integration.
 For release-specific examples and binary versions use the corresponding
-[release tag](https://github.com/neko233-com/wang/releases), not the version on main.
+[release tag](https://github.com/neko233-com/wang-lang/releases), not the version on main.
 
 ## Maintenance (PowerShell 7, from the Wang root)
 

@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+- Wang 的 GitHub 仓库已更名为 [neko233-com/wang-lang](https://github.com/neko233-com/wang-lang)。命令名仍为 `wang`，本地目录无须改名。
+
 - Windows x64 stock0 CPU windows now link with the ordinary Wang runtime.
   Programs can combine the window with collections, file I/O and CLI arguments.
   The owner pumps Win32 events and preserves partial poll cursors, cancel,
@@ -139,7 +141,7 @@
 ## [1.0.7] - 2026-12-27
 
 ### Release
-- [Wang 1.0.7](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.7) 提供 Windows、macOS 和 Linux 的 x64、ARM64 安装包或归档，以及 Windows x64 和浏览器 Embed SDK。
+- [Wang 1.0.7](https://github.com/neko233-com/wang-lang/releases/tag/v1.0.7) 提供 Windows、macOS 和 Linux 的 x64、ARM64 安装包或归档，以及 Windows x64 和浏览器 Embed SDK。
 - 编辑器入口检查覆盖主文件与直接导入的模块。涉及两处冲突的诊断会标明相应声明，便于从编辑器定位源码。
 
 ### Fixed
@@ -164,7 +166,7 @@
 ## [1.0.5] - 2026-12-27
 
 ### Release
-- [Wang v1.0.5 正式版](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.5) 已发布，提供 Windows、Linux、macOS 的 x64 和 ARM64 安装包。15 个资产中，14 个文件均通过 [SHA-256 校验](https://github.com/neko233-com/wang-mig/releases/download/v1.0.5/SHA256SUMS)。
+- [Wang v1.0.5 正式版](https://github.com/neko233-com/wang-lang/releases/tag/v1.0.5) 已发布，提供 Windows、Linux、macOS 的 x64 和 ARM64 安装包。15 个资产中，14 个文件均通过 [SHA-256 校验](https://github.com/neko233-com/wang-lang/releases/download/v1.0.5/SHA256SUMS)。
 - Windows x64、Linux x64 和 macOS ARM64 已验证安装、回退到 v1.0.4、恢复和对局快照。六个目标并行打包，示例用完即释放临时文件。移动平台保留目标设计，语言发布默认跳过 iOS 和 Android 平台验证。
 
 ### Fixed

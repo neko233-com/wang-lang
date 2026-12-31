@@ -4,6 +4,9 @@
 # wang 构建输出（wang clean 清理的目录）
 /build/
 /build-aot/
+/build-cargo.log
+/build-cli-local.err
+/build-cli-local.out
 /dist/
 /dist-wasm-*/
 

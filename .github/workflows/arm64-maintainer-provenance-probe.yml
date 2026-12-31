@@ -28,7 +28,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REPOSITORY" == neko233-com/wang-mig && "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REPOSITORY" == neko233-com/wang-lang && "$GITHUB_REF" == refs/heads/main ]]
           [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ ]]
           [[ "$GITHUB_SHA" == "$CANDIDATE" && "$GITHUB_WORKFLOW_SHA" == "$CANDIDATE" ]]
           test "$(uname -m)" = x86_64

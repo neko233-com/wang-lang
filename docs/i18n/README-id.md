@@ -4,7 +4,7 @@
 
 Wang adalah bahasa pemrograman untuk aplikasi klien gim, layanan server, dan alat pengembangan. Anda dapat mencoba aturan permainan dengan penerjemah lalu mengompilasi kode yang didukung menjadi program native.
 
-[wang.neko233.com](https://wang.neko233.com/) · [Rilis](https://github.com/neko233-com/wang/releases) · [Contoh](../../examples/) · [MIT](../../LICENSE)
+[wang.neko233.com](https://wang.neko233.com/) · [Rilis](https://github.com/neko233-com/wang-lang/releases) · [Contoh](../../examples/) · [MIT](../../LICENSE)
 
 > **1.0.10** — Ini versi kode sumber, bukan pengumuman rilis. Berkas biner lama mungkin belum mendukung semua perintah skrip di halaman ini.
 
@@ -94,4 +94,4 @@ Wasm berstatus [experimental]. Penghitungan referensi tidak membebaskan siklus r
 
 Sertakan versi, sistem operasi, contoh minimal, dan hasil yang diharapkan saat melaporkan masalah. Anda juga dapat membagikan proyek publik yang memakai Wang. Dokumentasi terperinci tersedia terutama dalam bahasa Inggris dan Mandarin dengan aksara sederhana.
 
-[Panduan lengkap berbahasa Inggris](../../README.md) · [Pustaka standar](../stdlib.md) · [Editor](../editor-plugins.md) · [Wang Script](../script.md) · [AOT](../aot-cranelift.md) · [Laporkan masalah](https://github.com/neko233-com/wang/issues)
+[Panduan lengkap berbahasa Inggris](../../README.md) · [Pustaka standar](../stdlib.md) · [Editor](../editor-plugins.md) · [Wang Script](../script.md) · [AOT](../aot-cranelift.md) · [Laporkan masalah](https://github.com/neko233-com/wang-lang/issues)

@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   native:
-    if: ${{ github.repository == 'neko233-com/wang-mig' && github.event.repository.private == false && github.event.repository.visibility == 'public' }}
+    if: ${{ github.repository == 'neko233-com/wang-lang' && github.event.repository.private == false && github.event.repository.visibility == 'public' }}
     strategy:
       fail-fast: false
       matrix:
@@ -60,7 +60,7 @@ jobs:
           test "$(uname -s)" = Linux
           test "$(uname -m)" = "$QUAL_ARCH"
           case "$QUAL_ARCH:$RUNNER_ARCH" in x86_64:X64|aarch64:ARM64) ;; *) exit 1;; esac
-          remote=https://github.com/neko233-com/wang-mig.git
+          remote=https://github.com/neko233-com/wang-lang.git
           # Gate-only direct child; the product and its generated Wasm retain
           # their original exact source commit and tree.
           [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA" ]]

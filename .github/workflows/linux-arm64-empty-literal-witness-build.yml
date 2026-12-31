@@ -36,7 +36,7 @@ jobs:
       - name: Verify native ARM64 and exact dispatch
         run: |
           set -euo pipefail
-          test "$GITHUB_REPOSITORY" = neko233-com/wang-mig
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
           test "$GITHUB_REF" = refs/heads/main
           test "$GITHUB_SHA" = "$GATE"
           test "$GITHUB_WORKFLOW_SHA" = "$GATE"

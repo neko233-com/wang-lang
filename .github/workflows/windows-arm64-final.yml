@@ -66,7 +66,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   arm64-final:
-    if: ${{ github.repository == 'neko233-com/wang-mig' && github.event.repository.private == false && github.event.repository.visibility == 'public' }}
+    if: ${{ github.repository == 'neko233-com/wang-lang' && github.event.repository.private == false && github.event.repository.visibility == 'public' }}
     runs-on: windows-11-arm
     timeout-minutes: 90
     env:
@@ -105,7 +105,7 @@ jobs:
               throw 'Require native ARM64 runner and process, no emulation fallback.'
           }
           if($env:CANDIDATE_COMMIT -cne '4491d07a67493b749f6df4d2ac8d5968e13a9c49' -or $env:CANDIDATE_TREE -cne 'aba8acaa1ce650a5173fcc442d4eef744216a291' -or $env:MAC_WASM_RUN_ID -cne '52735254304' -or $env:MAC_WASM_ARTIFACT_SHA256 -cne '7a4e51ef06666a590cb4f2f521beeabd7725867776b699e2fc036963f7c7bea7' -or $env:MAC_WASM_MANIFEST_SHA256 -cne 'd0b9009de41a95b24653792b20c32e81e1c28fcf78ffa31af3f5ced21463a5bc' -or $env:MAC_WASM_RUNTIME_SHA256 -cne 'e2054d313437742304709258f17067801d71bebea9d8f377515581f09e1b59f0' -or $env:MAC_WASM_RUNTIME_BYTES -cne '4487423' -or $env:MAC_PRIMARY_RECEIPT_SHA256 -or $env:PREVIOUS_TAG -cne 'v1.0.10' -or $env:PREVIOUS_MSI_SHA256 -cne '983f0b42a86bb3663c0639c034403fe1a5c932321104fd0a430da85eb45ed2cc' -or $env:PREVIOUS_SUMS_SHA256 -cne '6af6ac4b9e1cdb4f81d5ed0dfd30e95951aea1b3996a0c8c9bdf127148c52fb1'){throw 'This historical retry accepts only the authorized immutable Wang 1.0.11 witness and prior assets'}
-          $remote='https://github.com/neko233-com/wang-mig.git'
+          $remote='https://github.com/neko233-com/wang-lang.git'
           if($env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_SHA -cne $env:GATE_COMMIT -or $env:GITHUB_WORKFLOW_SHA -cne $env:GATE_COMMIT){throw 'Require exact dispatched historical retry workflow revision'}
           $checkout=Join-Path $env:RUNNER_TEMP 'wang-arm64-final-source'
           if(Test-Path -LiteralPath $checkout){throw 'Unexpected prior source checkout'}

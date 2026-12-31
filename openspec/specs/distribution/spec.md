@@ -36,7 +36,7 @@
 
 ### Requirement: R2-download-selector — 下载选择器 [implemented]
 
-首页下载区 MUST 读取 `https://api.github.com/repos/neko233-com/wang/releases`，按平台/架构匹配资产名 `wang-<version>-<target>.msi|tar.gz`；API 不可读时 MUST 回退到站点自带 `releases.json`（发布时同步），只有静态清单也不可用时才显示“待发布”，不得伪造下载链接。
+首页下载区 MUST 读取 `https://api.github.com/repos/neko233-com/wang-lang/releases`，按平台/架构匹配资产名 `wang-<version>-<target>.msi|tar.gz`；API 不可读时 MUST 回退到站点自带 `releases.json`（发布时同步），只有静态清单也不可用时才显示“待发布”，不得伪造下载链接。
 
 - 依据：`site/app.js`（`TARGETS`、`releaseAssets`、`assetFor`、`releases.json` 回退）、`site/releases.json`
 - 探测命令：浏览器打开首页，检查版本下拉、平台 tab、下载按钮 href；阻断 GitHub API 时仍应显示静态清单版本。

@@ -4,7 +4,7 @@
 
 Wang गेम क्लाइंट, सर्वर सेवाओं और डेवलपमेंट टूल के लिए एक प्रोग्रामिंग भाषा है। आप इंटरप्रेटर में खेल के नियम आज़मा सकते हैं और समर्थित कोड को नेटिव प्रोग्राम में कंपाइल कर सकते हैं।
 
-[wang.neko233.com](https://wang.neko233.com/) · [रिलीज़](https://github.com/neko233-com/wang/releases) · [उदाहरण](../../examples/) · [MIT](../../LICENSE)
+[wang.neko233.com](https://wang.neko233.com/) · [रिलीज़](https://github.com/neko233-com/wang-lang/releases) · [उदाहरण](../../examples/) · [MIT](../../LICENSE)
 
 > **1.0.10** — यह स्रोत कोड का संस्करण है, नई रिलीज़ की घोषणा नहीं। पुराने बाइनरी में नीचे दिए गए कुछ स्क्रिप्ट कमांड उपलब्ध नहीं हो सकते।
 
@@ -94,4 +94,4 @@ Wasm की स्थिति [experimental] है। रेफ़रेंस
 
 समस्या बताते समय संस्करण, ऑपरेटिंग सिस्टम, छोटा उदाहरण और अपेक्षित परिणाम शामिल करें। आप Wang का इस्तेमाल करने वाले सार्वजनिक प्रोजेक्ट की जानकारी भी दे सकते हैं। विस्तृत दस्तावेज़ मुख्य रूप से अंग्रेज़ी और सरलीकृत चीनी में हैं।
 
-[अंग्रेज़ी में विस्तृत गाइड](../../README.md) · [मानक लाइब्रेरी](../stdlib.md) · [एडिटर](../editor-plugins.md) · [Wang Script](../script.md) · [AOT](../aot-cranelift.md) · [समस्या दर्ज करें](https://github.com/neko233-com/wang/issues)
+[अंग्रेज़ी में विस्तृत गाइड](../../README.md) · [मानक लाइब्रेरी](../stdlib.md) · [एडिटर](../editor-plugins.md) · [Wang Script](../script.md) · [AOT](../aot-cranelift.md) · [समस्या दर्ज करें](https://github.com/neko233-com/wang-lang/issues)

@@ -500,7 +500,7 @@ fn resolve_artifact(
                 // Public versioned assets stay available when an anonymous
                 // API quota is exhausted. Never recover from invalid metadata.
                 let version = if requested == "latest" {
-                    let response = github.head("https://github.com/neko233-com/wang-mig/releases/latest")
+                    let response = github.head("https://github.com/neko233-com/wang-lang/releases/latest")
                         .set("User-Agent", "wang-updater")
                         .call()
                         .map_err(|e| format!("cannot resolve latest Wang release: {e}"))?;
@@ -578,15 +578,15 @@ fn stable_version(value: &str) -> Result<String, String> {
 
 fn stable_redirect(status: u16, location: &str) -> Result<String, String> {
     if matches!(status, 301 | 302 | 303 | 307 | 308) {
-        if let Some(version) = location.strip_prefix("https://github.com/neko233-com/wang-mig/releases/tag/v") {
+        if let Some(version) = location.strip_prefix("https://github.com/neko233-com/wang-lang/releases/tag/v") {
             return stable_version(version);
         }
     }
     Err("expected a redirect to an official Wang release tag".into())
 }
 
-const RELEASE_API: &str = "https://api.github.com/repos/neko233-com/wang-mig/releases";
-const RELEASE_DOWNLOAD: &str = "https://github.com/neko233-com/wang-mig/releases/download";
+const RELEASE_API: &str = "https://api.github.com/repos/neko233-com/wang-lang/releases";
+const RELEASE_DOWNLOAD: &str = "https://github.com/neko233-com/wang-lang/releases/download";
 
 fn official_metadata(url: &str) -> bool {
     let Some(suffix) = url.strip_prefix(RELEASE_API) else { return false };
@@ -946,7 +946,7 @@ mod release_tests {
 
     #[test]
     fn rate_limit_resolution_only_accepts_official_stable_tags() {
-        let base = "https://github.com/neko233-com/wang-mig/releases/tag/v";
+        let base = "https://github.com/neko233-com/wang-lang/releases/tag/v";
         assert_eq!(stable_redirect(302, &format!("{base}1.0.10")).unwrap(), "1.0.10");
         assert!(stable_redirect(200, &format!("{base}1.0.10")).is_err());
         assert!(stable_redirect(302, "https://example.org/releases/tag/v1.0.10").is_err());

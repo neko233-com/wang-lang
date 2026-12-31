@@ -42,7 +42,7 @@ def validate_checkout(repo,commit,tree,f):
  if hosted:
   # GitHub checkout of an exact SHA is intentionally detached. Permit only
   # the current standard public workflow's own workspace and main SHA.
-  require(os.environ.get('GITHUB_REPOSITORY')=='neko233-com/wang-mig' and os.environ.get('GITHUB_REF')=='refs/heads/main' and os.environ.get('GITHUB_SHA')==commit and os.environ.get('GITHUB_WORKSPACE') and repo.resolve()==P(os.environ['GITHUB_WORKSPACE']).resolve(),'not the owned hosted main checkout')
+  require(os.environ.get('GITHUB_REPOSITORY')=='neko233-com/wang-lang' and os.environ.get('GITHUB_REF')=='refs/heads/main' and os.environ.get('GITHUB_SHA')==commit and os.environ.get('GITHUB_WORKSPACE') and repo.resolve()==P(os.environ['GITHUB_WORKSPACE']).resolve(),'not the owned hosted main checkout')
  else:
   owned=P(os.environ.get('RUNNER_TEMP',tempfile.gettempdir())).resolve()
   require(owned in repo.resolve().parents,'exact clean checkout must be in owned runner temp; not user checkout')

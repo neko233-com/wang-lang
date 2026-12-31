@@ -2,7 +2,7 @@
 
 [English](README.md) · **简体中文** · [繁體中文](docs/i18n/README-zh-Hant.md) · [日本語](docs/i18n/README-ja.md) · [한국어](docs/i18n/README-ko.md) · [Español](docs/i18n/README-es.md) · [Português (Brasil)](docs/i18n/README-pt-BR.md) · [Français](docs/i18n/README-fr.md) · [Deutsch](docs/i18n/README-de.md) · [Italiano](docs/i18n/README-it.md) · [Русский](docs/i18n/README-ru.md) · [Bahasa Indonesia](docs/i18n/README-id.md) · [हिन्दी](docs/i18n/README-hi.md) · [العربية](docs/i18n/README-ar.md)
 
-英文和简体中文版提供完整参考，其余版本覆盖构建、脚本、依赖、测试和部署。[已发布版本](https://github.com/neko233-com/wang/releases)可能不包含下文的脚本命令。
+英文和简体中文版提供完整参考，其余版本覆盖构建、脚本、依赖、测试和部署。[已发布版本](https://github.com/neko233-com/wang-lang/releases)可能不包含下文的脚本命令。
 
 Wang 是一门**为游戏客户端、游戏后端和游戏引擎设计**的编程语言。开发时用解释器快速迭代，交付时用 Cranelift 编译原生二进制，业务逻辑用 `.wanglib` 做模块级热替换。WebAssembly 是可选的实验性目标（`[experimental]`）。
 
@@ -477,7 +477,7 @@ Release 构建 AOT（`--backend native --no-plugins`）与同机 Go 对比；完
 
 ## 安装
 
-**公开下载：**看 [GitHub Releases](https://github.com/neko233-com/wang/releases)。已发布的 [v0.1.0](https://github.com/neko233-com/wang/releases/tag/v0.1.0) 使用旧后端，按[该版本的说明](https://github.com/neko233-com/wang/blob/v0.1.0/README.md)使用；先用同一发布的 SHA256SUMS 核对资产。Windows x64 公开包是 ZIP，不是 MSI。
+**公开下载：**看 [GitHub Releases](https://github.com/neko233-com/wang-lang/releases)。已发布的 [v0.1.0](https://github.com/neko233-com/wang-lang/releases/tag/v0.1.0) 使用旧后端，按[该版本的说明](https://github.com/neko233-com/wang-lang/blob/v0.1.0/README.md)使用；先用同一发布的 SHA256SUMS 核对资产。Windows x64 公开包是 ZIP，不是 MSI。
 
 **当前补丁版本：1.0.10**。请[从源码构建](#从源码构建)或使用匹配的发布资产；可以[在本机打包 Windows MSI](docs/install.md#3-msi-本地出包)，无需 GitHub Actions。该指南中的历史 v1.0.0 解包结果不代表 1.0.10 通过安装、升级或回滚验收。
 
@@ -696,4 +696,4 @@ fn main() {
 
 MIT，版权所有 (c) 2026 neko233-com。详见 `LICENSE`。
 
-仓库：https://github.com/neko233-com/wang
+仓库：https://github.com/neko233-com/wang-lang

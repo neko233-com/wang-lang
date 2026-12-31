@@ -85,7 +85,7 @@ authenticated TLS, release or deployment acceptance is inferred. No new CI.
 | [server-game-any e09e30c7f18f3a606b0749344457702675698c4f](https://github.com/neko233-com/server-game-any/commit/e09e30c7f18f3a606b0749344457702675698c4f) | 17 tracked Wang files migrated to canonical syntax, strict 13 VM / 13 native, 0 unsupported. Actual native localhost smoke passes room lockstep/snapshot/rejoin, KV restart/CAS/history, gateway JSON/ByteMsg233/Protobuf/upstream failure/CORS. No wire, persistence or auth semantic changes. | Packaging deliberately waits for verified Wang 1.0.9 release; real DB/fenced distributed state, auth and delivery contracts. |
 | [wang-mysql 614aefe5813fba8d54c67e9d552e3623bbc5e488](https://github.com/neko233-com/wang-mysql/commit/614aefe5813fba8d54c67e9d552e3623bbc5e488) | 6 VM / 6 native, strict ownership: one-shot bounded COM_STMT_PREPARE/EXECUTE/CLOSE with text/int64/bool/NULL, exact count and explicit Begin/Commit/Rollback; no interpolation or escaping handles. Actual cached MariaDB11 ARM64 live VM PreparedDml 1/1: injection-shaped UTF-8, negative/BOOL/NULL, error recovery, commit/rollback/disconnect rollback observed by new connection. Owned container/temp cleaned. | Binary result sets, cached handles, TLS/modern auth, native real MySQL. |
 | [wang-jwt 2f02447a99796069405d276add74696b95b559fe](https://github.com/neko233-com/wang-jwt/commit/2f02447a99796069405d276add74696b95b559fe) | 11 VM / 11 native strict, 0 unsupported: RFC7515 A.1 and malformed cases; exact HS256, canonical base64url, bounded JSON with duplicate decoded-key rejection, binary signature hex, keys at least 32 bytes, exact exp/iss/aud plus nbf/iat and bounded leeway. Established HMAC with fixed 32-byte full-work comparison, not a constant-time timing guarantee. No network or real credentials. | Runtime gateway authorization, secure key lifecycle, TLS and implementation timing audit. |
-| [wang-mig 898c10931b61b710e3668eca9a880b3e67fc7837](https://github.com/neko233-com/wang-mig/commit/898c10931b61b710e3668eca9a880b3e67fc7837) | Core agent CLI: checked local free-function context with UTF-8 ranges, source hash, snapshot-specific symbol ID, bounded usages/source bytes and omission counts; stale snapshot fails closed. 2 context + 6 reference tests, all-target workspace check. | Persistent incremental index, cross-package/method/generic resolution, affected verification and runtime/debug evidence. |
+| [wang-lang 898c10931b61b710e3668eca9a880b3e67fc7837](https://github.com/neko233-com/wang-lang/commit/898c10931b61b710e3668eca9a880b3e67fc7837) | Core agent CLI: checked local free-function context with UTF-8 ranges, source hash, snapshot-specific symbol ID, bounded usages/source bytes and omission counts; stale snapshot fails closed. 2 context + 6 reference tests, all-target workspace check. | Persistent incremental index, cross-package/method/generic resolution, affected verification and runtime/debug evidence. |
 
 Wave 2 also completed the optional MIT-licensed
 [wang-ai SDK](https://github.com/neko233-com/wang-ai/commit/f13d6e4960bde737a708f3a849063a9b1f013e92),
@@ -104,9 +104,9 @@ in the local Kiri linux/amd64 container; Win64 was cross-linked only, not run.
 
 | Repository / exact stage commit | Delivered and verified | Remaining gate |
 |---|---|---|
-| [wang-mig 705abe71e318fd6227afb549c7adcd4dd5fb2554](https://github.com/neko233-com/wang-mig/commit/705abe71e318fd6227afb549c7adcd4dd5fb2554) | Native nonblocking TCP progress semantics aligned with VM; Mac 3 VM / 3 native focused checks, existing Net 5/5, actual static Kiri ServiceNio, Win64 cross-link. | General deadlines, cancellation, scheduler integration and secure transports. |
-| [wang-mig 3ff4e5472750c2dcc750813c295a71847f12da1c](https://github.com/neko233-com/wang-mig/commit/3ff4e5472750c2dcc750813c295a71847f12da1c) | Recoverable IPv4 TCP open and checked zero-copy receive/send windows; Mac 3 VM / 3 native, actual static Kiri, Win64 cross-link. | Asynchronous connect/DNS, full deadline and ownership/scheduler contracts. |
-| [wang-mig 8883c00fedb324165b72d5e99a14532ac1344843](https://github.com/neko233-com/wang-mig/commit/8883c00fedb324165b72d5e99a14532ac1344843) | Net.TcpPoll with caller-owned preallocated readiness records, up to 256 per call; no native per-call heap allocation, POSIX O(n) descriptor dup/close. Mac 2 VM / 2 native plus strict ownership negative case, actual static Kiri x64, Win64 cross-link. | Native event backend scalability and scheduler integration; no measured general epoll/kqueue/IOCP parity. |
+| [wang-lang 705abe71e318fd6227afb549c7adcd4dd5fb2554](https://github.com/neko233-com/wang-lang/commit/705abe71e318fd6227afb549c7adcd4dd5fb2554) | Native nonblocking TCP progress semantics aligned with VM; Mac 3 VM / 3 native focused checks, existing Net 5/5, actual static Kiri ServiceNio, Win64 cross-link. | General deadlines, cancellation, scheduler integration and secure transports. |
+| [wang-lang 3ff4e5472750c2dcc750813c295a71847f12da1c](https://github.com/neko233-com/wang-lang/commit/3ff4e5472750c2dcc750813c295a71847f12da1c) | Recoverable IPv4 TCP open and checked zero-copy receive/send windows; Mac 3 VM / 3 native, actual static Kiri, Win64 cross-link. | Asynchronous connect/DNS, full deadline and ownership/scheduler contracts. |
+| [wang-lang 8883c00fedb324165b72d5e99a14532ac1344843](https://github.com/neko233-com/wang-lang/commit/8883c00fedb324165b72d5e99a14532ac1344843) | Net.TcpPoll with caller-owned preallocated readiness records, up to 256 per call; no native per-call heap allocation, POSIX O(n) descriptor dup/close. Mac 2 VM / 2 native plus strict ownership negative case, actual static Kiri x64, Win64 cross-link. | Native event backend scalability and scheduler integration; no measured general epoll/kqueue/IOCP parity. |
 | [wang-pool 7ad1f46fd27ef7fd152f519816d525a331050f46](https://github.com/neko233-com/wang-pool/commit/7ad1f46fd27ef7fd152f519816d525a331050f46) | Duplicate release defect fixed; bounded single-owner generation-token leases, 8 VM / 8 native focused tests. | Raw IDs do not protect against ABA; concurrent pool lifecycle and synchronization remain separate. |
 
 #### proxysss-wang benchmark receipt (now public main)
@@ -167,9 +167,9 @@ acceptance. Windows is cross-link evidence only, never a Windows run.
 
 | Runtime exact public commit | Scoped receipts | Remaining boundary |
 |---|---|---|
-| [a21cc04641009e881f164575363ba2290de44c34](https://github.com/neko233-com/wang-mig/commit/a21cc04641009e881f164575363ba2290de44c34) | Recoverable asynchronous nonblocking TCP connect start/finish; owned pending handle, readiness completion. Mac 2 VM / 2 native and actual static Kiri x64. | DNS, TLS, cancellation across generic blocked/parked tasks. |
-| [571cfdb1cae73e757cec8c8e3631542111f64a0e](https://github.com/neko233-com/wang-mig/commit/571cfdb1cae73e757cec8c8e3631542111f64a0e) | Task.LaunchScopedWith structured scope/shared cancellation token; Mac 3 VM / 3 native and actual WBC execution of same focused functions, old scoped VM 5/5, static Kiri. | No M:N or parked readiness suspension claim. |
-| [c8ab41365dc622de86dd8581aeb306325f79c7df](https://github.com/neko233-com/wang-mig/commit/c8ab41365dc622de86dd8581aeb306325f79c7df) | Bounded monotonic deadline token 0..60,000 ms; 3 Mac VM / 3 native including invalid input, actual WBC test/custody and static Kiri; combined assertions for 3 s sleep with 300 ms deadline finished in 664 ms. No per-token thread. Win PE cross-link after exact required FS object SHA-256 e12fd8ee9b5f41b27d05595e58b1a7cd6d533d4024c14f3711741ca12ea8ddc3; Win run unverified. | Actual parked task suspension on readiness/deadline, M:N scheduling, scalable native readiness, DNS/TLS/H2+. |
+| [a21cc04641009e881f164575363ba2290de44c34](https://github.com/neko233-com/wang-lang/commit/a21cc04641009e881f164575363ba2290de44c34) | Recoverable asynchronous nonblocking TCP connect start/finish; owned pending handle, readiness completion. Mac 2 VM / 2 native and actual static Kiri x64. | DNS, TLS, cancellation across generic blocked/parked tasks. |
+| [571cfdb1cae73e757cec8c8e3631542111f64a0e](https://github.com/neko233-com/wang-lang/commit/571cfdb1cae73e757cec8c8e3631542111f64a0e) | Task.LaunchScopedWith structured scope/shared cancellation token; Mac 3 VM / 3 native and actual WBC execution of same focused functions, old scoped VM 5/5, static Kiri. | No M:N or parked readiness suspension claim. |
+| [c8ab41365dc622de86dd8581aeb306325f79c7df](https://github.com/neko233-com/wang-lang/commit/c8ab41365dc622de86dd8581aeb306325f79c7df) | Bounded monotonic deadline token 0..60,000 ms; 3 Mac VM / 3 native including invalid input, actual WBC test/custody and static Kiri; combined assertions for 3 s sleep with 300 ms deadline finished in 664 ms. No per-token thread. Win PE cross-link after exact required FS object SHA-256 e12fd8ee9b5f41b27d05595e58b1a7cd6d533d4024c14f3711741ca12ea8ddc3; Win run unverified. | Actual parked task suspension on readiness/deadline, M:N scheduling, scalable native readiness, DNS/TLS/H2+. |
 
 The proxy remains a bounded fixed-slot one-origin HTTP/1.1 reference, not a
 general production reverse proxy. These are exact public source/receipt
@@ -242,8 +242,8 @@ not a new runtime or performance receipt.
 ### Wave 4 follow-up · Static TLS bridge feasibility (isolated proof)
 
 Exact Wang main
-[693fcbb9c7cde5e1feebdb4ca2c8907b037f038b](https://github.com/neko233-com/wang-mig/commit/693fcbb9c7cde5e1feebdb4ca2c8907b037f038b)
-adds [crates/wang-tls-runtime](https://github.com/neko233-com/wang-mig/tree/693fcbb9c7cde5e1feebdb4ca2c8907b037f038b/crates/wang-tls-runtime),
+[693fcbb9c7cde5e1feebdb4ca2c8907b037f038b](https://github.com/neko233-com/wang-lang/commit/693fcbb9c7cde5e1feebdb4ca2c8907b037f038b)
+adds [crates/wang-tls-runtime](https://github.com/neko233-com/wang-lang/tree/693fcbb9c7cde5e1feebdb4ca2c8907b037f038b/crates/wang-tls-runtime),
 a source-only separate nested Rust workspace, not a default manifest/lock
 member, Wang builtin/native AOT entrypoint or production TLS stack. All 25
 registry dependencies are exact-pinned and locked/offline from cache, not
@@ -253,7 +253,7 @@ checked 16 KiB windows, 8 configs/16 session registry cap, no socket calls,
 and explicit ciphertext/plaintext transfer. Raw pointer caller contract
 does not establish safety of a future general Wang FFI boundary.
 
-Corrected assertion-enabled receipt: [1eaa1550](https://github.com/neko233-com/wang-mig/commit/1eaa1550f093935d32cd29dbc4118a28b0647dff).
+Corrected assertion-enabled receipt: [1eaa1550](https://github.com/neko233-com/wang-lang/commit/1eaa1550f093935d32cd29dbc4118a28b0647dff).
 Zig 0.17.1 `-O2` defined `NDEBUG` in the original C fixture, so the
 original 65,390-byte observation and purported six checks are superseded,
 not valid independent acceptance. With explicit `-UNDEBUG`, the new fixture
@@ -273,7 +273,7 @@ keys, binaries or cache tracked.
 Dependency/license inventory is recorded; final distribution/SBOM review
 is still a separate gate.
 
-Subsequent [ab80d74c](https://github.com/neko233-com/wang-mig/commit/ab80d74c1d5a927de72b31fea4d2f4af1062f222)
+Subsequent [ab80d74c](https://github.com/neko233-com/wang-lang/commit/ab80d74c1d5a927de72b31fea4d2f4af1062f222)
 adds checked `Net.Tls*` transport calls and explicit opt-in archive resolution
 for Linux x86_64 musl native AOT only. Strict checker and actual Wang CLI-built
 static Kiri ELF SHA-256 `5a380f6da613a97fcc8288fab03e743ace13d552d2a6b25c1b5be8683e49eeaa`
@@ -566,7 +566,7 @@ product need and secure transport contract exist.
   compiler-derived declaration signatures/stable IDs and curated bilingual
   metadata. Structural labels may provide a usable preview but missing
   semantic prose remains explicit. Core example: [API generator guide](api/README.md)
-  and [127adf63](https://github.com/neko233-com/wang-mig/commit/127adf63):
+  and [127adf63](https://github.com/neko233-com/wang-lang/commit/127adf63):
   34 standard-library packages, 1,035 source declarations, 18 curated
   bilingual descriptions, 1,017 structural-only. Host primitive and external
   package inventories remain separate. Generated pages/tests are not evidence

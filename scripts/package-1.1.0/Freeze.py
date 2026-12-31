@@ -55,7 +55,7 @@ def command(args,env=None,capture=False,timeout=2400):
 def git(*args):return command(["git","--no-replace-objects",*args],capture=True,timeout=60)
 def identity(commit,tree,derived=False):
     E=os.environ
-    need(E.get("GITHUB_EVENT_NAME")=="workflow_dispatch" and E.get("GITHUB_REPOSITORY")=="neko233-com/wang-mig" and E.get("GITHUB_REF")=="refs/heads/main","wrong workflow authority")
+    need(E.get("GITHUB_EVENT_NAME")=="workflow_dispatch" and E.get("GITHUB_REPOSITORY")=="neko233-com/wang-lang" and E.get("GITHUB_REF")=="refs/heads/main","wrong workflow authority")
     need(exact(commit,40) and exact(tree,40) and E.get("GITHUB_SHA")==E.get("GITHUB_WORKFLOW_SHA")==commit,"wrong approved freeze")
     need(git("rev-parse","HEAD")==commit and git("rev-parse","HEAD^{tree}")==tree,"wrong checkout")
     changes=git("status","--porcelain=v1","--untracked-files=all").splitlines()

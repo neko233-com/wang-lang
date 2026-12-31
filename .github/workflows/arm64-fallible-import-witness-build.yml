@@ -43,7 +43,7 @@ jobs:
           test "$(uname -m)" = x86_64
           [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE_TREE" =~ ^[0-9a-f]{40}$ && "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
           test "$BASE" != "$CANDIDATE"
-          remote=https://github.com/neko233-com/wang-mig.git
+          remote=https://github.com/neko233-com/wang-lang.git
           ref="refs/tags/validation-arm64-import-${CANDIDATE:0:8}"
           test "$(git ls-remote --heads "$remote" refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$BASE")"
           test "$(git ls-remote --tags --refs "$remote" "$ref")" = "$(printf '%s\t%s' "$CANDIDATE" "$ref")"

@@ -42,7 +42,7 @@ env:
 
 jobs:
   wasm:
-    if: github.event.repository.private == false && github.repository == 'neko233-com/wang-mig'
+    if: github.event.repository.private == false && github.repository == 'neko233-com/wang-lang'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     steps:
@@ -50,7 +50,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          jq -e '.repository.private == false and .repository.full_name == "neko233-com/wang-mig"' "$GITHUB_EVENT_PATH" >/dev/null
+          jq -e '.repository.private == false and .repository.full_name == "neko233-com/wang-lang"' "$GITHUB_EVENT_PATH" >/dev/null
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$TREE" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$COMMIT" && "$GITHUB_REF" == refs/heads/main ]]
           [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == ARM64 && "$(uname -sm)" == "Linux aarch64" && "$(arch)" == aarch64 ]]
           rustc -vV; cargo --version; df -h "$RUNNER_TEMP"
@@ -130,7 +130,7 @@ jobs:
     outputs:
       evidence_sha256: ${{ steps.evidence.outputs.sha256 }}
     needs: wasm
-    if: inputs.run_mac_primary && github.event.repository.private == false && github.repository == 'neko233-com/wang-mig'
+    if: inputs.run_mac_primary && github.event.repository.private == false && github.repository == 'neko233-com/wang-lang'
     runs-on: macos-26
     timeout-minutes: 300
     steps:
@@ -138,7 +138,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          jq -e '.repository.private == false and .repository.full_name == "neko233-com/wang-mig"' "$GITHUB_EVENT_PATH" >/dev/null
+          jq -e '.repository.private == false and .repository.full_name == "neko233-com/wang-lang"' "$GITHUB_EVENT_PATH" >/dev/null
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$TREE" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$COMMIT" && "$GITHUB_REF" == refs/heads/main ]]
           [[ "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 && "$(uname -sm)" == "Darwin arm64" && "$(arch)" == arm64 ]]
           rustc -vV; cargo --version; df -h "$RUNNER_TEMP"
@@ -360,7 +360,7 @@ jobs:
   # ephemeral Mac job and Cargo target; no per-agent global cache.
   rust:
     needs: wasm
-    if: inputs.run_mac_rust && github.event.repository.private == false && github.repository == 'neko233-com/wang-mig'
+    if: inputs.run_mac_rust && github.event.repository.private == false && github.repository == 'neko233-com/wang-lang'
     runs-on: macos-26
     timeout-minutes: 240
     strategy:
@@ -384,7 +384,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          jq -e '.repository.private == false and .repository.full_name == "neko233-com/wang-mig"' "$GITHUB_EVENT_PATH" >/dev/null
+          jq -e '.repository.private == false and .repository.full_name == "neko233-com/wang-lang"' "$GITHUB_EVENT_PATH" >/dev/null
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$TREE" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$COMMIT" && "$GITHUB_REF" == refs/heads/main ]]
           [[ "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 && "$(uname -sm)" == "Darwin arm64" && "$(arch)" == arm64 ]]
           if ! rustc -vV | grep -Fx 'release: 1.100.1' >/dev/null; then
@@ -501,7 +501,7 @@ jobs:
 
   primary-complete:
     needs: [wasm, runtime, rust]
-    if: inputs.run_mac_primary && inputs.run_mac_rust && github.event.repository.private == false && github.repository == 'neko233-com/wang-mig' && success()
+    if: inputs.run_mac_primary && inputs.run_mac_rust && github.event.repository.private == false && github.repository == 'neko233-com/wang-lang' && success()
     runs-on: ubuntu-24.04
     steps:
       - name: Exact completion identity (all required jobs succeeded)

@@ -6,7 +6,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$repo = 'neko233-com/wang'
+$repo = 'neko233-com/wang-lang'
 $base = 'main'
 $env:GH_PROMPT_DISABLED = '1'
 $env:GIT_TERMINAL_PROMPT = '0'
@@ -88,7 +88,7 @@ function Integrate([string]$Branch, [string]$Sha, [string]$BaseSha, [string]$Log
 Push-Location (Split-Path $PSScriptRoot)
 try {
     $origin = GitLine @('remote','get-url','origin')
-    if ($origin -notmatch '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)neko233-com/wang(\.git)?/?$') {
+    if ($origin -notmatch '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)neko233-com/wang-lang(\.git)?/?$') {
         throw 'Expected the Wang GitHub repository as origin'
     }
     $pins = [ordered]@{}

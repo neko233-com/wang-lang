@@ -195,7 +195,7 @@ java -cp $classes com.neko233.wang.FormatTest $cli
 $zip = "wang-jetbrains-$version.zip"
 Pack "$stage/jetbrains" $zip @('Wang/lib/wang.jar','Wang/bundle/package.json','Wang/bundle/syntaxes/wang.tmLanguage.json','Wang/bundle/snippets/wang.json')
 $descriptor = ([xml]$xml).'idea-plugin'
-$download = "https://github.com/neko233-com/wang-mig/releases/download/v$version/$zip"
+$download = "https://github.com/neko233-com/wang-lang/releases/download/v$version/$zip"
 @"
 <plugins>
   <plugin id="$($descriptor.id)" url="$download" version="$version">

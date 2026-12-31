@@ -40,7 +40,7 @@ jobs:
           TREE: ${{ inputs.candidate_tree }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REPOSITORY" == neko233-com/wang-mig && "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REPOSITORY" == neko233-com/wang-lang && "$GITHUB_REF" == refs/heads/main ]]
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$TREE" =~ ^[0-9a-f]{40}$ ]]
           [[ "$GITHUB_SHA" == "$COMMIT" && "$GITHUB_WORKFLOW_SHA" == "$COMMIT" ]]
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
