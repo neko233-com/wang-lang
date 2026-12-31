@@ -84,7 +84,18 @@ def provider_files(p):
         gh=hashlib.sha1(("blob "+str(st.st_size)+"\0").encode("ascii"));sh=hashlib.sha256();n=0
         with fp.open("rb") as fd:
             for b in iter(lambda:fd.read(1024*1024),b""):n+=len(b);need(n<=st.st_size,"provider extent changed");gh.update(b);sh.update(b)
-        need(n==st.st_size and gh.hexdigest()==obj,"provider raw Git blob mismatch "+path)
+        need(n==st.st_size,"provider extent changed "+path)
+        if gh.hexdigest()!=obj:
+            # Git explicitly checks out tracked PowerShell scripts with CRLF.
+            # Permit precisely that declared conversion, not a generic normalization.
+            attrs=git("check-attr","--cached","-z","text","eol","filter","working-tree-encoding","ident","--",path).split("\0")
+            need(attrs==[path,"text","set",path,"eol","crlf",path,"filter","unspecified",path,"working-tree-encoding","unspecified",path,"ident","unspecified",""] and path.endswith(".ps1"),"provider raw Git blob mismatch "+path)
+            size_text=git("cat-file","-s",obj)
+            need(size_text.isascii() and size_text.isdecimal() and 0<int(size_text)<=1024*1024 and n<=2*1024*1024,"provider CRLF conversion bound "+path)
+            canonical=subprocess.check_output(["git","--no-replace-objects","cat-file","blob",obj],timeout=30)
+            need(len(canonical)==int(size_text) and hashlib.sha1(("blob "+str(len(canonical))+"\0").encode("ascii")+canonical).hexdigest()==obj,"provider canonical Git blob mismatch "+path)
+            raw=fp.read_bytes()
+            need(len(raw)==n and hashlib.sha256(raw).hexdigest()==sh.hexdigest() and b"\r" not in canonical and raw==canonical.replace(b"\n",b"\r\n"),"provider exact CRLF conversion mismatch "+path)
         result[path]={"bytes":n,"sha256":sh.hexdigest()}
     return result
 def policy(chosen):
