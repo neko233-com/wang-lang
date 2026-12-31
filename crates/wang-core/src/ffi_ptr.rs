@@ -306,7 +306,12 @@ pub fn ptr_call(
                 "Ptr.CallPtr" => RawRet::Ptr,
                 _ => RawRet::Void,
             };
-            ffi::call_raw(fn_ptr as usize, &args[1..], ret, module, span)
+            // SAFETY: this explicitly enabled Wang raw-pointer primitive is
+            // unsafe by contract. The program must supply a live address
+            // matching the exact system signature and valid pointer arguments.
+            // The runtime validates shape/null but cannot establish provenance.
+            // Raw borrowed Bytes/MemView are refused by the adapter.
+            unsafe { ffi::call_raw(fn_ptr as usize, &args[1..], ret, module, span) }
         }
         other => Err(err(module, span, format!("unknown builtin `{}`", other))),
     }

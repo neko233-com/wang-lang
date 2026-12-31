@@ -19,6 +19,7 @@
 //! Neither changes the raw pointer API.
 
 use std::collections::HashMap;
+use std::ffi::c_void;
 use std::sync::{Mutex, OnceLock};
 
 use crate::checker::FnDef;
@@ -67,12 +68,6 @@ fn err(module: usize, span: Span, message: impl Into<String>) -> RuntimeError {
 pub const MAX_ARGS: usize = 14;
 /// Maximum floating-point arguments; any ABI in this module exposes at most 8.
 pub const MAX_FLOAT_ARGS: usize = 8;
-/// Integer slots in the fixed thunks (14 covers Win32 calls such as
-/// CreateWindowExW, which takes 12 parameters).
-const INT_SLOTS: usize = MAX_ARGS;
-/// Float slots in the fixed thunks.
-const FLOAT_SLOTS: usize = MAX_FLOAT_ARGS;
-
 struct ProcCache {
     procs: HashMap<String, usize>,
 }
@@ -125,25 +120,6 @@ pub fn value_ffi_ptr(v: &Value, module: usize, span: Span) -> R<u64> {
     }
 }
 
-fn marshal_int(v: &Value, module: usize, span: Span) -> R<i64> {
-    match v {
-        Value::Int(i) => Ok(*i),
-        Value::UInt(u) => Ok(*u as i64),
-        Value::Ptr(p) => Ok(*p as i64),
-        Value::Bytes(_) | Value::MemView(_) => Ok(value_ffi_ptr(v, module, span)? as i64),
-        other => Err(err(module, span, format!("expected integer/ptr, found `{}`", other.type_name()))),
-    }
-}
-
-fn marshal_float(v: &Value, module: usize, span: Span) -> R<f64> {
-    match v {
-        Value::Float(f) => Ok(*f),
-        Value::Int(i) => Ok(*i as f64),
-        Value::UInt(u) => Ok(*u as f64),
-        other => Err(err(module, span, format!("expected float64, found `{}`", other.type_name()))),
-    }
-}
-
 /// Call the bound dynamic-library export under the host ABI.
 pub fn call_dll(f: &FnDef, args: &[Value], span: Span) -> R<Value> {
     require_external_c(f.module,span)?;
@@ -153,31 +129,15 @@ pub fn call_dll(f: &FnDef, args: &[Value], span: Span) -> R<Value> {
     vm_import::call(f, dll, args, span)
 }
 
-/// Fixed thunks for the separate raw pointer API only. Typed library imports
-/// must never enter these padded signatures.
-type ThunkI64 = extern "system" fn(
-    i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64,
-    f64, f64, f64, f64, f64, f64, f64, f64,
-) -> i64;
-type ThunkF64 = extern "system" fn(
-    i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64,
-    f64, f64, f64, f64, f64, f64, f64, f64,
-) -> f64;
-
-unsafe fn invoke_thunk_i64(addr: usize, i: &[i64; INT_SLOTS], f: &[f64; FLOAT_SLOTS]) -> i64 {
-    let fp: ThunkI64 = std::mem::transmute(addr);
-    fp(
-        i[0], i[1], i[2], i[3], i[4], i[5], i[6], i[7], i[8], i[9], i[10], i[11], i[12], i[13],
-        f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7],
-    )
-}
-
-unsafe fn invoke_thunk_f64(addr: usize, i: &[i64; INT_SLOTS], f: &[f64; FLOAT_SLOTS]) -> f64 {
-    let fp: ThunkF64 = std::mem::transmute(addr);
-    fp(
-        i[0], i[1], i[2], i[3], i[4], i[5], i[6], i[7], i[8], i[9], i[10], i[11], i[12], i[13],
-        f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7],
-    )
+/// The raw pointer API admits explicit register-sized integer, pointer and
+/// float64 arguments. For a declared narrow or aggregate ABI use a typed
+/// external binding; a raw value is not a signature discovery mechanism.
+#[derive(Clone, Copy)]
+enum RawArg {
+    I64(i64),
+    U64(u64),
+    F64(f64),
+    Pointer(*mut c_void),
 }
 
 /// Return convention for a raw function-pointer call.
@@ -190,67 +150,172 @@ pub enum RawRet {
     Void,
 }
 
-/// Invoke a raw function pointer (`ptr.call_*`) under the host ABI.
+enum RawPlan {
+    Empty,
+    Single(RawArg),
+    Pair(RawArg, RawArg),
+    Triple(RawArg, RawArg, RawArg),
+    Signed(Vec<i64>),
+    Unsigned(Vec<u64>),
+    Floats(Vec<f64>),
+    Pointers(Vec<*mut c_void>),
+}
+
+/// Validate arity and value classes before constructing any machine call.
+/// No argument reordering, synthesized slots, variadic call or guessed type.
+fn prepare_raw(args: &[Value], module: usize, span: Span) -> R<RawPlan> {
+    if args.len() > MAX_ARGS {
+        return Err(err(module, span, format!(
+            "ptr.call: more than {} arguments (unsupported)", MAX_ARGS)));
+    }
+    let mut prepared = Vec::with_capacity(args.len());
+    for v in args {
+        prepared.push(match v {
+            Value::Int(i) => RawArg::I64(*i),
+            Value::UInt(u) => RawArg::U64(*u),
+            Value::Float(f) => RawArg::F64(*f),
+            Value::Ptr(p) => RawArg::Pointer(*p as *mut c_void),
+            Value::Bytes(_) | Value::MemView(_) => return Err(err(module, span,
+                "ptr.call: raw byte[]/memview arguments are unsupported; use an explicitly owned pointer")
+                .with_code("E_FFI_VM_ABI")),
+            _ => return Err(err(module, span, "ptr.call: expected an integer, float64 or pointer argument")),
+        });
+    }
+    let float_count = prepared.iter().filter(|v| matches!(v, RawArg::F64(_))).count();
+    if float_count > MAX_FLOAT_ARGS {
+        return Err(err(module, span, format!(
+            "ptr.call: more than {} floating-point arguments (unsupported)", MAX_FLOAT_ARGS)));
+    }
+    match prepared.as_slice() {
+        [] => Ok(RawPlan::Empty),
+        [a] => Ok(RawPlan::Single(*a)),
+        [a, b] => Ok(RawPlan::Pair(*a, *b)),
+        [a, b, c] => Ok(RawPlan::Triple(*a, *b, *c)),
+        _ => {
+            // Longer heterogeneous signatures are not yet supported by the VM.
+            // Treat the raw argument slots distinctly even when the ABI puts
+            // two types in the same register class.
+            macro_rules! homogeneous {
+                ($variant:ident, $plan:ident) => {
+                    if prepared.iter().all(|v| matches!(v, RawArg::$variant(_))) {
+                        return Ok(RawPlan::$plan(prepared.iter().filter_map(|v|
+                            if let RawArg::$variant(x) = v { Some(*x) } else { None }
+                        ).collect()));
+                    }
+                };
+            }
+            homogeneous!(I64, Signed);
+            homogeneous!(U64, Unsigned);
+            homogeneous!(F64, Floats);
+            homogeneous!(Pointer, Pointers);
+            Err(err(module, span, "ptr.call: VM mixed argument signatures above three are unsupported")
+                .with_code("E_FFI_VM_ABI"))
+        }
+    }
+}
+
+macro_rules! with_raw_arg {
+    ($arg:expr, $v:ident => $body:expr) => {
+        match $arg {
+            RawArg::I64($v) => $body,
+            RawArg::U64($v) => $body,
+            RawArg::F64($v) => $body,
+            RawArg::Pointer($v) => $body,
+        }
+    };
+}
+
+unsafe fn raw_one<A, Ret>(address: usize, a: A) -> Ret {
+    let f: unsafe extern "system" fn(A) -> Ret = unsafe { std::mem::transmute(address) };
+    unsafe { f(a) }
+}
+unsafe fn raw_two<A, B, Ret>(address: usize, a: A, b: B) -> Ret {
+    let f: unsafe extern "system" fn(A, B) -> Ret = unsafe { std::mem::transmute(address) };
+    unsafe { f(a, b) }
+}
+unsafe fn raw_three<A, B, C, Ret>(address: usize, a: A, b: B, c: C) -> Ret {
+    let f: unsafe extern "system" fn(A, B, C) -> Ret = unsafe { std::mem::transmute(address) };
+    unsafe { f(a, b, c) }
+}
+
+macro_rules! raw_arg_type {
+    ($value:expr, $ty:ty) => { $ty };
+}
+macro_rules! call_raw_homogeneous {
+    ($address:expr, $arg:ty, $ret:ty; $($value:expr),+) => {{
+        let f: unsafe extern "system" fn($(raw_arg_type!($value, $arg)),+) -> $ret =
+            unsafe { std::mem::transmute($address) };
+        unsafe { f($($value),+) }
+    }};
+}
+
+unsafe fn raw_homogeneous<Arg: Copy, Ret>(address: usize, args: &[Arg]) -> Ret {
+    match args {
+        [a0, a1, a2, a3] => call_raw_homogeneous!(address, Arg, Ret; *a0, *a1, *a2, *a3),
+        [a0, a1, a2, a3, a4] => call_raw_homogeneous!(address, Arg, Ret; *a0, *a1, *a2, *a3, *a4),
+        [a0, a1, a2, a3, a4, a5] => call_raw_homogeneous!(address, Arg, Ret; *a0, *a1, *a2, *a3, *a4, *a5),
+        [a0, a1, a2, a3, a4, a5, a6] => call_raw_homogeneous!(address, Arg, Ret; *a0, *a1, *a2, *a3, *a4, *a5, *a6),
+        [a0, a1, a2, a3, a4, a5, a6, a7] => call_raw_homogeneous!(address, Arg, Ret; *a0, *a1, *a2, *a3, *a4, *a5, *a6, *a7),
+        [a0, a1, a2, a3, a4, a5, a6, a7, a8] => call_raw_homogeneous!(address, Arg, Ret; *a0, *a1, *a2, *a3, *a4, *a5, *a6, *a7, *a8),
+        [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9] => call_raw_homogeneous!(address, Arg, Ret; *a0, *a1, *a2, *a3, *a4, *a5, *a6, *a7, *a8, *a9),
+        [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10] => call_raw_homogeneous!(address, Arg, Ret; *a0, *a1, *a2, *a3, *a4, *a5, *a6, *a7, *a8, *a9, *a10),
+        [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11] => call_raw_homogeneous!(address, Arg, Ret; *a0, *a1, *a2, *a3, *a4, *a5, *a6, *a7, *a8, *a9, *a10, *a11),
+        [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12] => call_raw_homogeneous!(address, Arg, Ret; *a0, *a1, *a2, *a3, *a4, *a5, *a6, *a7, *a8, *a9, *a10, *a11, *a12),
+        [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13] => call_raw_homogeneous!(address, Arg, Ret; *a0, *a1, *a2, *a3, *a4, *a5, *a6, *a7, *a8, *a9, *a10, *a11, *a12, *a13),
+        // Only prepare_raw constructs the longer homogeneous plans.
+        _ => unreachable!("validated raw homogeneous argument count"),
+    }
+}
+
+unsafe fn invoke_raw<Ret>(address: usize, plan: RawPlan) -> Ret {
+    match plan {
+        RawPlan::Empty => {
+            let f: unsafe extern "system" fn() -> Ret = unsafe { std::mem::transmute(address) };
+            unsafe { f() }
+        }
+        RawPlan::Single(a) => with_raw_arg!(a, av => unsafe { raw_one(address, av) }),
+        RawPlan::Pair(a, b) => with_raw_arg!(a, av => with_raw_arg!(b, bv =>
+            unsafe { raw_two(address, av, bv) })),
+        RawPlan::Triple(a, b, c) => with_raw_arg!(a, av => with_raw_arg!(b, bv =>
+            with_raw_arg!(c, cv => unsafe { raw_three(address, av, bv, cv) }))),
+        RawPlan::Signed(xs) => unsafe { raw_homogeneous(address, &xs) },
+        RawPlan::Unsigned(xs) => unsafe { raw_homogeneous(address, &xs) },
+        RawPlan::Floats(xs) => unsafe { raw_homogeneous(address, &xs) },
+        RawPlan::Pointers(xs) => unsafe { raw_homogeneous(address, &xs) },
+    }
+}
+
+/// Invoke a raw pointer under the host ABI. The caller must supply an
+/// address matching the exact raw slot types, order, arity and result.
+/// This API remains external-FFI opt-in; null or unsupported calls refuse
+/// before any foreign effect. It does not discover a C declaration.
 ///
-/// `args` are the C-side arguments (the fn pointer itself is `addr`). A null
-/// `addr` is rejected before any call. This is not the VM DLL adapter.
-pub fn call_raw(addr: usize, args: &[Value], ret: RawRet, module: usize, span: Span) -> R<Value> {
-    require_external_c(module,span)?;
+/// # Safety
+/// For an admitted, non-null call, the caller must ensure the address is a
+/// live function with precisely the selected system ABI, arguments and result.
+/// Pointer arguments must have valid provenance, alignment, bounds, lifetime
+/// and ownership for the foreign operation. Foreign code must not unwind
+/// through Wang or invalidate live VM state. Validation does not establish
+/// foreign pointer validity. Raw borrowed byte[]/memview values are refused.
+pub unsafe fn call_raw(addr: usize, args: &[Value], ret: RawRet, module: usize, span: Span) -> R<Value> {
+    require_external_c(module, span)?;
     if addr == 0 {
         return Err(err(module, span, "ptr.call: null function pointer"));
     }
-    if args.len() > MAX_ARGS {
-        return Err(err(
-            module,
-            span,
-            format!("ptr.call: more than {} arguments (unsupported)", MAX_ARGS),
-        ));
-    }
-    let mut ints: Vec<i64> = Vec::with_capacity(args.len());
-    let mut floats: Vec<f64> = Vec::with_capacity(args.len());
-    for v in args {
-        match v {
-            Value::Float(_) => floats.push(marshal_float(v, module, span)?),
-            _ => ints.push(marshal_int(v, module, span)?),
-        }
-    }
-    if floats.len() > MAX_FLOAT_ARGS {
-        return Err(err(
-            module,
-            span,
-            format!("ptr.call: more than {} floating-point arguments (unsupported)", MAX_FLOAT_ARGS),
-        ));
-    }
-    unsafe { call_raw_foreign(addr, &ints, &floats, ret, module, span) }
-}
-
-unsafe fn call_raw_foreign(
-    addr: usize,
-    ints: &[i64],
-    floats: &[f64],
-    ret: RawRet,
-    _module: usize,
-    _span: Span,
-) -> R<Value> {
-    let mut i = [0i64; INT_SLOTS];
-    let mut f = [0f64; FLOAT_SLOTS];
-    for (k, v) in ints.iter().enumerate() {
-        i[k] = *v;
-    }
-    for (k, v) in floats.iter().enumerate() {
-        f[k] = *v;
-    }
-
-    if ret == RawRet::F64 {
-        return Ok(Value::Float(invoke_thunk_f64(addr, &i, &f)));
-    }
-    let raw = invoke_thunk_i64(addr, &i, &f);
-    match ret {
-        RawRet::Void => Ok(Value::Void),
-        RawRet::I32 => Ok(Value::Int(raw as i32 as i64)),
-        RawRet::I64 => Ok(Value::Int(raw)),
-        RawRet::Ptr => Ok(Value::ptr(raw as u64)),
-        RawRet::F64 => Ok(Value::Float(raw as f64)),
+    let plan = prepare_raw(args, module, span)?;
+    // SAFETY: the admitted raw signature is exact; foreign address and
+    // pointer validity are the unsafe caller's contract, not inferred here.
+    unsafe {
+        Ok(match ret {
+            RawRet::I32 => Value::Int(invoke_raw::<i32>(addr, plan) as i64),
+            RawRet::I64 => Value::Int(invoke_raw::<i64>(addr, plan)),
+            RawRet::F64 => Value::Float(invoke_raw::<f64>(addr, plan)),
+            RawRet::Ptr => Value::ptr(invoke_raw::<*mut c_void>(addr, plan) as u64),
+            RawRet::Void => {
+                invoke_raw::<()>(addr, plan);
+                Value::Void
+            }
+        })
     }
 }
 
@@ -263,6 +328,64 @@ mod tests {
         h: i64, i: i64, j: i64, k: i64, l: i64, m: i64, n: i64,
     ) -> i64 {
         a + b + c + d + e + f + g + h + i + j + k + l + m + n
+    }
+
+    extern "system" fn raw_i32() -> i32 { -73 }
+    extern "system" fn raw_float(x: f64) -> f64 { x * 3.0 }
+    extern "system" fn raw_pair(a: u64, b: f64) -> f64 { a as f64 - b }
+    extern "system" fn raw_pointer(p: *mut c_void, delta: i64, scale: f64) {
+        // Only the exact fixture's live i64 pointer is supplied.
+        unsafe { *p.cast::<i64>() += delta * scale as i64; }
+    }
+    extern "system" fn raw_identity(p: *mut c_void) -> *mut c_void { p }
+    extern "system" fn raw_four(a: i64, b: i64, c: i64, d: i64) -> i64 {
+        a + 10*b + 100*c + 1000*d
+    }
+
+    #[test]
+    fn raw_vm_exact_abi_shapes_and_refusal() {
+        const ISOLATED: &str = "WANG_TEST_RAW_EXACT_ABI";
+        if std::env::var_os(ISOLATED).is_none() {
+            let result = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "ffi::tests::raw_vm_exact_abi_shapes_and_refusal"])
+                .env(ISOLATED, "1").env("CWANG", "1").output().unwrap();
+            let log = String::from_utf8_lossy(&result.stdout);
+            assert!(result.status.success() && log.contains("1 passed; 0 failed"), "{log}");
+            return;
+        }
+        let span = Span::default();
+        // SAFETY: only the fixture's exact system signatures or null are called.
+        let call = |addr, args: &[Value], ret| unsafe { call_raw(addr, args, ret, 0, span) };
+        assert!(matches!(call(raw_i32 as *const () as usize, &[], RawRet::I32).unwrap(), Value::Int(-73)));
+        assert!(matches!(call(raw_float as *const () as usize, &[Value::Float(2.5)], RawRet::F64).unwrap(),
+            Value::Float(n) if n == 7.5));
+        assert!(matches!(call(raw_pair as *const () as usize, &[Value::UInt(9), Value::Float(2.5)], RawRet::F64).unwrap(),
+            Value::Float(n) if n == 6.5));
+        let mut value = 7i64;
+        let address = (&mut value as *mut i64) as u64;
+        assert!(matches!(call(raw_identity as *const () as usize, &[Value::ptr(address)], RawRet::Ptr).unwrap(),
+            Value::Ptr(p) if p == address));
+        assert!(matches!(call(raw_pointer as *const () as usize,
+            &[Value::ptr(address), Value::Int(3), Value::Float(2.0)], RawRet::Void).unwrap(), Value::Void));
+        assert_eq!(value, 13);
+        let same = [Value::Int(1), Value::Int(2), Value::Int(3), Value::Int(4)];
+        assert!(matches!(call(raw_four as *const () as usize, &same, RawRet::I64).unwrap(), Value::Int(4321)));
+        // Negative shape tests exercise the exact admission function without
+        // ever manufacturing an invalid callable address.
+        let mixed = [Value::Int(1), Value::UInt(2), Value::Float(3.0), Value::Int(4)];
+        assert!(prepare_raw(&mixed, 0, span).err().unwrap().message.contains("mixed argument"));
+        assert!(prepare_raw(&vec![Value::Int(1); MAX_ARGS + 1], 0, span).is_err());
+        assert!(prepare_raw(&vec![Value::Float(1.0); MAX_FLOAT_ARGS + 1], 0, span).is_err());
+        assert!(prepare_raw(&[Value::Void], 0, span).is_err());
+        let bytes = Value::bytes(vec![7u8]);
+        let Value::Bytes(data) = &bytes else { unreachable!() };
+        let view = Value::memview(data.clone(), 0, 1);
+        for value in [&bytes, &view] {
+            assert!(prepare_raw(std::slice::from_ref(value), 0, span).err().unwrap()
+                .message.contains("raw byte[]/memview arguments are unsupported"));
+        }
+        assert_eq!(data.borrow().as_slice(), &[7u8]);
+        assert!(call(0, &[], RawRet::Void).unwrap_err().message.contains("null function pointer"));
     }
 
     #[test]
@@ -284,13 +407,15 @@ mod tests {
             return;
         }
         if std::env::var_os("CWANG").is_some_and(|value| value == "0") {
-            let error = call_raw(sum14 as *const () as usize, &args, RawRet::I64, 0, Span::default())
+            // SAFETY: the fixture exactly matches the raw signature, and stock refuses before calling.
+            let error = unsafe { call_raw(sum14 as *const () as usize, &args, RawRet::I64, 0, Span::default()) }
                 .unwrap_err();
             assert_eq!(error.message, "external C FFI requires CWANG=1");
             return;
         }
         assert_eq!(std::env::var("CWANG").as_deref(), Ok("1"));
-        let got = call_raw(sum14 as *const () as usize, &args, RawRet::I64, 0, Span::default())
+        // SAFETY: sum14 is a live, exact fourteen-i64 system ABI fixture.
+        let got = unsafe { call_raw(sum14 as *const () as usize, &args, RawRet::I64, 0, Span::default()) }
             .expect("14 integer arguments must be supported");
         match got {
             Value::Int(v) => assert_eq!(v, 105),
