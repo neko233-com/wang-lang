@@ -8815,70 +8815,30 @@ fn map_method(
             let entry=self.hosted_import("wang_msi_authoring_database",&[types::I64;2],&[types::I64])?;
             return self.call_runtime(builder,entry,&values).ok_or_else(||"invalid MSI provider result".into());
         }
-        if matches!(name,"Sys.FontFaceBegin"|"Sys.FontFaceAppend"|"Sys.FontFaceFinish"|"Sys.FontFaceAbort"|"Sys.FontFaceClose"|"Sys.FontFaceInfo"|"Sys.FontFaceShape"|"Sys.FontFaceRaster"|"Sys.FontFaceOutline"|"Sys.FontFaceRasterRegion"|"Sys.FontFaceShapeAtSize") {
-            if !self.stock_no_external_ffi||!targets::is_stock_apple(self.module.isa().triple()){return Err(FONT_NATIVE_UNSUPPORTED.into());}
-            let i32ty=Type::Int(wang_core::types::IntTy::I32);let i64ty=Type::Int(wang_core::types::IntTy::I64);
-            let (symbol,expected)=match name{
-                "Sys.FontFaceBegin"=>("wang_font_face_begin",vec![i64ty.clone(),Type::Str,i32ty.clone()]),
-                "Sys.FontFaceAppend"=>("wang_font_face_append",vec![i64ty.clone(),i64ty.clone(),Type::Bytes]),
-                "Sys.FontFaceFinish"=>("wang_font_face_finish",vec![i64ty.clone()]),
-                "Sys.FontFaceAbort"=>("wang_font_face_abort",vec![i64ty.clone()]),
-                "Sys.FontFaceClose"=>("wang_font_face_close",vec![i64ty.clone()]),
-                "Sys.FontFaceInfo"=>("wang_font_face_info",vec![i64ty.clone()]),
-                "Sys.FontFaceShape"=>("wang_font_face_shape",vec![i64ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),Type::Str,Type::Bytes,Type::Str,i32ty.clone()]),
-                "Sys.FontFaceShapeAtSize"=>("wang_font_face_shape_at_size",vec![i64ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),Type::Str,Type::Bytes,Type::Str,i32ty.clone()]),
-                "Sys.FontFaceRaster"=>("wang_font_face_raster",vec![i64ty,i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty]),
-                "Sys.FontFaceOutline"=>("wang_font_face_outline",vec![i64ty,i32ty]),
-                "Sys.FontFaceRasterRegion"=>("wang_font_face_raster_region",vec![i64ty,i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty]),
-                _=>unreachable!(),
+        if let Some(op) = wang_core::native_provider::lookup(name) {
+            use wang_core::native_provider::{Arg, Family};
+            let target = self.module.isa().triple();
+            let (unsupported, arity, argument, result) = match op.family {
+                Family::Font => (FONT_NATIVE_UNSUPPORTED, "invalid font provider arity", "invalid font provider exact argument type", "invalid font provider result"),
+                Family::Surface => (GUI_NATIVE_UNSUPPORTED, "invalid GUI provider arity", "invalid GUI provider exact argument type", "invalid GUI provider result"),
+                Family::Window => (GUI_CPU_WINDOW_UNSUPPORTED, "invalid CPU window provider arity", "invalid CPU window provider exact argument type", "invalid CPU window provider result"),
             };
-            if args.len()!=expected.len(){return Err("invalid font provider arity".into());}
-            for(arg,ty)in args.iter().zip(expected){if self.expr_type(arg.id)?!=ty{return Err("invalid font provider exact argument type".into());}}
-            let values=self.eval_args(builder,state,args)?;let mut operands=Vec::with_capacity(values.len());for value in values{operands.push(self.coerce_sig_arg(builder,value,types::I64));}
-            let entry=self.hosted_import(symbol,&vec![types::I64;args.len()],&[types::I64])?;
-            return self.call_runtime(builder,entry,&operands).ok_or_else(||"invalid font provider result".into());
-        }
-        if matches!(name,"Sys.GuiSurfaceOpen"|"Sys.GuiSubmitFrame"|"Sys.GuiReadback"|"Sys.GuiSurfaceClose"|"Sys.GuiTextureUpload"|"Sys.GuiTextureClose") {
-            let target=self.module.isa().triple();
-            if !self.stock_no_external_ffi||!(targets::is_stock_apple(target)||targets::is_win64_msvc(target)){return Err(GUI_NATIVE_UNSUPPORTED.into());}
-            let i32ty=Type::Int(wang_core::types::IntTy::I32);let i64ty=Type::Int(wang_core::types::IntTy::I64);
-            let (symbol,expected)=match name{
-                "Sys.GuiSurfaceOpen"=>("wang_gui_surface_open",vec![i32ty;4]),
-                "Sys.GuiSubmitFrame"=>("wang_gui_submit_frame",vec![i64ty,Type::Bytes]),
-                "Sys.GuiReadback"=>("wang_gui_readback",vec![i64ty;2]),
-                "Sys.GuiTextureUpload"=>("wang_gui_texture_upload",vec![i64ty,i32ty.clone(),i32ty,Type::Bytes]),
-                "Sys.GuiTextureClose"=>("wang_gui_texture_close",vec![i64ty;2]),
-                _=>("wang_gui_surface_close",vec![i64ty]),
-            };
-            if args.len()!=expected.len(){return Err("invalid GUI provider arity".into());}
-            for(arg,ty)in args.iter().zip(expected){if self.expr_type(arg.id)?!=ty{return Err("invalid GUI provider exact argument type".into());}}
-            let values=self.eval_args(builder,state,args)?;let mut operands=Vec::with_capacity(values.len());for value in values{operands.push(self.coerce_sig_arg(builder,value,types::I64));}
-            let entry=self.hosted_import(symbol,&vec![types::I64;args.len()],&[types::I64])?;
-            return self.call_runtime(builder,entry,&operands).ok_or_else(||"invalid GUI provider result".into());
-        }
-        if matches!(name,"Sys.GuiCpuWindowOpen"|"Sys.GuiWindowResize"|"Sys.GuiWindowSetIcon"|"Sys.GuiWindowAppDirectory"|"Sys.GuiWindowInfo"|"Sys.GuiWindowPoll"|"Sys.GuiWindowClose"|"Sys.GuiCpuWindowBegin"|"Sys.GuiCpuWindowWriteTile"|"Sys.GuiCpuWindowCommit"|"Sys.GuiCpuWindowCancel"|"Sys.GuiCpuWindowReadbackTile") {
-            let target=self.module.isa().triple();
-            if !self.stock_no_external_ffi||!targets::is_win64_msvc(target){return Err(GUI_CPU_WINDOW_UNSUPPORTED.into());}
-            let i32ty=Type::Int(wang_core::types::IntTy::I32);let i64ty=Type::Int(wang_core::types::IntTy::I64);
-            let (symbol,expected)=match name{
-                "Sys.GuiCpuWindowOpen"=>("wang_gui_cpu_window_open",vec![i32ty.clone(),i32ty.clone(),Type::Str,i32ty]),
-                "Sys.GuiWindowResize"=>("wang_gui_window_resize",vec![i64ty,i32ty.clone(),i32ty]),
-                "Sys.GuiWindowSetIcon"=>("wang_gui_window_set_icon",vec![i64ty,Type::Bytes]),
-                "Sys.GuiWindowAppDirectory"=>("wang_gui_window_app_directory",vec![i64ty]),
-                "Sys.GuiWindowInfo"=>("wang_gui_window_info",vec![i64ty]),
-                "Sys.GuiWindowPoll"=>("wang_gui_window_poll",vec![i64ty.clone(),i64ty.clone(),i32ty]),
-                "Sys.GuiWindowClose"=>("wang_gui_window_close",vec![i64ty]),
-                "Sys.GuiCpuWindowBegin"=>("wang_gui_cpu_window_begin",vec![i64ty,Type::Bytes]),
-                "Sys.GuiCpuWindowWriteTile"=>("wang_gui_cpu_window_write_tile",vec![i64ty.clone(),i64ty.clone(),i64ty.clone(),i32ty,Type::Bytes]),
-                "Sys.GuiCpuWindowCommit"=>("wang_gui_cpu_window_commit",vec![i64ty.clone(),i64ty.clone(),i64ty]),
-                "Sys.GuiCpuWindowCancel"=>("wang_gui_cpu_window_cancel",vec![i64ty.clone(),i64ty.clone(),i64ty]),
-                _=>("wang_gui_cpu_window_readback_tile",vec![i64ty.clone(),i64ty.clone(),i64ty,i32ty]),
-            };
-            if args.len()!=expected.len(){return Err("invalid CPU window provider arity".into());}
-            for(arg,ty)in args.iter().zip(expected){if self.expr_type(arg.id)?!=ty{return Err("invalid CPU window provider exact argument type".into());}}
-            let values=self.eval_args(builder,state,args)?;let mut operands=Vec::with_capacity(values.len());for value in values{operands.push(self.coerce_sig_arg(builder,value,types::I64));}
-            let entry=self.hosted_import(symbol,&vec![types::I64;args.len()],&[types::I64])?;
-            return self.call_runtime(builder,entry,&operands).ok_or_else(||"invalid CPU window provider result".into());
+            if !op.family.supports(self.stock_no_external_ffi, targets::is_stock_apple(target), targets::is_win64_msvc(target)) { return Err(unsupported.into()); }
+            if args.len() != op.args.len() { return Err(arity.into()); }
+            for (arg, expected) in args.iter().zip(op.args) {
+                let ty = match expected {
+                    Arg::I32 => Type::Int(wang_core::types::IntTy::I32),
+                    Arg::I64 => Type::Int(wang_core::types::IntTy::I64),
+                    Arg::String => Type::Str,
+                    Arg::Bytes => Type::Bytes,
+                };
+                if self.expr_type(arg.id)? != ty { return Err(argument.into()); }
+            }
+            let values = self.eval_args(builder,state,args)?;
+            let mut operands = Vec::with_capacity(values.len());
+            for value in values { operands.push(self.coerce_sig_arg(builder,value,types::I64)); }
+            let entry = self.hosted_import(op.symbol,&vec![types::I64;args.len()],&[types::I64])?;
+            return self.call_runtime(builder,entry,&operands).ok_or_else(|| result.into());
         }
         let syscall = if name == "Sys.FsReadByteBuf" { Some((63, 1)) } else { sys_op(name) };
         if let Some((op, arity)) = syscall {
@@ -11175,11 +11135,7 @@ const GUI_CPU_WINDOW_UNSUPPORTED:&str="Sys.GuiCpuWindow* / Sys.GuiWindow* typed 
 // object admission. A portable entry may share modules with an unused
 // Windows UI entry, without acquiring an OS window dependency.
 fn require_gui_native_target(program:&CheckedProject,stock_apple:bool,stock_win:bool)->Result<(),AotError>{
-    if program.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if match name.as_str(){
-        "Sys.GuiSurfaceOpen"|"Sys.GuiSubmitFrame"|"Sys.GuiReadback"|"Sys.GuiSurfaceClose"=>!stock_apple&&!stock_win,
-        "Sys.GuiTextureUpload"|"Sys.GuiTextureClose"=>!stock_apple&&!stock_win,
-        _=>false,
-    })){return Err(AotError::unsupported(GUI_NATIVE_UNSUPPORTED));}Ok(())
+    if program.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if wang_core::native_provider::lookup(name).is_some_and(|op| op.family == wang_core::native_provider::Family::Surface && !stock_apple && !stock_win))){return Err(AotError::unsupported(GUI_NATIVE_UNSUPPORTED));}Ok(())
 }
 const ED25519_NATIVE_UNSUPPORTED:&str="Crypto.VerifyEd25519 native compiler-owned provider is currently available only for CWANG=0 x86_64 Linux musl, Apple arm64 or ordinary Windows x64/ARM64 MSVC verified secure profile; no fallback";
 // Checked source admission precedes any hosted output directory, even

@@ -19,6 +19,7 @@ pub mod edit_plan;
 pub mod formatter;
 pub mod hybrid;
 pub mod host;
+pub mod native_provider;
 mod hot_schema;
 pub mod interp;
 mod packed_storage;
