@@ -1,0 +1,262 @@
+name: Wang Apple audio output capability integrated witness (compile only)
+on:
+  workflow_dispatch:
+    inputs:
+      base: {description: Exact reviewed tooling main commit, required: true, type: string}
+      base_tree: {description: Exact reviewed tooling main tree, required: true, type: string}
+      candidate: {description: Exact reviewed 31-path transient source and asset commit, required: true, type: string}
+      tree: {description: Exact reviewed transient source tree, required: true, type: string}
+      workflow_sha256: {description: Exact workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: wang-apple-audio-capability-integrated-witness
+  cancel-in-progress: false
+jobs:
+  compile:
+    runs-on: macos-15
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    env:
+      CWANG: '0'
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+      BASE: ${{ inputs.base }}
+      BASE_TREE: ${{ inputs.base_tree }}
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+    steps:
+      - name: Verify exact public main and transient validation reference
+        id: authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-mig
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$BASE"
+          test "$GITHUB_WORKFLOW_SHA" = "$BASE"
+          test "$RUNNER_OS" = macOS
+          test "$RUNNER_ARCH" = ARM64
+          test "$(uname -m)" = arm64
+          python3 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1],encoding="utf-8"))["repository"]
+          assert r["full_name"]=="neko233-com/wang-mig" and r["private"] is False and r["default_branch"]=="main"
+          PY
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE_TREE" =~ ^[0-9a-f]{40}$ && "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          test "$BASE" != "$CANDIDATE"
+          remote=https://github.com/neko233-com/wang-mig.git
+          ref="refs/tags/validation-audio-output-capability-${CANDIDATE:0:8}"
+          test "$(git ls-remote --heads "$remote" refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$BASE")"
+          test "$(git ls-remote --tags --refs "$remote" "$ref")" = "$(printf '%s\t%s' "$CANDIDATE" "$ref")"
+          printf 'validation_ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+          test -n "$RUNNER_TEMP"
+          root="$RUNNER_TEMP/wang-audio-capability-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$root" && test ! -L "$root"
+          mkdir -m 700 "$root"
+          printf 'WITNESS_ROOT=%s\nCARGO_TARGET_DIR=%s\nCARGO_HOME=%s\n' "$root" "$root/target" "$root/cargo" >> "$GITHUB_ENV"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 8388608
+      - name: Checkout exact transient validation reference
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.authority.outputs.validation_ref }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Verify exact candidate parent, every path, raw bytes and unchanged readset
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY'
+          import hashlib,json,os,pathlib,subprocess
+          base=os.environ["BASE"];candidate=os.environ["CANDIDATE"]
+          fixed=json.loads(r'''{"Cargo.toml":"feba608eb15ff5fa5e7c33b126ab3cef74184901","Cargo.lock":"ef603288088b02706e7cb44f7869d82c9f7bee05",".gitattributes":"a2063f23a3aca42ad9d319eaa9b6c689169fbc71","crates/wang-core/Cargo.toml":"3875c67fb4f965ee68724dbd468ae7c5e02e930e","crates/wang-aot/Cargo.toml":"7cabfeb7921a66821a51c1b5a0286628e1a7af92","crates/wang-cli/Cargo.toml":"6c0611e6cd42755a12540e63e32ce0e44490b29c","crates/wang-aot/assets/.gitattributes":"ce982923fbcc0ade666a478a34cf8bd13d40561b","crates/wang-aot/assets/runtime-arm64-macos.sources":"b17959cfb1914cd6352f9445d5ec87f43cd7a35e","crates/wang-aot/assets/runtime-arm64-macos.sha256":"d309472f1c5029bc04a1c286a22d32550fe9fa71","crates/wang-aot/assets/runtime-arm64-macos.release.json":"fab49a975ba9e2a34cf7069b446fea5d79f1c801","scripts/build-aot-apple-stock.py":"7be1d5a8cdc93db20d19d02239e1f877c4fa7d4e","LICENSE":"c48c8fd54fdf20d1a7fc203ea587300e6e0301f1","crates/wang-aot/assets/runtime-arm64-macos.macho":"3d00b73c38167c7b43136ec6e3b3ddae37dc140c","crates/wang-aot/assets/stock-apple-NOTICES.txt":"1768dc844fd3d66bef71a9c7a4ff629621fb8211"}''')
+          changed=json.loads(r'''{"crates/wang-aot/assets/runtime-arm64-macos-audio-capability.macho":{"old":null,"new":"a7e126f00ac0ec7bc83624f79c44af145099823c","bytes":333192,"sha256":"2d02ba889107636b0852aaaaa763238c537159870639967c15e5981ee9149931"},"crates/wang-aot/assets/runtime-arm64-macos-audio-capability.release.json":{"old":null,"new":"9a5961a63ee5f049e6313fb931af46f8ff2d3bf3","bytes":2449,"sha256":"c00db16a39178434b673754a029a825612506906884226709ebb621338cfd0b2"},"crates/wang-aot/assets/runtime-arm64-macos-audio-capability.sha256":{"old":null,"new":"6d9eaa6f125fe27c8460febdd3902ac1dbe87c30","bytes":65,"sha256":"2d6726d2b19af9da279fe4feb75b5fb251389cf8d3ae2acbf4ab2b169e89df88"},"crates/wang-aot/assets/runtime-arm64-macos-audio-capability.sources":{"old":null,"new":"4644b5ea3106bb13dae90376ee1d9b03f4e5c42f","bytes":2865,"sha256":"b2ec5aed2a04aaa2e57c19a8241ab1bcf69bed74feb20c87a4493c4448c1f59d"},"crates/wang-aot/assets/stock-apple-audio-capability-NOTICES.txt":{"old":null,"new":"6aad9d5c1aa602c0e7a86b1eb12047d396939fec","bytes":1490,"sha256":"c6f8e33c19c45b40e1ad05bcf064c20f2c308a94d7ee8c3fabe96bdb9a1b0a6e"},"crates/wang-aot/build_support/apple_audio_output_capability_stock_asset.rs":{"old":null,"new":"060817fccd67a1f71532cf2472e9ed5d307d6902","bytes":16489},"crates/wang-aot/build.rs":{"old":"c78fbac694a2b5d3b012ec6bffc60fee2d17b2e1","new":"911a5a9c1a73d2b3ed9e22677f180d1530e1b0e9","bytes":12492},"crates/wang-aot/src/.gitattributes":{"old":"72c6e1435f3c22045cfad2e59291d24d6694a949","new":"b4d6a4a4e90cc632b6875c89788a2c518570c306","bytes":465},"crates/wang-aot/src/AppleAudioOutputCapabilityProvider.c":{"old":null,"new":"99f010608aa98e30429a193a65019766ac3acbca","bytes":1402},"crates/wang-aot/src/audio_output_capability_abi.rs":{"old":null,"new":"a39dcf0f9186c7ec3dfb3e926ff66b1b45c5aa03","bytes":2053},"crates/wang-aot/src/audio_output_capability_abi.txt":{"old":null,"new":"c74f30b86f569317cb7ae055a88bd584936004f0","bytes":49},"crates/wang-aot/src/AudioOutputCapabilityProvider.h":{"old":null,"new":"bf82a6b83195238c4198d20d5b6a0450b1f58450","bytes":690},"crates/wang-aot/src/AudioOutputCapabilityRuntime.inc":{"old":null,"new":"3d4e8966325d4c46b2c4ff619061f6c13543b7f3","bytes":736},"crates/wang-aot/src/lib.rs":{"old":"744e72653e7104177b839a728e418fd045e8aa74","new":"30e86c6e4defa5dcc58c7d57a4d49c78b595ab02","bytes":707917},"crates/wang-aot/src/macho_stock.rs":{"old":"db185a7de51506406714672aa504793af5d05a78","new":"3ae61aaffe4cbb6bc3985478b66539c239ed5a9e","bytes":57402},"crates/wang-aot/src/wbc_backend.rs":{"old":"74a39226e717d956cb0df49507eb0bc1eab50d28","new":"a89558a78c08d94ec7d37e88aefd5fc873cd56b1","bytes":66155},"crates/wang-aot/tests/apple_audio_output_capability_asset_validator.rs":{"old":null,"new":"e57c6b37564de5c8512091ceb08b0f0d59f8c075","bytes":4244},"crates/wang-aot/tests/fixtures/AudioOutputCapability/Classification.c":{"old":null,"new":"82600dea4688e071083f5f7f70d693433afbc1ab","bytes":473},"crates/wang-cli/tests/fixtures/audio-output-capability/NativeProbe.wang":{"old":null,"new":"bb5e709bb8e059b10ead13e89e3036a7b5b06db9","bytes":569},"crates/wang-cli/tests/fixtures/audio-output-capability/VmBoundary.wang":{"old":null,"new":"258dba4f0aa3dfeea6e5c9d6608ae6eaedcc6c57","bytes":295},"crates/wang-core/src/builtins.rs":{"old":"423eaaf74f5b3dba02e204294e81868499bf02a7","new":"4497a79f3d16b1fe2bb718d5f9c71819f5e18e0d","bytes":397539},"crates/wang-core/src/checker.rs":{"old":"b58748c1d6fc0488865f102c358f170e3a5b3380","new":"87b4a170f0eb08c869c15845414407720743a0e3","bytes":466926},"crates/wang-core/src/hybrid/bytecode.rs":{"old":"4ac4d696ce8e3bef91303b9f0a3c99b62d84be4f","new":"1c2e6f5940c04fe2b4818af2ef0e84341615ab68","bytes":323975},"crates/wang-core/src/hybrid/container.rs":{"old":"4b74e7ac910b6e6da192579c3ae0524dcfdb7cf5","new":"16065aed36b86de84e0fa283c4e7b5627a3ff148","bytes":108216},"crates/wang-core/src/hybrid/vm.rs":{"old":"ffcfa556ebeb9d51a809dde609c52ba2d3ccfb76","new":"d0959aa347fcb58f47214d4be4b15450bb29e31a","bytes":731275},"crates/wang-core/src/ir/register/lower.rs":{"old":"f129e51922bbd04ca9dac73421ffa0bf70acbfc1","new":"c8c77b45f65fc95fc0969ede7b351144552ee9eb","bytes":421190},"crates/wang-core/src/ir/register/verify.rs":{"old":"2c886d4f3ca9c1ef1a4a39c986fbd92074312877","new":"a05710f1a196d3afc2a5aa8c65570035e5f362d4","bytes":102496},"crates/wang-core/src/native_provider.rs":{"old":"ab8c7ebab175f2de1e8d790e4dfa9f29dcbbf79c","new":"3d6cb270246845d8f3e8ac28c626f5d0f2dfc1a0","bytes":3585},"crates/wang-core/tests/audio_output_capability.rs":{"old":null,"new":"72df93923b8a53f45da696848fe493ffabbc8151","bytes":1724},"crates/wang-core/tests/native_provider_catalogue.rs":{"old":"b59bc679cff9b218f1d5fe5dcbc935b78c867bd1","new":"c59509bf872574b06aa31bf28bbcde09b9965c18","bytes":1834},"scripts/build-aot-apple-audio-output-capability-stock.py":{"old":null,"new":"8582e7188ae5e84ec471370dea5113ce2f8b2056","bytes":14068}}''')
+          def git(*args):return subprocess.check_output(["git",*args],timeout=30).decode().strip()
+          def need(ok,why):
+              if not ok:raise RuntimeError(why)
+          need(git("rev-parse","HEAD")==candidate,"candidate commit")
+          need(git("rev-parse","HEAD^{tree}")==os.environ["EXPECTED_TREE"],"candidate tree")
+          need(git("rev-parse",base+"^{tree}")==os.environ["BASE_TREE"],"base tree")
+          need(git("rev-list","--parents","-n1","HEAD")==candidate+" "+base,"sole parent")
+          need(not git("status","--porcelain"),"checkout dirty")
+          expected=sorted(("M" if row["old"] else "A")+"\t"+p for p,row in changed.items())
+          need(len(expected)==31 and sorted(git("diff","--no-renames","--name-status",base,"HEAD").splitlines())==expected,"unexpected source/asset diff")
+          workflow=pathlib.Path(".github/workflows/audio-output-capability-witness-build.yml")
+          need(hashlib.sha256(workflow.read_bytes()).hexdigest()==os.environ["EXPECTED_WORKFLOW"],"workflow hash")
+          need(git("rev-parse",base+":"+str(workflow))==git("rev-parse","HEAD:"+str(workflow)),"workflow changed")
+          for p,expected_blob in fixed.items():
+              need(git("rev-parse",base+":"+p)==expected_blob and git("rev-parse","HEAD:"+p)==expected_blob,"fixed blob "+p)
+          for p,row in changed.items():
+              old=row["old"]
+              if old:need(git("rev-parse",base+":"+p)==old,"old preimage "+p)
+              else:
+                  r=subprocess.run(["git","cat-file","-e",base+":"+p],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                  need(r.returncode!=0,"new path existed "+p)
+              data=pathlib.Path(p).read_bytes()
+              need(git("rev-parse","HEAD:"+p)==row["new"],"new tree blob "+p)
+              need(hashlib.sha1(("blob %d\0"%len(data)).encode()+data).hexdigest()==row["new"] and len(data)==row["bytes"],"raw checkout bytes "+p)
+              if "sha256" in row:need(hashlib.sha256(data).hexdigest()==row["sha256"],"frozen asset hash "+p)
+          print("Exact reviewed modified14/added17 paths, fixed readset and raw source/asset custody passed")
+          PY
+      - name: Fetch exact locked Rust target graph
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          rustc +1.97.0 -vV | tee "$WITNESS_ROOT/rustc.txt"
+          grep -Fx 'host: aarch64-apple-darwin' "$WITNESS_ROOT/rustc.txt"
+          grep -Fx 'commit-hash: 2d8144b7880597b6e6d3dfd63a9a9efae3f533d3' "$WITNESS_ROOT/rustc.txt"
+          cargo +1.97.0 fetch --locked --target aarch64-apple-darwin
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 6291456
+      - name: Compile exact Rust test targets and one Wang CLI, no execution
+        timeout-minutes: 24
+        run: |
+          set -euo pipefail
+          unset RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+          compile() {
+            phase="$1"; shift
+            set +e
+            "$@" --message-format=json > "$WITNESS_ROOT/$phase.jsonl" 2> "$WITNESS_ROOT/$phase.err"
+            status=$?
+            set -e
+            printf '%s compile_exit=%s\n' "$phase" "$status"
+            shasum -a 256 "$WITNESS_ROOT/$phase.jsonl" "$WITNESS_ROOT/$phase.err"
+            if [ "$status" -ne 0 ]; then
+              tail -n 80 "$WITNESS_ROOT/$phase.err"
+              python3 -I -B - "$WITNESS_ROOT/$phase.jsonl" <<'PY' || true
+          import collections,json,sys
+          errors=collections.deque(maxlen=20)
+          with open(sys.argv[1],encoding="utf-8",errors="replace") as stream:
+              for line in stream:
+                  try:d=json.loads(line)
+                  except json.JSONDecodeError:continue
+                  if d.get("reason")=="compiler-message" and d.get("message",{}).get("level")=="error":
+                      m=d["message"];errors.append((m.get("rendered") or m.get("message") or "")[:4096])
+          print("bounded compiler errors",len(errors))
+          for error in errors:print(error)
+          PY
+              exit "$status"
+            fi
+            test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 3145728
+          }
+          compile core cargo +1.97.0 test --offline --locked --target aarch64-apple-darwin -p wang-core --test audio_output_capability --test native_provider_catalogue --no-run
+          compile aot cargo +1.97.0 test --offline --locked --target aarch64-apple-darwin -p wang-aot --lib --test apple_audio_output_capability_asset_validator --no-run
+          compile cli cargo +1.97.0 build --offline --locked --target aarch64-apple-darwin -p wang-cli --bin wang
+      - name: Retain only exact ARM64 compiler and separate selected test binaries
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY'
+          import hashlib,json,os,pathlib,re,shutil,stat,struct,subprocess
+          P=pathlib.Path;root=P(os.environ["WITNESS_ROOT"]).resolve(strict=True);target=P(os.environ["CARGO_TARGET_DIR"]).resolve(strict=True)
+          def need(ok,why):
+              if not ok:raise RuntimeError(why)
+          def info(path,cap):
+              st=path.lstat();need(stat.S_ISREG(st.st_mode) and not path.is_symlink() and 0<st.st_size<=cap,"regular bounded artifact")
+              h=hashlib.sha256()
+              with path.open("rb") as f:
+                  for block in iter(lambda:f.read(1048576),b""):h.update(block)
+              need(path.stat().st_size==st.st_size,"artifact size changed")
+              return {"bytes":st.st_size,"sha256":h.hexdigest()}
+          wanted={
+              "core":{"audio_output_capability":"core-availability","native_provider_catalogue":"core-catalogue"},
+              "aot":{"wang_aot":"aot-libtest","apple_audio_output_capability_asset_validator":"aot-asset-validator"},
+              "cli":{"wang":"wang"},
+          }
+          out={"cli":root/"cli-out","tests":root/"tests-out"}
+          for path in out.values():path.mkdir(mode=0o700)
+          records={};logs={}
+          for phase,names in wanted.items():
+              log=root/(phase+".jsonl");err=root/(phase+".err")
+              logs[phase]=info(log,64*1024*1024)
+              # Cargo stderr is usually nonempty, but tolerate empty successful logs.
+              need(err.stat().st_size<=16*1024*1024,"stderr cap")
+              logs[phase+"-stderr"]={"bytes":err.stat().st_size,"sha256":hashlib.sha256(err.read_bytes()).hexdigest()}
+              found={}
+              with log.open(encoding="utf-8") as stream:
+                  for line in stream:
+                      d=json.loads(line);name=d.get("target",{}).get("name")
+                      if d.get("reason")!="compiler-artifact" or name not in names or not d.get("executable"):continue
+                      need(d.get("profile",{}).get("test") is (phase!="cli"),"artifact profile identity")
+                      need(name not in found,"duplicate selected artifact")
+                      found[name]=P(d["executable"])
+              need(set(found)==set(names),"missing selected artifact "+phase)
+              for name,exe in found.items():
+                  need(exe.is_absolute() and exe.resolve(strict=True).is_relative_to(target),"artifact outside owned target")
+                  for ancestor in (exe,*exe.parents):
+                      need(not ancestor.is_symlink(),"symlink artifact/ancestor")
+                      if ancestor==root:break
+                  else:raise RuntimeError("artifact outside witness root")
+                  with exe.open("rb") as f:h=f.read(32)
+                  need(len(h)==32 and h[:4]==b"\xcf\xfa\xed\xfe" and struct.unpack_from("<I",h,4)[0]==0x0100000c and struct.unpack_from("<I",h,12)[0]==2,"not ARM64 Mach-O executable")
+                  subprocess.run(["/usr/bin/codesign","--verify","--strict",str(exe)],check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20)
+                  meta=info(exe,192*1024*1024)
+                  group="cli" if phase=="cli" else "tests"
+                  dest=out[group]/names[name]
+                  shutil.copyfile(exe,dest)
+                  need(info(dest,192*1024*1024)==meta,"exact artifact copy")
+                  records[dest.name]=dict(meta,group=group)
+          need(sum(row["bytes"] for row in records.values())<=384*1024*1024,"aggregate witness cap")
+          tests={
+            "core-availability":["audio_output_capability_exact_carrier_and_forged_missing_sys_refusal"],
+            "core-catalogue":["catalogue_is_closed_unique_and_target_specific","exact_existing_stock_abi_tables"],
+            "aot-libtest":["macho_stock::tests::apple_audio_output_capability_exact_dispatcher_and_signed_profile","wbc_backend::tests::audio_output_capability_wbc_native_refuses_exact_family"],
+            "aot-asset-validator":["apple_audio_output_capability_stock_asset::tests::audio_capability_bind_parser_refuses_forged_ordinal_and_weak_reference","audio_capability_frozen_asset_receipt_validate"],
+          }
+          receipt={"format":"wang-apple-audio-capability-integrated-compile-witness/1","repository":os.environ["GITHUB_REPOSITORY"],"base":os.environ["BASE"],"base_tree":os.environ["BASE_TREE"],"candidate":os.environ["CANDIDATE"],"tree":os.environ["EXPECTED_TREE"],"workflow_sha256":os.environ["EXPECTED_WORKFLOW"],"run_id":os.environ["GITHUB_RUN_ID"],"run_attempt":int(os.environ["GITHUB_RUN_ATTEMPT"]),"host":"aarch64-apple-darwin","compile_exit":0,"actual_tests":0,"scope":"compile-only, no actual Wang runtime or OS device query; separately qualify exact non-hardware tests and one typed local route query","frozen_asset_sha256":"2d02ba889107636b0852aaaaa763238c537159870639967c15e5981ee9149931","files":records,"compile_log_metadata":logs,"selected_tests":tests,"validator_fixture":{"test":"audio_capability_frozen_asset_receipt_validate","downloaded_required_environment":"WANG_TEST_AUDIO_CAPABILITY_ASSET_ROOT","root_suffix":"crates/wang-aot","frozen_receipt_sha256":"c00db16a39178434b673754a029a825612506906884226709ebb621338cfd0b2","source_manifest_sha256":"b2ec5aed2a04aaa2e57c19a8241ab1bcf69bed74feb20c87a4493c4448c1f59d","scope":"Downloaded witness requires explicit exact owned fixture; ordinary cargo test may use only existing canonical compile-time package root matching runtime cwd, then identical hash gates"}}
+          for directory in out.values():
+              shutil.copyfile(root/"rustc.txt",directory/"rustc.txt")
+              with (directory/"receipt.json").open("x",encoding="utf-8") as f:json.dump(receipt,f,sort_keys=True,separators=(",",":"));f.write("\n")
+              need((directory/"receipt.json").stat().st_size<=16384,"receipt cap")
+          print(json.dumps(receipt,sort_keys=True))
+          PY
+          test -z "$(git status --porcelain)"
+      - name: Upload only the exact compiled CLI and receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success()
+        with:
+          name: apple-audio-capability-cli-attempt-${{ github.run_attempt }}
+          path: ${{ env.WITNESS_ROOT }}/cli-out/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 6
+          overwrite: false
+          include-hidden-files: false
+      - name: Upload only selected test binaries for separate pure execution
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success()
+        with:
+          name: apple-audio-capability-tests-attempt-${{ github.run_attempt }}
+          path: ${{ env.WITNESS_ROOT }}/tests-out/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 6
+          overwrite: false
+          include-hidden-files: false
+      - name: Clean exact owned witness directory
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -z "${WITNESS_ROOT:-}" ]; then exit 0; fi
+          python3 -I -B - <<'PY'
+          import os,pathlib,shutil
+          P=pathlib.Path
+          base=P(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+          root=P(os.environ["WITNESS_ROOT"])
+          expected=base/("wang-audio-capability-"+os.environ["GITHUB_RUN_ID"]+"-"+os.environ["GITHUB_RUN_ATTEMPT"])
+          assert root.resolve()==expected and root.parent.resolve()==base and not root.is_symlink()
+          assert P(os.environ["CARGO_TARGET_DIR"])==root/"target"
+          assert P(os.environ["CARGO_HOME"])==root/"cargo"
+          if root.is_dir():shutil.rmtree(root)
+          PY
