@@ -326,22 +326,113 @@ def sums_name(t):return "wang-"+VERSION+"-"+t+".SHA256SUMS"
 SDK_NAME="wang-embed-sdk-"+VERSION+"-x86_64-pc-windows-msvc.zip"
 SDK_FILES=("LICENSE","wang_embed.h","wang_embed.dll","wang_embed.dll.lib")
 SDK_LINK = r'''
-param([string]$Build,[string]$Inputs,[string]$Definition,[string]$Libraries)
+param([switch]$ProbeOnly,[Parameter(Mandatory)][string]$Receipt,[string]$ExpectedReceiptSha256,
+      [string]$Build,[string]$Inputs,[string]$Definition,[string]$Libraries)
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$true
-$vswhere=Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft Visual Studio/Installer/vswhere.exe'
-$vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1
-if($LASTEXITCODE -ne 0 -or !$vs){throw 'MSVC x64 build tools unavailable'}
-Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
-Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
-$vc=Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
+function RegularSdk([string]$Path) {
+    $item=Get-Item -LiteralPath $Path -Force
+    if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -le 0){throw 'Unreviewed SDK file'}
+    return $item
+}
+function SdkIdentity([string]$Path) {
+    $item=RegularSdk $Path
+    if($item.Length -gt 268435456){throw 'SDK file extent'}
+    return [ordered]@{path=$item.FullName;bytes=$item.Length;sha256=(Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
+}
+function ReadSdkProcess([string]$Path,[string[]]$Arguments) {
+    # Exact argv and complete stdout/stderr; never stop a native output pipeline early.
+    $info=[Diagnostics.ProcessStartInfo]::new()
+    $info.FileName=$Path;$info.UseShellExecute=$false
+    $info.RedirectStandardOutput=$true;$info.RedirectStandardError=$true
+    foreach($arg in $Arguments){$info.ArgumentList.Add($arg)}
+    $process=[Diagnostics.Process]::new();$process.StartInfo=$info
+    try {
+        if(!$process.Start()){throw 'SDK discovery launcher failed'}
+        $outTask=$process.StandardOutput.ReadToEndAsync()
+        $errTask=$process.StandardError.ReadToEndAsync()
+        if(!$process.WaitForExit(20000)){$process.Kill($true);$process.WaitForExit();throw 'SDK discovery launcher timeout'}
+        $stdout=$outTask.GetAwaiter().GetResult();$stderr=$errTask.GetAwaiter().GetResult()
+        if([Text.Encoding]::UTF8.GetByteCount($stdout) -gt 65536 -or [Text.Encoding]::UTF8.GetByteCount($stderr) -gt 4096){throw 'SDK discovery output exceeded bound'}
+        return [ordered]@{exit=$process.ExitCode;stdout=$stdout;stderr=$stderr}
+    } finally {$process.Dispose()}
+}
+function InspectSdk([string]$VsPath) {
+    $pf=[Environment]::GetEnvironmentVariable('ProgramFiles')
+    $pf86=[Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+    if(!$pf -or !$pf86 -or ![IO.Path]::IsPathFullyQualified($pf) -or ![IO.Path]::IsPathFullyQualified($pf86)){throw 'Missing native SDK roots'}
+    $vsRoot=Join-Path $pf 'Microsoft Visual Studio'
+    if(![IO.Path]::IsPathFullyQualified($VsPath) -or ![IO.Path]::GetFullPath($VsPath).StartsWith($vsRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Unreviewed Visual Studio path'}
+    $vs=Get-Item -LiteralPath $VsPath -Force
+    if(!$vs.PSIsContainer -or ($vs.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $vs.FullName -ine $VsPath){throw 'Unreviewed Visual Studio directory'}
+    $dev=SdkIdentity (Join-Path $vs.FullName 'Common7/Tools/Microsoft.VisualStudio.DevShell.dll')
+    $vf=RegularSdk (Join-Path $vs.FullName 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt')
+    if($vf.Length -gt 128){throw 'SDK VC version extent'}
+    $version=(Get-Content -LiteralPath $vf.FullName -Raw).Trim()
+    if($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?$'){throw 'SDK VC version format'}
+    $vc=Join-Path $vs.FullName "VC/Tools/MSVC/$version"
+    $link=SdkIdentity (Join-Path $vc 'bin/Hostx64/x64/link.exe')
+    Import-Module $dev.path -ErrorAction Stop
+    Enter-VsDevShell -VsInstallPath $vs.FullName -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64' *>&1 | Out-Null
+    $actualVc=(Get-Item -LiteralPath $env:VCToolsInstallDir).FullName.TrimEnd('\')
+    $sdkRoot=(Get-Item -LiteralPath $env:WindowsSdkDir).FullName.TrimEnd('\')
+    $sdkExpected=(Get-Item -LiteralPath (Join-Path $pf86 'Windows Kits/10')).FullName.TrimEnd('\')
+    $sdkVersion=$env:WindowsSDKVersion.TrimEnd('\')
+    if($actualVc -ine $vc -or $sdkRoot -ine $sdkExpected -or $sdkVersion -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' -or
+       $env:VSCMD_ARG_TGT_ARCH -ine 'x64' -or $env:VSCMD_ARG_HOST_ARCH -ine 'x64'){throw 'DevShell selected unexpected x64 SDK'}
+    $stream=[IO.File]::OpenRead($link.path)
+    try{
+        $reader=[IO.BinaryReader]::new($stream)
+        if($reader.ReadUInt16() -ne 0x5a4d){throw 'SDK link DOS header'}
+        $stream.Position=60;$offset=$reader.ReadInt32()
+        if($offset -lt 64 -or $offset -gt 1048576 -or $offset+6 -gt $stream.Length){throw 'SDK link PE offset'}
+        $stream.Position=$offset
+        if($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664){throw 'SDK link.exe not x64 PE'}
+    }finally{$stream.Dispose()}
+    $kernel=SdkIdentity (Join-Path $sdkRoot "Lib/$sdkVersion/um/x64/kernel32.lib")
+    $ucrt=SdkIdentity (Join-Path $sdkRoot "Lib/$sdkVersion/ucrt/x64/ucrt.lib")
+    $vcruntime=SdkIdentity (Join-Path $actualVc 'lib/x64/vcruntime.lib')
+    return [ordered]@{vs=$vs.FullName;devshell=$dev;vc=$actualVc;link=$link;sdkVersion=$sdkVersion;kernel32=$kernel;ucrt=$ucrt;vcruntime=$vcruntime}
+}
+if($ProbeOnly){
+    if(Test-Path -LiteralPath $Receipt){throw 'Existing SDK discovery receipt'}
+    $pf86=[Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+    if(!$pf86 -or ![IO.Path]::IsPathFullyQualified($pf86)){throw 'Missing SDK discovery root'}
+    $vswhere=SdkIdentity (Join-Path $pf86 'Microsoft Visual Studio/Installer/vswhere.exe')
+    $discovery=ReadSdkProcess $vswhere.path @('-latest','-products','*','-requires','Microsoft.VisualStudio.Component.VC.Tools.x86.x64','-property','installationPath')
+    Write-Host ('SDK vswhere exit='+$discovery.exit+' stdout='+($discovery.stdout|ConvertTo-Json -Compress)+' stderr='+($discovery.stderr|ConvertTo-Json -Compress))
+    if($discovery.exit -ne 0 -or $discovery.stdout -cnotmatch '^[^\r\n]+(?:\r?\n)?\z'){throw 'MSVC x64 build tools unavailable'}
+    $vs=$discovery.stdout.TrimEnd([char]13,[char]10)
+    if($vs.Trim() -cne $vs){throw 'Unexpected SDK path whitespace'}
+    $identity=InspectSdk $vs
+    $sealed=[ordered]@{format='wang-winx64-sdk-toolchain/1';vswhere=$vswhere;identity=$identity}
+    $json=$sealed|ConvertTo-Json -Depth 8 -Compress
+    if([Text.Encoding]::UTF8.GetByteCount($json) -gt 16384){throw 'SDK identity receipt bound'}
+    Set-Content -LiteralPath $Receipt -Value $json -Encoding utf8NoBOM -NoNewline
+    Write-Host ('SDK_TOOLCHAIN_RECEIPT '+$json)
+    exit 0
+}
+if($ExpectedReceiptSha256 -cnotmatch '^[0-9a-f]{64}$' -or
+   (Get-FileHash -LiteralPath $Receipt -Algorithm SHA256).Hash.ToLowerInvariant() -cne $ExpectedReceiptSha256){throw 'SDK toolchain receipt identity mismatch'}
+$sealed=Get-Content -LiteralPath $Receipt -Raw | ConvertFrom-Json -AsHashtable
+if($sealed.format -cne 'wang-winx64-sdk-toolchain/1'){throw 'SDK toolchain receipt format'}
+$vswhereNow=SdkIdentity $sealed.vswhere.path
+if(($vswhereNow|ConvertTo-Json -Depth 8 -Compress) -cne ($sealed.vswhere|ConvertTo-Json -Depth 8 -Compress)){throw 'SDK discovery tool changed'}
+$identity=InspectSdk $sealed.identity.vs
+if(($identity|ConvertTo-Json -Depth 8 -Compress) -cne ($sealed.identity|ConvertTo-Json -Depth 8 -Compress)){throw 'SDK link toolchain changed since preflight'}
 $libs=@(Get-Content -LiteralPath $Libraries -Encoding UTF8)
 if(!$libs.Count){throw 'Missing linker library list'}
 foreach($lib in $libs){if($lib -cnotmatch '^[A-Za-z0-9_]+\.lib$'){throw 'Unexpected linker library'}}
-& "$vc/link.exe" /nologo /dll /machine:x64 /opt:ref /opt:icf /dynamicbase /nxcompat "/def:$Definition" "/out:$Inputs/wang_embed.dll" "/implib:$Inputs/wang_embed.dll.lib" "$Build/wang_embed.lib" @libs
+& $identity.link.path /nologo /dll /machine:x64 /opt:ref /opt:icf /dynamicbase /nxcompat "/def:$Definition" "/out:$Inputs/wang_embed.dll" "/implib:$Inputs/wang_embed.dll.lib" "$Build/wang_embed.lib" @libs
 if($LASTEXITCODE -ne 0){throw 'Desktop SDK link failed'}
 '''
-def sdk_build(f,tool,E,work,out):
+def prepare_sdk_link(E,work):
+    ps=work/"sdk-link.ps1";ps.write_text(SDK_LINK,encoding="utf-8")
+    script_pin=digest(ps);receipt=work/"sdk-link-toolchain.json"
+    command(["pwsh","-NoProfile","-File",ps,"-ProbeOnly","-Receipt",receipt],env=E,timeout=90)
+    regular(receipt,16384);need(digest(ps)==script_pin,"SDK preflight link script changed")
+    return ps,script_pin,receipt,digest(receipt)
+def sdk_build(f,tool,E,work,out,sdk_link):
     t="x86_64-pc-windows-msvc";need(platform.system()=="Windows" and os.environ.get("RUNNER_ARCH")=="X64","SDK host")
     args=["rustup","run",tool,"cargo","rustc","--color","never","--locked","--release","--lib","-p","wang-embed","--features","publisher-archives","--target",t,"-j2","--","--print=native-static-libs"]
     log=work/"sdk-build.log"
@@ -365,9 +456,11 @@ def sdk_build(f,tool,E,work,out):
     need(len(names)==31 and len(set(names))==31,"SDK ABI declaration set changed")
     definition=work/"wang_embed.def";definition.write_text("LIBRARY wang_embed.dll\nEXPORTS\n"+"\n".join(names)+"\n",encoding="ascii")
     libfile=work/"sdk-libs.txt";libfile.write_text("\n".join(libs)+"\n",encoding="ascii")
-    ps=work/"sdk-link.ps1";ps.write_text(SDK_LINK,encoding="utf-8")
+    ps,script_pin,receipt,receipt_pin=sdk_link
+    need(digest(ps)==script_pin and digest(receipt)==receipt_pin,"SDK preflight identity changed")
     build=work/"cargo"/t/"release";regular(build/"wang_embed.lib");linked=work/"sdk-link-output";linked.mkdir()
-    command(["pwsh","-NoProfile","-File",ps,"-Build",build,"-Inputs",linked,"-Definition",definition,"-Libraries",libfile],env=E,timeout=300)
+    command(["pwsh","-NoProfile","-File",ps,"-Receipt",receipt,"-ExpectedReceiptSha256",receipt_pin["sha256"],"-Build",build,"-Inputs",linked,"-Definition",definition,"-Libraries",libfile],env=E,timeout=300)
+    need(digest(ps)==script_pin and digest(receipt)==receipt_pin,"SDK link identity changed")
     for leaf in ("wang_embed.dll","wang_embed.dll.lib"):
         info=digest(linked/leaf);shutil.copyfile(linked/leaf,inputs/leaf);need(digest(inputs/leaf)==info,"SDK linked input copy mismatch")
     need(inventory(inputs)==set(SDK_FILES),"SDK sealed input inventory")
@@ -429,6 +522,7 @@ def package(fpath,wd,target,work,out):
     f=check_freeze(fpath);need(target in f["selected_targets"],"target not approved in freeze");r=f["policy"]["targets"][target];w=check_wasm(f,fpath,wd)
     E,tool,rv=build_env(f,target,work)
     wix,W=prepare_wix(r,E,work) if r["os"]=="Windows" else (None,None)
+    sdk_link=prepare_sdk_link(E,work) if target=="x86_64-pc-windows-msvc" else None
     add_target(tool,target,E);linker=musl_env(r,target,E,work) if r["os"]=="Linux" else None
     command(["pwsh","-NoProfile","-File","scripts/stage-release-wasm-input.ps1","-InputDirectory",wd,"-ExpectedCommit",f["source_commit"]],env=E)
     need(digest(P(WASM_PATH))==w,"derived Wasm mismatch");identity(f["source_commit"],f["source_tree"],True)
@@ -449,7 +543,7 @@ def package(fpath,wd,target,work,out):
         with tarfile.open(archive,"x:gz",format=tarfile.USTAR_FORMAT) as z:
             for leaf in leaves:z.add(stage/leaf,arcname=leaf,recursive=False)
     need(inventory(out)=={name},"package producer output inventory")
-    sdk=sdk_build(f,tool,E,work,out) if target=="x86_64-pc-windows-msvc" else None
+    sdk=sdk_build(f,tool,E,work,out,sdk_link) if target=="x86_64-pc-windows-msvc" else None
     need(inventory(out)==({name,SDK_NAME} if sdk else {name}),"package plus required SDK inventory")
     identity(f["source_commit"],f["source_tree"],True);need(digest(P(WASM_PATH))==w,"derived Wasm changed during SDK build")
     need({leaf:digest(stage/leaf) for leaf in leaves}==records,"package stage changed")
