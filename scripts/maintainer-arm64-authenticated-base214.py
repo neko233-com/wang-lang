@@ -832,6 +832,47 @@ def unit_receipt(evidence,root,unit,ordinal,argv,obj,dep,log,cap):
         row["slot_raw_sha256"]=sha(b);row["slot_raw_hex"]=b.hex()
     emit(evidence/("CompilerUnit-"+str(ordinal)+"-"+unit+".json"),row)
 
+def raw_pe_observation(b, ordinal, map_digest, log_digest):
+    """Bounded metadata only; does not admit any directory or provider."""
+    need(0 < len(b) <= MAX_PE and len(b) >= 64 and b[:2] == b"MZ", "observed PE DOS bounds")
+    p = struct.unpack_from("<I", b, 60)[0]
+    need(p <= len(b)-24 and b[p:p+4] == b"PE\0\0", "observed PE COFF bounds")
+    machine, count, stamp, symptr, symcount, optsize, flags = struct.unpack_from("<HHIIIHH", b, p+4)
+    o = p+24
+    need(112 <= optsize <= len(b)-o and struct.unpack_from("<H", b, o)[0] == 0x20b,
+         "observed PE32+ optional bounds")
+    dirs = struct.unpack_from("<I", b, o+108)[0]
+    need(dirs <= 16 and 112+8*dirs <= optsize and count <= 32 and
+         o+optsize+40*count <= len(b), "observed PE table bounds")
+    secs = []
+    for i in range(count):
+        q = o+optsize+40*i
+        vs, va, size, ptr, reloc, line, nreloc, nline, ch = struct.unpack_from("<IIIIIIHHI", b, q+8)
+        secs.append({"index":i,"name_hex":b[q:q+8].hex(),"virtual_size":vs,"rva":va,
+                     "raw_size":size,"raw_offset":ptr,"raw_range_in_file":ptr+size<=len(b),
+                     "reloc_pointer":reloc,"line_pointer":line,"reloc_count":nreloc,
+                     "line_count":nline,"flags":ch})
+    rows = []
+    for i in range(dirs):
+        r, n = struct.unpack_from("<II", b, o+112+8*i)
+        matches = [x for x in secs if i != 4 and r>0 and n>0 and x["rva"]<=r and
+                   r+n<=x["rva"]+x["raw_size"] and x["raw_range_in_file"]]
+        rows.append({"index":i,"rva_or_certificate_offset":r,"size":n,"present":r>0 and n>0,
+                     "raw_section_matches":[x["index"] for x in matches],
+                     "raw_file_offsets":[x["raw_offset"]+r-x["rva"] for x in matches]})
+    u32 = lambda q: struct.unpack_from("<I", b, o+q)[0]
+    return {"scope":"raw PE metadata observed before historical admission; no provider proof",
+            "ordinal":ordinal,"raw_pe":{"bytes":len(b),"sha256":sha(b)},
+            "raw_map":map_digest,"raw_link_log":log_digest,
+            "header":{"pe_offset":p,"machine":machine,"timestamp":stamp,"symbol_pointer":symptr,
+                      "symbol_count":symcount,"optional_size":optsize,"coff_flags":flags,
+                      "magic":0x20b,"entry_rva":u32(16),"image_base":struct.unpack_from("<Q",b,o+24)[0],
+                      "section_alignment":u32(32),"file_alignment":u32(36),"image_size":u32(56),
+                      "header_size":u32(60),"subsystem":struct.unpack_from("<H",b,o+68)[0],
+                      "dll_flags":struct.unpack_from("<H",b,o+70)[0],
+                      "section_count":count,"directory_count":dirs},
+            "sections":secs,"directories":rows}
+
 def one(c, renderer, source_bytes, names, prior, packages, observed, root, tool, rustlaunch, ziglaunch, resource, evidence, ordinal):
     fresh(root)
     env=child_env(root)
@@ -878,7 +919,10 @@ def one(c, renderer, source_bytes, names, prior, packages, observed, root, tool,
     argv=rustlaunch+["-flavor","link",*LINK_FLAGS,*map(str,inputs),"/out:"+str(exe),"/map:"+str(mp),"/verbose"]
     trace=run(argv,root,env,linklog,120)
     need(all(digest(P(p),input_object_cap(P(p),root))==r for p,r in before.items()),"raw input drift during linking")
-    rawpe=raw(exe,MAX_PE);pe=renderer.Pe(rawpe)
+    rawpe=raw(exe,MAX_PE)
+    emit(evidence/('RawPeObserved'+str(ordinal)+'.json'),
+         raw_pe_observation(rawpe,ordinal,digest(mp,MAX_OBJ),digest(linklog,MAX_LOG)))
+    pe=renderer.Pe(rawpe)
     need(pe.dir(6)==(0,0),"raw PE debug directory present")
     imports=sorted(renderer.imports(pe))
     need(0<len(imports)<=512,"named PE import count")

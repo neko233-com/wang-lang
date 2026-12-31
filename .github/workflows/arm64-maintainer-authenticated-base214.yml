@@ -26,7 +26,7 @@ jobs:
       CANDIDATE: ${{ inputs.candidate }}
       EXPECTED_TREE: ${{ inputs.tree }}
       EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
-      SCRIPT_SHA: 50e1c733eedba417dfaf9ea39116b2cf817aca6dcbcb2f22be6f948ece778f3f
+      SCRIPT_SHA: a9da5b24a86fa4ca773a9f3c7dd92f4f739416115cde5a02881eed54f2599081
     steps:
       - name: Verify exact manual public runner authority
         run: |
@@ -64,7 +64,7 @@ jobs:
           script=scripts/maintainer-arm64-authenticated-base214.py
           test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
           test "$(sha256sum "$script" | cut -d' ' -f1)" = "$SCRIPT_SHA"
-          test "$(git rev-parse "HEAD:$script")" = d50f370cda38cf0bc1eb53c3822024eba7462161
+          test "$(git rev-parse "HEAD:$script")" = f6d52d64e108003cf36205edf6b894d1690fa2ef
           test "$(git rev-parse HEAD:scripts/maintainer-arm64-provenance-probe.py)" = a96769326a475aef887ba858c75a4f7e10e0a814
           test "$(git rev-parse HEAD:.github/workflows/arm64-maintainer-provenance-probe.yml)" = 032178ee80a2f192fe6306c69f6374264ec2d4b1
           test "$(git rev-parse HEAD:.gitattributes)" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
@@ -105,7 +105,7 @@ jobs:
           import pathlib,stat,sys,json,hashlib
           p=pathlib.Path(sys.argv[1])
           roles={'crt','headers','compiler-rt'}
-          allowed={'authority.txt','Keyring.json','CustodyInspection.json','Failure.json','RustAuthority.json','ToolInputs.json','CompilerIncludeProbe.json','BaseObserved1.json','BaseObserved2.json','BasePass1.json','BasePass2.json','Base214Inspection.json'} | {r+s for r in roles for s in ('.json','-auth.json','-observed.json')}
+          allowed={'authority.txt','Keyring.json','CustodyInspection.json','Failure.json','RustAuthority.json','ToolInputs.json','CompilerIncludeProbe.json','RawPeObserved1.json','RawPeObserved2.json','BaseObserved1.json','BaseObserved2.json','BasePass1.json','BasePass2.json','Base214Inspection.json'} | {r+s for r in roles for s in ('.json','-auth.json','-observed.json')}
           loader_labels={'rust-lld','zig','rust-lld-repeat','zig-repeat'}
           allowed |= {'Loader-'+label+'.json' for label in loader_labels}
           units=('win_arm64_base_runtime.c','win_arm64_base_slots.S','runtime_types.c','sync_runtime.c','log_runtime.c')
@@ -195,14 +195,48 @@ jobs:
                       assert hashlib.sha256(b).hexdigest()==row['slot_raw_sha256']==row['log']['sha256']
                   else:
                       assert row['slot_raw_hex'] is None and row['slot_raw_sha256'] is None
+          for i in (1,2):
+              name='RawPeObserved'+str(i)+'.json'
+              if name not in records: continue
+              assert {'ToolInputs.json','CompilerIncludeProbe.json'} | {'CompilerUnit-'+str(i)+'-'+u+'.json' for u in units} <= set(sizes)
+              row=records[name]
+              assert set(row)=={'scope','ordinal','raw_pe','raw_map','raw_link_log','header','sections','directories'}
+              assert row['scope']=='raw PE metadata observed before historical admission; no provider proof' and row['ordinal']==i
+              for field,cap in (('raw_pe',32*1024*1024),('raw_map',16*1024*1024),('raw_link_log',4*1024*1024)):
+                  info=row[field]
+                  assert set(info)=={'bytes','sha256'} and type(info['bytes']) is int and 0<info['bytes']<=cap
+                  assert isinstance(info['sha256'],str) and len(info['sha256'])==64 and all(c in '0123456789abcdef' for c in info['sha256'])
+              h=row['header']; secs=row['sections']; dirs=row['directories']; n=row['raw_pe']['bytes']
+              assert set(h)=={'pe_offset','machine','timestamp','symbol_pointer','symbol_count','optional_size','coff_flags','magic','entry_rva','image_base','section_alignment','file_alignment','image_size','header_size','subsystem','dll_flags','section_count','directory_count'}
+              assert all(type(v) is int and 0<=v<=0xffffffff for k,v in h.items() if k!='image_base')
+              assert type(h['image_base']) is int and 0<=h['image_base']<=0xffffffffffffffff
+              assert h['magic']==0x20b and h['section_count']==len(secs)<=32 and h['directory_count']==len(dirs)<=16
+              assert 112+8*len(dirs)<=h['optional_size'] and h['pe_offset']+24+h['optional_size']+40*len(secs)<=n
+              def u32(x): return type(x) is int and 0<=x<=0xffffffff
+              for j,x in enumerate(secs):
+                  assert set(x)=={'index','name_hex','virtual_size','rva','raw_size','raw_offset','raw_range_in_file','reloc_pointer','line_pointer','reloc_count','line_count','flags'}
+                  assert x['index']==j and isinstance(x['name_hex'],str) and len(x['name_hex'])==16 and all(c in '0123456789abcdef' for c in x['name_hex'])
+                  assert all(u32(v) for k,v in x.items() if k not in ('name_hex','raw_range_in_file'))
+                  assert type(x['raw_range_in_file']) is bool and x['raw_range_in_file']==(x['raw_offset']+x['raw_size']<=n)
+              for j,x in enumerate(dirs):
+                  assert set(x)=={'index','rva_or_certificate_offset','size','present','raw_section_matches','raw_file_offsets'} and x['index']==j
+                  r=x['rva_or_certificate_offset']; size=x['size']
+                  assert u32(r) and u32(size) and type(x['present']) is bool and x['present']==(r>0 and size>0)
+                  matches=[s for s in secs if j!=4 and r>0 and size>0 and s['rva']<=r and r+size<=s['rva']+s['raw_size'] and s['raw_range_in_file']]
+                  assert x['raw_section_matches']==[s['index'] for s in matches]
+                  assert x['raw_file_offsets']==[s['raw_offset']+r-s['rva'] for s in matches]
+              if 'BaseObserved'+str(i)+'.json' in records:
+                  assert all(records['BaseObserved'+str(i)+'.json'][k]==row[k] for k in ('raw_pe','raw_map','raw_link_log'))
           for role in roles:
               if role+'-observed.json' in sizes: assert role+'-auth.json' in sizes
               if role+'.json' in sizes: assert {role+'-auth.json',role+'-observed.json'}<=set(sizes)
           if 'CustodyInspection.json' in sizes:
               assert {'Keyring.json'} | {r+s for r in roles for s in ('.json','-auth.json','-observed.json')} <= set(sizes)
           for i in (1,2):
+              if 'BaseObserved'+str(i)+'.json' in sizes:
+                  assert 'RawPeObserved'+str(i)+'.json' in sizes
               if 'BasePass'+str(i)+'.json' in sizes:
-                  assert {'CustodyInspection.json','RustAuthority.json','ToolInputs.json','CompilerIncludeProbe.json','BaseObserved'+str(i)+'.json'} | {'CompilerUnit-'+str(i)+'-'+u+'.json' for u in units} <= set(sizes)
+                  assert {'CustodyInspection.json','RustAuthority.json','ToolInputs.json','CompilerIncludeProbe.json','RawPeObserved'+str(i)+'.json','BaseObserved'+str(i)+'.json'} | {'CompilerUnit-'+str(i)+'-'+u+'.json' for u in units} <= set(sizes)
           if 'Base214Inspection.json' in sizes:
               assert {'BasePass1.json','BasePass2.json'}<=set(sizes)
               r=records['Base214Inspection.json']
