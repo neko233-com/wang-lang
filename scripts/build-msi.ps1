@@ -14,6 +14,8 @@ param(
     [string]$Version = "",
     [string]$OutDir = "dist",
     [string]$WixPath = "",
+    [string]$ExpectedWixVersion = "",
+    [switch]$ProbeWixOnly,
     [switch]$PreflightOnly
 )
 
@@ -168,12 +170,47 @@ function Remove-WangMsiOwnedStage($Stage) {
     [IO.Directory]::Delete($dir.FullName, $false)
 }
 
+# Consume the native command's full output before inspecting its exit code.
+# Select-Object -First can stop the upstream native pipeline before its exit
+# status is recorded. Preserve actual diagnostics instead of discarding stderr.
+function Assert-WangWixStarts([string]$Path, [string]$ExpectedVersion = "") {
+    $probe = @(& $Path --version 2>&1)
+    $probeExit = $LASTEXITCODE
+    $outLines = @($probe | Where-Object { $_ -is [string] })
+    $errLines = @($probe | Where-Object { $_ -isnot [string] } | ForEach-Object { [string]$_ })
+    $version = ($outLines -join "`n").Trim()
+    $errorText = ($errLines -join "`n").Trim()
+    if ($version.Length -gt 4096 -or $errorText.Length -gt 4096) { throw "WiX version diagnostic exceeded bound (exit $probeExit)" }
+    Write-Host ("WiX launcher exit={0}; stdout={1}; stderr={2}" -f $probeExit, (ConvertTo-Json -InputObject $version -Compress), (ConvertTo-Json -InputObject $errorText -Compress))
+    if ($probeExit -ne 0 -or [string]::IsNullOrWhiteSpace($version)) {
+        throw "WiX version launcher failed at $Path (exit $probeExit)."
+    }
+    if ($ExpectedVersion) {
+        $pattern = '^' + [regex]::Escape($ExpectedVersion) + '(?:\+[A-Za-z0-9.-]+)?$'
+        if ($version -cnotmatch $pattern -or $errLines.Count -ne 0) {
+            throw "WiX version launcher did not report the exact expected version $ExpectedVersion."
+        }
+    }
+}
+
 $repo = Split-Path -Parent $PSScriptRoot
 Push-Location $repo
 $payloadStreams = $null
 $stage = $null
 $operationError = $null
 try {
+
+    # The package producer uses this same exact PowerShell launch prerequisite
+    # before compiling Wang. It never opens the MSI payload or invokes a build.
+    if ($ProbeWixOnly) {
+        if ($PreflightOnly -or !$PSBoundParameters.ContainsKey('WixPath') -or [string]::IsNullOrWhiteSpace($WixPath) -or [string]::IsNullOrWhiteSpace($ExpectedWixVersion)) {
+            throw "-ProbeWixOnly requires explicit -WixPath and -ExpectedWixVersion and cannot be combined with -PreflightOnly."
+        }
+        $tool = Get-Item -LiteralPath $WixPath -ErrorAction Stop
+        if ($tool -isnot [IO.FileInfo]) { throw 'Explicit WiX path must name a file' }
+        Assert-WangWixStarts $tool.FullName $ExpectedWixVersion
+        return
+    }
 
     if ($PreflightOnly -and ([string]::IsNullOrWhiteSpace($SourceDir) -or [string]::IsNullOrWhiteSpace($Version))) {
         throw "-PreflightOnly requires explicit -SourceDir and -Version; it never invokes Cargo or WiX."
@@ -259,13 +296,8 @@ try {
         $env:DOTNET_ROOT = $portableRuntime.FullName
     }
 
-    # Probe the wix binary actually starts; a missing .NET runtime fails here with
-    # a launcher error rather than an obscure build failure later.
-    $wixVersion = (& $wix --version 2>$null | Select-Object -First 1)
-    if ($LASTEXITCODE -ne 0 -or -not $wixVersion) {
-        throw "wix.exe did not start at $wix. Install the .NET runtime/SDK it targets, " +
-              "or set WANG_WIX to a working wix.exe; a portable runtime can live under <repo>\tools\dotnet*."
-    }
+    # Recheck the same build-tool prerequisite before the actual MSI bind.
+    Assert-WangWixStarts $wix $ExpectedWixVersion
 
     New-Item -ItemType Directory -Force $OutDir | Out-Null
     $name = "wang-$Version-$target.msi"

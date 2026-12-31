@@ -422,6 +422,8 @@ def prepare_wix(r,E,work):
     need(out_n<=4096 and err_n<=4096,"WiX version diagnostic exceeded bound")
     version=out_bytes.decode("utf-8",errors="replace").strip()
     need(exit_code==0 and re.fullmatch(re.escape(r["wix"]["version"])+r"(?:\+[A-Za-z0-9.-]+)?",version) is not None,"WiX build tool version prerequisite failed")
+    # Verify the same PowerShell build-tool launch before the Rust compile.
+    command(["pwsh","-NoProfile","-File","scripts/build-msi.ps1","-ProbeWixOnly","-WixPath",wix,"-ExpectedWixVersion",r["wix"]["version"]],env=W,timeout=60)
     return wix,W
 def package(fpath,wd,target,work,out):
     f=check_freeze(fpath);need(target in f["selected_targets"],"target not approved in freeze");r=f["policy"]["targets"][target];w=check_wasm(f,fpath,wd)
@@ -441,7 +443,7 @@ def package(fpath,wd,target,work,out):
     records={leaf:digest(stage/leaf) for leaf in leaves};roles=stage_identities(stage,target,records);name=archive_name(target);archive=out/name
     if r["os"]=="Windows":
         msi_build=work/"msi-built";msi_build.mkdir()
-        command(["pwsh","-NoProfile","-File","scripts/build-msi.ps1","-Arch","arm64" if target.startswith("aarch64") else "x64","-Version",VERSION,"-SourceDir",stage,"-WixPath",wix,"-OutDir",msi_build],env=W,timeout=300)
+        command(["pwsh","-NoProfile","-File","scripts/build-msi.ps1","-Arch","arm64" if target.startswith("aarch64") else "x64","-Version",VERSION,"-SourceDir",stage,"-WixPath",wix,"-ExpectedWixVersion",r["wix"]["version"],"-OutDir",msi_build],env=W,timeout=300)
         built=msi_build/name;regular(built);have=digest(built);shutil.copyfile(built,archive);need(digest(archive)==have,"MSI copy changed")
     else:
         with tarfile.open(archive,"x:gz",format=tarfile.USTAR_FORMAT) as z:
