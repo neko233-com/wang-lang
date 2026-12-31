@@ -21,3 +21,23 @@ pub fn validate(root:&Path)->Result<(),String>{
     let imports="  \"system_imports\": [\n    \"/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation\",\n    \"/System/Library/Frameworks/Metal.framework/Versions/A/Metal\",\n    \"/usr/lib/libSystem.B.dylib\",\n    \"/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation\",\n    \"/usr/lib/libobjc.A.dylib\"\n  ],";
     if receipt.matches(imports).count()!=1||receipt.matches("\"system_imports\":").count()!=1{return Err("GUI receipt system imports mismatch".into());}Ok(())
 }
+
+pub fn validate_window(root: &Path) -> Result<(), String> {
+    super::apple_stock_asset::validate(root)?;
+    let assets = root.join("assets");
+    let mut expected = manifest(&read(&assets.join("runtime-arm64-macos.sources"))?)?;
+    for name in ["GuiAppleWindowProvider.m", "GuiCpuWindowProvider.h",
+                 "GuiCpuWindowRuntime.inc", "gui_cpu_window_abi.txt"] {
+        expected.insert(name.to_owned(), digest(read(&root.join("src").join(name))?));
+    }
+    if manifest(&read(&assets.join("runtime-arm64-macos-window.sources"))?)? != expected {
+        return Err("stale CPU window profile source closure".into());
+    }
+    let data = read(&assets.join("runtime-arm64-macos-window.macho"))?;
+    let sha = read(&assets.join("runtime-arm64-macos-window.sha256"))?;
+    if data.is_empty() || data.len() >= 2*1024*1024 ||
+        sha != format!("{}\n", digest(data)).as_bytes() {
+        return Err("invalid CPU window profile image".into());
+    }
+    Ok(())
+}

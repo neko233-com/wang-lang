@@ -115,6 +115,8 @@ fn main() {
     }
     let apple_stock_error = apple_stock_asset::validate(&package).err();
     generated.push_str(&format!("pub const APPLE_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",apple_stock_error.as_deref()));
+    let window_error=apple_gui_stock_asset::validate_window(&package).err();
+    generated.push_str(&format!("pub const APPLE_WINDOW_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",window_error.as_deref()));
     let apple_gui_error=apple_gui_stock_asset::validate(&package).err();
     generated.push_str(&format!("pub const APPLE_GUI_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",apple_gui_error.as_deref()));
     let secure_stock_error = secure_stock_asset::validate(&package).err();

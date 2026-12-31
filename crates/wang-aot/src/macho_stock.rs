@@ -18,6 +18,9 @@ fn relocation_bound(kind:u32,section:&Section)->Result<(),String>{
  Ok(())
 }
 
+const WINDOW_TEMPLATE:&[u8]=include_bytes!("../assets/runtime-arm64-macos-window.macho");
+const WINDOW_SHA:&str=include_str!("../assets/runtime-arm64-macos-window.sha256");
+const WINDOW_NOTICES:&[u8]=include_bytes!("../assets/stock-apple-window-NOTICES.txt");
 const TEMPLATE: &[u8] = include_bytes!("../assets/runtime-arm64-macos.macho");
 const SHA: &str = include_str!("../assets/runtime-arm64-macos.sha256");
 const NOTICES: &[u8] = include_bytes!("../assets/stock-apple-NOTICES.txt");
@@ -42,13 +45,20 @@ const FONT_SECURE_NOTICES:&[u8]=include_bytes!("../assets/stock-apple-font-secur
 const GUI_FONT_SECURE_TEMPLATE:&[u8]=include_bytes!("../assets/runtime-arm64-macos-gui-font-secure.macho");
 const GUI_FONT_SECURE_SHA:&str=include_str!("../assets/runtime-arm64-macos-gui-font-secure.sha256");
 const GUI_FONT_SECURE_NOTICES:&[u8]=include_bytes!("../assets/stock-apple-gui-font-secure-NOTICES.txt");
-#[derive(Clone,Copy)] enum Profile{Ordinary,Gui,Secure,Combined,Font,GuiFont,FontSecure,GuiFontSecure}
+#[derive(Clone,Copy)] enum Profile{Ordinary,Window,Gui,Secure,Combined,Font,GuiFont,FontSecure,GuiFontSecure}
 impl Profile{
  fn gui(self)->bool{matches!(self,Self::Gui|Self::Combined|Self::GuiFont|Self::GuiFontSecure)}
  fn secure(self)->bool{matches!(self,Self::Secure|Self::Combined|Self::FontSecure|Self::GuiFontSecure)}
  fn font(self)->bool{matches!(self,Self::Font|Self::GuiFont|Self::FontSecure|Self::GuiFontSecure)}
- fn notices(self)->&'static[u8]{match self{Self::Ordinary=>NOTICES,Self::Gui=>GUI_NOTICES,Self::Secure=>SECURE_NOTICES,Self::Combined=>COMBINED_NOTICES,Self::Font=>FONT_NOTICES,Self::GuiFont=>GUI_FONT_NOTICES,Self::FontSecure=>FONT_SECURE_NOTICES,Self::GuiFontSecure=>GUI_FONT_SECURE_NOTICES}}
- fn dylibs(self)->&'static[&'static str]{match self{Self::Ordinary|Self::Secure=>&["/usr/lib/libSystem.B.dylib"],Self::Font|Self::FontSecure=>&["/usr/lib/libc++.1.dylib","/usr/lib/libSystem.B.dylib"],Self::GuiFont|Self::GuiFontSecure=>&["/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation","/System/Library/Frameworks/Metal.framework/Versions/A/Metal","/usr/lib/libc++.1.dylib","/usr/lib/libSystem.B.dylib","/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation","/usr/lib/libobjc.A.dylib"],Self::Gui|Self::Combined=>&["/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation","/System/Library/Frameworks/Metal.framework/Versions/A/Metal","/usr/lib/libSystem.B.dylib","/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation","/usr/lib/libobjc.A.dylib"]}}
+ fn notices(self)->&'static[u8]{match self{Self::Window=>WINDOW_NOTICES,Self::Ordinary=>NOTICES,Self::Gui=>GUI_NOTICES,Self::Secure=>SECURE_NOTICES,Self::Combined=>COMBINED_NOTICES,Self::Font=>FONT_NOTICES,Self::GuiFont=>GUI_FONT_NOTICES,Self::FontSecure=>FONT_SECURE_NOTICES,Self::GuiFontSecure=>GUI_FONT_SECURE_NOTICES}}
+ fn dylibs(self)->&'static[&'static str]{match self{Self::Window=>&[
+    "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
+    "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit",
+    "/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics",
+    "/usr/lib/libSystem.B.dylib",
+    "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation",
+    "/usr/lib/libobjc.A.dylib"],
+ Self::Ordinary|Self::Secure=>&["/usr/lib/libSystem.B.dylib"],Self::Font|Self::FontSecure=>&["/usr/lib/libc++.1.dylib","/usr/lib/libSystem.B.dylib"],Self::GuiFont|Self::GuiFontSecure=>&["/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation","/System/Library/Frameworks/Metal.framework/Versions/A/Metal","/usr/lib/libc++.1.dylib","/usr/lib/libSystem.B.dylib","/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation","/usr/lib/libobjc.A.dylib"],Self::Gui|Self::Combined=>&["/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation","/System/Library/Frameworks/Metal.framework/Versions/A/Metal","/usr/lib/libSystem.B.dylib","/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation","/usr/lib/libobjc.A.dylib"]}}
 }
 
 fn bad(s: impl std::fmt::Display) -> String { format!("stock Apple Mach-O: {s}") }
@@ -151,6 +161,7 @@ fn public_runtime_imports(profile:Profile)->Result<BTreeSet<String>,String>{
  names.extend(["wang_capture_args","wang_posix_fs","wang_posix_os","wang_posix_net","wang_posix_recv_into","wang_posix_tcp_ready","wang_posix_udp_window","wang_posix_private_reader","wang_posix_atomic","wang_posix_server","wang_posix_sync","wang_frame_codec","wang_darwin_exec"].into_iter().map(str::to_owned));
  names.extend(super::logging::LOG_RUNTIME_ABI.iter().map(|(name,_,_)|(*name).to_owned()));
  if profile.secure(){names.extend(super::secure_stock_abi::declarations().map(|(name,_)|name.to_owned()));}
+ if matches!(profile,Profile::Window){names.extend(super::win_cpu_window_stock::declarations().map(|(name,_)|name.to_owned()));}
  if profile.gui(){names.extend(super::gui_stock_abi::declarations().map(|(name,_)|name.to_owned()));}
  if profile.font(){names.extend(super::font_stock_abi::declarations().map(|(name,_)|name.to_owned()));}
  names.retain(|n|n.starts_with("wang_")&&!n.starts_with("wang_ffi_resolve")&&n!="wang_ptr_resolve"&&!n.starts_with("wang_plugin"));
@@ -171,6 +182,11 @@ fn branch_target(o:&Mach<'_>,places:&BTreeMap<usize,Place>,runtime:&BTreeMap<&st
  ensure(executable,"BR26 target outside an actual executable instruction extent")
 }
 pub(super) fn prepare(bytes:&[u8])->Result<Vec<u8>,String>{
+ if super::win_cpu_window_stock::requested(bytes).map_err(bad)? {
+  if let Some(e)=super::linker::APPLE_WINDOW_STOCK_VALIDATION_ERROR{return Err(bad(e));}
+  ensure(format!("{:x}",Sha256::digest(WINDOW_TEMPLATE))==WINDOW_SHA.trim(),"embedded CPU window runtime digest mismatch")?;
+  return prepare_with_profile(WINDOW_TEMPLATE,bytes,Profile::Window);
+ }
  let gui=super::gui_stock_abi::provider_imports(bytes).map_err(bad)?;
  let secure=super::elf_stock::official_provider_imports(bytes).map_err(bad)?;
  let font=super::font_stock_abi::provider_imports(bytes).map_err(bad)?;
@@ -205,7 +221,9 @@ pub(super) fn prepare(bytes:&[u8])->Result<Vec<u8>,String>{
 #[cfg(test)] fn validate_template(t:&Mach<'_>,original:bool)->Result<(),String>{validate_template_profile(t,original,Profile::Ordinary)}
 pub(super) fn prepare_with(template:&[u8],bytes:&[u8])->Result<Vec<u8>,String>{prepare_with_profile(template,bytes,Profile::Ordinary)}
 fn prepare_with_profile(template:&[u8],bytes:&[u8],profile:Profile)->Result<Vec<u8>,String>{
- let imported_gui=super::gui_stock_abi::provider_imports(bytes).map_err(bad)?;ensure(imported_gui==profile.gui(),"GUI template/profile mismatch")?;
+ let window=super::win_cpu_window_stock::requested(bytes).map_err(bad)?;
+ ensure(window==matches!(profile,Profile::Window),"CPU window template/profile mismatch")?;
+ let imported_gui=!window&&super::gui_stock_abi::provider_imports(bytes).map_err(bad)?;ensure(imported_gui==profile.gui(),"GUI template/profile mismatch")?;
  let imported_secure=super::elf_stock::official_provider_imports(bytes).map_err(bad)?;ensure(imported_secure==profile.secure(),"secure template/profile mismatch")?;
  let imported_font=super::font_stock_abi::provider_imports(bytes).map_err(bad)?;ensure(imported_font==profile.font(),"font template/profile mismatch")?;
  let t=Mach::parse(template,2)?;let o=Mach::parse(bytes,1)?;let sizes=required_sizes_profile(&o,profile)?;let (mut out,signature)=expand(&t,sizes,profile)?;
@@ -233,6 +251,7 @@ fn prepare_with_profile(template:&[u8],bytes:&[u8],profile:Profile)->Result<Vec<
   let n=s.name.strip_prefix('_').unwrap_or(&s.name);
   if !matches!(profile,Profile::Ordinary)&&!ordinary_exports.contains(s.name.as_str())&&
     !(profile.font()&&super::font_stock_abi::expected_arity(n).is_some())&&
+    !(matches!(profile,Profile::Window)&&super::win_cpu_window_stock::listed(n))&&
     !(profile.gui()&&super::gui_stock_abi::expected_arity(n).is_some())&&
     !(profile.secure()&&super::secure_stock_abi::expected_arity(n).is_some()){continue;}
   // Only generated Wang ABI names can be resolved; the private segment
@@ -275,6 +294,28 @@ fn prepare_with_profile(template:&[u8],bytes:&[u8],profile:Profile)->Result<Vec<
 mod tests {
  use super::*;
  fn object(source:&str)->Vec<u8>{let build=crate::tests::in_memory_build(source);crate::AotCompiler::new(&build,false,Some("aarch64-apple-darwin"),Vec::new(),false).unwrap().compile().unwrap().0}
+ #[test]
+ fn apple_cpu_window_selects_only_typed_profile() {
+    let compile = |source| {
+        let build = crate::tests::in_memory_build(source);
+        let mut compiler = crate::AotCompiler::new(&build,false,Some("aarch64-apple-darwin"),Vec::new(),false).unwrap();
+        compiler.stock_no_external_ffi=true;
+        compiler.compile().unwrap().0
+    };
+    let obj = compile(r#"fn main(){Io.Println(Result.IsOk(Sys.GuiCpuWindowOpen(480,320,"Window",0)));}"#);
+    let image = prepare(&obj).unwrap();
+    assert_eq!(image,prepare(&obj).unwrap());
+    validate_template_profile(&Mach::parse(&image,2).unwrap(),false,Profile::Window).unwrap();
+    assert!(prepare_with(TEMPLATE,&obj).is_err());
+    assert!(prepare_with_profile(WINDOW_TEMPLATE,&object("fn main(){}"),Profile::Window).is_err());
+    let names = public_runtime_imports(Profile::Window).unwrap();
+    for (name,_) in super::super::win_cpu_window_stock::declarations() {
+        assert!(names.contains(&format!("_{name}")));
+    }
+    assert!(!names.contains("_wg_cpu_window_open"));
+    let mixed=compile("fn main(){Io.Println(Result.IsOk(Sys.GuiWindowInfo(1 as int64)));Io.Println(Result.IsOk(Sys.GuiSurfaceOpen(24,16,2,0)));}");
+    assert!(prepare(&mixed).is_err());
+ }
  #[test]fn apple_user_relocation_budget_tracks_instruction_extent(){
   let mut s=Section{name:"__text".into(),seg:"__TEXT".into(),va:0,size:393256,off:0,alignment:2,rel:0,nrel:65537,flags:0x80000400,segment:0};
   assert!(relocation_bound(1,&s).is_ok()); // measured Dev-boundary repro

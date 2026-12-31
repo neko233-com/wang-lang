@@ -2,7 +2,7 @@
 use super::win_ed_stock;
 use object::{Object, ObjectSymbol};
 pub(super) const TABLE: &str = include_str!("gui_cpu_window_abi.txt");
-fn declarations() -> impl Iterator<Item = (&'static str, usize)> {
+pub(super) fn declarations() -> impl Iterator<Item = (&'static str, usize)> {
     TABLE.lines().map(|line| {
         let mut f = line.split_ascii_whitespace();
         let name = f.next().expect("CPU window ABI symbol");
@@ -17,7 +17,7 @@ fn declarations() -> impl Iterator<Item = (&'static str, usize)> {
         (name, arity)
     })
 }
-fn listed(symbol: &str) -> bool {
+pub(super) fn listed(symbol: &str) -> bool {
     declarations().any(|(s, n)| s == symbol && n > 0)
 }
 pub(super) fn requested(bytes: &[u8]) -> Result<bool, String> {

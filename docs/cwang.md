@@ -833,3 +833,36 @@ target authority and PE size checks still apply. The focused 25 tests and
 `cargo check --workspace --all-targets --locked --offline` passed. Compiler
 ED5A710D linked the ARM64 PE with an exception directory, without ARM64
 execution evidence.
+
+### Apple arm64 visible CPU window
+
+The stock linker selects an AppKit CPU window template for the twelve typed
+imports in `gui_cpu_window_abi.txt`. It rejects mixed GPU, secure, MSI and font
+provider imports and raw window symbols. Ordinary programs do not acquire
+AppKit imports. This profile uses the software text renderer in Wang programs.
+The bounded WGW1, WGIE and WGCP/1 packets share the Windows interface.
+One main-thread window, a maximum of 4096 per axis and 8,388,608 pixels, one
+drawable pixel per logical point, opaque RGBA tiles, committed-frame readback
+and explicit owner close are supported. A resize invalidates pending uploads
+and advances the epoch. Command maps to the editor control modifier. ICO
+replacement returns Unsupported. Retina backing resolution, full IME preedit,
+multi-window support and physical input certification remain open.
+
+For an arm64 maintainer refresh, use the ordinary Apple stock source closure
+and the same virtual slot layout as the Metal maintainer build. Concatenate
+runtime.c and log_runtime.c with a separating LF. Append an LF and
+`#include "GuiCpuWindowRuntime.inc"` to the runtime_types.c translation unit.
+Compile those units with Apple clang for arm64, macOS minimum 12.0, -O2
+-DNDEBUG. Compile GuiAppleWindowProvider.m with the same flags plus
+-fobjc-arc -fvisibility=hidden. Link slots, base, types and window objects
+in that order followed by Foundation, AppKit and CoreGraphics, using the
+Metal release linker's fixup chains and RX/RO/RW/LINKEDIT segment addresses.
+Name the executable runtime-arm64-macos-window before signing. Require two
+byte-identical links, strict codesign verification, exactly the typed exports,
+the system import allowlist in macho_stock.rs, source SHA256 closure and the
+image hash. No Apple SDK or developer tool is invoked by a customer build.
+
+The scoped linker suite exercises deterministic selection, profile mismatch,
+mixed-provider refusal and code signature bounds. The OpenSpine desktop-check
+consumer exercises paint, tile readback, resize, second paint and teardown on
+macOS arm64. This evidence is scoped to the stock CPU window.

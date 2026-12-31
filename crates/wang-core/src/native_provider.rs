@@ -4,7 +4,7 @@ pub const VERSION: u32 = 1;
 pub enum Family { Surface, Window, Font }
 impl Family {
     pub fn supports(self, stock: bool, apple: bool, win: bool) -> bool {
-        stock && match self { Self::Surface => apple || win, Self::Window => win, Self::Font => apple }
+        stock && match self { Self::Surface => apple || win, Self::Window => apple || win, Self::Font => apple }
     }
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

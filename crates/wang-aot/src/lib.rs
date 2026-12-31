@@ -11130,7 +11130,7 @@ impl LinkRequirement {
 }
 
 const GUI_NATIVE_UNSUPPORTED:&str="Sys.Gui typed native surface provider needs CWANG=0 Apple arm64 Metal or Windows x64 D3D12 v1/v2 offscreen; other targets unsupported; no fallback";
-const GUI_CPU_WINDOW_UNSUPPORTED:&str="Sys.GuiCpuWindow* / Sys.GuiWindow* typed CPU window provider needs CWANG=0 Windows x64 stock Win32/GDI; other targets unsupported; no fallback";
+const GUI_CPU_WINDOW_UNSUPPORTED:&str="Sys.GuiCpuWindow* / Sys.GuiWindow* typed CPU window provider needs CWANG=0 Windows x64 stock Win32/GDI or Apple arm64 stock AppKit; other targets unsupported; no fallback";
 // CPU windows are checked at reachable builtin lowering and again at
 // object admission. A portable entry may share modules with an unused
 // Windows UI entry, without acquiring an OS window dependency.
@@ -11170,6 +11170,7 @@ fn require_stock_official_provider(object:&[u8],stock_linux:bool,stock_linux_arm
 
     if msi_stock_abi::provider_imports(object).map_err(AotError::unsupported)?&&!stock_win{return Err(AotError::unsupported(MSI_NATIVE_UNSUPPORTED));}
     if win_cpu_window_stock::requested(object).map_err(AotError::unsupported)? {
+        if stock_apple { return Ok(()); }
         if !stock_win { return Err(AotError::unsupported(GUI_CPU_WINDOW_UNSUPPORTED)); }
         if let Some(e)=linker::WIN_CPU_WINDOW_STOCK_VALIDATION_ERROR{return Err(AotError::unsupported(format!("CWANG=0 official CPU window provider asset invalid: {e}")));}
         return Ok(());

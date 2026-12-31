@@ -31,3 +31,9 @@ _headers text eol=lf
 *.gz binary
 /site/docs/api/**/*.html linguist-generated=true
 /site/docs/api/search.json linguist-generated=true
+
+/crates/wang-aot/src/GuiAppleWindowProvider.m text eol=lf
+/crates/wang-aot/assets/runtime-arm64-macos-window.macho binary
+/crates/wang-aot/assets/runtime-arm64-macos-window.sources text eol=lf
+/crates/wang-aot/assets/runtime-arm64-macos-window.sha256 text eol=lf
+/crates/wang-aot/assets/stock-apple-window-NOTICES.txt text eol=lf
