@@ -40,7 +40,8 @@ jobs:
           TREE: ${{ inputs.candidate_tree }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REPOSITORY" == neko233-com/wang-mig && "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REPOSITORY" == neko233-com/wang-lang && "$GITHUB_REPOSITORY_ID" == 1485867597 && "$GITHUB_REF" == refs/heads/main ]]
+          jq -e '.repository.full_name == "neko233-com/wang-lang" and .repository.id == 1485867597 and .repository.private == false and .repository.default_branch == "main"' "$GITHUB_EVENT_PATH" >/dev/null
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$TREE" =~ ^[0-9a-f]{40}$ ]]
           [[ "$GITHUB_SHA" == "$COMMIT" && "$GITHUB_WORKFLOW_SHA" == "$COMMIT" ]]
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683

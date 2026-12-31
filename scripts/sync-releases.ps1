@@ -4,7 +4,7 @@
 param([string[]]$ScopedMacTags = @())
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$repo = 'neko233-com/wang-mig'
+$repo = 'neko233-com/wang-lang'
 $stable = '\Av(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z'
 $mac = 'aarch64-apple-darwin.tar.gz'
 $targets = @('x86_64-pc-windows-msvc.msi','aarch64-pc-windows-msvc.msi','x86_64-unknown-linux-musl.tar.gz','aarch64-unknown-linux-musl.tar.gz',$mac)

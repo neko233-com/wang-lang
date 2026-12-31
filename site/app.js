@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const REPO = "neko233-com/wang-mig";
+  const REPO = "neko233-com/wang-lang";
   const API = `https://api.github.com/repos/${REPO}/releases/latest`;
   const STABLE_TAG = /^v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/;
   const MIRROR_KEY = "wang.mirror.v1";

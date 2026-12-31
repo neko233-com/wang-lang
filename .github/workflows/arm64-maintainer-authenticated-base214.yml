@@ -32,7 +32,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
-          test "$GITHUB_REPOSITORY" = neko233-com/wang-mig
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REPOSITORY_ID" = 1485867597
           test "$GITHUB_REF" = refs/heads/main
           test "$GITHUB_SHA" = "$CANDIDATE"
           test "$GITHUB_WORKFLOW_SHA" = "$CANDIDATE"
@@ -42,9 +43,9 @@ jobs:
           python3 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
           import json,sys
           r=json.load(open(sys.argv[1],encoding="utf-8"))["repository"]
-          assert r["full_name"]=="neko233-com/wang-mig" and r["private"] is False and r["default_branch"]=="main"
+          assert r["full_name"]=="neko233-com/wang-lang" and r["id"]==1485867597 and r["private"] is False and r["default_branch"]=="main"
           PY
-          test "$(git ls-remote --heads https://github.com/neko233-com/wang-mig.git refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$CANDIDATE")"
+          test "$(git ls-remote --heads https://github.com/neko233-com/wang-lang.git refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$CANDIDATE")"
       - name: Checkout exact frozen tooling and source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
