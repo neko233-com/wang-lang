@@ -1,0 +1,109 @@
+name: Native provider validation
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Exact reviewed workflow/main commit
+        required: true
+        type: string
+      candidate:
+        description: Exact reviewed candidate commit (sole child of base)
+        required: true
+        type: string
+      tree:
+        description: Exact reviewed candidate tree
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: native-provider-validation
+  cancel-in-progress: false
+jobs:
+  scoped:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      CWANG: '0'
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TARGET_DIR: ${{ runner.temp }}/wang-native-provider-target
+      CARGO_TERM_COLOR: never
+      BASE: ${{ inputs.base }}
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+    steps:
+      - name: Verify dispatch authority before checkout
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ ]]
+          test "$GITHUB_SHA" = "$BASE"
+          test "$BASE" != "$CANDIDATE"
+          test "$(uname -m)" = x86_64
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 10485760
+      - name: Checkout exact candidate without retained credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.candidate }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Verify exact commit, tree and scoped readset
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+          test "$(git rev-list --parents -n1 HEAD)" = "$CANDIDATE $BASE"
+          test -z "$(git status --porcelain)"
+          expected=$(printf '%s\n' \
+            crates/wang-aot/src/lib.rs \
+            crates/wang-core/src/lib.rs \
+            crates/wang-core/src/native_provider.rs \
+            crates/wang-core/src/native_provider/lease.rs \
+            crates/wang-core/src/native_provider/lease/tests.rs \
+            crates/wang-core/tests/native_provider_catalogue.rs)
+          test "$(git diff --name-only "$BASE" HEAD | LC_ALL=C sort)" = "$(printf '%s\n' "$expected" | LC_ALL=C sort)"
+          echo "base=$BASE candidate=$CANDIDATE tree=$EXPECTED_TREE"
+      - name: Install exact Rust and locked dependency graph
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          rustc +1.97.0 --version --verbose
+          rustc +1.97.0 --version --verbose | grep -Fx 'host: x86_64-unknown-linux-gnu'
+          cargo +1.97.0 --version
+          timeout 5m cargo +1.97.0 fetch --locked --target x86_64-unknown-linux-gnu
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 8388608
+      - name: Native lease units (exact five)
+        run: |
+          set -euo pipefail
+          timeout 12m cargo +1.97.0 test --offline --locked --target x86_64-unknown-linux-gnu -p wang-core --lib native_provider::lease::tests:: -- --test-threads=1 | tee "$RUNNER_TEMP/lease.log"
+          grep -E '^test result: ok\. 5 passed; 0 failed; 0 ignored; 0 measured;' "$RUNNER_TEMP/lease.log"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 4194304
+      - name: Catalogue parity (exact two)
+        run: |
+          set -euo pipefail
+          timeout 4m cargo +1.97.0 test --offline --locked --target x86_64-unknown-linux-gnu -p wang-core --test native_provider_catalogue -- --test-threads=1 | tee "$RUNNER_TEMP/catalogue.log"
+          grep -E '^test result: ok\. 2 passed; 0 failed; 0 ignored; 0 measured;' "$RUNNER_TEMP/catalogue.log"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 4194304
+      - name: Check native AOT integration only
+        run: |
+          set -euo pipefail
+          timeout 10m cargo +1.97.0 check --offline --locked --target x86_64-unknown-linux-gnu -p wang-aot --lib
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 4194304
+          test -z "$(git status --porcelain)"
+      - name: Clean exact owned target directory
+        if: always()
+        run: |
+          set -euo pipefail
+          test -n "$RUNNER_TEMP"
+          test "$CARGO_TARGET_DIR" = "$RUNNER_TEMP/wang-native-provider-target"
+          test ! -L "$CARGO_TARGET_DIR"
+          test "$(realpath -m "$CARGO_TARGET_DIR")" = "$(realpath -m "$RUNNER_TEMP")/wang-native-provider-target"
+          if [ -d "$CARGO_TARGET_DIR" ]; then rm -rf -- "$CARGO_TARGET_DIR"; fi
