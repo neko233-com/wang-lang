@@ -1,0 +1,97 @@
+name: Windows ARM64 maintainer provenance diagnostic (link only)
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_commit:
+        description: Exact reviewed tooling/main commit
+        required: true
+        type: string
+      candidate_tree:
+        description: Exact reviewed tooling/main tree
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: wang-arm64-maintainer-provenance
+  cancel-in-progress: false
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CANDIDATE: ${{ inputs.candidate_commit }}
+      EXPECTED_TREE: ${{ inputs.candidate_tree }}
+      PROBE_SHA: 'efef5797d13f7b3a371cebcd9009698165ca67cfdf5859dd419a2ceba5081119'
+    steps:
+      - name: Verify trusted dispatch before checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REPOSITORY" == neko233-com/wang-mig && "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$GITHUB_SHA" == "$CANDIDATE" && "$GITHUB_WORKFLOW_SHA" == "$CANDIDATE" ]]
+          test "$(uname -m)" = x86_64
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.candidate_commit }}
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Verify source and prepare owned scratch
+        id: prepare
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+          test -z "$(git status --porcelain)"
+          test "$(sha256sum scripts/maintainer-arm64-provenance-probe.py | cut -d' ' -f1)" = "$PROBE_SHA"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 5242880
+          python3 -I -B -c 'import sys; assert sys.version_info >= (3,12)'
+          owned="$RUNNER_TEMP/wang-arm64-provenance-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$owned" && test ! -L "$owned"
+          mkdir -m 700 "$owned"
+          printf '%s\n' "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$CANDIDATE" > "$owned/OWNER"
+          mkdir -m 700 "$owned/evidence"
+          printf '%s\n' "scope=compile/link-only AA64 provenance pilot; no executable execution" "commit=$CANDIDATE" "tree=$EXPECTED_TREE" "script_sha256=$PROBE_SHA" > "$owned/evidence/authority.txt"
+      - name: Acquire only the exact official public Zig archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          owned="$RUNNER_TEMP/wang-arm64-provenance-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          archive="$owned/zig-x86_64-linux-0.14.1.tar.xz"
+          curl --fail --silent --show-error --proto '=https' --tlsv1.2 --max-redirs 0 --max-filesize 49086504 --max-time 180 --retry 0             'https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz' -o "$archive" 2> "$owned/evidence/download.log"
+          test "$(stat -c '%s' "$archive")" = 49086504
+          test "$(sha256sum "$archive" | cut -d' ' -f1)" = '24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c'
+      - name: Two isolated AA64 compiler and linker provenance probes (never execute the image)
+        shell: bash
+        run: |
+          set -euo pipefail
+          owned="$RUNNER_TEMP/wang-arm64-provenance-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test "$(sha256sum scripts/maintainer-arm64-provenance-probe.py | cut -d' ' -f1)" = "$PROBE_SHA"
+          python3 -I -B scripts/maintainer-arm64-provenance-probe.py "$owned/zig-x86_64-linux-0.14.1.tar.xz" "$owned/work" "$owned/evidence"
+          test -f "$owned/evidence/BootstrapInspection.json"
+          test ! -f "$owned/evidence/Failure.json"
+          test -z "$(git status --porcelain)"
+      - name: Retain scoped actual or failed diagnostic evidence only
+        if: always() && steps.prepare.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: aa64-maintainer-provenance-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wang-arm64-provenance-${{ github.run_id }}-${{ github.run_attempt }}/evidence/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Remove exact owned compiler/cache scratch after evidence upload
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          owned="$RUNNER_TEMP/wang-arm64-provenance-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test -n "$RUNNER_TEMP"
+          test ! -L "$owned"
+          test "$(realpath -m "$owned")" = "$(realpath -m "$RUNNER_TEMP")/wang-arm64-provenance-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if test -d "$owned" && test -f "$owned/OWNER" && test ! -L "$owned/OWNER"; then
+            test "$(cat "$owned/OWNER")" = "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$CANDIDATE"
+            rm -rf -- "$owned"
+          fi
