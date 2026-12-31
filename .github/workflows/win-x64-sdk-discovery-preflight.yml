@@ -1,0 +1,196 @@
+name: Windows x64 SDK discovery preflight
+on:
+  workflow_dispatch:
+    inputs:
+      candidate: {description: Exact reviewed tooling main commit, required: true, type: string}
+      tree: {description: Exact reviewed tooling main tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: win-x64-sdk-discovery-preflight
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+    steps:
+      - name: Verify exact public main authority without checkout
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or $env:GITHUB_REPOSITORY -cne 'neko233-com/wang-mig' -or
+             $env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_SHA -cne $env:CANDIDATE -or
+             $env:GITHUB_WORKFLOW_SHA -cne $env:CANDIDATE -or $env:RUNNER_ARCH -cne 'X64' -or
+             $env:CANDIDATE -cnotmatch '^[0-9a-f]{40}$' -or $env:EXPECTED_TREE -cnotmatch '^[0-9a-f]{40}$' -or
+             $env:EXPECTED_WORKFLOW -cnotmatch '^[0-9a-f]{64}$'){throw 'Unexpected runner authority'}
+          $event=Get-Content -Raw -LiteralPath $env:GITHUB_EVENT_PATH | ConvertFrom-Json
+          if($event.repository.full_name -cne 'neko233-com/wang-mig' -or $event.repository.private -ne $false -or
+             $event.repository.default_branch -cne 'main'){throw 'Unexpected repository metadata'}
+          $api='https://api.github.com/repos/neko233-com/wang-mig'
+          $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+          function ReadApi([string]$Path) {
+              Invoke-RestMethod -Uri ($api+$Path) -Headers $headers -MaximumRedirection 0 -TimeoutSec 20
+          }
+          $head=ReadApi '/git/ref/heads/main'
+          $commit=ReadApi ('/git/commits/'+$env:CANDIDATE)
+          if($head.object.sha -cne $env:CANDIDATE -or $commit.sha -cne $env:CANDIDATE -or $commit.tree.sha -cne $env:EXPECTED_TREE){throw 'Main or tree changed'}
+          $tree=ReadApi ('/git/trees/'+$env:EXPECTED_TREE+'?recursive=1')
+          if($tree.truncated -ne $false -or $tree.sha -cne $env:EXPECTED_TREE){throw 'Incomplete tree'}
+          $freeze=@($tree.tree | Where-Object path -ceq 'scripts/package-1.1.0/Freeze.py')
+          $workflow=@($tree.tree | Where-Object path -ceq '.github/workflows/win-x64-sdk-discovery-preflight.yml')
+          if($freeze.Count -ne 1 -or $freeze[0].sha -cne '64bb3c020c8825b3037cb85b8005589890a8f09b' -or
+             $workflow.Count -ne 1 -or $workflow[0].mode -cne '100644' -or $workflow[0].type -cne 'blob'){throw 'Exact packaging source or workflow guard changed'}
+          $blob=ReadApi ('/git/blobs/'+$workflow[0].sha)
+          if($blob.sha -cne $workflow[0].sha -or $blob.encoding -cne 'base64' -or $blob.size -gt 65536){throw 'Workflow blob guard'}
+          $raw=[Convert]::FromBase64String($blob.content)
+          if($raw.Length -ne $blob.size -or [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($raw)).ToLowerInvariant() -cne $env:EXPECTED_WORKFLOW){throw 'Workflow bytes differ'}
+          Write-Host 'Exact public main and frozen SDK discovery preimage proved'
+      - name: Observe old and explicit Visual Studio discovery and installed SDK paths
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$false
+          $temp=(Get-Item -LiteralPath $env:RUNNER_TEMP).FullName
+          if($env:GITHUB_RUN_ID -cnotmatch '^[0-9]+$' -or $env:GITHUB_RUN_ATTEMPT -cnotmatch '^[0-9]+$'){throw 'Bad run identity'}
+          $owned=Join-Path $temp "wang-x64-sdk-preflight-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if(Test-Path -LiteralPath $owned){throw 'Existing owned directory'}
+          $null=New-Item -ItemType Directory -Path $owned
+          $marker=Join-Path $owned 'OWNER'
+          Set-Content -LiteralPath $marker -Value "${env:GITHUB_RUN_ID}:${env:GITHUB_RUN_ATTEMPT}:${env:CANDIDATE}" -Encoding utf8NoBOM -NoNewline
+          $pf86=[Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+          $pf=[Environment]::GetEnvironmentVariable('ProgramFiles')
+          if(!$pf86 -or !$pf -or ![IO.Path]::IsPathFullyQualified($pf86) -or ![IO.Path]::IsPathFullyQualified($pf)){throw 'Missing native program roots'}
+          $vswhere=Join-Path $pf86 'Microsoft Visual Studio/Installer/vswhere.exe'
+          function Regular([string]$Path) {
+              $item=Get-Item -LiteralPath $Path -Force
+              if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -le 0){throw 'Unreviewed file'}
+              return $item
+          }
+          function Identify([string]$Path) {
+              $item=Regular $Path
+              if($item.Length -gt 33554432){throw 'Tool extent'}
+              return [ordered]@{path=$item.FullName;bytes=$item.Length;sha256=(Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
+          }
+          function Probe([string]$Label,[string[]]$Arguments) {
+              $info=[Diagnostics.ProcessStartInfo]::new()
+              $info.FileName=$vswhere
+              $info.UseShellExecute=$false
+              $info.RedirectStandardOutput=$true
+              $info.RedirectStandardError=$true
+              foreach($arg in $Arguments){$info.ArgumentList.Add($arg)}
+              $process=[Diagnostics.Process]::new()
+              $process.StartInfo=$info
+              try {
+                  if(!$process.Start()){throw 'vswhere launch failed'}
+                  $outTask=$process.StandardOutput.ReadToEndAsync()
+                  $errTask=$process.StandardError.ReadToEndAsync()
+                  if(!$process.WaitForExit(20000)){$process.Kill($true);$process.WaitForExit();throw 'vswhere timeout'}
+                  $stdout=$outTask.GetAwaiter().GetResult();$stderr=$errTask.GetAwaiter().GetResult()
+                  if([Text.Encoding]::UTF8.GetByteCount($stdout) -gt 65536 -or [Text.Encoding]::UTF8.GetByteCount($stderr) -gt 4096){throw 'vswhere output exceeded bound'}
+                  return [ordered]@{label=$Label;arguments=$Arguments;exit=$process.ExitCode;stdout=$stdout;stderr=$stderr}
+              } finally {$process.Dispose()}
+          }
+          $tool=Identify $vswhere
+          $old=Probe 'original-exact' @('-latest','-products','*','-requires','Microsoft.VisualStudio.Component.VC.Tools.x86.x64','-property','installationPath')
+          $preview=Probe 'exact-with-prerelease' @('-latest','-prerelease','-products','*','-requires','Microsoft.VisualStudio.Component.VC.Tools.x86.x64','-property','installationPath')
+          $inventory=Probe 'all-including-prerelease-json' @('-all','-prerelease','-products','*','-format','json','-utf8')
+          $instances=@()
+          if($inventory.exit -eq 0 -and $inventory.stdout.Trim().StartsWith('[')){
+              try{$instances=@($inventory.stdout | ConvertFrom-Json -ErrorAction Stop)}catch{$instances=@()}
+          }
+          if($instances.Count -gt 8){throw 'Unexpected VS inventory count'}
+          $vsRoot=Join-Path $pf 'Microsoft Visual Studio'
+          $candidates=@()
+          foreach($instance in $instances){
+              $path=[string]$instance.installationPath
+              if(!$path -or ![IO.Path]::IsPathFullyQualified($path) -or
+                 ![IO.Path]::GetFullPath($path).StartsWith($vsRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){continue}
+              $item=Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+              if(!$item -or !$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){continue}
+              $dev=Join-Path $item.FullName 'Common7/Tools/Microsoft.VisualStudio.DevShell.dll'
+              $versionFile=Join-Path $item.FullName 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt'
+              $entry=[ordered]@{path=$item.FullName;version=[string]$instance.installationVersion;complete=$instance.isComplete;launchable=$instance.isLaunchable;prerelease=$instance.isPrerelease;devshell=$null;vc=$null;link=$null}
+              if(Test-Path -LiteralPath $dev -PathType Leaf){$entry.devshell=Identify $dev}
+              if(Test-Path -LiteralPath $versionFile -PathType Leaf){
+                  $vf=Regular $versionFile
+                  if($vf.Length -le 128){
+                      $version=(Get-Content -LiteralPath $versionFile -Raw).Trim()
+                      if($version -cmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?$'){
+                          $vc=Join-Path $item.FullName "VC/Tools/MSVC/$version"
+                          $link=Join-Path $vc 'bin/Hostx64/x64/link.exe'
+                          $entry.vc=$vc
+                          if(Test-Path -LiteralPath $link -PathType Leaf){$entry.link=Identify $link}
+                      }
+                  }
+              }
+              $candidates+=,$entry
+          }
+          $eligible=@($candidates | Where-Object {$_.complete -eq $true -and $_.launchable -eq $true -and $_.devshell -and $_.link})
+          $sdk=[ordered]@{attempted=$false;ready=$false;reason='not exactly one complete candidate'}
+          if($eligible.Count -eq 1){
+              $e=$eligible[0];$sdk.attempted=$true
+              try {
+                  Import-Module $e.devshell.path -ErrorAction Stop
+                  Enter-VsDevShell -VsInstallPath $e.path -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64' *>&1 | Out-Null
+                  $vcActual=(Get-Item -LiteralPath $env:VCToolsInstallDir).FullName.TrimEnd('\')
+                  $sdkRoot=(Get-Item -LiteralPath $env:WindowsSdkDir).FullName.TrimEnd('\')
+                  $sdkExpected=(Get-Item -LiteralPath (Join-Path $pf86 'Windows Kits/10')).FullName.TrimEnd('\')
+                  $sdkVersion=$env:WindowsSDKVersion.TrimEnd('\')
+                  if($vcActual -ine $e.vc -or $sdkRoot -ine $sdkExpected -or $sdkVersion -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' -or
+                     $env:VSCMD_ARG_TGT_ARCH -ine 'x64' -or $env:VSCMD_ARG_HOST_ARCH -ine 'x64'){throw 'DevShell selected unexpected x64 toolchain'}
+                  $stream=[IO.File]::OpenRead($e.link.path)
+                  try{
+                      $reader=[IO.BinaryReader]::new($stream)
+                      if($reader.ReadUInt16() -ne 0x5a4d){throw 'link DOS header'}
+                      $stream.Position=60;$offset=$reader.ReadInt32()
+                      if($offset -lt 64 -or $offset -gt 1048576 -or $offset+6 -gt $stream.Length){throw 'link PE offset'}
+                      $stream.Position=$offset
+                      if($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664){throw 'link.exe not x64 PE'}
+                  }finally{$stream.Dispose()}
+                  $kernel=Join-Path $sdkRoot "Lib/$sdkVersion/um/x64/kernel32.lib"
+                  $ucrt=Join-Path $sdkRoot "Lib/$sdkVersion/ucrt/x64/ucrt.lib"
+                  $vcruntime=Join-Path $vcActual 'lib/x64/vcruntime.lib'
+                  $null=Regular $kernel;$null=Regular $ucrt;$null=Regular $vcruntime
+                  $sdk=[ordered]@{attempted=$true;ready=$true;reason='exact installed x64 tools and SDK paths exist';link=$e.link;kernel32=$kernel;ucrt=$ucrt;vcruntime=$vcruntime;sdkVersion=$sdkVersion}
+              }catch{$sdk.reason='DevShell or exact SDK/link path validation refused'}
+          }
+          foreach($imageValue in @($env:ImageOS,$env:ImageVersion)){if($imageValue -and $imageValue -cnotmatch '^[A-Za-z0-9_.-]{1,80}$'){throw 'Unexpected image metadata'}}
+          $receipt=[ordered]@{runner_image=$env:ImageOS;runner_image_version=$env:ImageVersion;format='wang-winx64-sdk-discovery-preflight/1';source=$env:CANDIDATE;tree=$env:EXPECTED_TREE;workflow=$env:EXPECTED_WORKFLOW;run_id=$env:GITHUB_RUN_ID;run_attempt=$env:GITHUB_RUN_ATTEMPT;runner_arch=$env:RUNNER_ARCH;vswhere=$tool;original=$old;prerelease=$preview;inventory=$inventory;candidates=$candidates;devshell=$sdk;actual_cargo=0;actual_links=0;actual_tests=0;actual_installers=0}
+          $json=$receipt|ConvertTo-Json -Depth 12 -Compress
+          if([Text.Encoding]::UTF8.GetByteCount($json) -gt 262144){throw 'Receipt exceeded bound'}
+          Set-Content -LiteralPath (Join-Path $owned 'SdkDiscovery.json') -Value $json -Encoding utf8NoBOM -NoNewline
+          Write-Host "Old discovery exit=$($old.exit); inventory count=$($instances.Count); x64 DevShell proof=$($sdk.ready)"
+      - name: Upload compact metadata only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: win-x64-sdk-discovery-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wang-x64-sdk-preflight-${{ github.run_id }}-${{ github.run_attempt }}/SdkDiscovery.json
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 6
+          overwrite: false
+      - name: Remove exact owned metadata directory
+        if: always()
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_RUN_ID -cnotmatch '^[0-9]+$' -or $env:GITHUB_RUN_ATTEMPT -cnotmatch '^[0-9]+$'){throw 'Bad run identity'}
+          $temp=(Get-Item -LiteralPath $env:RUNNER_TEMP).FullName
+          $owned=Join-Path $temp "wang-x64-sdk-preflight-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if(Test-Path -LiteralPath $owned){
+              $item=Get-Item -LiteralPath $owned -Force
+              if(!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Parent.FullName -ine $temp){throw 'Unexpected cleanup path'}
+              $marker=Get-Item -LiteralPath (Join-Path $owned 'OWNER') -Force
+              if($marker.PSIsContainer -or ($marker.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Get-Content -LiteralPath $marker.FullName -Raw) -cne "${env:GITHUB_RUN_ID}:${env:GITHUB_RUN_ATTEMPT}:${env:CANDIDATE}"){throw 'Unexpected cleanup owner'}
+              $entries=@(Get-ChildItem -LiteralPath $owned -Force)
+              if($entries.Count -gt 2 -or @($entries | Where-Object {($_.Name -cnotin @('SdkDiscovery.json','OWNER')) -or $_.PSIsContainer -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)}).Count -ne 0){throw 'Unexpected cleanup inventory'}
+              foreach($entry in $entries){Remove-Item -LiteralPath $entry.FullName}
+              Remove-Item -LiteralPath $owned
+          }
