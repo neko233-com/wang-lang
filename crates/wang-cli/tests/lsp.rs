@@ -218,12 +218,36 @@ fn lsp_serves_single_document_editor_features() {
         .unwrap()
         .contains("value"));
 
-    let invalid = "fn main() {\n    const x: = 1;\n}\n";
+    // A full CRLF change preserves the original UTF-16 offsets used by the
+    // editor index even after a supplementary code point and CJK text.
+    let crlf = "fn main() {\r\n    const s = \"中😀\";\r\n    const value = 7;\r\n    Io.Println(value);\r\n}";
     lsp.send(&json!({
         "jsonrpc": "2.0",
         "method": "textDocument/didChange",
         "params": {
             "textDocument": {"uri": uri(), "version": 4},
+            "contentChanges": [{"text": crlf}]
+        }
+    }));
+    let diagnostics = lsp.read();
+    assert_eq!(diagnostics["params"]["diagnostics"], json!([]));
+    let rename = lsp.request(12, "textDocument/rename", json!({
+        "textDocument": {"uri": uri()},
+        "position": {"line": 3, "character": 16},
+        "newName": "total"
+    }));
+    let edits = rename["result"]["changes"][uri()].as_array().unwrap();
+    assert_eq!(edits, &vec![
+        json!({"range":{"start":{"line":2,"character":10},"end":{"line":2,"character":15}},"newText":"total"}),
+        json!({"range":{"start":{"line":3,"character":15},"end":{"line":3,"character":20}},"newText":"total"})
+    ]);
+
+    let invalid = "fn main() {\n    const x: = 1;\n}\n";
+    lsp.send(&json!({
+        "jsonrpc": "2.0",
+        "method": "textDocument/didChange",
+        "params": {
+            "textDocument": {"uri": uri(), "version": 5},
             "contentChanges": [{"text": invalid}]
         }
     }));
