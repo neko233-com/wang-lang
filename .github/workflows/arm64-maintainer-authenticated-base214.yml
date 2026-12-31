@@ -26,7 +26,7 @@ jobs:
       CANDIDATE: ${{ inputs.candidate }}
       EXPECTED_TREE: ${{ inputs.tree }}
       EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
-      SCRIPT_SHA: 6cbe3cc5e62c03e5efa0e6b70f8273ecbdb9816a0b96812ff9b2ebb08b47d891
+      SCRIPT_SHA: b23f4be54c2833344d633a8dd1f39a530c53cd231a59138277f1954888e5bd1c
     steps:
       - name: Verify exact manual public runner authority
         run: |
@@ -64,7 +64,7 @@ jobs:
           script=scripts/maintainer-arm64-authenticated-base214.py
           test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
           test "$(sha256sum "$script" | cut -d' ' -f1)" = "$SCRIPT_SHA"
-          test "$(git rev-parse "HEAD:$script")" = 0c852a8e58a55b557b349059625c6eec7d53bae5
+          test "$(git rev-parse "HEAD:$script")" = 85127f71ba31b2f591e07d4af0eace2e6dc09a9a
           test "$(git rev-parse HEAD:scripts/maintainer-arm64-provenance-probe.py)" = a96769326a475aef887ba858c75a4f7e10e0a814
           test "$(git rev-parse HEAD:.github/workflows/arm64-maintainer-provenance-probe.yml)" = 032178ee80a2f192fe6306c69f6374264ec2d4b1
           test "$(git rev-parse HEAD:.gitattributes)" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
@@ -102,10 +102,12 @@ jobs:
           set -euo pipefail
           owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           python3 -I -B - "$owned/evidence" <<'PY'
-          import pathlib,stat,sys,json
+          import pathlib,stat,sys,json,hashlib
           p=pathlib.Path(sys.argv[1])
           roles={'crt','headers','compiler-rt'}
           allowed={'authority.txt','Keyring.json','CustodyInspection.json','Failure.json','RustAuthority.json','ToolInputs.json','BaseObserved1.json','BaseObserved2.json','BasePass1.json','BasePass2.json','Base214Inspection.json'} | {r+s for r in roles for s in ('.json','-auth.json','-observed.json')}
+          loader_labels={'rust-lld','zig','rust-lld-repeat','zig-repeat'}
+          allowed |= {'Loader-'+label+'.json' for label in loader_labels}
           assert p.is_dir() and not p.is_symlink()
           sizes={}
           records={}
@@ -118,6 +120,17 @@ jobs:
               sizes[f.name]=n
           assert 'authority.txt' in sizes and sum(sizes.values())<=4194304
           assert not ('Base214Inspection.json' in sizes and 'Failure.json' in sizes)
+          for label in loader_labels:
+              name='Loader-'+label+'.json'
+              if name in records:
+                  assert 'RustAuthority.json' in records
+                  row=records[name]
+                  assert set(row)=={'scope','label','bytes','sha256','raw_hex'} and row['label']==label
+                  b=bytes.fromhex(row['raw_hex'])
+                  assert row['raw_hex']==b.hex() and row['bytes']==len(b) and 0<len(b)<=16384
+                  assert all(x in (9,10,13) or 32<=x<=126 for x in b)
+                  assert row['sha256']==hashlib.sha256(b).hexdigest()
+                  assert row['scope']=='observed host loader listing before identity admission; no tool launch or provider proof'
           for role in roles:
               if role+'-observed.json' in sizes: assert role+'-auth.json' in sizes
               if role+'.json' in sizes: assert {role+'-auth.json',role+'-observed.json'}<=set(sizes)

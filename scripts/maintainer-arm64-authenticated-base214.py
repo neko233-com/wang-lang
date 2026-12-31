@@ -411,7 +411,16 @@ def tool_launch(tool, auth_root, rustlib, t, label):
     argv=[str(loader),"--inhibit-cache"]
     if rustlib:
         argv+=["--library-path",str(rustlib)]
-    listing=run(argv+["--list",str(tool)],t,env,t/(label+".loader.log"),15).decode("utf-8").splitlines()
+    listing_raw=run(argv+["--list",str(tool)],t,env,t/(label+".loader.log"),15)
+    # Preserve the exact bounded loader listing before parsing/identity refusal.
+    # This is disposable trusted-runner metadata, not a tool or vendor payload.
+    need(label in {"rust-lld","zig","rust-lld-repeat","zig-repeat"} and
+         0<len(listing_raw)<=16384 and all(x in (9,10,13) or 32<=x<=126 for x in listing_raw),
+         "loader listing metadata bound/encoding")
+    emit(t.parent/"evidence"/("Loader-"+label+".json"),{
+         "scope":"observed host loader listing before identity admission; no tool launch or provider proof",
+         "label":label,"bytes":len(listing_raw),"sha256":sha(listing_raw),"raw_hex":listing_raw.hex()})
+    listing=listing_raw.decode("ascii").splitlines()
     resolved={}
     virtual=[]
     for line in listing:
