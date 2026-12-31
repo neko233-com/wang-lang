@@ -32,7 +32,6 @@ jobs:
       CARGO_BUILD_JOBS: '2'
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
-      CARGO_TARGET_DIR: ${{ runner.temp }}/wang-native-provider-target
       CARGO_TERM_COLOR: never
       BASE: ${{ inputs.base }}
       CANDIDATE: ${{ inputs.candidate }}
@@ -41,6 +40,8 @@ jobs:
       - name: Verify dispatch authority before checkout
         run: |
           set -euo pipefail
+          test -n "$RUNNER_TEMP"
+          printf 'CARGO_TARGET_DIR=%s\n' "$RUNNER_TEMP/wang-native-provider-target" >> "$GITHUB_ENV"
           test "$GITHUB_REF" = refs/heads/main
           [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ ]]
           test "$GITHUB_SHA" = "$BASE"
@@ -102,6 +103,7 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
+          if [ -z "${CARGO_TARGET_DIR:-}" ]; then exit 0; fi
           test -n "$RUNNER_TEMP"
           test "$CARGO_TARGET_DIR" = "$RUNNER_TEMP/wang-native-provider-target"
           test ! -L "$CARGO_TARGET_DIR"
