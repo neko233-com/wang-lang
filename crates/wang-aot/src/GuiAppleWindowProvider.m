@@ -174,11 +174,17 @@ int32_t wg_cpu_window_app_directory(int64_t handle,uint8_t *out,size_t cap,size_
     @autoreleasepool {
         // The launch path can be a symlink outside the application bundle.
         // Resolve the executable before removing its last path component.
-        NSURL *binary=NSBundle.mainBundle.executableURL.URLByResolvingSymlinksInPath;
-        NSURL *dir=binary.URLByDeletingLastPathComponent;
-        NSData *path=[dir.path dataUsingEncoding:NSUTF8StringEncoding];
-        if (!path.length || path.length>WG_MAX_DIRECTORY_BYTES || path.length>cap) return WG_LIMIT;
-        memcpy(out,path.bytes,path.length); *written=path.length;
+        // NSURL standardization can shorten /private/var to /var, a
+        // symlink that Wang's no-follow file reader correctly rejects.
+        const char *binary=NSBundle.mainBundle.executableURL.fileSystemRepresentation;
+        char *path=binary ? realpath(binary,NULL) : NULL;
+        if (!path) return WG_DEVICE;
+        char *leaf=strrchr(path,'/');
+        if (!leaf) { free(path); return WG_DEVICE; }
+        size_t size=leaf==path ? 1 : (size_t)(leaf-path);
+        if (size>WG_MAX_DIRECTORY_BYTES || size>cap) { free(path); return WG_LIMIT; }
+        memcpy(out,path,size); *written=size;
+        free(path);
         return WG_OK;
     }
 }
