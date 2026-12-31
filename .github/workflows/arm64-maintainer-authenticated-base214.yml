@@ -1,0 +1,158 @@
+name: Windows ARM64 authenticated base214 structural diagnostic
+on:
+  workflow_dispatch:
+    inputs:
+      candidate: {description: Exact reviewed tooling main commit, required: true, type: string}
+      tree: {description: Exact reviewed tooling main tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: win-arm64-authenticated-base214-diagnostic
+  cancel-in-progress: false
+jobs:
+  diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    defaults:
+      run:
+        shell: bash
+    env:
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+      SCRIPT_SHA: 6cbe3cc5e62c03e5efa0e6b70f8273ecbdb9816a0b96812ff9b2ebb08b47d891
+    steps:
+      - name: Verify exact manual public runner authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-mig
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$CANDIDATE"
+          test "$GITHUB_WORKFLOW_SHA" = "$CANDIDATE"
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          python3 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1],encoding="utf-8"))["repository"]
+          assert r["full_name"]=="neko233-com/wang-mig" and r["private"] is False and r["default_branch"]=="main"
+          PY
+          test "$(git ls-remote --heads https://github.com/neko233-com/wang-mig.git refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$CANDIDATE")"
+      - name: Checkout exact frozen tooling and source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.candidate }}
+          persist-credentials: false
+          submodules: false
+          lfs: false
+          fetch-depth: 1
+      - name: Freeze exact script and preserve historical producer and signed custody guards
+        id: prepare
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test -z "$(git status --porcelain)"
+          workflow=.github/workflows/arm64-maintainer-authenticated-base214.yml
+          script=scripts/maintainer-arm64-authenticated-base214.py
+          test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          test "$(sha256sum "$script" | cut -d' ' -f1)" = "$SCRIPT_SHA"
+          test "$(git rev-parse "HEAD:$script")" = 0c852a8e58a55b557b349059625c6eec7d53bae5
+          test "$(git rev-parse HEAD:scripts/maintainer-arm64-provenance-probe.py)" = a96769326a475aef887ba858c75a4f7e10e0a814
+          test "$(git rev-parse HEAD:.github/workflows/arm64-maintainer-provenance-probe.yml)" = 032178ee80a2f192fe6306c69f6374264ec2d4b1
+          test "$(git rev-parse HEAD:.gitattributes)" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+          test "$(git rev-parse HEAD:scripts/build-aot-windows-arm64-base-stock.py)" = 50e7c95a294b2ade921d23387b64758db7b1d447
+          test "$(git rev-parse HEAD:scripts/maintainer-arm64-msys2-input-custody.py)" = faa7142c20f8c83441c177cb17fee1180af9bcb6
+          test "$(git rev-parse HEAD:.github/workflows/arm64-maintainer-msys2-input-custody.yml)" = 926ad1b2d5abc0bf9730ca08611d4f98a1c72727
+          test "$(git rev-parse HEAD:crates/wang-aot/src/win_arm64_base_exports.txt)" = 9012d163782b76a3d7a452785bde1ad577c01ebb
+          test "$(git rev-parse HEAD:crates/wang-aot/src/win_arm64_base_map.inc)" = 3d709314662d7c47e824a77e18668a0f4a0c14c5
+          test "$(git rev-parse HEAD:crates/wang-aot/src/win_arm64_base_imports.txt)" = dd667f90f5175c2955fd5a06eca543e09322fb94
+          test -x /usr/bin/gpg && test -x /usr/bin/zstd && test -x /usr/bin/readelf
+          python3 -I -B -c 'import sys; assert sys.version_info >= (3,12)'
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 2097152
+          test -n "$RUNNER_TEMP"
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$owned" && test ! -L "$owned"
+          mkdir -m 700 "$owned"
+          printf '%s\n' "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$CANDIDATE" > "$owned/OWNER"
+          mkdir -m 700 "$owned/evidence"
+          printf '%s\n' "scope=authenticated base214 compile/link-only diagnostic; no PE execution, provider release, secure profile or vendor archive redistribution" "commit=$CANDIDATE" "tree=$EXPECTED_TREE" "script_sha256=$SCRIPT_SHA" "workflow_sha256=$EXPECTED_WORKFLOW" > "$owned/evidence/authority.txt"
+      - name: Authenticate inputs and perform two independent same-path compile and link diagnostics
+        timeout-minutes: 27
+        run: |
+          set -euo pipefail
+          umask 077
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test "$(sha256sum scripts/maintainer-arm64-authenticated-base214.py | cut -d' ' -f1)" = "$SCRIPT_SHA"
+          python3 -I -B scripts/maintainer-arm64-authenticated-base214.py "$(pwd -P)" "$owned" "$owned/evidence"
+          test -f "$owned/evidence/Base214Inspection.json"
+          test ! -f "$owned/evidence/Failure.json"
+          test -z "$(git status --porcelain)"
+      - name: Verify only compact allowed identity and structural metadata may leave the runner
+        id: scope
+        if: always() && steps.prepare.outcome == 'success'
+        run: |
+          set -euo pipefail
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python3 -I -B - "$owned/evidence" <<'PY'
+          import pathlib,stat,sys,json
+          p=pathlib.Path(sys.argv[1])
+          roles={'crt','headers','compiler-rt'}
+          allowed={'authority.txt','Keyring.json','CustodyInspection.json','Failure.json','RustAuthority.json','ToolInputs.json','BaseObserved1.json','BaseObserved2.json','BasePass1.json','BasePass2.json','Base214Inspection.json'} | {r+s for r in roles for s in ('.json','-auth.json','-observed.json')}
+          assert p.is_dir() and not p.is_symlink()
+          sizes={}
+          records={}
+          for f in p.iterdir():
+              assert f.name in allowed and not f.is_symlink() and stat.S_ISREG(f.lstat().st_mode)
+              n=f.stat().st_size
+              assert 0<n<=524288
+              if f.suffix=='.json':
+                  records[f.name]=json.loads(f.read_text(encoding='utf-8'))
+              sizes[f.name]=n
+          assert 'authority.txt' in sizes and sum(sizes.values())<=4194304
+          assert not ('Base214Inspection.json' in sizes and 'Failure.json' in sizes)
+          for role in roles:
+              if role+'-observed.json' in sizes: assert role+'-auth.json' in sizes
+              if role+'.json' in sizes: assert {role+'-auth.json',role+'-observed.json'}<=set(sizes)
+          if 'CustodyInspection.json' in sizes:
+              assert {'Keyring.json'} | {r+s for r in roles for s in ('.json','-auth.json','-observed.json')} <= set(sizes)
+          for i in (1,2):
+              if 'BasePass'+str(i)+'.json' in sizes:
+                  assert {'CustodyInspection.json','RustAuthority.json','ToolInputs.json','BaseObserved'+str(i)+'.json'}<=set(sizes)
+          if 'Base214Inspection.json' in sizes:
+              assert {'BasePass1.json','BasePass2.json'}<=set(sizes)
+              r=records['Base214Inspection.json']
+              assert r['repeat_raw_equal'] is True and r['actual_compiled_source_objects']==10 and r['actual_linked_raw_pe']==2
+              assert r['actual_executed']==r['actual_tests']==0 and r['provider_release'] is False and r['redistribution_authorized'] is False
+          print('allowed metadata files=',sorted(sizes),'bytes=',sum(sizes.values()))
+          PY
+      - name: Retain compact diagnostic metadata only, never package or PE bytes
+        if: always() && steps.scope.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: win-arm64-authenticated-base214-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wang-arm64-msys2-custody-${{ github.run_id }}-${{ github.run_attempt }}/evidence/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 6
+          overwrite: false
+          include-hidden-files: false
+      - name: Clean only exact owned diagnostic scratch
+        if: always()
+        run: |
+          set -euo pipefail
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test -n "$RUNNER_TEMP"
+          test ! -L "$owned"
+          test "$(realpath -m "$owned")" = "$(realpath -m "$RUNNER_TEMP")/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if test -d "$owned" && test -f "$owned/OWNER" && test ! -L "$owned/OWNER"; then
+            test "$(cat "$owned/OWNER")" = "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$CANDIDATE"
+            rm -rf -- "$owned"
+          fi
