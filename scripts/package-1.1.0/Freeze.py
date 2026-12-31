@@ -395,7 +395,7 @@ def prepare_wix(r,E,work):
             at=struct.unpack_from("<I",dos,60)[0]
             need(64<=at<=1048576,"Windows build tool PE header offset")
             head=read_at(fd,n,at,6)
-            need(head[:4]==b"PE\\0\\0" and struct.unpack_from("<H",head,4)[0]==({"X64":0x8664,"ARM64":0xaa64}[r["arch"]]),"Windows build tool machine mismatch")
+            need(head[:4]==b"PE\0\0" and struct.unpack_from("<H",head,4)[0]==({"X64":0x8664,"ARM64":0xaa64}[r["arch"]]),"Windows build tool machine mismatch")
     native_host(dotnet)
     W={k:v for k,v in E.items() if not k.upper().startswith("DOTNET_ROOT") and k.upper()!="DOTNET_ROLL_FORWARD"}
     W.update(DOTNET_ROOT=str(root),DOTNET_ROLL_FORWARD="Major")
@@ -421,7 +421,7 @@ def prepare_wix(r,E,work):
     out_n,out_bytes=probe_log(stdout);err_n,_=probe_log(stderr)
     need(out_n<=4096 and err_n<=4096,"WiX version diagnostic exceeded bound")
     version=out_bytes.decode("utf-8",errors="replace").strip()
-    need(exit_code==0 and re.fullmatch(re.escape(r["wix"]["version"])+r"(?:\\+[A-Za-z0-9.-]+)?",version) is not None,"WiX build tool version prerequisite failed")
+    need(exit_code==0 and re.fullmatch(re.escape(r["wix"]["version"])+r"(?:\+[A-Za-z0-9.-]+)?",version) is not None,"WiX build tool version prerequisite failed")
     return wix,W
 def package(fpath,wd,target,work,out):
     f=check_freeze(fpath);need(target in f["selected_targets"],"target not approved in freeze");r=f["policy"]["targets"][target];w=check_wasm(f,fpath,wd)
