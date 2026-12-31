@@ -855,6 +855,16 @@ Nonzero anchors require a nonzero owner and an in-bounds point. Publish
 the anchor with the completed frame, including a zero-dirty-tile update.
 WGCP/1 continues to require a zero reserved word and allows unmanaged input.
 
+Apple WGCP/3 uses the same packet length and low 24 bits. Bits 24–25
+identify the focused owner (1–3), bits 26–31 give the visible insertion
+bar height (1–63 logical points). Zero disables input. Reject nonzero
+words missing either field or extending below the view. Commit position
+and height only on successful presentation. A height-only update keeps
+marked text. Window moves, changes of screen or backing properties and
+returning focus invalidate the cached screen coordinates. The rectangle
+uses the end of the UTF-16 marked selection and current window transform.
+Earlier clients keep their WGCP/1 and WGCP/2 interpretation.
+
 NSTextInputClient exposes only the active marked span. The client maps
 UTF-16 selected ranges to WGIE kind 8 with UTF-8 byte start and length in
 A/B. Kind 7 commits text and kind 9 drops preedit. Each text payload is

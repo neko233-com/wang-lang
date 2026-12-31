@@ -12,7 +12,7 @@ static struct {
     int64_t handle, epoch, active, issued, pending, painted, sequence;
     unsigned width, height, extent, count;
     bool visible, focused, closing, pendingManaged;
-    uint32_t pendingAnchor;
+    uint32_t pendingAnchor, pendingHeight;
     uint8_t *front, *stage, missing[32];
     Event queue[32];
 } s;
@@ -67,10 +67,10 @@ static void translate(NSEvent *event);
 @interface WangCanvas : NSView <NSWindowDelegate,NSTextInputClient> {
     NSString *_marked;
     NSRange _selection;
-    uint32_t _anchor;
+    uint32_t _anchor, _lineHeight;
     BOOL _managed;
 }
-- (void)applyAnchor:(uint32_t)anchor managed:(BOOL)managed;
+- (void)applyAnchor:(uint32_t)anchor height:(uint32_t)height managed:(BOOL)managed;
 - (void)cancelComposition;
 @end
 @implementation WangCanvas
@@ -117,8 +117,14 @@ static void translate(NSEvent *event);
 - (NSArray<NSAttributedStringKey> *)validAttributesForMarkedText { return @[]; }
 - (NSUInteger)characterIndexForPoint:(NSPoint)point { return NSNotFound; }
 - (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actual {
-    if (actual) *actual=NSMakeRange(_selection.location,0);
-    NSRect caret=NSMakeRect(_anchor & 4095,(_anchor>>12)&4095,1,18);
+    if (!self.window || (_managed && !_anchor)) {
+        if (actual) *actual=NSMakeRange(NSNotFound,0);
+        return NSZeroRect;
+    }
+    // The Wang caret is painted at the trailing edge of the selected
+    // marked span. AppKit's range counts UTF-16 code units.
+    if (actual) *actual=NSMakeRange(NSMaxRange(_selection),0);
+    NSRect caret=NSMakeRect(_anchor & 4095,(_anchor>>12)&4095,1,_lineHeight ?: 18);
     return [self.window convertRectToScreen:[self convertRect:caret toView:nil]];
 }
 - (NSAttributedString *)attributedSubstringForProposedRange:(NSRange)range actualRange:(NSRangePointer)actual {
@@ -141,10 +147,17 @@ static void translate(NSEvent *event);
 }
 - (void)windowDidResignKey:(NSNotification *)notification { [self cancelComposition]; }
 - (void)windowDidResize:(NSNotification *)notification { [self cancelComposition]; }
-- (void)applyAnchor:(uint32_t)anchor managed:(BOOL)managed {
+- (void)refreshInputPosition {
+    if (_anchor || self.hasMarkedText) [self.inputContext invalidateCharacterCoordinates];
+}
+- (void)windowDidMove:(NSNotification *)notification { [self refreshInputPosition]; }
+- (void)windowDidChangeScreen:(NSNotification *)notification { [self refreshInputPosition]; }
+- (void)windowDidChangeBackingProperties:(NSNotification *)notification { [self refreshInputPosition]; }
+- (void)windowDidBecomeKey:(NSNotification *)notification { [self refreshInputPosition]; }
+- (void)applyAnchor:(uint32_t)anchor height:(uint32_t)height managed:(BOOL)managed {
     if (_managed!=managed || (_anchor>>24)!=(anchor>>24)) [self cancelComposition];
-    BOOL moved=_anchor!=anchor;
-    _anchor=anchor; _managed=managed;
+    BOOL moved=_anchor!=anchor || _lineHeight!=height || _managed!=managed;
+    _anchor=anchor; _lineHeight=height; _managed=managed;
     if (moved) [self.inputContext invalidateCharacterCoordinates];
 }
 - (BOOL)acceptsText { return !_managed || (_anchor>>24)!=0; }
@@ -377,8 +390,15 @@ int32_t wg_cpu_window_begin(int64_t handle,const uint8_t *m,size_t len) {
     CHECK_HANDLE();
     unsigned count=tiles(s.width)*tiles(s.height);
     if (!m || len!=96 || memcmp(m,"WGCP",4)) return WG_INVALID;
-    const bool managed=get32(m+4)==(2|(96<<16));
-    const uint32_t anchor=get32(m+28);
+    const bool precise=get32(m+4)==(3|(96<<16));
+    const bool managed=precise || get32(m+4)==(2|(96<<16));
+    const uint32_t word=get32(m+28);
+    // WGCP/3 retains the 12-bit coordinates. Split the high byte into
+    // 2 owner bits and 6 height bits. Height changes preserve composition.
+    const uint32_t anchor=precise ? word&0x03ffffff : word;
+    const uint32_t height=precise ? word>>26 : 18;
+    if (precise && word && (!(anchor>>24) || !height ||
+        ((anchor>>12)&4095)+height>s.height)) return WG_INVALID;
     if ((!managed && (get32(m+4)!=(1|(96<<16)) || anchor)) ||
         (anchor && (!(anchor>>24) || (anchor&4095)>=s.width || ((anchor>>12)&4095)>=s.height)) ||
         get32(m+8)!=s.width || get32(m+12)!=s.height || get32(m+16)!=s.extent ||
@@ -400,7 +420,7 @@ int32_t wg_cpu_window_begin(int64_t handle,const uint8_t *m,size_t len) {
         if (dirty<count) memcpy(s.stage,s.front,bytes);
     }
     memcpy(s.missing,m+64,32);
-    s.pendingAnchor=anchor; s.pendingManaged=managed;
+    s.pendingAnchor=anchor; s.pendingHeight=height; s.pendingManaged=managed;
     s.pending=s.issued=get64(m+56);
     return WG_OK;
 }
@@ -443,7 +463,7 @@ int32_t wg_cpu_window_commit(int64_t handle,int64_t epoch,int64_t rev) {
     if (changed) { free(s.front); s.front=s.stage; s.stage=NULL; }
     s.active=rev; s.pending=0;
     @autoreleasepool {
-        [(WangCanvas *)window.contentView applyAnchor:s.pendingAnchor managed:s.pendingManaged];
+        [(WangCanvas *)window.contentView applyAnchor:s.pendingAnchor height:s.pendingHeight managed:s.pendingManaged];
     }
     if (changed || !s.painted) @autoreleasepool {
         [window.contentView setNeedsDisplay:YES]; [window displayIfNeeded];
