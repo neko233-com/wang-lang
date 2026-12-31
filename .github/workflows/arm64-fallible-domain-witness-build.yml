@@ -1,0 +1,230 @@
+name: ARM64 fallible domain witness (compile only)
+on:
+  workflow_dispatch:
+    inputs:
+      base: {description: Exact reviewed tooling main commit, required: true, type: string}
+      base_tree: {description: Exact reviewed tooling main tree, required: true, type: string}
+      candidate: {description: Exact reviewed seven-path transient commit, required: true, type: string}
+      tree: {description: Exact reviewed seven-path transient tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: arm64-fallible-domain-witness
+  cancel-in-progress: false
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      CWANG: '0'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+      BASE: ${{ inputs.base }}
+      BASE_TREE: ${{ inputs.base_tree }}
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+    steps:
+      - name: Verify exact main and transient diagnostic reference
+        id: authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-mig
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$BASE"
+          test "$GITHUB_WORKFLOW_SHA" = "$BASE"
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE_TREE" =~ ^[0-9a-f]{40}$ && "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          test "$BASE" != "$CANDIDATE"
+          remote=https://github.com/neko233-com/wang-mig.git
+          ref="refs/tags/validation-arm64-fallible-domain-${CANDIDATE:0:8}"
+          test "$(git ls-remote --heads "$remote" refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$BASE")"
+          test "$(git ls-remote --tags --refs "$remote" "$ref")" = "$(printf '%s\t%s' "$CANDIDATE" "$ref")"
+          printf 'validation_ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+          test -n "$RUNNER_TEMP"
+          root="$RUNNER_TEMP/wang-arm64-domain-witness"
+          test ! -e "$root" && test ! -L "$root"
+          mkdir -m 700 "$root"
+          printf 'WITNESS_ROOT=%s\nCARGO_TARGET_DIR=%s\n' "$root" "$root/target" >> "$GITHUB_ENV"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 10485760
+      - name: Checkout exact advertised diagnostic reference
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.authority.outputs.validation_ref }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Verify exact seven transient source paths and readset
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test "$(git rev-parse "$BASE^{tree}")" = "$BASE_TREE"
+          test "$(git rev-list --parents -n1 HEAD)" = "$CANDIDATE $BASE"
+          test -z "$(git status --porcelain)"
+          expected=$(printf 'M\tcrates/wang-aot/src/lib.rs\nM\tcrates/wang-aot/src/ordinary_task.rs\nM\tcrates/wang-aot/src/scoped_resource.rs\nA\tcrates/wang-aot/src/fallible_domain.rs\nA\tcrates/wang-aot/src/fallible_domain/tests.rs\nM\tcrates/wang-aot/src/native_object.rs\nA\tcrates/wang-aot/src/arm64_fallible_import_inventory.rs\n' | LC_ALL=C sort)
+          test "$(git diff --no-renames --name-status "$BASE" HEAD | LC_ALL=C sort)" = "$expected"
+          workflow=.github/workflows/arm64-fallible-domain-witness-build.yml
+          test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          test "$(git rev-parse "$BASE:$workflow")" = "$(git rev-parse "HEAD:$workflow")"
+          test "$(git rev-parse "$BASE:Cargo.toml")" = feba608eb15ff5fa5e7c33b126ab3cef74184901
+          test "$(git rev-parse "$BASE:Cargo.lock")" = ef603288088b02706e7cb44f7869d82c9f7bee05
+          test "$(git rev-parse "$BASE:crates/wang-aot/Cargo.toml")" = 7cabfeb7921a66821a51c1b5a0286628e1a7af92
+          test "$(git rev-parse "$BASE:crates/wang-core/Cargo.toml")" = 3875c67fb4f965ee68724dbd468ae7c5e02e930e
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/lib.rs")" = 744e72653e7104177b839a728e418fd045e8aa74
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/ordinary_task.rs")" = a2670d194ffc11061134f871f66f8c1b5f6d1952
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/scoped_resource.rs")" = 5d8d5c964b1c72c7161af4837a279904981e1bf6
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/native_object.rs")" = 9cf18be838b8263643e452d1ccf13654cbda4f53
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/win_arm64_runtime_authority.rs")" = 9e68b657f9a535aa7271abd33a7e73f26d0f41e8
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/win_arm64_base_exports.txt")" = 9012d163782b76a3d7a452785bde1ad577c01ebb
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/win_arm64_secure_exports.txt")" = 749a5c8e2cbb7c10d48aace2a43d670fd6528787
+          test "$(git rev-parse "$BASE:tests/FallibleCheckedStatements.test.wang")" = 80c7a4cedca5acfeda93d6ecb94b55fa38a550dd
+          test "$(git rev-parse "$BASE:crates/wang-core/src/ir/store.rs")" = c70b857deae9212c1a25cf43faf0c9968c95651f
+          test "$(git rev-parse "$BASE:crates/wang-core/src/driver.rs")" = 39ad400dbc495feed9d3956a2e0cca8956d009a5
+          test "$(git rev-parse "$BASE:crates/wang-core/src/checker.rs")" = b58748c1d6fc0488865f102c358f170e3a5b3380
+          test "$(git rev-parse "$BASE:crates/wang-core/src/types.rs")" = 27439d2ec606d349ede3c9f306f0f8d506d1c976
+          test "$(git rev-parse "HEAD:Cargo.toml")" = feba608eb15ff5fa5e7c33b126ab3cef74184901
+          test "$(git rev-parse "HEAD:Cargo.lock")" = ef603288088b02706e7cb44f7869d82c9f7bee05
+          test "$(git rev-parse "HEAD:crates/wang-aot/Cargo.toml")" = 7cabfeb7921a66821a51c1b5a0286628e1a7af92
+          test "$(git rev-parse "HEAD:crates/wang-core/Cargo.toml")" = 3875c67fb4f965ee68724dbd468ae7c5e02e930e
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/win_arm64_runtime_authority.rs")" = 9e68b657f9a535aa7271abd33a7e73f26d0f41e8
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/win_arm64_base_exports.txt")" = 9012d163782b76a3d7a452785bde1ad577c01ebb
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/win_arm64_secure_exports.txt")" = 749a5c8e2cbb7c10d48aace2a43d670fd6528787
+          test "$(git rev-parse "HEAD:tests/FallibleCheckedStatements.test.wang")" = 80c7a4cedca5acfeda93d6ecb94b55fa38a550dd
+          test "$(git rev-parse "HEAD:crates/wang-core/src/ir/store.rs")" = c70b857deae9212c1a25cf43faf0c9968c95651f
+          test "$(git rev-parse "HEAD:crates/wang-core/src/driver.rs")" = 39ad400dbc495feed9d3956a2e0cca8956d009a5
+          test "$(git rev-parse "HEAD:crates/wang-core/src/checker.rs")" = b58748c1d6fc0488865f102c358f170e3a5b3380
+          test "$(git rev-parse "HEAD:crates/wang-core/src/types.rs")" = 27439d2ec606d349ede3c9f306f0f8d506d1c976
+          if git cat-file -e "$BASE:crates/wang-aot/src/fallible_domain.rs" 2>/dev/null; then exit 1; fi
+          if git cat-file -e "$BASE:crates/wang-aot/src/fallible_domain/tests.rs" 2>/dev/null; then exit 1; fi
+          if git cat-file -e "$BASE:crates/wang-aot/src/arm64_fallible_import_inventory.rs" 2>/dev/null; then exit 1; fi
+          test "$(git show "$BASE:crates/wang-aot/src/lib.rs" | sha256sum | cut -d' ' -f1)" = 7b3417631a3f91bcf6459a85de5fd078219d3c0dac1d28f5ff5c02f3d7af2acd
+          test "$(git show "$BASE:crates/wang-aot/src/ordinary_task.rs" | sha256sum | cut -d' ' -f1)" = 41d6d80c98e2b94b09227ce5eebc1824e80fd08003ca3dc9dd58259409b122d9
+          test "$(git show "$BASE:crates/wang-aot/src/scoped_resource.rs" | sha256sum | cut -d' ' -f1)" = 186b87fe53215f641ac0e092040e713f00b0d43f9f34437422a0a8e80c655b12
+          test "$(git show "$BASE:crates/wang-aot/src/native_object.rs" | sha256sum | cut -d' ' -f1)" = 9c78bb0f0568d4e94fdc6e0040e9fafd8f55cfe0b284ee70ffde5d1f4f8952d0
+          test "$(sha256sum "crates/wang-aot/src/lib.rs" | cut -d' ' -f1)" = 209e7bef84ac4f2ec4c0293ec85ad8ce510226f7bf59654fe8a25ad0b176b8ce
+          test "$(wc -c < "crates/wang-aot/src/lib.rs" | tr -d '[:space:]')" = 711884
+          test "$(sha256sum "crates/wang-aot/src/ordinary_task.rs" | cut -d' ' -f1)" = b3ac6981573e3ae014469650374849a048d73481ec1dbc3a0fd0d0f158744af4
+          test "$(wc -c < "crates/wang-aot/src/ordinary_task.rs" | tr -d '[:space:]')" = 39141
+          test "$(sha256sum "crates/wang-aot/src/scoped_resource.rs" | cut -d' ' -f1)" = 679fea778ddbeb340ee515d6fa5bbf4351e5f84a4480004e8c690aae6e369a02
+          test "$(wc -c < "crates/wang-aot/src/scoped_resource.rs" | tr -d '[:space:]')" = 8542
+          test "$(sha256sum "crates/wang-aot/src/fallible_domain.rs" | cut -d' ' -f1)" = 847b48e4db7829beda8e203833339409378c2de3cc569622a66bd2012a887105
+          test "$(wc -c < "crates/wang-aot/src/fallible_domain.rs" | tr -d '[:space:]')" = 23359
+          test "$(sha256sum "crates/wang-aot/src/fallible_domain/tests.rs" | cut -d' ' -f1)" = 6df8c0428e83158168325314375cacdfb376929226382d7f09d306622670438c
+          test "$(wc -c < "crates/wang-aot/src/fallible_domain/tests.rs" | tr -d '[:space:]')" = 4614
+          test "$(sha256sum "crates/wang-aot/src/native_object.rs" | cut -d' ' -f1)" = ad41bdd6111f5a931fc4b6b5a5e574f7b7c870bcf8d51eedf60f01859496c1ed
+          test "$(wc -c < "crates/wang-aot/src/native_object.rs" | tr -d '[:space:]')" = 14876
+          test "$(sha256sum "crates/wang-aot/src/arm64_fallible_import_inventory.rs" | cut -d' ' -f1)" = 1fe5ad57f8ffcb38862a913ac944566fce8c75837bcf95ed3615d21e65cfede2
+          test "$(wc -c < "crates/wang-aot/src/arm64_fallible_import_inventory.rs" | tr -d '[:space:]')" = 8486
+      - name: Exact pinned Rust and locked graph
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          rustc +1.97.0 -vV | tee "$WITNESS_ROOT/rustc.txt"
+          grep -Fx 'host: x86_64-unknown-linux-gnu' "$WITNESS_ROOT/rustc.txt"
+          grep -Fx 'commit-hash: 2d8144b7880597b6e6d3dfd63a9a9efae3f533d3' "$WITNESS_ROOT/rustc.txt"
+          cargo +1.97.0 fetch --locked --target x86_64-unknown-linux-gnu
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 8388608
+      - name: Compile one transient libtest, never run it on hosted runner
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          set +e
+          timeout 18m cargo +1.97.0 test --offline --locked --target x86_64-unknown-linux-gnu -p wang-aot --lib --no-run --message-format=json > "$WITNESS_ROOT/build.jsonl" 2> "$WITNESS_ROOT/build.err"
+          status=$?
+          set -e
+          printf 'compile exit=%s\n' "$status"
+          sha256sum "$WITNESS_ROOT/build.jsonl" "$WITNESS_ROOT/build.err"
+          if [ "$status" -ne 0 ]; then
+            tail -n 80 "$WITNESS_ROOT/build.err"
+            python3 -I -B - <<'PY' || true
+          import collections,json,os,pathlib
+          messages=collections.deque(maxlen=20)
+          path=pathlib.Path(os.environ['WITNESS_ROOT'])/'build.jsonl'
+          with path.open(encoding='utf-8',errors='replace') as f:
+              for line in f:
+                  try:d=json.loads(line)
+                  except json.JSONDecodeError:continue
+                  if d.get('reason')=='compiler-message' and d.get('message',{}).get('level')=='error':
+                      m=d['message'];text=m.get('rendered') or m.get('message') or ''
+                      messages.append(text.encode('utf-8',errors='replace')[:4096].decode('utf-8',errors='replace'))
+          print('Bounded cargo compiler errors:',len(messages))
+          for message in messages:print(message)
+          PY
+            exit "$status"
+          fi
+          python3 -I -B - <<'PY'
+          import hashlib,json,os,pathlib,shutil,stat,struct,subprocess
+          P=pathlib.Path
+          root=P(os.environ['WITNESS_ROOT']).resolve(strict=True)
+          target=P(os.environ['CARGO_TARGET_DIR']).resolve(strict=True)
+          def need(ok,msg):
+              if not ok: raise RuntimeError(msg)
+          def info(p,cap):
+              s=p.lstat();need(stat.S_ISREG(s.st_mode) and not p.is_symlink() and s.st_size<=cap,'regular bounded witness file')
+              h=hashlib.sha256()
+              with p.open('rb') as f:
+                  for chunk in iter(lambda:f.read(1048576),b''):h.update(chunk)
+              need(p.stat().st_size==s.st_size,'witness length changed')
+              return {'bytes':s.st_size,'sha256':h.hexdigest()}
+          outlog=root/'build.jsonl';err=root/'build.err'
+          logs={p.name:info(p,32*1024*1024) for p in (outlog,err)}
+          rows=[]
+          with outlog.open(encoding='utf-8') as f:
+              for line in f:
+                  d=json.loads(line)
+                  if d.get('reason')=='compiler-artifact' and d.get('target',{}).get('name')=='wang_aot' and d.get('profile',{}).get('test') is True and d.get('executable'):
+                      rows.append(d)
+          need(len(rows)==1,'expected unique wang_aot libtest executable')
+          exe=P(rows[0]['executable']);need(exe.is_absolute() and exe.resolve(strict=True).is_relative_to(target),'artifact outside owned target')
+          for p in (exe,*exe.parents):
+              need(not p.is_symlink(),'symlink artifact/ancestor')
+              if p==root:break
+          else:raise RuntimeError('artifact ancestor not owned root')
+          need(exe.name.startswith('wang_aot-') and len(exe.name)==25,'unexpected libtest leaf')
+          with exe.open('rb') as f:b=f.read(20)
+          need(len(b)==20 and b[:7]==b'\x7fELF\x02\x01\x01' and struct.unpack_from('<H',b,18)[0]==62 and struct.unpack_from('<H',b,16)[0] in (2,3),'not x86_64 ELF')
+          artifact=info(exe,256*1024*1024);need(artifact['bytes']>0,'empty libtest')
+          out=root/'out';out.mkdir(mode=0o700)
+          shutil.copyfile(exe,out/'wang-aot-fallible-domain');need(info(out/'wang-aot-fallible-domain',256*1024*1024)==artifact,'artifact copy mismatch')
+          for p in (outlog,err,root/'rustc.txt'):
+              shutil.copyfile(p,out/p.name)
+          p=out/'elf.txt'
+          with p.open('xb') as f:subprocess.run(['readelf','-h','-d','--version-info',str(exe)],stdout=f,stderr=subprocess.STDOUT,check=True,timeout=20)
+          files={p.name:info(p,32*1024*1024 if p.name!='wang-aot-fallible-domain' else 256*1024*1024) for p in out.iterdir()}
+          receipt={'format':'wang-arm64-fallible-domain-witness/1','base':os.environ['BASE'],'base_tree':os.environ['BASE_TREE'],'candidate':os.environ['CANDIDATE'],'tree':os.environ['EXPECTED_TREE'],'workflow_sha256':os.environ['EXPECTED_WORKFLOW'],'run_id':os.environ['GITHUB_RUN_ID'],'run_attempt':int(os.environ['GITHUB_RUN_ATTEMPT']),'host':'x86_64-unknown-linux-gnu','compile_exit':0,'actual_tests':0,'scope':'compile-only seven-path transient libtest; Kiri execution separate','tests':["fallible_domain::tests::historical_named_channels_exact_sites_and_compound_send_bound","fallible_domain::tests::checked_straight_line_owner_and_closed_borrow_rejections","fallible_domain::tests::exact_selected_test_entry_without_main_reference","ordinary_task::arm64_fallible_capture_tests::exact_fallible_slots_are_staged_without_claiming_channel_ownership","ordinary_task::arm64_fallible_rollback_tests::arm64_domain_capture_rollback_clif_retains_only_arc_until_transfer","arm64_fallible_import_inventory::arm64_checked_fallible_reachable_import_inventory_before_assets"],'files':files}
+          with (out/'receipt.json').open('x',encoding='utf-8') as f:json.dump(receipt,f,sort_keys=True,separators=(',',':'));f.write('\n')
+          print(json.dumps(receipt,sort_keys=True))
+          PY
+          test -z "$(git status --porcelain)"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 4194304
+      - name: Retain exact compile witness for separate Kiri execution
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: arm64-domain-witness-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wang-arm64-domain-witness/out/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Clean only exact owned witness directory
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -z "${WITNESS_ROOT:-}" ]; then exit 0; fi
+          test -n "$RUNNER_TEMP"
+          test "$WITNESS_ROOT" = "$RUNNER_TEMP/wang-arm64-domain-witness"
+          test "$CARGO_TARGET_DIR" = "$WITNESS_ROOT/target"
+          test ! -L "$WITNESS_ROOT"
+          test "$(realpath -m "$WITNESS_ROOT")" = "$(realpath -m "$RUNNER_TEMP")/wang-arm64-domain-witness"
+          if [ -d "$WITNESS_ROOT" ]; then rm -rf -- "$WITNESS_ROOT"; fi
