@@ -34,14 +34,40 @@ SERVER = "https://repo.msys2.org/mingw/clangarm64/"
 PKGS = (
     ("crt", "mingw-w64-clang-aarch64-crt", "14.0.0.r861.g1ab7bf398-1",
      "00b00f9d648a7489830bf9d35392e248e1c6e8c3efd52ca146081b5f963f6133", 5000000,
-     "52307924312/job/161770895673", {"ZPL-2.1"}),
+     "52307924312/job/161770895673", "spdx:ZPL-2.1"),
     ("headers", "mingw-w64-clang-aarch64-headers", "14.0.0.r861.g1ab7bf398-1",
      "b606ff42edcf74181bc22e373f3850b4e80830ed2513c9acdd8f3e513cdfd161", 12000000,
-     "52304930080/job/161760779221", {"ZPL-2.1", "LGPL-2.1-or-later"}),
+     "52304930080/job/161760779221", "spdx:ZPL-2.1 AND LGPL-2.1-or-later"),
     ("compiler-rt", "mingw-w64-clang-aarch64-compiler-rt", "23.1.8-2",
      "09244fc516f19bde607f4c9a0da218cf27bbe12bc40ac498fbb5d54104d0dea5", 1000000,
-     "52422038545/job/162160142682", {"Apache-2.0 WITH LLVM-exception"}),
+     "52422038545/job/162160142682", "spdx:Apache-2.0 WITH LLVM-exception"),
 )
+# Exact public version recipes at the published build timestamps. Require the
+# authenticated .BUILDINFO hash before treating raw license spelling as reviewed.
+RECIPES = {
+    "crt": {"ref": "7c985ce9bb1cfe1104d8d22294aa2b4ded02c19b",
+            "path": "mingw-w64-crt/PKGBUILD", "git": "1040c463f6f70ba79ccce07779531b7efa131a61",
+            "sha256": "8ad10d6461827113d4639b201220cff219c1ecb686ff8fcdeeeff4d7cb29d766"},
+    "headers": {"ref": "7c985ce9bb1cfe1104d8d22294aa2b4ded02c19b",
+                "path": "mingw-w64-headers/PKGBUILD", "git": "beab90e5f69894511a22fc20d8ee0b9f98d9c494",
+                "sha256": "7b99946f35b36d7db64cb38dff7360946b3d0a7be93f5b8ed15fc4e68a20cc0b"},
+    "compiler-rt": {"ref": "213a3972503cec3713ec5dc7fa4d8cf8e5c06f8b",
+                    "path": "mingw-w64-llvm/PKGBUILD", "git": "79299381d93c68c8928fc4020de9c9cf46aa17ce",
+                    "sha256": "34f1db4864e79af8798e385ae87955313537caf8ef39a0911bd126387d968147"},
+}
+MINGW_NOTICE_SHA = {
+    "COPYING": "99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f",
+    "COPYING.MinGW-w64.txt": "f38e6194bd3bfa1b654f118e5acefe0aead437bbe669eee43957ccc65a7127f1",
+    "COPYING.MinGW-w64-runtime.txt": "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f",
+}
+NOTICE_EXPECTED = {
+    "crt": {"clangarm64/share/licenses/crt/" + n: h for n, h in MINGW_NOTICE_SHA.items()},
+    "headers": {**{"clangarm64/share/licenses/headers/" + n: h for n, h in MINGW_NOTICE_SHA.items()},
+                "clangarm64/share/licenses/headers/ddk-readme.txt":
+                    "8d8f9924e4ea5466932000bdb9a4104da1d8ca3e4c979bb8207225522ba63826"},
+    "compiler-rt": {"clangarm64/share/licenses/compiler-rt/LICENSE":
+                    "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d"},
+}
 CRT_CANDIDATES = {
     "crt2.o", "crtbegin.o", "crtend.o", "libmingw32.a", "libmingwex.a", "libucrt.a", "libucrtbase.a",
     "libmoldname.a", "libkernel32.a", "libadvapi32.a", "libntdll.a", "libshell32.a", "libuser32.a",
@@ -387,7 +413,7 @@ def main(root, evidence):
     write_json(evidence / "Keyring.json", {"origin": KEY_URL, "source_commit": KEY_COMMIT,
                "git_blob": KEY_GIT, "published_roots": "https://www.msys2.org/dev/keyring/", "raw": k, **keys})
     rows = []
-    for role, name, version, expected, cap, build, licenses in PKGS:
+    for role, name, version, expected, cap, build, raw_license in PKGS:
         filename = name + "-" + version + "-any.pkg.tar.zst"
         archive = work / filename
         sig = work / (filename + ".sig")
@@ -395,25 +421,44 @@ def main(root, evidence):
         s = fetch(SERVER + sig.name, sig, 8192, budget)
         need(a["sha256"] == expected, "pinned package SHA mismatch: " + role)
         signature = verify_package(gpg, archive, sig)
-        inv = inventory(role, archive, expanded, streamed, gpg_env(work, work / "gnupg"))
+        auth = {"role": role, "package": filename, "url": SERVER + filename,
+                "package_raw": a, "detached_signature_raw": s, "valid_signature": signature,
+                "scope": "cryptographically authenticated package bytes only; inventory/license gates not yet passed"}
+        write_json(evidence / (role + "-auth.json"), auth)
+        inv = inventory(role, archive, expanded, gpg_env(work, work / "gnupg"))
         pkg = inv["candidate_entries_not_linked"][".PKGINFO"]["metadata"]
         buildinfo = inv["candidate_entries_not_linked"][".BUILDINFO"]["metadata"]
-        need(pkg.get("pkgname") == [name] and pkg.get("pkgver") == [version] and pkg.get("arch") == ["any"],
-             "signed package descriptor mismatch")
-        # License metadata can provide multiple SPDX rows, or one conjunctive expression.
-        actual_licenses = set(pkg.get("license", []))
-        need(actual_licenses == licenses or (len(licenses) > 1 and actual_licenses == {" AND ".join(sorted(licenses))})
-             or (len(licenses) > 1 and actual_licenses == {" AND ".join(reversed(sorted(licenses)))}),
-             "package declared license drift; review exact selected obligations")
         recipe = buildinfo.get("pkgbuild_sha256sum", [])
-        need(len(recipe) == 1 and re.fullmatch("[0-9a-f]{64}", recipe[0]), "signed recipe identity missing")
-        row = {"role": role, "package": filename, "url": SERVER + filename,
-               "official_index": "https://packages.msys2.org/packages/" + name,
-               "official_build": "https://github.com/msys2/msys2-autobuild/actions/runs/" + build,
-               "package_raw": a, "detached_signature_raw": s, "valid_signature": signature,
-               "authenticated_recipe_sha256_not_reproduced": recipe[0], "declared_licenses": sorted(actual_licenses),
-               "license_scope": "metadata and notice file bytes hashed; selected code redistribution obligations not reviewed",
-               **inv}
+        actual_licenses = pkg.get("license", [])
+        observed_notices = {p: inv["candidate_entries_not_linked"].get(p) for p in NOTICE_EXPECTED[role]}
+        observed = {"role": role, "package": filename, "url": SERVER + filename,
+                    "official_index": "https://packages.msys2.org/packages/" + name,
+                    "official_build": "https://github.com/msys2/msys2-autobuild/actions/runs/" + build,
+                    "package_raw": a, "detached_signature_raw": s, "valid_signature": signature,
+                    "pinned_public_recipe": RECIPES[role],
+                    "expected_raw_license_single_expression": raw_license,
+                    "observed_raw_license_rows": actual_licenses,
+                    "observed_signed_recipe_hash_rows": recipe,
+                    "expected_source_notice_hashes": NOTICE_EXPECTED[role],
+                    "observed_notice_hashes": observed_notices,
+                    "scope": "signed byte inventory observation before descriptor/recipe/license/notice gates; not provider or redistribution proof",
+                    **inv}
+        # Retain exact signed observed metadata even on subsequent refusal; never archive bytes.
+        write_json(evidence / (role + "-observed.json"), observed)
+        need(pkg.get("pkgname") == [name] and pkg.get("pkgver") == [version] and pkg.get("arch") == ["any"],
+             "signed package descriptor mismatch: " + role)
+        need(recipe == [RECIPES[role]["sha256"]], "signed recipe identity mismatch: " + role)
+        # MSYS2 documents one spdx: expression; multiple prefixed rows mean OR, not AND.
+        # Do not strip prefixes, reorder terms, accept alternative spellings, or merge rows.
+        need(actual_licenses == [raw_license], "signed package raw license differs from exact source recipe: " + role)
+        need(all(observed_notices[p] is not None and observed_notices[p]["sha256"] == h
+                 for p, h in NOTICE_EXPECTED[role].items()), "signed notice raw bytes differ from exact source: " + role)
+        row = {"role": role, "package": filename, "package_raw": a, "valid_signature": signature,
+               "observation_metadata_sha256": record(evidence / (role + "-observed.json"))["sha256"],
+               "scope": "authenticated upstream package raw bytes, exact recipe and raw license metadata, candidate bytes and notice hashes only",
+               "authenticated_recipe_sha256_not_reproduced": recipe[0], "declared_raw_license": raw_license,
+               "verified_source_notice_hashes": NOTICE_EXPECTED[role],
+               "license_scope": "exact source notices and declared SPDX expression verified; selected compiled-code redistribution obligations still require separate review"}
         write_json(evidence / (role + ".json"), row)
         rows.append({"role": role, "package_raw": a, "signature": signature,
                      "inventory_metadata_sha256": record(evidence / (role + ".json"))["sha256"]})
