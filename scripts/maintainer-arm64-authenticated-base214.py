@@ -820,7 +820,7 @@ def main(repo,root,evidence):
     ziglaunch,zl=tool_launch(zigtool,zigroot,None,t,"zig")
     ver=run(ziglaunch+["version"],t,child_env(t),t/"zig.version",20).decode().strip()
     need(ver=="0.14.1","exact Zig version")
-    lver=run(rustlaunch+["-flavor","link","/version"],t,child_env(t),t/"lld.version",20).decode().strip()
+    lver=run(rustlaunch+["-flavor","link","--version"],t,child_env(t),t/"lld.version",20).decode().strip()
     need(re.search(r"\bLLD 22\.1\.6\b",lver,re.I) is not None,"Rust-linked LLD version")
     toolreceipt={"rust_archive":rr,"rust_members":ri,"rust_lld":rl,"rust_lld_version":lver,
                  "zig_archive":zz,"zig_members":zi,"zig":zl,"zig_version":ver,
