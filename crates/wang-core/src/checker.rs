@@ -8512,6 +8512,16 @@ impl Checker {
                     }if valid{Type::InlineSum(InlineSum::Result(payload,SumPayload::OwnedStr))}else{Type::Error}
                 }
             }
+            "Sys.AudioOutputDefaultAvailability" => {
+                let expected=Type::Int(IntTy::I32);
+                if args.len()!=1 { simple(self,args,&[expected],Type::Error) } else {
+                    let arg=&args[0];let actual=self.check_expr(arg,None);
+                    let valid=if matches!(&actual,Type::LitInt(_)){!self.coerce(arg,actual,&expected).is_error()}
+                    else if actual==expected {true}
+                    else {if !actual.is_error(){self.error_code(module,arg.span,"E_AUDIO_OUTPUT_CAPABILITY_TYPE","typed output availability requires exact signed int32 ABI version");}false};
+                    if valid{Type::InlineSum(InlineSum::Result(SumPayload::Bool,SumPayload::OwnedStr))}else{Type::Error}
+                }
+            }
             "Sys.GuiCpuWindowOpen" | "Sys.GuiWindowResize" | "Sys.GuiWindowSetIcon" | "Sys.GuiWindowAppDirectory" | "Sys.GuiWindowInfo" | "Sys.GuiWindowPoll" | "Sys.GuiWindowClose" | "Sys.GuiCpuWindowBegin" | "Sys.GuiCpuWindowWriteTile" | "Sys.GuiCpuWindowCommit" | "Sys.GuiCpuWindowCancel" | "Sys.GuiCpuWindowReadbackTile" => {
                 let i32ty=Type::Int(IntTy::I32);let i64ty=Type::Int(IntTy::I64);
                 let (expected,payload)=match name {

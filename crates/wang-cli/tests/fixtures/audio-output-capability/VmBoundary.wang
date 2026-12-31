@@ -1,0 +1,7 @@
+fn main() {
+    const available = Sys.AudioOutputDefaultAvailability(1);
+    Assert(!Result.IsOk(available));
+    AssertEq(Result.ErrorOr(available, ""), "Unsupported");
+    const badVersion = Sys.AudioOutputDefaultAvailability(0);
+    AssertEq(Result.ErrorOr(badVersion, ""), "Unsupported");
+}

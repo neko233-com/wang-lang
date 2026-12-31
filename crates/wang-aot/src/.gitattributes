@@ -16,3 +16,4 @@ PrivateSessionImports.txt text eol=lf
 gui_cpu_window_abi.txt text eol=lf
 
 font_stock_abi.txt text eol=lf
+audio_output_capability_abi.txt text eol=lf

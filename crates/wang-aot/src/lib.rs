@@ -63,6 +63,7 @@ mod win_cpu_window_stock;
 mod secure_stock_abi;
 mod gui_stock_abi;
 mod font_stock_abi;
+mod audio_output_capability_abi;
 mod msi_stock_abi;
 #[cfg(test)]
 #[path="../build_support/secure_stock_asset.rs"]
@@ -2449,6 +2450,9 @@ impl<'a> AotCompiler<'a> {
         }
         if font_stock_abi::expected_arity(symbol).is_some() && !font_stock_abi::matches_physical(symbol,params,returns) {
             return Err(format!("official font provider ABI signature mismatch: {symbol}"));
+        }
+        if audio_output_capability_abi::expected_arity(symbol).is_some() && !audio_output_capability_abi::matches_physical(symbol,params,returns) {
+            return Err(format!("official audio output capability ABI signature mismatch: {symbol}"));
         }
         if gui_stock_abi::expected_arity(symbol).is_some() && !gui_stock_abi::matches_physical(symbol,params,returns) {
             return Err(format!("official GUI provider ABI signature mismatch: {symbol}"));
@@ -8822,6 +8826,7 @@ fn map_method(
                 Family::Font => (FONT_NATIVE_UNSUPPORTED, "invalid font provider arity", "invalid font provider exact argument type", "invalid font provider result"),
                 Family::Surface => (GUI_NATIVE_UNSUPPORTED, "invalid GUI provider arity", "invalid GUI provider exact argument type", "invalid GUI provider result"),
                 Family::Window => (GUI_CPU_WINDOW_UNSUPPORTED, "invalid CPU window provider arity", "invalid CPU window provider exact argument type", "invalid CPU window provider result"),
+                Family::AudioOutputCapability => ("audio output availability requires CWANG=0 Apple arm64 capability profile; no fallback", "invalid output availability arity", "invalid output availability signed version carrier", "invalid output availability result"),
             };
             if !op.family.supports(self.stock_no_external_ffi, targets::is_stock_apple(target), targets::is_win64_msvc(target)) { return Err(unsupported.into()); }
             if args.len() != op.args.len() { return Err(arity.into()); }
@@ -11156,6 +11161,21 @@ fn require_font_native_target(program:&CheckedProject,stock_apple:bool)->Result<
     if !stock_apple&&program.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if name.starts_with("Sys.FontFace"))){return Err(AotError::unsupported(FONT_NATIVE_UNSUPPORTED));}Ok(())
 }
 fn require_stock_official_provider(object:&[u8],stock_linux:bool,stock_linux_arm64:bool,stock_apple:bool,stock_win:bool,stock_win_arm64:bool)->Result<(),AotError>{
+    let audio=audio_output_capability_abi::provider_imports(object).map_err(AotError::unsupported)?;
+    if audio {
+        if !stock_apple{return Err(AotError::unsupported("audio output availability requires CWANG=0 Apple arm64 capability profile; no fallback"));}
+        if gui_stock_abi::provider_imports(object).map_err(AotError::unsupported)?
+            || win_cpu_window_stock::requested(object).map_err(AotError::unsupported)?
+            || font_stock_abi::provider_imports(object).map_err(AotError::unsupported)?
+            || elf_stock::official_provider_imports(object).map_err(AotError::unsupported)?
+            || msi_stock_abi::provider_imports(object).map_err(AotError::unsupported)? {
+            return Err(AotError::unsupported("mixed audio capability profiles are not qualified"));
+        }
+        if let Some(e)=linker::APPLE_AUDIO_OUTPUT_CAPABILITY_STOCK_VALIDATION_ERROR {
+            return Err(AotError::unsupported(format!("CWANG=0 official audio output capability asset invalid: {e}")));
+        }
+        return Ok(());
+    }
     let font=font_stock_abi::provider_imports(object).map_err(AotError::unsupported)?;
     if font {
         if !stock_apple{return Err(AotError::unsupported(FONT_NATIVE_UNSUPPORTED));}

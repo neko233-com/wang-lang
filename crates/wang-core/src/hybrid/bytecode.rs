@@ -969,6 +969,8 @@ pub const BUILTIN_GUI_WINDOW_RESIZE:u32=942;
 pub const BUILTIN_GUI_WINDOW_SET_ICON:u32=943;
 pub const BUILTIN_GUI_WINDOW_APP_DIRECTORY:u32=944;
 pub const BUILTIN_FS_READ_PRIVATE_SESSION_TOKEN:u32=945;
+// Exact compiler-owned output route capability version 1; no device access.
+pub const BUILTIN_AUDIO_OUTPUT_DEFAULT_AVAILABILITY:u32=946;
 const _:()=assert!(BUILTIN_GUI_CPU_WINDOW_OPEN==BUILTIN_FONT_FACE_SHAPE_AT_SIZE+1&&BUILTIN_GUI_CPU_WINDOW_READBACK_TILE==941);
 pub(crate) fn raw_tls_builtin(name:&str)->Option<(u32,bool)>{
     Some(match name{
@@ -1409,6 +1411,7 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_GUI_WINDOW_RESIZE => BuiltinSig { params:&[I64,I32,I32],ret:R },
         BUILTIN_GUI_WINDOW_SET_ICON => BuiltinSig { params:&[I64,R],ret:R },
         BUILTIN_GUI_WINDOW_APP_DIRECTORY | BUILTIN_GUI_WINDOW_INFO => BuiltinSig { params:&[I64],ret:R },
+        BUILTIN_AUDIO_OUTPUT_DEFAULT_AVAILABILITY => BuiltinSig { params:&[I32],ret:R },
         BUILTIN_GUI_WINDOW_POLL => BuiltinSig { params:&[I64,I64,I32],ret:R },
         BUILTIN_GUI_WINDOW_CLOSE => BuiltinSig { params:&[I64],ret:R },
         BUILTIN_GUI_CPU_WINDOW_BEGIN => BuiltinSig { params:&[I64,R],ret:R },

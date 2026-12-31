@@ -18,6 +18,8 @@ mod linux_arm64_stock_asset;
 mod apple_stock_asset;
 #[path = "build_support/apple_gui_stock_asset.rs"]
 mod apple_gui_stock_asset;
+#[path = "build_support/apple_audio_output_capability_stock_asset.rs"]
+mod apple_audio_output_capability_stock_asset;
 #[path = "build_support/apple_gui_secure_stock_asset.rs"]
 mod apple_gui_secure_stock_asset;
 #[path = "build_support/apple_font_stock_asset.rs"]
@@ -115,6 +117,16 @@ fn main() {
     }
     let apple_stock_error = apple_stock_asset::validate(&package).err();
     generated.push_str(&format!("pub const APPLE_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",apple_stock_error.as_deref()));
+    let audio_capability_error=apple_audio_output_capability_stock_asset::validate(&package).err();
+    generated.push_str(&format!("pub const APPLE_AUDIO_OUTPUT_CAPABILITY_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",audio_capability_error.as_deref()));
+    for (suffix,path,ty,mac) in [
+        ("TEMPLATE","runtime-arm64-macos-audio-capability.macho","&[u8]","include_bytes"),
+        ("SHA","runtime-arm64-macos-audio-capability.sha256","&str","include_str"),
+        ("NOTICES","stock-apple-audio-capability-NOTICES.txt","&[u8]","include_bytes"),
+    ]{
+        let value=if audio_capability_error.is_none(){format!("Some({mac}!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/assets/{path}\")))")}else{"None".to_owned()};
+        generated.push_str(&format!("pub const APPLE_AUDIO_OUTPUT_CAPABILITY_STOCK_{suffix}: Option<{ty}> = {value};\n"));
+    }
     let window_error=apple_gui_stock_asset::validate_window(&package).err();
     generated.push_str(&format!("pub const APPLE_WINDOW_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",window_error.as_deref()));
     let apple_gui_error=apple_gui_stock_asset::validate(&package).err();

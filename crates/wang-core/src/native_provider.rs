@@ -1,10 +1,10 @@
 //! Internal versioned authority for existing stock native providers. No new Wang API.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Family { Surface, Window, Font }
+pub enum Family { Surface, Window, Font, AudioOutputCapability }
 impl Family {
     pub fn supports(self, stock: bool, apple: bool, win: bool) -> bool {
-        stock && match self { Self::Surface => apple || win, Self::Window => apple || win, Self::Font => apple }
+        stock && match self { Self::Surface => apple || win, Self::Window => apple || win, Self::Font => apple, Self::AudioOutputCapability => apple }
     }
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -49,6 +49,7 @@ pub const OPERATIONS: &[Operation] = &[
     op!(Font,930,"FontFaceOutline","wang_font_face_outline",I64,I32),
     op!(Font,931,"FontFaceRasterRegion","wang_font_face_raster_region",I64,I32,I32,I32,I32,I32,I32,I32,I32,I32),
     op!(Font,932,"FontFaceShapeAtSize","wang_font_face_shape_at_size",I64,I32,I32,I32,String,Bytes,String,I32),
+    op!(AudioOutputCapability,946,"AudioOutputDefaultAvailability","wang_audio_output_default_availability",I32),
 ];
 pub fn lookup(name: &str) -> Option<&'static Operation> { OPERATIONS.iter().find(|op| op.name == name) }
 #[cfg(not(target_arch = "wasm32"))]

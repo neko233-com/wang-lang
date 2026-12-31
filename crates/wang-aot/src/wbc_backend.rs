@@ -224,6 +224,7 @@ fn builtin_family(id: u32) -> Option<&'static str> {
         wang_core::hybrid::bytecode::BUILTIN_GUI_SURFACE_OPEN | wang_core::hybrid::bytecode::BUILTIN_GUI_SUBMIT_FRAME | wang_core::hybrid::bytecode::BUILTIN_GUI_READBACK | wang_core::hybrid::bytecode::BUILTIN_GUI_SURFACE_CLOSE | wang_core::hybrid::bytecode::BUILTIN_GUI_TEXTURE_UPLOAD | wang_core::hybrid::bytecode::BUILTIN_GUI_TEXTURE_CLOSE => "gui-stock-native-only",
         wang_core::hybrid::bytecode::BUILTIN_FS_READ_PRIVATE_SESSION_TOKEN => "private-session-stock-native-only",
         933..=944 => "cpu-window-stock-native-only",
+        wang_core::hybrid::bytecode::BUILTIN_AUDIO_OUTPUT_DEFAULT_AVAILABILITY => "audio-output-capability-stock-native-only",
         id if (BUILTIN_MAP_ADD_IF_ABSENT_BASE..BUILTIN_MAP_CONDITIONAL_LIMIT).contains(&id) => "map-conditional",
         id if (BUILTIN_SET_ADD_RANGE_BASE..BUILTIN_SET_BULK_LIMIT).contains(&id) => "set-bulk",
         id if (BUILTIN_QUEUE_PEEK_OR_BASE..BUILTIN_QUEUE_FALLBACK_LIMIT).contains(&id) => "queue-fallback",
@@ -1289,6 +1290,26 @@ mod tests {
                 "builtin {id}"
             );
         }
+    }
+
+    #[test]
+    fn audio_output_capability_wbc_native_refuses_exact_family() {
+        use wang_core::hybrid::bytecode::{builtin_sig, BUILTIN_AUDIO_OUTPUT_DEFAULT_AVAILABILITY};
+        let id=BUILTIN_AUDIO_OUTPUT_DEFAULT_AVAILABILITY;
+        let builtin=builtin_sig(id).expect("registered exact output capability");
+        assert_eq!(builtin.params,&[RegType::I32]);
+        assert_eq!(builtin_family(id),Some("audio-output-capability-stock-native-only"));
+        let unit=CodeUnit{methods:vec![MethodCode{
+            sig:MethodSig::new(builtin.params.to_vec(),builtin.ret),
+            num_regs:2,handlers:Vec::new(),pool:vec![],
+            code:vec![Instruction::new(Op::CallBuiltin,1,0,1,id),Instruction::new(Op::Ret,1,1,0,0)],
+        }]};
+        let (natives,fields)=ctx();
+        let vctx=VerifyContext{natives:&natives,fields:&fields};
+        let err=compile_wbc_unit(&unit,&["wbc_audio_output_capability".into()],&vctx).unwrap_err();
+        assert_eq!(err,WbcAotError::UnsupportedBuiltin{
+            method:0,pc:0,builtin:id,family:"audio-output-capability-stock-native-only",
+        });
     }
 
     #[test]

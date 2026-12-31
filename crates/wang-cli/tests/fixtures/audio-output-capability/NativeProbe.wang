@@ -1,0 +1,14 @@
+// Qualify only after the immutable Apple capability profile is frozen.
+fn main() {
+    const invalid = Sys.AudioOutputDefaultAvailability(0);
+    AssertEq(Result.ErrorOr(invalid, ""), "InvalidArgument");
+    const result = Sys.AudioOutputDefaultAvailability(1);
+    if (Result.IsOk(result)) {
+        if (Result.UnwrapOr(result, false)) { Io.Println("Available"); }
+        else { Io.Println("NoDefaultRoute"); }
+        return;
+    }
+    const error = Result.ErrorOr(result, "");
+    Assert(error == "Unsupported" || error == "QueryFailed");
+    Io.Println(error);
+}

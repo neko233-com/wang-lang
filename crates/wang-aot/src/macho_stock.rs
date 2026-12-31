@@ -45,12 +45,13 @@ const FONT_SECURE_NOTICES:&[u8]=include_bytes!("../assets/stock-apple-font-secur
 const GUI_FONT_SECURE_TEMPLATE:&[u8]=include_bytes!("../assets/runtime-arm64-macos-gui-font-secure.macho");
 const GUI_FONT_SECURE_SHA:&str=include_str!("../assets/runtime-arm64-macos-gui-font-secure.sha256");
 const GUI_FONT_SECURE_NOTICES:&[u8]=include_bytes!("../assets/stock-apple-gui-font-secure-NOTICES.txt");
-#[derive(Clone,Copy)] enum Profile{Ordinary,Window,Gui,Secure,Combined,Font,GuiFont,FontSecure,GuiFontSecure}
+#[derive(Clone,Copy)] enum Profile{Ordinary,Window,Gui,Secure,Combined,Font,GuiFont,FontSecure,GuiFontSecure,AudioOutputCapability}
 impl Profile{
+ fn audio_output_capability(self)->bool{matches!(self,Self::AudioOutputCapability)}
  fn gui(self)->bool{matches!(self,Self::Gui|Self::Combined|Self::GuiFont|Self::GuiFontSecure)}
  fn secure(self)->bool{matches!(self,Self::Secure|Self::Combined|Self::FontSecure|Self::GuiFontSecure)}
  fn font(self)->bool{matches!(self,Self::Font|Self::GuiFont|Self::FontSecure|Self::GuiFontSecure)}
- fn notices(self)->&'static[u8]{match self{Self::Window=>WINDOW_NOTICES,Self::Ordinary=>NOTICES,Self::Gui=>GUI_NOTICES,Self::Secure=>SECURE_NOTICES,Self::Combined=>COMBINED_NOTICES,Self::Font=>FONT_NOTICES,Self::GuiFont=>GUI_FONT_NOTICES,Self::FontSecure=>FONT_SECURE_NOTICES,Self::GuiFontSecure=>GUI_FONT_SECURE_NOTICES}}
+ fn notices(self)->&'static[u8]{match self{Self::Window=>WINDOW_NOTICES,Self::Ordinary=>NOTICES,Self::Gui=>GUI_NOTICES,Self::Secure=>SECURE_NOTICES,Self::Combined=>COMBINED_NOTICES,Self::Font=>FONT_NOTICES,Self::GuiFont=>GUI_FONT_NOTICES,Self::FontSecure=>FONT_SECURE_NOTICES,Self::GuiFontSecure=>GUI_FONT_SECURE_NOTICES,Self::AudioOutputCapability=>super::linker::APPLE_AUDIO_OUTPUT_CAPABILITY_STOCK_NOTICES.unwrap_or(&[])}}
  fn dylibs(self)->&'static[&'static str]{match self{Self::Window=>&[
     "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
     "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit",
@@ -58,6 +59,7 @@ impl Profile{
     "/usr/lib/libSystem.B.dylib",
     "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation",
     "/usr/lib/libobjc.A.dylib"],
+ Self::AudioOutputCapability=>&["/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio","/usr/lib/libSystem.B.dylib"],
  Self::Ordinary|Self::Secure=>&["/usr/lib/libSystem.B.dylib"],Self::Font|Self::FontSecure=>&["/usr/lib/libc++.1.dylib","/usr/lib/libSystem.B.dylib"],Self::GuiFont|Self::GuiFontSecure=>&["/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation","/System/Library/Frameworks/Metal.framework/Versions/A/Metal","/usr/lib/libc++.1.dylib","/usr/lib/libSystem.B.dylib","/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation","/usr/lib/libobjc.A.dylib"],Self::Gui|Self::Combined=>&["/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation","/System/Library/Frameworks/Metal.framework/Versions/A/Metal","/usr/lib/libSystem.B.dylib","/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation","/usr/lib/libobjc.A.dylib"]}}
 }
 
@@ -164,6 +166,7 @@ fn public_runtime_imports(profile:Profile)->Result<BTreeSet<String>,String>{
  if matches!(profile,Profile::Window){names.extend(super::win_cpu_window_stock::declarations().map(|(name,_)|name.to_owned()));}
  if profile.gui(){names.extend(super::gui_stock_abi::declarations().map(|(name,_)|name.to_owned()));}
  if profile.font(){names.extend(super::font_stock_abi::declarations().map(|(name,_)|name.to_owned()));}
+ if profile.audio_output_capability(){names.extend(super::audio_output_capability_abi::declarations().map(|(name,_)|name.to_owned()));}
  names.retain(|n|n.starts_with("wang_")&&!n.starts_with("wang_ffi_resolve")&&n!="wang_ptr_resolve"&&!n.starts_with("wang_plugin"));
  Ok(names.into_iter().map(|name|format!("_{name}")).collect())
 }
@@ -182,6 +185,20 @@ fn branch_target(o:&Mach<'_>,places:&BTreeMap<usize,Place>,runtime:&BTreeMap<&st
  ensure(executable,"BR26 target outside an actual executable instruction extent")
 }
 pub(super) fn prepare(bytes:&[u8])->Result<Vec<u8>,String>{
+ let audio=super::audio_output_capability_abi::provider_imports(bytes).map_err(bad)?;
+ if audio {
+  if super::win_cpu_window_stock::requested(bytes).map_err(bad)?
+    ||super::gui_stock_abi::provider_imports(bytes).map_err(bad)?
+    ||super::elf_stock::official_provider_imports(bytes).map_err(bad)?
+    ||super::font_stock_abi::provider_imports(bytes).map_err(bad)?
+    ||super::msi_stock_abi::provider_imports(bytes).map_err(bad)? {return Err(bad("mixed audio capability profiles are not qualified"));}
+  if let Some(e)=super::linker::APPLE_AUDIO_OUTPUT_CAPABILITY_STOCK_VALIDATION_ERROR{return Err(bad(e));}
+  let template=super::linker::APPLE_AUDIO_OUTPUT_CAPABILITY_STOCK_TEMPLATE.ok_or_else(||bad("missing audio output capability template"))?;
+  let sha=super::linker::APPLE_AUDIO_OUTPUT_CAPABILITY_STOCK_SHA.ok_or_else(||bad("missing audio output capability digest"))?;
+  ensure(super::linker::APPLE_AUDIO_OUTPUT_CAPABILITY_STOCK_NOTICES.is_some(),"missing audio output capability notices")?;
+  ensure(format!("{:x}",Sha256::digest(template))==sha.trim(),"embedded audio output capability runtime digest mismatch")?;
+  return prepare_with_profile(template,bytes,Profile::AudioOutputCapability);
+ }
  if super::win_cpu_window_stock::requested(bytes).map_err(bad)? {
   if let Some(e)=super::linker::APPLE_WINDOW_STOCK_VALIDATION_ERROR{return Err(bad(e));}
   ensure(format!("{:x}",Sha256::digest(WINDOW_TEMPLATE))==WINDOW_SHA.trim(),"embedded CPU window runtime digest mismatch")?;
@@ -221,6 +238,12 @@ pub(super) fn prepare(bytes:&[u8])->Result<Vec<u8>,String>{
 #[cfg(test)] fn validate_template(t:&Mach<'_>,original:bool)->Result<(),String>{validate_template_profile(t,original,Profile::Ordinary)}
 pub(super) fn prepare_with(template:&[u8],bytes:&[u8])->Result<Vec<u8>,String>{prepare_with_profile(template,bytes,Profile::Ordinary)}
 fn prepare_with_profile(template:&[u8],bytes:&[u8],profile:Profile)->Result<Vec<u8>,String>{
+ let imported_audio=super::audio_output_capability_abi::provider_imports(bytes).map_err(bad)?;
+ ensure(imported_audio==profile.audio_output_capability(),"audio output capability template/profile mismatch")?;
+ if profile.audio_output_capability(){
+  if let Some(e)=super::linker::APPLE_AUDIO_OUTPUT_CAPABILITY_STOCK_VALIDATION_ERROR{return Err(bad(e));}
+  ensure(super::linker::APPLE_AUDIO_OUTPUT_CAPABILITY_STOCK_NOTICES.is_some(),"missing audio output capability notices")?;
+ }
  let window=super::win_cpu_window_stock::requested(bytes).map_err(bad)?;
  ensure(window==matches!(profile,Profile::Window),"CPU window template/profile mismatch")?;
  let imported_gui=!window&&super::gui_stock_abi::provider_imports(bytes).map_err(bad)?;ensure(imported_gui==profile.gui(),"GUI template/profile mismatch")?;
@@ -240,6 +263,12 @@ fn prepare_with_profile(template:&[u8],bytes:&[u8],profile:Profile)->Result<Vec<
   if profile.secure(){for(sym,_)in super::secure_stock_abi::declarations(){ensure(expected.insert(format!("_{sym}")),"font/secure typed export collision")?;}}
   let actual:BTreeSet<_>=t.symbols.iter().filter(|s|s.typ&0xe==0xe&&s.typ&1!=0).map(|s|s.name.clone()).collect();ensure(actual==expected,"font profile global export set mismatch")?;
  }
+ if profile.audio_output_capability(){
+  let mut expected:BTreeSet<String>=ordinary_exports.iter().map(|n|n.to_string()).collect();
+  for (sym,_) in super::audio_output_capability_abi::declarations(){ensure(expected.insert(format!("_{sym}")),"audio capability typed export collides with ordinary")?;}
+  let actual:BTreeSet<_>=t.symbols.iter().filter(|s|s.typ&0xe==0xe&&s.typ&1!=0).map(|s|s.name.clone()).collect();
+  ensure(actual==expected,"audio capability profile global export set mismatch")?;
+ }
  if matches!(profile,Profile::Combined){
   let mut expected:BTreeSet<String>=ordinary_exports.iter().map(|n|n.to_string()).collect();
   for (sym,_) in super::secure_stock_abi::declarations().chain(super::gui_stock_abi::declarations()){ensure(expected.insert(format!("_{sym}")),"typed export collides with ordinary")?;}
@@ -251,6 +280,7 @@ fn prepare_with_profile(template:&[u8],bytes:&[u8],profile:Profile)->Result<Vec<
   let n=s.name.strip_prefix('_').unwrap_or(&s.name);
   if !matches!(profile,Profile::Ordinary)&&!ordinary_exports.contains(s.name.as_str())&&
     !(profile.font()&&super::font_stock_abi::expected_arity(n).is_some())&&
+    !(profile.audio_output_capability()&&super::audio_output_capability_abi::expected_arity(n).is_some())&&
     !(matches!(profile,Profile::Window)&&super::win_cpu_window_stock::listed(n))&&
     !(profile.gui()&&super::gui_stock_abi::expected_arity(n).is_some())&&
     !(profile.secure()&&super::secure_stock_abi::expected_arity(n).is_some()){continue;}
@@ -373,6 +403,32 @@ mod tests {
   for(template,profile)in [(FONT_TEMPLATE,Profile::Font),(GUI_TEMPLATE,Profile::Gui),(COMBINED_TEMPLATE,Profile::Combined),(TEMPLATE,Profile::Ordinary)]{assert!(prepare_with_profile(template,&obj,profile).is_err());}
   let secure=crate::tests::in_memory_build("fn main(){Io.Println(Net.TlsStatus(0 as int64));Assert(!Result.IsOk(Sys.FontFaceInfo(0 as int64)));}");let mut c=crate::AotCompiler::new(&secure,false,Some("aarch64-apple-darwin"),Vec::new(),false).unwrap();c.stock_no_external_ffi=true;let(obj,_,_)=c.compile().unwrap();let image=prepare(&obj).unwrap();assert_eq!(image,prepare(&obj).unwrap());assert!(image.windows(FONT_SECURE_NOTICES.len()).any(|w|w==FONT_SECURE_NOTICES));let m=Mach::parse(&image,2).unwrap();validate_template_profile(&m,false,Profile::FontSecure).unwrap();signature_data(&m).unwrap();assert!(prepare_with_profile(GUI_FONT_SECURE_TEMPLATE,&obj,Profile::GuiFontSecure).is_err());
   let all=crate::tests::in_memory_build("fn main(){Io.Println(Net.TlsStatus(0 as int64));Assert(!Result.IsOk(Sys.FontFaceInfo(0 as int64)));Assert(!Result.IsOk(Sys.GuiSurfaceOpen(24,16,2,0)));}");let mut c=crate::AotCompiler::new(&all,false,Some("aarch64-apple-darwin"),Vec::new(),false).unwrap();c.stock_no_external_ffi=true;let(obj,_,_)=c.compile().unwrap();let image=prepare(&obj).unwrap();assert_eq!(image,prepare(&obj).unwrap());assert!(image.windows(GUI_FONT_SECURE_NOTICES.len()).any(|w|w==GUI_FONT_SECURE_NOTICES));let m=Mach::parse(&image,2).unwrap();validate_template_profile(&m,false,Profile::GuiFontSecure).unwrap();signature_data(&m).unwrap();assert!(prepare_with_profile(FONT_SECURE_TEMPLATE,&obj,Profile::FontSecure).is_err());
+ }
+
+ #[test]fn apple_audio_output_capability_exact_dispatcher_and_signed_profile(){
+  let build=crate::tests::in_memory_build("fn main(){Io.Println(Result.UnwrapOr(Sys.AudioOutputDefaultAvailability(1),false));}");
+  let mut c=crate::AotCompiler::new(&build,false,Some("aarch64-apple-darwin"),Vec::new(),false).unwrap();
+  c.stock_no_external_ffi=true;
+  let(obj,_,_)=c.compile().unwrap();
+  assert!(super::super::audio_output_capability_abi::provider_imports(&obj).unwrap());
+  let image=prepare(&obj).unwrap();
+  assert_eq!(image,prepare(&obj).unwrap());
+  let m=Mach::parse(&image,2).unwrap();
+  validate_template_profile(&m,false,Profile::AudioOutputCapability).unwrap();
+  signature_data(&m).unwrap();
+  assert!(prepare_with_profile(TEMPLATE,&obj,Profile::Ordinary).is_err());
+  let symbol=b"_wang_audio_output_default_availability\0";
+  let at=obj.windows(symbol.len()).position(|w|w==symbol).unwrap();
+  let mut unknown=obj.clone();
+  unknown[at+symbol.len()-2]=b'x';
+  assert!(prepare(&unknown).unwrap_err().contains("unknown official audio output dispatcher"));
+  assert!(super::super::audio_output_capability_abi::matches_physical("wang_audio_output_default_availability",&[cranelift_codegen::ir::types::I64],&[cranelift_codegen::ir::types::I64]));
+  assert!(!super::super::audio_output_capability_abi::matches_physical("wang_audio_output_default_availability",&[cranelift_codegen::ir::types::I32],&[cranelift_codegen::ir::types::I64]));
+  let mixed=crate::tests::in_memory_build("fn main(){Io.Println(Result.IsOk(Sys.AudioOutputDefaultAvailability(1)));Io.Println(Result.IsOk(Sys.GuiSurfaceOpen(8,8,1,0)));}");
+  let mut c=crate::AotCompiler::new(&mixed,false,Some("aarch64-apple-darwin"),Vec::new(),false).unwrap();
+  c.stock_no_external_ffi=true;
+  let(obj,_,_)=c.compile().unwrap();
+  assert!(prepare(&obj).unwrap_err().contains("mixed audio capability profiles"));
  }
 
  #[test]fn apple_font_stock_exact_dispatcher_and_signed_profile(){
