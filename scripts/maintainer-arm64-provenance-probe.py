@@ -122,14 +122,45 @@ def object_role(b):
     require(version==2 and len(b)>=56,"unsupported AA64 big object")
     return "bigobj"
 
+def coff_diagnostic(b, role):
+    # Bounded metadata only, not a full COFF verifier; never return member bytes.
+    stamp=int.from_bytes(b[4:8] if role=="coff" else b[8:12],"little")
+    if role=="coff":
+        count=int.from_bytes(b[2:4],"little")
+        start=20+int.from_bytes(b[16:18],"little")
+    elif role=="bigobj":
+        count=int.from_bytes(b[44:48],"little")
+        start=56
+    else:
+        count=0;start=0
+    section_hash=hashlib.sha256();debug=0;hashed=0
+    bounded=count<=4096 and start+count*40<=len(b)
+    if bounded:
+        for i in range(count):
+            row=b[start+i*40:start+(i+1)*40]
+            name=row[:8].rstrip(b"\0")
+            size=int.from_bytes(row[16:20],"little");off=int.from_bytes(row[20:24],"little")
+            debug+=int(name.startswith(b".debug"))
+            section_hash.update(row)
+            if size and off and off<=len(b) and size<=len(b)-off and size<=len(b)-hashed:
+                section_hash.update(hashlib.sha256(b[off:off+size]).digest());hashed+=size
+            elif size and off:
+                bounded=False
+    tokens=(b"/rebuild/global/tmp/",b"/rebuild/local/tmp/",b"\\rebuild\\global\\tmp\\",b"\\rebuild\\local\\tmp\\")
+    return {"timestamp":stamp,"section_count":count,"bounded_sections":bounded,
+            "ordered_section_sha256":section_hash.hexdigest(),"named_debug_sections":debug,
+            "temporary_path_tokens":sum(b.count(token) for token in tokens)}
+
 def native_graph(path):
     data=path.read_bytes();require(len(data)<=MAX_INPUT,"native archive bound")
     counts={"coff":0,"short-import":0,"bigobj":0};h=hashlib.sha256()
     if not data.startswith(b"!<arch>\n"):
         role=object_role(data);counts[role]=1;h.update(data)
-        return {"container":"object","members":counts,"member_digest":h.hexdigest()}
+        return {"container":"object","members":counts,"member_digest":h.hexdigest(),
+                "object_diagnostic":coff_diagnostic(data,role)}
     pos=8;index=0
     headers=hashlib.sha256();special=hashlib.sha256();content=hashlib.sha256()
+    object_meta=hashlib.sha256();named_debug=0;temp_paths=0;nonzero_stamps=0;unbounded=0
     while pos<len(data):
         require(index<MAX_AR_MEMBERS and pos+60<=len(data),"archive member bound")
         header=data[pos:pos+60]
@@ -151,11 +182,20 @@ def native_graph(path):
             h.update(hashlib.sha256(body).hexdigest().encode()+b"\n")
             content.update((str(index)+":"+str(size)+":"+role+":").encode())
             content.update(hashlib.sha256(body).hexdigest().encode()+b"\n")
+            diagnostic=coff_diagnostic(body,role)
+            object_meta.update(json.dumps(diagnostic,sort_keys=True,separators=(",",":")).encode()+b"\n")
+            named_debug+=diagnostic["named_debug_sections"]
+            temp_paths+=diagnostic["temporary_path_tokens"]
+            nonzero_stamps+=int(diagnostic["timestamp"]!=0)
+            unbounded+=int(not diagnostic["bounded_sections"])
         pos=end+(size&1);index+=1
     require(pos==len(data) and sum(counts.values())>0,"empty or malformed native archive")
     return {"container":"ar","members":counts,"member_digest":h.hexdigest(),
             "ordered_headers_sha256":headers.hexdigest(),"ordered_special_sha256":special.hexdigest(),
-            "ordered_content_sha256":content.hexdigest()}
+            "ordered_content_sha256":content.hexdigest(),
+            "ordered_object_diagnostic_sha256":object_meta.hexdigest(),"named_debug_sections":named_debug,
+            "temporary_path_tokens":temp_paths,"nonzero_object_timestamps":nonzero_stamps,
+            "unbounded_object_section_diagnostics":unbounded}
 
 def pe_identity(b):
     require(64<=len(b)<=MAX_INPUT and b[:2]==b"MZ","bounded DOS header")
@@ -174,7 +214,7 @@ def pe_identity(b):
     require(mapped,"PE entry not in executable file-backed section")
     return {"machine":"AA64","format":"PE32+","role":"executable","sections":sections,"entry_rva":entry}
 
-def linked_inputs(trace, owned_root):
+def linked_inputs(trace, rebuild_root, official_tool_root):
     """Read only, never execute transcript strings. New grammar must be reviewed on refusal."""
     found = []
     for line in trace.splitlines():
@@ -190,6 +230,8 @@ def linked_inputs(trace, owned_root):
     args = found[0]
     require(len(args)<=1024 and all(len(a)<=4096 for a in args),"selected linker argv bound")
     require(sum(a.upper()=="-BREPRO" for a in args)==1,"expected actual deterministic COFF linker flag")
+    require(not any(a.upper()=="-DEBUG" or a.upper().startswith(("-DEBUG:","-PDB:","-PDBALTPATH:")) for a in args),
+            "actual COFF driver did not select the stripped producer profile")
     files = [];total=0
     for arg in args[args.index("lld-link") + 1:]:
         require(not arg.startswith("@"), "response file requires explicit reviewed producer")
@@ -198,7 +240,8 @@ def linked_inputs(trace, owned_root):
             continue
         p = P(arg)
         require(p.is_absolute() and p.is_file() and not p.is_symlink()
-                and p.resolve().is_relative_to(owned_root), "non-owned or unresolved selected input")
+                and (p.resolve().is_relative_to(rebuild_root) or p.resolve().is_relative_to(official_tool_root)),
+                "selected input outside current fresh rebuild or official tool tree")
         require(str(p) not in [x["path"] for x in files], "duplicate selected native input")
         info=evidence(p);total+=info["bytes"]
         require(len(files)<128 and total<=256*1024*1024,"selected native input graph bound")
@@ -257,9 +300,9 @@ def main():
         # Capture selected actual driver/linker invocation rather than inventing CRT archive order.
         out = root / "probe.exe"
         trace = run([zig, "cc", "-target", "aarch64-windows-gnu", "-O2", "-g0", "-v",
-                     "-ffile-prefix-map=" + str(root) + "=/wang/bootstrap", str(root / "probe.c"),
+                     "-Wl,-s", "-ffile-prefix-map=" + str(root) + "=/wang/bootstrap", str(root / "probe.c"),
                      "-lws2_32", "-o", str(out)], root, env, root / "driver.log", 240, evidence_dir, f"probe{n}-driver")
-        args, files = linked_inputs(trace, work)
+        args, files = linked_inputs(trace, root, tool)
         image=evidence(out)
         b=out.read_bytes();require(len(b)==image["bytes"] and hashlib.sha256(b).hexdigest()==image["sha256"],"probe image changed")
         role=pe_identity(b)
@@ -274,10 +317,10 @@ def main():
     # A bootstrap difference is a diagnostic refusal, not a license to normalize away bytes.
     require(reports[0]["probe_image"] == reports[1]["probe_image"], "independent bootstrap images differ")
     def identity(r):
-        return [(x["name"], x["bytes"], x["sha256"], x["native"]) for x in r["selected_inputs"]]
+        return [(x["path"], x["name"], x["bytes"], x["sha256"], x["native"]) for x in r["selected_inputs"]]
     require(identity(reports[0]) == identity(reports[1]), "independent selected input graphs differ")
     serialize(evidence_dir / "BootstrapInspection.json", {
-        "scope": "new same-absolute-path independent rebuild provenance only; no cross-path/host reproducibility, provider/license completeness/asset or Windows execution claim",
+        "scope": "new explicitly stripped same-absolute-path independent rebuild provenance only; no cross-path/host reproducibility, provider/license completeness/asset or Windows execution claim",
         "author_host": list(label), "zig_archive": {"name": archive.name, "bytes": size, "sha256": digest},
         "zig_source_commit": ZIG_SOURCE, "tool_and_source": labels, "probe": reports,
     })

@@ -22,7 +22,7 @@ jobs:
     env:
       CANDIDATE: ${{ inputs.candidate_commit }}
       EXPECTED_TREE: ${{ inputs.candidate_tree }}
-      PROBE_SHA: '4cd3fc5a0ed2e2cdebf4a084286842cd2242a01d82f7b7a86cad06a854a14dd8'
+      PROBE_SHA: '9baf0a3af1dc559eebff8356c33961e9f17088bbde2e257e195e7953f1b5a158'
     steps:
       - name: Verify trusted dispatch before checkout
         shell: bash
