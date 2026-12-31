@@ -9,6 +9,10 @@ on:
       candidate_tree:
         required: true
         type: string
+      approved_targets:
+        description: 'Exact sorted comma-separated approved policy subset'
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -24,6 +28,8 @@ jobs:
   freeze:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.freeze.outputs.matrix }}
     steps:
       - name: Refuse any non-main or mismatched candidate before checkout
         shell: bash
@@ -40,13 +46,15 @@ jobs:
           ref: ${{ inputs.candidate_commit }}
           persist-credentials: false
       - name: Freeze exact approved product and packaging inputs
+        id: freeze
         shell: bash
         env:
           COMMIT: ${{ inputs.candidate_commit }}
           TREE: ${{ inputs.candidate_tree }}
+          TARGETS: ${{ inputs.approved_targets }}
         run: |
           set -euo pipefail
-          python3 -I -B scripts/package-1.1.0/Freeze.py freeze "$COMMIT" "$TREE" "$RUNNER_TEMP/freeze"
+          python3 -I -B scripts/package-1.1.0/Freeze.py freeze "$COMMIT" "$TREE" "$TARGETS" "$RUNNER_TEMP/freeze"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: freeze-attempt-${{ github.run_attempt }}
@@ -82,13 +90,7 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 5
-      matrix:
-        include:
-          - {runner: ubuntu-24.04, target: x86_64-unknown-linux-musl}
-          - {runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl}
-          - {runner: windows-2025, target: x86_64-pc-windows-msvc}
-          - {runner: windows-11-arm, target: aarch64-pc-windows-msvc}
-          - {runner: macos-26, target: aarch64-apple-darwin}
+      matrix: ${{ fromJSON(needs.freeze.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
@@ -105,6 +107,7 @@ jobs:
           name: wasm-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/wasm-out
       - name: Build and assemble desktop package (required native SDK on Windows x64)
+        id: package
         shell: pwsh
         env:
           TARGET: ${{ matrix.target }}
@@ -114,14 +117,37 @@ jobs:
           & $py -I -B scripts/package-1.1.0/Freeze.py package "$env:RUNNER_TEMP/freeze/freeze.json" "$env:RUNNER_TEMP/wasm-out" "$env:TARGET" "$env:RUNNER_TEMP/package-work" "$env:RUNNER_TEMP/package-out"
           if($LASTEXITCODE -ne 0){throw 'Package build failed'}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        id: package_upload
         with:
           name: package-${{ matrix.target }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/package-out/
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+      - name: Record terminal target packaging status
+        if: ${{ always() }}
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+          PACKAGE_OUTCOME: ${{ steps.package.outcome }}
+          UPLOAD_OUTCOME: ${{ steps.package_upload.outcome }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $d=Join-Path $env:RUNNER_TEMP 'target-status'
+          New-Item -ItemType Directory -Path $d | Out-Null
+          $s=[ordered]@{format='wang-package-target-status/1';target=$env:TARGET;source_commit=$env:GITHUB_SHA;run_id=$env:GITHUB_RUN_ID;run_attempt=[int]$env:GITHUB_RUN_ATTEMPT;package_outcome=$env:PACKAGE_OUTCOME;upload_outcome=$env:UPLOAD_OUTCOME;job_status=$env:JOB_STATUS}
+          $s|ConvertTo-Json -Compress|Set-Content -LiteralPath (Join-Path $d 'target-status.json') -Encoding utf8NoBOM
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() }}
+        with:
+          name: status-${{ matrix.target }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/target-status/
+          if-no-files-found: error
+          retention-days: 7
   collect:
     needs: [freeze, wasm, build]
+    if: ${{ always() && needs.freeze.result == 'success' && needs.wasm.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -137,17 +163,34 @@ jobs:
         with:
           name: wasm-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/wasm-out
+      - name: Prepare scoped artifact directories
+        shell: bash
+        run: mkdir "$RUNNER_TEMP/packages" "$RUNNER_TEMP/statuses"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        id: package_download
+        continue-on-error: true
         with:
           pattern: package-*-attempt-${{ github.run_attempt }}
           merge-multiple: false
           path: ${{ runner.temp }}/packages
-      - name: Collect exactly five desktop packages plus required native SDK
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        id: status_download
+        continue-on-error: true
+        with:
+          pattern: status-*-attempt-${{ github.run_attempt }}
+          merge-multiple: false
+          path: ${{ runner.temp }}/statuses
+      - name: Collect actual successful scoped packages and report missing targets
         shell: bash
+        env:
+          MATRIX_RESULT: ${{ needs.build.result }}
+          PACKAGE_DOWNLOAD: ${{ steps.package_download.outcome }}
+          STATUS_DOWNLOAD: ${{ steps.status_download.outcome }}
         run: |
           set -euo pipefail
-          python3 -B scripts/package-1.1.0/Collect.py "$RUNNER_TEMP/freeze/freeze.json" "$RUNNER_TEMP/wasm-out" "$RUNNER_TEMP/packages" "$RUNNER_TEMP/desktop-packages"
+          python3 -B scripts/package-1.1.0/Collect.py "$RUNNER_TEMP/freeze/freeze.json" "$RUNNER_TEMP/wasm-out" "$RUNNER_TEMP/packages" "$RUNNER_TEMP/statuses" "$RUNNER_TEMP/desktop-packages"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() }}
         with:
           name: wang-desktop-packages-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/desktop-packages/

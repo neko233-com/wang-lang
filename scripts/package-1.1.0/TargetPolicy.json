@@ -1,23 +1,27 @@
 {
   "format": "wang-desktop-package-policy/1",
   "version": "1.1.0",
-  "approved": false,
+  "approved": true,
   "rust": {
-    "version": null,
-    "commit": null
+    "version": "1.97.0",
+    "commit": "2d8144b7880597b6e6d3dfd63a9a9efae3f533d3"
   },
-  "sdk_scope": "five-cli-plus-required-windows-x64-embed",
+  "sdk_scope": "required-windows-x64-embed-if-selected",
   "targets": {
     "x86_64-unknown-linux-musl": {
       "runner": "ubuntu-24.04",
       "os": "Linux",
       "arch": "X64",
       "host": "x86_64-unknown-linux-gnu",
-      "payload": null,
-      "asset_pins": null,
+      "payload": [
+        "wang",
+        "optional:libwang_host.so"
+      ],
+      "asset_pins": "baa47a885ea9f7a682f5ecb44cc740a20e065c5c394393f95784e37a82afab2d",
       "musl": {
-        "packages": null,
-        "gcc_sha256": null
+        "mode": "official-noble-first-acquisition",
+        "expected_packages": null,
+        "expected_gcc_sha256": null
       },
       "wix": null
     },
@@ -26,11 +30,15 @@
       "os": "Linux",
       "arch": "ARM64",
       "host": "aarch64-unknown-linux-gnu",
-      "payload": null,
-      "asset_pins": null,
+      "payload": [
+        "wang",
+        "optional:libwang_host.so"
+      ],
+      "asset_pins": "baa47a885ea9f7a682f5ecb44cc740a20e065c5c394393f95784e37a82afab2d",
       "musl": {
-        "packages": null,
-        "gcc_sha256": null
+        "mode": "official-noble-first-acquisition",
+        "expected_packages": null,
+        "expected_gcc_sha256": null
       },
       "wix": null
     },
@@ -78,5 +86,13 @@
       "wix": null
     }
   },
-  "provider_closure": null
+  "provider_closure": {
+    "tree": "5efdc973e63f01faf4a9f4c66cf4e602015fa292",
+    "count": 407,
+    "git_map_sha256": "baa47a885ea9f7a682f5ecb44cc740a20e065c5c394393f95784e37a82afab2d"
+  },
+  "approved_targets": [
+    "aarch64-unknown-linux-musl",
+    "x86_64-unknown-linux-musl"
+  ]
 }

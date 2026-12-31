@@ -63,31 +63,52 @@ def identity(commit,tree,derived=False):
 def canonical_bytes(v):return (json.dumps(v,sort_keys=True,separators=(",",":"))+"\n").encode("utf-8")
 def provider_inventory():
     raw=git("ls-tree","-r","-z","HEAD","--","crates/wang-aot")
-    names=set()
+    names={}
     for row in raw.split("\0"):
         if not row:continue
         meta,path=row.split("\t",1);mode,typ,obj=meta.split(" ")
         need(mode in ("100644","100755") and typ=="blob" and exact(obj,40) and path.startswith("crates/wang-aot/") and path not in names,"nonordinary provider closure")
-        checkout_file(path);names.add(path)
+        checkout_file(path);names[path]=obj
     need("crates/wang-aot/build.rs" in names and any(x.startswith("crates/wang-aot/assets/") for x in names),"missing complete provider tree")
     return names
-def policy():
+def provider_files(p):
+    pin=p["provider_closure"];rows=provider_inventory()
+    need(keys(pin,"tree","count","git_map_sha256") and exact(pin["tree"],40) and type(pin["count"]) is int and 1<=pin["count"]<=4096 and exact(pin["git_map_sha256"]),"invalid provider tree pin")
+    need(git("rev-parse","HEAD:crates/wang-aot")==pin["tree"] and len(rows)==pin["count"],"provider tree identity")
+    git_map={k:rows[k] for k in sorted(rows)}
+    need(hashlib.sha256(json.dumps(git_map,sort_keys=True,separators=(",",":")).encode("utf-8")).hexdigest()==pin["git_map_sha256"],"provider blob map identity")
+    result={}
+    for path,obj in git_map.items():
+        fp=checkout_file(path);st=fp.lstat()
+        need(stat.S_ISREG(st.st_mode) and not fp.is_symlink() and 0<=st.st_size<=MAX_FILE and not (getattr(st,"st_file_attributes",0)&getattr(stat,"FILE_ATTRIBUTE_REPARSE_POINT",0)),"nonordinary provider file")
+        gh=hashlib.sha1(("blob "+str(st.st_size)+"\0").encode("ascii"));sh=hashlib.sha256();n=0
+        with fp.open("rb") as fd:
+            for b in iter(lambda:fd.read(1024*1024),b""):n+=len(b);need(n<=st.st_size,"provider extent changed");gh.update(b);sh.update(b)
+        need(n==st.st_size and gh.hexdigest()==obj,"provider raw Git blob mismatch "+path)
+        result[path]={"bytes":n,"sha256":sh.hexdigest()}
+    return result
+def policy(chosen):
     p=read(POLICY)
-    need(keys(p,"format","version","approved","rust","sdk_scope","targets","provider_closure") and p["format"]=="wang-desktop-package-policy/1" and p["version"]==VERSION and p["approved"] is True,"unapproved package policy")
+    need(keys(p,"format","version","approved","rust","sdk_scope","targets","provider_closure","approved_targets") and p["format"]=="wang-desktop-package-policy/1" and p["version"]==VERSION and p["approved"] is True,"unapproved package policy")
     need(keys(p["rust"],"version","commit") and isinstance(p["rust"]["version"],str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",p["rust"]["version"]) and exact(p["rust"]["commit"],40),"missing exact Rust pin")
-    need(p["sdk_scope"]=="five-cli-plus-required-windows-x64-embed","required desktop SDK scope unresolved")
+    need(p["sdk_scope"]=="required-windows-x64-embed-if-selected","required desktop SDK scope unresolved")
     need(isinstance(p["targets"],dict) and set(p["targets"])==set(ROWS),"target matrix mismatch")
-    closure=p["provider_closure"];need(isinstance(closure,dict) and set(closure)==provider_inventory() and all(exact(v) for v in closure.values()),"incomplete approved provider closure")
-    for k,v in closure.items():need(digest(checkout_file(k))["sha256"]==v,"provider preimage mismatch "+k)
-    closure_sha=hashlib.sha256(canonical_bytes(closure)).hexdigest()
+    allowed=p["approved_targets"];need(isinstance(allowed,list) and 1<=len(allowed)<=5 and all(isinstance(t,str) and t in ROWS for t in allowed) and allowed==sorted(set(allowed)),"approved target list missing or invalid")
+    need(isinstance(chosen,list) and 1<=len(chosen)<=5 and all(isinstance(t,str) and t in allowed for t in chosen) and chosen==sorted(set(chosen)),"unapproved selected subset")
+    provider_files(p)
+    closure_sha=p["provider_closure"]["git_map_sha256"]
     for t,c in p["targets"].items():
         need(keys(c,"runner","os","arch","host","payload","asset_pins","musl","wix"),"target schema")
         need(tuple(c[k] for k in ("runner","os","arch","host"))==ROWS[t],"target identity")
+        if t not in chosen:continue  # unapproved target pins and payload may remain null
         if c["os"]=="Linux":
-            need(c["payload"] in (["wang"],["wang","libwang_host.so"]),"unresolved Linux sidecar")
+            need(c["payload"] in (["wang"],["wang","libwang_host.so"],["wang","optional:libwang_host.so"]),"unresolved Linux sidecar")
             m=c["musl"]
-            need(keys(m,"packages","gcc_sha256") and exact(m["gcc_sha256"]),"unresolved musl pin")
-            need(isinstance(m["packages"],dict) and set(m["packages"])=={"musl","musl-dev","musl-tools"} and all(isinstance(v,str) and re.fullmatch(r"[A-Za-z0-9.+:~_-]+",v) for v in m["packages"].values()),"unresolved musl package versions")
+            need(keys(m,"mode","expected_packages","expected_gcc_sha256") and m["mode"] in ("fixed","official-noble-first-acquisition"),"unresolved musl acquisition mode")
+            pins=m["expected_packages"];gcc_pin=m["expected_gcc_sha256"]
+            need(pins is None or (isinstance(pins,dict) and set(pins)==MUSL_PACKAGES and all(valid_deb_version(v) for v in pins.values())),"invalid optional musl package pins")
+            need(gcc_pin is None or exact(gcc_pin),"invalid optional musl linker pin")
+            if m["mode"]=="fixed":need(pins is not None and gcc_pin is not None,"fixed musl mode requires complete pins")
             need(c["wix"] is None,"unexpected WiX")
         elif c["os"]=="Windows":
             need(c["payload"]==["wang.exe","wang_host.dll"] and c["musl"] is None and c["wix"]=={"version":"5.0.2"},"Windows package policy")
@@ -104,17 +125,19 @@ def metadata(p):
     need([q["version"] for q in r["packages"] if q["name"]=="wang-cli"]==[VERSION],"workspace version mismatch")
 def exact_inputs(p):
     names=set(STATIC)
-    names.update(p["provider_closure"])
-    return {k:digest(checkout_file(k)) for k in sorted(names)}
-def freeze(commit,tree,out):
-    identity(commit,tree);p=policy();metadata(p);files=exact_inputs(p);identity(commit,tree)
-    out.mkdir();write(out/"freeze.json",{"format":"wang-desktop-package-freeze/1","version":VERSION,"source_commit":commit,"source_tree":tree,"workflow_commit":commit,"run_id":os.environ["GITHUB_RUN_ID"],"run_attempt":int(os.environ["GITHUB_RUN_ATTEMPT"]),"policy":p,"files":files})
+    return {**{k:digest(checkout_file(k)) for k in sorted(names)},**provider_files(p)}
+def freeze(commit,tree,targets,out):
+    identity(commit,tree);chosen=targets.split(",");p=policy(chosen)
+    metadata(p);files=exact_inputs(p);identity(commit,tree)
+    out.mkdir();write(out/"freeze.json",{"format":"wang-desktop-package-freeze/1","version":VERSION,"source_commit":commit,"source_tree":tree,"workflow_commit":commit,"run_id":os.environ["GITHUB_RUN_ID"],"run_attempt":int(os.environ["GITHUB_RUN_ATTEMPT"]),"policy":p,"files":files,"selected_targets":chosen})
+    matrix={"include":[{"runner":ROWS[t][0],"target":t} for t in chosen]}
+    with P(os.environ["GITHUB_OUTPUT"]).open("a",encoding="utf-8",newline="\n") as fd:fd.write("matrix="+json.dumps(matrix,separators=(",",":"))+"\n")
 def check_freeze(path):
     f=read(path)
-    need(keys(f,"format","version","source_commit","source_tree","workflow_commit","run_id","run_attempt","policy","files") and f["format"]=="wang-desktop-package-freeze/1" and f["version"]==VERSION,"freeze schema")
+    need(keys(f,"format","version","source_commit","source_tree","workflow_commit","run_id","run_attempt","policy","files","selected_targets") and f["format"]=="wang-desktop-package-freeze/1" and f["version"]==VERSION,"freeze schema")
     need(f["workflow_commit"]==f["source_commit"] and f["run_id"]==os.environ["GITHUB_RUN_ID"] and f["run_attempt"]==int(os.environ["GITHUB_RUN_ATTEMPT"]),"freeze run mismatch")
     identity(f["source_commit"],f["source_tree"])
-    need(policy()==f["policy"] and exact_inputs(f["policy"])==f["files"],"freeze inputs mismatch")
+    need(policy(f["selected_targets"])==f["policy"] and exact_inputs(f["policy"])==f["files"],"freeze inputs mismatch")
     return f
 def build_env(f,t,work):
     r=f["policy"]["targets"][t]
@@ -127,15 +150,81 @@ def build_env(f,t,work):
     E.update(RUSTUP_TOOLCHAIN=tool,CARGO_TARGET_DIR=str(work/"cargo"),CARGO_INCREMENTAL="0",CWANG="0",RUSTC_WRAPPER="")
     return E,tool,rv
 def add_target(tool,t,E):command(["rustup","target","add","--toolchain",tool,t],env=E,timeout=300)
-def musl_env(r,t,E):
-    m=r["musl"];pkgs=m["packages"]
-    command(["sudo","apt-get","update"],env=E,timeout=180)
-    command(["sudo","apt-get","install","-y","--no-install-recommends",*(k+"="+v for k,v in sorted(pkgs.items()))],env=E,timeout=300)
-    for k,v in pkgs.items():need(command(["dpkg-query","-W","-f="+chr(36)+"{Version}",k],env=E,capture=True)==v,"musl version mismatch")
-    path=shutil.which("musl-gcc");need(path is not None,"missing native musl linker");p=P(path).resolve()
-    need(digest(p)["sha256"]==m["gcc_sha256"],"musl linker bytes mismatch")
-    E["CARGO_TARGET_"+t.upper().replace("-","_")+"_LINKER"]=path;E["CC_"+t.replace("-","_")]=path
-    return {"packages":pkgs,"gcc":digest(p)}
+MUSL_PACKAGES={"musl","musl-dev","musl-tools"}
+def valid_deb_version(v):return isinstance(v,str) and re.fullmatch(r"[A-Za-z0-9.+:~_-]+",v) is not None
+def noble_source(target):
+    arch="amd64" if target.startswith("x86_64") else "arm64"
+    url="https://archive.ubuntu.com/ubuntu" if arch=="amd64" else "https://ports.ubuntu.com/ubuntu-ports"
+    return arch,url
+def musl_receipt_ok(m,target,policy):
+    if not keys(m,"mode","packages","gcc","gcc_path","gcc_resolved","architecture","source","suites","keyring","signed_index_exit","apt_policy","installed_now"):return False
+    arch,url=noble_source(target);pkgs=m["packages"];g=m["gcc"]
+    return (m["mode"]==policy["mode"] and m["architecture"]==arch and m["source"]==url and m["suites"]==["noble","noble-updates","noble-security"] and m["signed_index_exit"]==0
+        and isinstance(pkgs,dict) and set(pkgs)==MUSL_PACKAGES and all(valid_deb_version(v) for v in pkgs.values())
+        and (policy["expected_packages"] is None or pkgs==policy["expected_packages"])
+        and keys(g,"bytes","sha256") and type(g["bytes"]) is int and 0<g["bytes"]<=MAX_FILE and exact(g["sha256"])
+        and (policy["expected_gcc_sha256"] is None or g["sha256"]==policy["expected_gcc_sha256"])
+        and m["gcc_path"]=="/usr/bin/musl-gcc" and isinstance(m["gcc_resolved"],str) and m["gcc_resolved"].startswith("/usr/bin/")
+        and keys(m["keyring"],"bytes","sha256") and exact(m["keyring"]["sha256"]) and isinstance(m["keyring"]["bytes"],int) and 0<m["keyring"]["bytes"]<=MAX_FILE
+        and isinstance(m["apt_policy"],dict) and set(m["apt_policy"])==MUSL_PACKAGES and all(exact(v) for v in m["apt_policy"].values())
+        and isinstance(m["installed_now"],list) and m["installed_now"]==sorted(set(m["installed_now"])) and set(m["installed_now"])<=MUSL_PACKAGES)
+def musl_env(r,t,E,work):
+    m=r["musl"];arch,url=noble_source(t)
+    osinfo=platform.freedesktop_os_release();need(osinfo.get("ID")=="ubuntu" and osinfo.get("VERSION_ID")=="24.04" and osinfo.get("VERSION_CODENAME")=="noble","required native Ubuntu noble")
+    need(command(["dpkg","--print-architecture"],env=E,capture=True)==arch,"native package architecture mismatch")
+    keyring=P("/usr/share/keyrings/ubuntu-archive-keyring.gpg");keyinfo=digest(keyring,1024*1024)
+    owner=command(["dpkg-query","-S",str(keyring)],env=E,capture=True);need(owner=="ubuntu-keyring: "+str(keyring),"official Ubuntu archive keyring owner")
+    # Isolated apt source and list tree; no PPA or existing machine source list. Apt still verifies signed Release metadata.
+    apt=work/"apt";apt.mkdir();lists=apt/"lists";lists.mkdir();sources=apt/"noble.list"
+    suites=["noble","noble-updates","noble-security"]
+    sources.write_text("".join(f"deb [arch={arch} signed-by={keyring}] {url} {suite} main universe\n" for suite in suites),encoding="ascii")
+    opts=["-o","Dir::Etc::sourcelist="+str(sources),"-o","Dir::Etc::sourceparts=-","-o","Dir::State::Lists="+str(lists),"-o","APT::Architecture="+arch,
+        "-o","Acquire::AllowInsecureRepositories=false","-o","Acquire::AllowDowngradeToInsecureRepositories=false","-o","APT::Get::AllowUnauthenticated=false","-o","Acquire::Check-Valid-Until=true"]
+    command(["sudo","apt-get",*opts,"update"],env=E,timeout=240)
+    general=command(["apt-cache",*opts,"policy"],env=E,capture=True,timeout=60)
+    releases=[line.strip() for line in general.splitlines() if line.strip().startswith("release ")]
+    # The local dpkg status row is legitimate. Every package index row must be Ubuntu/Noble.
+    actual=[x for x in releases if x!="release a=now"]
+    need(actual and all("o=Ubuntu" in x and "n=noble" in x and any(("a="+s+",") in x+"," for s in suites) for x in actual),"unexpected apt release origin")
+    versions={};policy_sha={};missing=[]
+    for k in sorted(MUSL_PACKAGES):
+        selected=k+":"+arch
+        raw=command(["apt-cache",*opts,"policy",selected],env=E,capture=True,timeout=60)
+        found=re.findall(r"(?m)^\s*Candidate:\s*(\S+)\s*$",raw);need(len(found)==1 and valid_deb_version(found[0]) and found[0]!="(none)","musl candidate missing")
+        v=found[0];versions[k]=v;policy_sha[k]=hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        # Find the candidate version row and require an exact official HTTPS Noble package index for it.
+        active=False;proven=False
+        for line in raw.splitlines():
+            match=re.fullmatch(r"\s*(?:\*\*\*\s+)?(\S+)\s+\d+\s*",line)
+            if match:active=(match.group(1)==v);continue
+            if active and re.fullmatch(r"\s*\d+\s+"+re.escape(url)+r"/?\s+("+ "|".join(suites)+r")/(main|universe)\s+"+arch+r"\s+Packages\s*",line):proven=True
+        need(proven,"candidate not in signed explicit Ubuntu Noble source "+k)
+        probe=subprocess.run(["dpkg-query","-W","-f="+chr(36)+"{Status}\t"+chr(36)+"{Version}\t"+chr(36)+"{Architecture}",selected],env=E,capture_output=True,text=True,timeout=30)
+        if probe.returncode!=0:missing.append(k)
+        else:need(probe.stdout.strip().split("\t")==["install ok installed",v,arch],"preinstalled musl version/architecture differs from approved candidate")
+    need(m["expected_packages"] is None or versions==m["expected_packages"],"candidate versions differ from fixed pins")
+    if missing:
+        args=[k+":"+arch+"="+versions[k] for k in sorted(MUSL_PACKAGES)]
+        sim=command(["apt-get",*opts,"-s","--no-install-recommends","install",*args],env=E,capture=True,timeout=120)
+        changed=set()
+        for line in sim.splitlines():
+            if line.startswith("Remv "):raise RuntimeError("unapproved apt removal")
+            if line.startswith("Inst "):
+                leaf=line.split()[1].split(":")[0];need(leaf in missing,"unexpected apt dependency/upgrade "+leaf);changed.add(leaf)
+        need(changed==set(missing),"apt simulation missing explicit package")
+        command(["sudo","apt-get",*opts,"install","-y","--no-install-recommends",*args],env=E,timeout=300)
+    for k,v in versions.items():
+        actual=command(["dpkg-query","-W","-f="+chr(36)+"{Status}\t"+chr(36)+"{Version}\t"+chr(36)+"{Architecture}",k+":"+arch],env=E,capture=True)
+        need(actual.split("\t")==["install ok installed",v,arch],"musl installed package identity")
+    link=P("/usr/bin/musl-gcc");resolved=link.resolve(strict=True);need(str(resolved).startswith("/usr/bin/"),"unexpected musl linker path")
+    for path in {link,resolved}:
+        owners=command(["dpkg-query","-S",str(path)],env=E,capture=True).splitlines()
+        need(len(owners)==1 and owners[0].endswith(": "+str(path)) and owners[0].split(":")[0] in MUSL_PACKAGES,"unapproved musl linker package owner")
+    info=digest(resolved);need(m["expected_gcc_sha256"] is None or info["sha256"]==m["expected_gcc_sha256"],"musl linker bytes differ from pin")
+    need(digest(keyring,1024*1024)==keyinfo,"Ubuntu keyring changed")
+    E["CARGO_TARGET_"+t.upper().replace("-","_")+"_LINKER"]=str(link);E["CC_"+t.replace("-","_")]=str(link)
+    result={"mode":m["mode"],"packages":versions,"gcc":info,"gcc_path":str(link),"gcc_resolved":str(resolved),"architecture":arch,"source":url,"suites":suites,"keyring":keyinfo,"signed_index_exit":0,"apt_policy":policy_sha,"installed_now":missing}
+    need(musl_receipt_ok(result,t,m),"musl acquisition receipt invalid");return result
 def run_identity(f,path):return {"source_commit":f["source_commit"],"source_tree":f["source_tree"],"freeze_sha256":digest(path)["sha256"],"run_id":f["run_id"],"run_attempt":f["run_attempt"]}
 def wasm(fpath,work,out):
     f=check_freeze(fpath);E,tool,rv=build_env(f,"aarch64-unknown-linux-musl",work)
@@ -221,6 +310,8 @@ def stage_identities(stage,target,records):
         with (stage/leaf).open("rb") as f:result[leaf]=binary_identity(f,row["bytes"],target,leaf)
     return result
 def archive_name(t):return "wang-"+VERSION+"-"+t+(".msi" if t.endswith("-msvc") else ".tar.gz")
+def receipt_name(t):return "wang-"+VERSION+"-"+t+".receipt.json"
+def sums_name(t):return "wang-"+VERSION+"-"+t+".SHA256SUMS"
 SDK_NAME="wang-embed-sdk-"+VERSION+"-x86_64-pc-windows-msvc.zip"
 SDK_FILES=("LICENSE","wang_embed.h","wang_embed.dll","wang_embed.dll.lib")
 SDK_LINK = r'''
@@ -276,19 +367,22 @@ def sdk_build(f,tool,E,work,out):
     info=digest(built/SDK_NAME);shutil.copyfile(built/SDK_NAME,out/SDK_NAME);need(digest(out/SDK_NAME)==info,"SDK archive copy changed")
     return {"archive":{"name":SDK_NAME,**info},"inputs":records,"build_args":args,"build_log":digest(log),"link_script":digest(ps),"input_pins":digest(pins),"exports":names,"abi_version":2,"build_exit":0,"package_exit":0,"functional_validation":"not_run_in_packaging"}
 
+def payload_ok(policy_payload,actual):
+    return actual in ({"wang"},{"wang","libwang_host.so"}) if policy_payload==["wang","optional:libwang_host.so"] else actual==set(policy_payload)
 def package(fpath,wd,target,work,out):
-    f=check_freeze(fpath);r=f["policy"]["targets"][target];w=check_wasm(f,fpath,wd)
-    E,tool,rv=build_env(f,target,work);add_target(tool,target,E);linker=musl_env(r,target,E) if r["os"]=="Linux" else None
+    f=check_freeze(fpath);need(target in f["selected_targets"],"target not approved in freeze");r=f["policy"]["targets"][target];w=check_wasm(f,fpath,wd)
+    E,tool,rv=build_env(f,target,work);add_target(tool,target,E);linker=musl_env(r,target,E,work) if r["os"]=="Linux" else None
     command(["pwsh","-NoProfile","-File","scripts/stage-release-wasm-input.ps1","-InputDirectory",wd,"-ExpectedCommit",f["source_commit"]],env=E)
     need(digest(P(WASM_PATH))==w,"derived Wasm mismatch");identity(f["source_commit"],f["source_tree"],True)
     args=["rustup","run",tool,"cargo","build","--locked","--release","-p","wang-cli","-p","wang-host","--target",target,"-j2"]
     command(args,env=E);identity(f["source_commit"],f["source_tree"],True);need(digest(P(WASM_PATH))==w,"derived Wasm changed during build")
     src=work/"cargo"/target/"release";stage=work/"payload";stage.mkdir();out.mkdir()
-    all_payload={"wang","wang.exe","wang_host.dll","libwang_host.so","libwang_host.dylib"};need({x.name for x in src.iterdir() if x.name in all_payload}==set(r["payload"]),"unapproved generated payload inventory")
-    for leaf in r["payload"]:
+    all_payload={"wang","wang.exe","wang_host.dll","libwang_host.so","libwang_host.dylib"};actual={x.name for x in src.iterdir() if x.name in all_payload};need(payload_ok(r["payload"],actual),"unapproved generated payload inventory")
+    leaves=sorted(actual)
+    for leaf in leaves:
         regular(src/leaf);shutil.copy2(src/leaf,stage/leaf)
         if leaf=="wang":(stage/leaf).chmod(0o755)
-    records={leaf:digest(stage/leaf) for leaf in r["payload"]};roles=stage_identities(stage,target,records);name=archive_name(target);archive=out/name
+    records={leaf:digest(stage/leaf) for leaf in leaves};roles=stage_identities(stage,target,records);name=archive_name(target);archive=out/name
     if r["os"]=="Windows":
         wixdir=work/"wix";command(["dotnet","tool","install","wix","--version",r["wix"]["version"],"--tool-path",wixdir],env=E,timeout=300)
         wix=wixdir/"wix.exe";regular(wix)
@@ -297,22 +391,29 @@ def package(fpath,wd,target,work,out):
         built=msi_build/name;regular(built);have=digest(built);shutil.copyfile(built,archive);need(digest(archive)==have,"MSI copy changed")
     else:
         with tarfile.open(archive,"x:gz",format=tarfile.USTAR_FORMAT) as z:
-            for leaf in r["payload"]:z.add(stage/leaf,arcname=leaf,recursive=False)
+            for leaf in leaves:z.add(stage/leaf,arcname=leaf,recursive=False)
     need(inventory(out)=={name},"package producer output inventory")
     sdk=sdk_build(f,tool,E,work,out) if target=="x86_64-pc-windows-msvc" else None
     need(inventory(out)==({name,SDK_NAME} if sdk else {name}),"package plus required SDK inventory")
     identity(f["source_commit"],f["source_tree"],True);need(digest(P(WASM_PATH))==w,"derived Wasm changed during SDK build")
-    need({leaf:digest(stage/leaf) for leaf in r["payload"]}==records,"package stage changed")
+    need({leaf:digest(stage/leaf) for leaf in leaves}==records,"package stage changed")
     rec={"format":"wang-desktop-package/1",**run_identity(f,fpath),"version":VERSION,"target":target,"runner":r["runner"],"build_host":{"os":platform.system(),"runner_arch":os.environ["RUNNER_ARCH"],"rustc":rv},"cwang":"0","wasm":w,"linker":linker,"build_args":args,"build_exit":0,"package_exit":0,"payload":records,"archive":{"name":name,**digest(archive)},"functional_validation":"not_run_in_packaging","installed_validation":"not_run_in_packaging","sdk":sdk,"binary_identity":roles}
-    write(out/"receipt.json",rec)
+    rec["selected_targets"]=f["selected_targets"]
+    write(out/receipt_name(target),rec)
+    for rel in EXTRAS:
+        src=checkout_file(rel);leaf=src.name;need(digest(src)==f["files"][rel],"common source byte custody");shutil.copyfile(src,out/leaf);need(digest(out/leaf)==f["files"][rel],"common file copy changed")
+    names={name,receipt_name(target),*(P(x).name for x in EXTRAS)}|({SDK_NAME} if sdk else set())
+    need(inventory(out)==names,"target output scope")
+    with (out/sums_name(target)).open("x",encoding="ascii",newline="\n") as fd:
+        for leaf in sorted(names):fd.write(digest(out/leaf)["sha256"]+"  "+leaf+"\n")
     command(["git","restore","--source=HEAD","--",WASM_PATH],env=E);identity(f["source_commit"],f["source_tree"]);need(exact_inputs(f["policy"])==f["files"],"frozen inputs changed")
 def main():
     a=argparse.ArgumentParser();s=a.add_subparsers(dest="cmd",required=True)
-    x=s.add_parser("freeze");x.add_argument("commit");x.add_argument("tree");x.add_argument("out",type=P)
+    x=s.add_parser("freeze");x.add_argument("commit");x.add_argument("tree");x.add_argument("targets");x.add_argument("out",type=P)
     x=s.add_parser("wasm");x.add_argument("freeze",type=P);x.add_argument("work",type=P);x.add_argument("out",type=P)
     x=s.add_parser("package");x.add_argument("freeze",type=P);x.add_argument("wasm",type=P);x.add_argument("target",choices=ROWS);x.add_argument("work",type=P);x.add_argument("out",type=P)
     q=a.parse_args()
-    if q.cmd=="freeze":freeze(q.commit,q.tree,q.out.resolve())
+    if q.cmd=="freeze":freeze(q.commit,q.tree,q.targets,q.out.resolve())
     elif q.cmd=="wasm":wasm(q.freeze.resolve(),q.work.resolve(),q.out.resolve())
     else:package(q.freeze.resolve(),q.wasm.resolve(),q.target,q.work.resolve(),q.out.resolve())
 if __name__=="__main__":main()
