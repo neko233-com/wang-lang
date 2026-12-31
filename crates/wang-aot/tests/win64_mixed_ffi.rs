@@ -61,6 +61,16 @@ fn checked(path: &Path) -> (String, Build) {
 
 #[test]
 fn checked_vm_refuses_mixed_width_dll_before_binding() {
+    // This fixture has two distinct refusal authorities. The stock/default
+    // gate runs with CWANG=0; a separate process may explicitly test unset
+    // or hosted1. Never change the process environment or switch after failure.
+    let mode = env::var_os("CWANG");
+    let (hosted, marker) = match mode.as_deref() {
+        None => (false, "stock-unset-refused-before-binding"),
+        Some(value) if value == "0" => (false, "stock0-refused-before-binding"),
+        Some(value) if value == "1" => (true, "explicit-hosted1-abi-refused-before-binding"),
+        _ => panic!("fixture requires CWANG unset, 0 or explicit 1"),
+    };
     let parent = env::temp_dir().join(format!("wang-w152-before-bind-{}", std::process::id()));
     let missing = parent.join(DLL);
     assert!(matches!(fs::symlink_metadata(&parent), Err(error) if error.kind() == io::ErrorKind::NotFound));
@@ -69,12 +79,19 @@ fn checked_vm_refuses_mixed_width_dll_before_binding() {
     vm.load(build.program, false).unwrap();
     let failure = vm.run().unwrap_err();
     assert_eq!(failure.len(), 1, "{failure:?}");
-    assert_eq!(failure[0].code.as_deref(), Some("E_FFI_VM_ABI"));
-    assert!(failure[0].message.ends_with(
-        "VM DLL import wang_ffi_probe_mix: more than two arguments; expected zero or one integer/float/ptr argument and integer/float/ptr/void result, or two int32/uint32/int64/uint64/float32/float64 arguments and a result of those types or void"
-    ), "{failure:?}");
+    if hosted {
+        assert_eq!(failure[0].code.as_deref(), Some("E_FFI_VM_ABI"));
+        assert!(failure[0].message.ends_with(
+            "VM DLL import wang_ffi_probe_mix: more than two arguments; expected zero or one integer/float/ptr argument and integer/float/ptr/void result, or two int32/uint32/int64/uint64/float32/float64 arguments and a result of those types or void"
+        ), "{failure:?}");
+    } else {
+        assert_eq!(failure[0].code.as_deref(), None);
+        assert_eq!(failure[0].message, "runtime error: external C FFI requires CWANG=1");
+    }
     assert!(vm.host().take_out().is_empty());
     assert!(matches!(fs::symlink_metadata(&missing), Err(error) if error.kind() == io::ErrorKind::NotFound));
+    assert!(matches!(fs::symlink_metadata(&parent), Err(error) if error.kind() == io::ErrorKind::NotFound));
+    println!("{marker}");
 }
 
 fn plain_dir(path: &Path) {
