@@ -431,6 +431,12 @@ def tool_launch(tool, auth_root, rustlib, t, label):
         m=re.fullmatch(r"(\S+) => (/\S+) \(0x[0-9a-f]+\)",line)
         if m:
             name,path=m.groups()
+            # glibc can report the exact interpreter as an absolute arrow key.
+            # Only this pinned alias may canonicalize to the admitted loader name.
+            if "/" in name:
+                need(name==str(LOADER) and P(path).resolve(strict=True)==loader,
+                     "unreviewed absolute host loader dependency")
+                name=loader.name
         else:
             m=re.fullmatch(r"(/\S+) \(0x[0-9a-f]+\)",line)
             need(m is not None, "unresolved host loader dependency")
