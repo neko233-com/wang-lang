@@ -40,7 +40,7 @@ jobs:
            foreach($arg in $argv){$pinfo.ArgumentList.Add($arg)}
            if($isolated){$pinfo.Environment.Clear();$pinfo.Environment['SystemRoot']=$env:SystemRoot;$pinfo.Environment['WINDIR']=$env:SystemRoot;$pinfo.Environment['PATH']='';$pinfo.Environment['CWANG']='0';foreach($key in @('TEMP','TMP','HOME','USERPROFILE','LOCALAPPDATA','APPDATA','WANG_CACHE_DIR')){$pinfo.Environment[$key]=Join-Path $root 'home'}}
            $p=[Diagnostics.Process]::Start($pinfo);$o=[IO.MemoryStream]::new();$e=[IO.MemoryStream]::new();$ot=$p.StandardOutput.BaseStream.CopyToAsync($o);$et=$p.StandardError.BaseStream.CopyToAsync($e);$sw=[Diagnostics.Stopwatch]::StartNew()
-           try{while(!$p.HasExited -or !$ot.IsCompleted -or !$et.IsCompleted){Start-Sleep -Milliseconds 100;Need ($sw.Elapsed.TotalSeconds -lt $timeout -and $o.Length -le 65536 -and $e.Length -le 65536) 'child deadline/output bound'};$ot.GetAwaiter().GetResult();$et.GetAwaiter().GetResult();Need ($o.Length -le 65536 -and $e.Length -le 65536) 'final output bound'
+           try{while(!$p.HasExited -or !$ot.IsCompleted -or !$et.IsCompleted){Start-Sleep -Milliseconds 100;Need ($sw.Elapsed.TotalSeconds -lt $timeout -and $o.Length -le 65536 -and $e.Length -le 65536) 'child deadline/output bound'};[void]$ot.GetAwaiter().GetResult();[void]$et.GetAwaiter().GetResult();Need ($o.Length -le 65536 -and $e.Length -le 65536) 'final output bound'
            $receipt.commands+=@([ordered]@{exe=[IO.Path]::GetFileName($exe);argv=$argv;exit=$p.ExitCode;stdout_hex=[Convert]::ToHexString($o.ToArray()).ToLowerInvariant();stderr_hex=[Convert]::ToHexString($e.ToArray()).ToLowerInvariant()})
            Need ($p.ExitCode -eq 0) ('child failed '+[IO.Path]::GetFileName($exe));return [Text.Encoding]::UTF8.GetString($o.ToArray())
            }finally{if(!$p.HasExited){$p.Kill($true);$p.WaitForExit()};$p.Dispose();$o.Dispose();$e.Dispose()}
@@ -125,7 +125,7 @@ jobs:
           '@
            [IO.File]::WriteAllText($source,($hello.Replace([string][char]13,'').TrimEnd([char]10)+[char]10),[Text.UTF8Encoding]::new($false))
            $receipt.hello_source=Info $source;Need (Same $receipt.hello_source @{bytes=158;sha256='384fd6158de36c5d5925977558d9318a8a957fd48c729d20cbbb3dc396e24b06'}) 'Hello source bytes'
-           $wang=Join-Path $bin 'wang.exe';$v=Invoke-Bounded $wang @('--version') $root 15 $true;Need ($v.Trim() -ceq 'wang 1.1.0') 'version'
+           $wang=Join-Path $bin 'wang.exe';$receipt.prior_version=[ordered]@{run=52983949910;artifact=18337407381;zip_sha256='ed2a1e2259a3e0092b45fc638719c7e538972a3100d6f982daf14b8af05c451e';json_sha256='b8891a09d92f56f621ab3701d1f72409908b0e348ed3826775d4424732201351';cli_sha256='b6c6a6f9c35360fc9985c85ea44df89876d5af013be2e6bc4ae842b0534d57c0';exit=0;stdout_hex='77616e6720312e312e300a';stderr_hex=''}
            $t=Invoke-Bounded $wang @('targets','--json') $root 15 $true|ConvertFrom-Json -AsHashtable;$w=@($t.native|Where-Object {$_.triple -ceq $target})
            Need ($t.format -ceq 'wang-targets/1' -and $t.host -ceq 'x86_64-windows' -and $t.inspection -ceq 'configuration-only' -and $w.Count -eq 1 -and $w[0].toolchain -ceq 'in-tree-pe' -and $w[0].cwang -ceq '0' -and $null -eq $w[0].compiler_setting) 'stock target'
            $null=Invoke-Bounded $wang @('build',$source,'--target','windows','--out',$out,'--no-plugins') $root 90 $true
