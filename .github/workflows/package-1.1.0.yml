@@ -1,0 +1,156 @@
+# .github/workflows/package-1.1.0.yml
+name: Wang 1.1.0 desktop packages (build only)
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_commit:
+        required: true
+        type: string
+      candidate_tree:
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: wang-package-1.1.0-${{ inputs.candidate_commit }}
+  cancel-in-progress: false
+env:
+  CWANG: '0'
+  PYTHONDONTWRITEBYTECODE: '1'
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: core.autocrlf
+  GIT_CONFIG_VALUE_0: 'false'
+jobs:
+  freeze:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Refuse any non-main or mismatched candidate before checkout
+        shell: bash
+        env:
+          COMMIT: ${{ inputs.candidate_commit }}
+          TREE: ${{ inputs.candidate_tree }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REPOSITORY" == neko233-com/wang-mig && "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$TREE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$GITHUB_SHA" == "$COMMIT" && "$GITHUB_WORKFLOW_SHA" == "$COMMIT" ]]
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.candidate_commit }}
+          persist-credentials: false
+      - name: Freeze exact approved product and packaging inputs
+        shell: bash
+        env:
+          COMMIT: ${{ inputs.candidate_commit }}
+          TREE: ${{ inputs.candidate_tree }}
+        run: |
+          set -euo pipefail
+          python3 -I -B scripts/package-1.1.0/Freeze.py freeze "$COMMIT" "$TREE" "$RUNNER_TEMP/freeze"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: freeze-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/freeze/
+          if-no-files-found: error
+          retention-days: 7
+  wasm:
+    needs: freeze
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.candidate_commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: freeze-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/freeze
+      - name: Build single embedded compiler Wasm input
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I -B scripts/package-1.1.0/Freeze.py wasm "$RUNNER_TEMP/freeze/freeze.json" "$RUNNER_TEMP/wasm-work" "$RUNNER_TEMP/wasm-out"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wasm-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wasm-out/
+          if-no-files-found: error
+          retention-days: 7
+  build:
+    needs: [freeze, wasm]
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, target: x86_64-unknown-linux-musl}
+          - {runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl}
+          - {runner: windows-2025, target: x86_64-pc-windows-msvc}
+          - {runner: windows-11-arm, target: aarch64-pc-windows-msvc}
+          - {runner: macos-26, target: aarch64-apple-darwin}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.candidate_commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: freeze-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/freeze
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: wasm-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wasm-out
+      - name: Build and assemble desktop package (required native SDK on Windows x64)
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $py=if($IsWindows){'python'}else{'python3'}
+          & $py -I -B scripts/package-1.1.0/Freeze.py package "$env:RUNNER_TEMP/freeze/freeze.json" "$env:RUNNER_TEMP/wasm-out" "$env:TARGET" "$env:RUNNER_TEMP/package-work" "$env:RUNNER_TEMP/package-out"
+          if($LASTEXITCODE -ne 0){throw 'Package build failed'}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: package-${{ matrix.target }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/package-out/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+  collect:
+    needs: [freeze, wasm, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.candidate_commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: freeze-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/freeze
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: wasm-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wasm-out
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: package-*-attempt-${{ github.run_attempt }}
+          merge-multiple: false
+          path: ${{ runner.temp }}/packages
+      - name: Collect exactly five desktop packages plus required native SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B scripts/package-1.1.0/Collect.py "$RUNNER_TEMP/freeze/freeze.json" "$RUNNER_TEMP/wasm-out" "$RUNNER_TEMP/packages" "$RUNNER_TEMP/desktop-packages"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wang-desktop-packages-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/desktop-packages/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

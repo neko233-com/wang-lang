@@ -1,0 +1,318 @@
+# scripts/package-1.1.0/Freeze.py
+import argparse, hashlib, json, os, pathlib, platform, re, shutil, stat, subprocess, tarfile, struct
+P=pathlib.Path
+VERSION="1.1.0"
+BASE="scripts/package-1.1.0"
+POLICY=BASE+"/TargetPolicy.json"
+WASM_PATH="crates/wang-core/assets/wang_wasm.wasm"
+EXTRAS=("scripts/install.sh","scripts/install.ps1","LICENSE")
+STATIC=(POLICY,BASE+"/Freeze.py",BASE+"/Collect.py",".github/workflows/package-1.1.0.yml","Cargo.toml","Cargo.lock","scripts/stage-release-wasm-input.ps1","scripts/build-msi.ps1","deploy/wang.msi.wxs","scripts/package-windows-embed-sdk.ps1","examples/embed/wang_embed.h",WASM_PATH,*EXTRAS)
+ROWS={
+"x86_64-unknown-linux-musl":("ubuntu-24.04","Linux","X64","x86_64-unknown-linux-gnu"),
+"aarch64-unknown-linux-musl":("ubuntu-24.04-arm","Linux","ARM64","aarch64-unknown-linux-gnu"),
+"x86_64-pc-windows-msvc":("windows-2025","Windows","X64","x86_64-pc-windows-msvc"),
+"aarch64-pc-windows-msvc":("windows-11-arm","Windows","ARM64","aarch64-pc-windows-msvc"),
+"aarch64-apple-darwin":("macos-26","Darwin","ARM64","aarch64-apple-darwin")}
+MAX_FILE=512*1024*1024
+def need(ok,message):
+    if not ok: raise RuntimeError(message)
+def exact(v,n=64): return isinstance(v,str) and re.fullmatch(r"[0-9a-f]{"+str(n)+"}",v) is not None
+def keys(v,*ks): return isinstance(v,dict) and set(v)==set(ks)
+def distinct_pairs(pairs):
+    d={}
+    for k,v in pairs:
+        need(k not in d,"duplicate JSON key");d[k]=v
+    return d
+def regular(p,limit=MAX_FILE):
+    p=P(p);s=p.lstat();need(stat.S_ISREG(s.st_mode) and 0<s.st_size<=limit and not p.is_symlink(),"unexpected file: "+str(p))
+    need(not (getattr(s,"st_file_attributes",0)&getattr(stat,"FILE_ATTRIBUTE_REPARSE_POINT",0)),"reparse file")
+    return s.st_size
+def digest(p,limit=MAX_FILE):
+    n=regular(p,limit);h=hashlib.sha256()
+    with P(p).open("rb") as f:
+        for b in iter(lambda:f.read(1024*1024),b""):h.update(b)
+    need(P(p).stat().st_size==n,"file length changed")
+    return {"bytes":n,"sha256":h.hexdigest()}
+def read(p):
+    regular(p,8*1024*1024)
+    return json.loads(P(p).read_text(encoding="utf-8"),object_pairs_hook=distinct_pairs)
+def write(p,v):
+    with P(p).open("x",encoding="utf-8",newline="\n") as f:json.dump(v,f,sort_keys=True,separators=(",",":"));f.write("\n")
+def safe_leaf(s):return isinstance(s,str) and re.fullmatch(r"[A-Za-z0-9_.-]+",s) is not None and s not in (".","..")
+def owned_dir(p):
+    p=P(p);need(p.is_dir() and not p.is_symlink(),"ordinary directory required")
+    need(not (getattr(p.lstat(),"st_file_attributes",0)&getattr(stat,"FILE_ATTRIBUTE_REPARSE_POINT",0)),"reparse directory")
+    return p
+def inventory(p): return {x.name for x in owned_dir(p).iterdir()}
+def checkout_file(s):
+    need(isinstance(s,str) and "\\" not in s and ":" not in s and all(safe_leaf(k) for k in s.split("/")),"unsafe tracked path")
+    p=P(s);need(not any(x.is_symlink() for x in (p,*p.parents)),"symlink tracked path")
+    return p
+def command(args,env=None,capture=False,timeout=2400):
+    args=[str(x) for x in args]
+    if capture:return subprocess.check_output(args,env=env,timeout=timeout,text=True,encoding="utf-8").strip()
+    subprocess.run(args,env=env,timeout=timeout,check=True)
+def git(*args):return command(["git","--no-replace-objects",*args],capture=True,timeout=60)
+def identity(commit,tree,derived=False):
+    E=os.environ
+    need(E.get("GITHUB_EVENT_NAME")=="workflow_dispatch" and E.get("GITHUB_REPOSITORY")=="neko233-com/wang-mig" and E.get("GITHUB_REF")=="refs/heads/main","wrong workflow authority")
+    need(exact(commit,40) and exact(tree,40) and E.get("GITHUB_SHA")==E.get("GITHUB_WORKFLOW_SHA")==commit,"wrong approved freeze")
+    need(git("rev-parse","HEAD")==commit and git("rev-parse","HEAD^{tree}")==tree,"wrong checkout")
+    changes=git("status","--porcelain=v1","--untracked-files=all").splitlines()
+    need(changes in ([],["M "+WASM_PATH]) if derived else not changes,"unexpected checkout change")
+def canonical_bytes(v):return (json.dumps(v,sort_keys=True,separators=(",",":"))+"\n").encode("utf-8")
+def provider_inventory():
+    raw=git("ls-tree","-r","-z","HEAD","--","crates/wang-aot")
+    names=set()
+    for row in raw.split("\0"):
+        if not row:continue
+        meta,path=row.split("\t",1);mode,typ,obj=meta.split(" ")
+        need(mode in ("100644","100755") and typ=="blob" and exact(obj,40) and path.startswith("crates/wang-aot/") and path not in names,"nonordinary provider closure")
+        checkout_file(path);names.add(path)
+    need("crates/wang-aot/build.rs" in names and any(x.startswith("crates/wang-aot/assets/") for x in names),"missing complete provider tree")
+    return names
+def policy():
+    p=read(POLICY)
+    need(keys(p,"format","version","approved","rust","sdk_scope","targets","provider_closure") and p["format"]=="wang-desktop-package-policy/1" and p["version"]==VERSION and p["approved"] is True,"unapproved package policy")
+    need(keys(p["rust"],"version","commit") and isinstance(p["rust"]["version"],str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",p["rust"]["version"]) and exact(p["rust"]["commit"],40),"missing exact Rust pin")
+    need(p["sdk_scope"]=="five-cli-plus-required-windows-x64-embed","required desktop SDK scope unresolved")
+    need(isinstance(p["targets"],dict) and set(p["targets"])==set(ROWS),"target matrix mismatch")
+    closure=p["provider_closure"];need(isinstance(closure,dict) and set(closure)==provider_inventory() and all(exact(v) for v in closure.values()),"incomplete approved provider closure")
+    for k,v in closure.items():need(digest(checkout_file(k))["sha256"]==v,"provider preimage mismatch "+k)
+    closure_sha=hashlib.sha256(canonical_bytes(closure)).hexdigest()
+    for t,c in p["targets"].items():
+        need(keys(c,"runner","os","arch","host","payload","asset_pins","musl","wix"),"target schema")
+        need(tuple(c[k] for k in ("runner","os","arch","host"))==ROWS[t],"target identity")
+        if c["os"]=="Linux":
+            need(c["payload"] in (["wang"],["wang","libwang_host.so"]),"unresolved Linux sidecar")
+            m=c["musl"]
+            need(keys(m,"packages","gcc_sha256") and exact(m["gcc_sha256"]),"unresolved musl pin")
+            need(isinstance(m["packages"],dict) and set(m["packages"])=={"musl","musl-dev","musl-tools"} and all(isinstance(v,str) and re.fullmatch(r"[A-Za-z0-9.+:~_-]+",v) for v in m["packages"].values()),"unresolved musl package versions")
+            need(c["wix"] is None,"unexpected WiX")
+        elif c["os"]=="Windows":
+            need(c["payload"]==["wang.exe","wang_host.dll"] and c["musl"] is None and c["wix"]=={"version":"5.0.2"},"Windows package policy")
+        else:need(c["payload"]==["wang","libwang_host.dylib"] and c["musl"] is None and c["wix"] is None,"Mac package policy")
+        need(c["asset_pins"]==closure_sha,"target missing complete approved provider closure digest")
+    return p
+def metadata(p):
+    tool=p['rust']['version']+'-x86_64-unknown-linux-gnu'
+    need(platform.system()=='Linux' and os.environ.get('RUNNER_ARCH')=='X64','freeze host mismatch')
+    command(['rustup','toolchain','install',tool,'--profile','minimal'],timeout=300)
+    rv=command(['rustup','run',tool,'rustc','-vV'],capture=True).splitlines()
+    need({'host: x86_64-unknown-linux-gnu','release: '+p['rust']['version'],'commit-hash: '+p['rust']['commit']}<=set(rv),'freeze Rust mismatch')
+    r=json.loads(command(['rustup','run',tool,'cargo','metadata','--locked','--no-deps','--format-version','1'],capture=True,timeout=60))
+    need([q["version"] for q in r["packages"] if q["name"]=="wang-cli"]==[VERSION],"workspace version mismatch")
+def exact_inputs(p):
+    names=set(STATIC)
+    names.update(p["provider_closure"])
+    return {k:digest(checkout_file(k)) for k in sorted(names)}
+def freeze(commit,tree,out):
+    identity(commit,tree);p=policy();metadata(p);files=exact_inputs(p);identity(commit,tree)
+    out.mkdir();write(out/"freeze.json",{"format":"wang-desktop-package-freeze/1","version":VERSION,"source_commit":commit,"source_tree":tree,"workflow_commit":commit,"run_id":os.environ["GITHUB_RUN_ID"],"run_attempt":int(os.environ["GITHUB_RUN_ATTEMPT"]),"policy":p,"files":files})
+def check_freeze(path):
+    f=read(path)
+    need(keys(f,"format","version","source_commit","source_tree","workflow_commit","run_id","run_attempt","policy","files") and f["format"]=="wang-desktop-package-freeze/1" and f["version"]==VERSION,"freeze schema")
+    need(f["workflow_commit"]==f["source_commit"] and f["run_id"]==os.environ["GITHUB_RUN_ID"] and f["run_attempt"]==int(os.environ["GITHUB_RUN_ATTEMPT"]),"freeze run mismatch")
+    identity(f["source_commit"],f["source_tree"])
+    need(policy()==f["policy"] and exact_inputs(f["policy"])==f["files"],"freeze inputs mismatch")
+    return f
+def build_env(f,t,work):
+    r=f["policy"]["targets"][t]
+    need(platform.system()==r["os"] and os.environ.get("RUNNER_ARCH")==r["arch"],"wrong native build host")
+    work.mkdir();E={k:v for k,v in os.environ.items() if k not in ("RUSTFLAGS","CARGO_ENCODED_RUSTFLAGS","RUSTC_WRAPPER","RUSTC_WORKSPACE_WRAPPER","CC","CXX","WANG_AOT_CC","WANG_AOT_SDK","WANG_AOT_LINKER","WANG_WBC_FALLBACK","CARGO_TARGET_DIR") and not k.startswith(("CARGO_TARGET_","CC_","CXX_"))}
+    tool=f["policy"]["rust"]["version"]+"-"+r["host"]
+    command(["rustup","toolchain","install",tool,"--profile","minimal"],env=E,timeout=300)
+    rv=command(["rustup","run",tool,"rustc","-vV"],env=E,capture=True,timeout=30).splitlines()
+    need({"host: "+r["host"],"release: "+f["policy"]["rust"]["version"],"commit-hash: "+f["policy"]["rust"]["commit"]}<=set(rv),"unapproved native Rust")
+    E.update(RUSTUP_TOOLCHAIN=tool,CARGO_TARGET_DIR=str(work/"cargo"),CARGO_INCREMENTAL="0",CWANG="0",RUSTC_WRAPPER="")
+    return E,tool,rv
+def add_target(tool,t,E):command(["rustup","target","add","--toolchain",tool,t],env=E,timeout=300)
+def musl_env(r,t,E):
+    m=r["musl"];pkgs=m["packages"]
+    command(["sudo","apt-get","update"],env=E,timeout=180)
+    command(["sudo","apt-get","install","-y","--no-install-recommends",*(k+"="+v for k,v in sorted(pkgs.items()))],env=E,timeout=300)
+    for k,v in pkgs.items():need(command(["dpkg-query","-W","-f="+chr(36)+"{Version}",k],env=E,capture=True)==v,"musl version mismatch")
+    path=shutil.which("musl-gcc");need(path is not None,"missing native musl linker");p=P(path).resolve()
+    need(digest(p)["sha256"]==m["gcc_sha256"],"musl linker bytes mismatch")
+    E["CARGO_TARGET_"+t.upper().replace("-","_")+"_LINKER"]=path;E["CC_"+t.replace("-","_")]=path
+    return {"packages":pkgs,"gcc":digest(p)}
+def run_identity(f,path):return {"source_commit":f["source_commit"],"source_tree":f["source_tree"],"freeze_sha256":digest(path)["sha256"],"run_id":f["run_id"],"run_attempt":f["run_attempt"]}
+def wasm(fpath,work,out):
+    f=check_freeze(fpath);E,tool,rv=build_env(f,"aarch64-unknown-linux-musl",work)
+    t="wasm32-unknown-unknown";add_target(tool,t,E)
+    args=["rustup","run",tool,"cargo","build","--locked","--release","--lib","-p","wang-wasm","--target",t,"-j2"]
+    command(args,env=E);identity(f["source_commit"],f["source_tree"])
+    src=work/"cargo"/t/"release"/"wang_wasm.wasm";info=digest(src,16*1024*1024);need(info["bytes"]>=8,"Wasm artifact empty")
+    out.mkdir();shutil.copyfile(src,out/"wang_wasm.wasm");need(digest(out/"wang_wasm.wasm",16*1024*1024)==info,"Wasm copy mismatch")
+    write(out/"wang-wasm-input.json",{"format":"wang.release-wasm-input/1","source":f["source_commit"],**info})
+    write(out/"custody.json",{"format":"wang-package-wasm/1",**run_identity(f,fpath),"runtime":info,"manifest":digest(out/"wang-wasm-input.json"),"rustc":rv,"build_args":args,"build_exit":0})
+def check_wasm(f,fpath,d):
+    need(inventory(d)=={"wang_wasm.wasm","wang-wasm-input.json","custody.json"},"Wasm inventory")
+    c=read(d/"custody.json");m=read(d/"wang-wasm-input.json");info=digest(d/"wang_wasm.wasm",16*1024*1024)
+    need(keys(c,"format","source_commit","source_tree","freeze_sha256","run_id","run_attempt","runtime","manifest","rustc","build_args","build_exit"),"Wasm custody schema")
+    need(c["format"]=="wang-package-wasm/1" and all(c[k]==v for k,v in run_identity(f,fpath).items()) and c["build_exit"]==0 and c["runtime"]==info and c["manifest"]==digest(d/"wang-wasm-input.json"),"Wasm custody mismatch")
+    need(m=={"format":"wang.release-wasm-input/1","source":f["source_commit"],**info} and info["bytes"]>=8,"Wasm manifest mismatch")
+    rust=f["policy"]["rust"];host=ROWS["aarch64-unknown-linux-musl"][3];tool=rust["version"]+"-"+host
+    need(isinstance(c["rustc"],list) and {"host: "+host,"release: "+rust["version"],"commit-hash: "+rust["commit"]}<=set(c["rustc"]),"Wasm Rust provenance")
+    need(c["build_args"]==["rustup","run",tool,"cargo","build","--locked","--release","--lib","-p","wang-wasm","--target","wasm32-unknown-unknown","-j2"],"Wasm build arguments")
+    return info
+def read_at(f,size,at,n):
+    need(type(at) is int and type(n) is int and 0<=at<=size and 0<=n<=4*1024*1024 and n<=size-at,"binary structure extent")
+    f.seek(at);b=f.read(n);need(len(b)==n,"binary structure short read");return b
+def elf_identity(f,size,target,leaf):
+    h=read_at(f,size,0,64)
+    need(h[:7]==b"\x7fELF\x02\x01\x01","ELF64 little endian required")
+    typ,machine,version,entry,phoff,shoff,flags,ehsize,ents,count,shents,shcount,shstr=struct.unpack_from("<HHIQQQIHHHHHH",h,16)
+    expected=62 if target.startswith("x86_64") else 183
+    library=leaf=="libwang_host.so"
+    need(machine==expected and version==1 and ehsize==64 and ents==56 and 1<=count<=128,"ELF machine/header identity")
+    need((typ==3 and entry==0) if library else (typ in (2,3) and entry>0),"ELF executable/sidecar role")
+    table=read_at(f,size,phoff,count*56);load=[];dynamic=[];interp=0
+    for row in struct.iter_unpack("<IIQQQQQQ",table):
+        kind,perm,off,vaddr,paddr,fs,ms,align=row
+        need(off<=size and fs<=size-off and fs<=ms and vaddr+ms<=1<<64,"ELF segment bounds")
+        if kind==1:load.append((vaddr,ms,perm))
+        if kind==2:dynamic.append((off,fs))
+        if kind==3:interp+=1
+    need(load and interp==0 and len(dynamic)<=1,"ELF load/interpreter/dynamic identity")
+    if not library:need(any(v<=entry<v+n and perm&1 for v,n,perm in load),"ELF executable entry not mapped")
+    else:need(len(dynamic)==1,"ELF shared sidecar missing dynamic table")
+    needed=0
+    for off,fs in dynamic:
+        need(0<fs<=4*1024*1024 and fs%16==0,"ELF dynamic table bounds")
+        data=read_at(f,size,off,fs);terminated=False
+        for tag,value in struct.iter_unpack("<QQ",data):
+            if tag==0:terminated=True;break
+            if tag==1:needed+=1
+        need(terminated,"ELF dynamic table not terminated")
+    if not library:need(needed==0,"musl CLI must not have DT_NEEDED")
+    return {"format":"ELF64-LE","machine":machine,"file_type":typ,"role":"shared-library" if library else "static-executable","pt_interp":interp,"dt_needed_count":needed}
+def macho_identity(f,size,leaf):
+    magic,cpu,sub,typ,ncmd,bytes_cmd,flags,reserved=struct.unpack("<8I",read_at(f,size,0,32))
+    library=leaf=="libwang_host.dylib"
+    need(magic==0xfeedfacf and cpu==0x0100000c and typ==(6 if library else 2),"Mach-O ARM64 executable/dylib identity")
+    need(1<=ncmd<=512 and 8*ncmd<=bytes_cmd<=4*1024*1024,"Mach-O command bounds")
+    data=read_at(f,size,32,bytes_cmd);pos=0;main=0;dylib_id=0;execseg=0
+    for _ in range(ncmd):
+        need(pos<=len(data)-8,"Mach-O command header")
+        cmd,n=struct.unpack_from("<II",data,pos)
+        need(n>=8 and n%8==0 and n<=len(data)-pos,"Mach-O command extent")
+        if cmd==0x19:
+            need(n>=72,"Mach-O segment header")
+            fileoff,filesize=struct.unpack_from("<QQ",data,pos+40)
+            maxprot,initprot,nsects=struct.unpack_from("<III",data,pos+56)
+            need(n==72+nsects*80 and fileoff<=size and filesize<=size-fileoff,"Mach-O segment bounds")
+            if filesize and initprot&4:execseg+=1
+        if cmd==0x80000028:need(n>=24,"Mach-O LC_MAIN extent");main+=1
+        if cmd==0xd:need(n>=24,"Mach-O dylib ID extent");dylib_id+=1
+        pos+=n
+    need(pos==len(data) and execseg>0 and ((main==0 and dylib_id==1) if library else (main==1 and dylib_id==0)),"Mach-O command role identity")
+    return {"format":"Mach-O64-LE","cpu_type":cpu,"cpu_subtype":sub,"file_type":typ,"role":"dylib" if library else "executable"}
+def binary_identity(f,size,target,leaf):
+    if target.endswith("-musl"):
+        need(leaf in ("wang","libwang_host.so"),"unknown ELF role")
+        return elf_identity(f,size,target,leaf)
+    need(target=="aarch64-apple-darwin" and leaf in ("wang","libwang_host.dylib"),"unknown Mach-O role")
+    return macho_identity(f,size,leaf)
+def stage_identities(stage,target,records):
+    if target.endswith("-msvc"):return {}  # existing MSI packer checks PE role/machine from sealed inputs
+    result={}
+    for leaf,row in records.items():
+        with (stage/leaf).open("rb") as f:result[leaf]=binary_identity(f,row["bytes"],target,leaf)
+    return result
+def archive_name(t):return "wang-"+VERSION+"-"+t+(".msi" if t.endswith("-msvc") else ".tar.gz")
+SDK_NAME="wang-embed-sdk-"+VERSION+"-x86_64-pc-windows-msvc.zip"
+SDK_FILES=("LICENSE","wang_embed.h","wang_embed.dll","wang_embed.dll.lib")
+SDK_LINK = r'''
+param([string]$Build,[string]$Inputs,[string]$Definition,[string]$Libraries)
+$ErrorActionPreference='Stop'
+$PSNativeCommandUseErrorActionPreference=$true
+$vswhere=Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft Visual Studio/Installer/vswhere.exe'
+$vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1
+if($LASTEXITCODE -ne 0 -or !$vs){throw 'MSVC x64 build tools unavailable'}
+Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+$vc=Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
+$libs=@(Get-Content -LiteralPath $Libraries -Encoding UTF8)
+if(!$libs.Count){throw 'Missing linker library list'}
+foreach($lib in $libs){if($lib -cnotmatch '^[A-Za-z0-9_]+\.lib$'){throw 'Unexpected linker library'}}
+& "$vc/link.exe" /nologo /dll /machine:x64 /opt:ref /opt:icf /dynamicbase /nxcompat "/def:$Definition" "/out:$Inputs/wang_embed.dll" "/implib:$Inputs/wang_embed.dll.lib" "$Build/wang_embed.lib" @libs
+if($LASTEXITCODE -ne 0){throw 'Desktop SDK link failed'}
+'''
+def sdk_build(f,tool,E,work,out):
+    t="x86_64-pc-windows-msvc";need(platform.system()=="Windows" and os.environ.get("RUNNER_ARCH")=="X64","SDK host")
+    args=["rustup","run",tool,"cargo","rustc","--color","never","--locked","--release","--lib","-p","wang-embed","--features","publisher-archives","--target",t,"-j2","--","--print=native-static-libs"]
+    log=work/"sdk-build.log"
+    with log.open("xb") as fd:
+        subprocess.run(args,env=E,stdout=fd,stderr=subprocess.STDOUT,check=True,timeout=1800)
+    regular(log,32*1024*1024);text=log.read_text(encoding="utf-8",errors="strict")
+    notes=re.findall(r"(?m)^note: native-static-libs:\s+(.+)$",text)
+    need(len(notes)>=1,"Missing SDK static library requirements")
+    libs=[]
+    for token in notes[-1].split():
+        m=re.fullmatch(r"[-/]defaultlib:(msvcrt|libcmt)(?:\.lib)?",token,re.I)
+        if m: libs.append(m.group(1)+".lib")
+        else:
+            need(re.fullmatch(r"[A-Za-z0-9_]+\.lib",token) is not None,"Unknown SDK static library requirement")
+            libs.append(token)
+    need(libs,"empty SDK linker library list")
+    inputs=work/"sdk-input";inputs.mkdir();built=work/"sdk-built";built.mkdir()
+    shutil.copyfile(checkout_file("examples/embed/wang_embed.h"),inputs/"wang_embed.h");shutil.copyfile(checkout_file("LICENSE"),inputs/"LICENSE")
+    header=(inputs/"wang_embed.h").read_text(encoding="utf-8");plain=re.sub(r"/\*[\s\S]*?\*/|//[^\r\n]*"," ",header)
+    names=re.findall(r"\b(wang_embed_[a-z0-9_]+)\s*\(",plain)
+    need(len(names)==31 and len(set(names))==31,"SDK ABI declaration set changed")
+    definition=work/"wang_embed.def";definition.write_text("LIBRARY wang_embed.dll\nEXPORTS\n"+"\n".join(names)+"\n",encoding="ascii")
+    libfile=work/"sdk-libs.txt";libfile.write_text("\n".join(libs)+"\n",encoding="ascii")
+    ps=work/"sdk-link.ps1";ps.write_text(SDK_LINK,encoding="utf-8")
+    build=work/"cargo"/t/"release";regular(build/"wang_embed.lib");linked=work/"sdk-link-output";linked.mkdir()
+    command(["pwsh","-NoProfile","-File",ps,"-Build",build,"-Inputs",linked,"-Definition",definition,"-Libraries",libfile],env=E,timeout=300)
+    for leaf in ("wang_embed.dll","wang_embed.dll.lib"):
+        info=digest(linked/leaf);shutil.copyfile(linked/leaf,inputs/leaf);need(digest(inputs/leaf)==info,"SDK linked input copy mismatch")
+    need(inventory(inputs)==set(SDK_FILES),"SDK sealed input inventory")
+    records={k:digest(inputs/k) for k in SDK_FILES}
+    pins=work/"sdk-inputs.json";write(pins,{"format":"wang-embed-sdk-inputs/1","source":f["source_commit"],"version":VERSION,"target":t,"abi_version":2,"sha256":{k:v["sha256"].upper() for k,v in records.items()}})
+    command(["pwsh","-NoProfile","-File","scripts/package-windows-embed-sdk.ps1","-InputDir",inputs,"-ApprovedInputs",pins,"-ApprovedInputsSha256",digest(pins)["sha256"].upper(),"-OutputDir",built],env=E,timeout=300)
+    need(inventory(built)=={SDK_NAME} and {k:digest(inputs/k) for k in SDK_FILES}==records,"SDK assembly custody")
+    info=digest(built/SDK_NAME);shutil.copyfile(built/SDK_NAME,out/SDK_NAME);need(digest(out/SDK_NAME)==info,"SDK archive copy changed")
+    return {"archive":{"name":SDK_NAME,**info},"inputs":records,"build_args":args,"build_log":digest(log),"link_script":digest(ps),"input_pins":digest(pins),"exports":names,"abi_version":2,"build_exit":0,"package_exit":0,"functional_validation":"not_run_in_packaging"}
+
+def package(fpath,wd,target,work,out):
+    f=check_freeze(fpath);r=f["policy"]["targets"][target];w=check_wasm(f,fpath,wd)
+    E,tool,rv=build_env(f,target,work);add_target(tool,target,E);linker=musl_env(r,target,E) if r["os"]=="Linux" else None
+    command(["pwsh","-NoProfile","-File","scripts/stage-release-wasm-input.ps1","-InputDirectory",wd,"-ExpectedCommit",f["source_commit"]],env=E)
+    need(digest(P(WASM_PATH))==w,"derived Wasm mismatch");identity(f["source_commit"],f["source_tree"],True)
+    args=["rustup","run",tool,"cargo","build","--locked","--release","-p","wang-cli","-p","wang-host","--target",target,"-j2"]
+    command(args,env=E);identity(f["source_commit"],f["source_tree"],True);need(digest(P(WASM_PATH))==w,"derived Wasm changed during build")
+    src=work/"cargo"/target/"release";stage=work/"payload";stage.mkdir();out.mkdir()
+    all_payload={"wang","wang.exe","wang_host.dll","libwang_host.so","libwang_host.dylib"};need({x.name for x in src.iterdir() if x.name in all_payload}==set(r["payload"]),"unapproved generated payload inventory")
+    for leaf in r["payload"]:
+        regular(src/leaf);shutil.copy2(src/leaf,stage/leaf)
+        if leaf=="wang":(stage/leaf).chmod(0o755)
+    records={leaf:digest(stage/leaf) for leaf in r["payload"]};roles=stage_identities(stage,target,records);name=archive_name(target);archive=out/name
+    if r["os"]=="Windows":
+        wixdir=work/"wix";command(["dotnet","tool","install","wix","--version",r["wix"]["version"],"--tool-path",wixdir],env=E,timeout=300)
+        wix=wixdir/"wix.exe";regular(wix)
+        msi_build=work/"msi-built";msi_build.mkdir()
+        command(["pwsh","-NoProfile","-File","scripts/build-msi.ps1","-Arch","arm64" if target.startswith("aarch64") else "x64","-Version",VERSION,"-SourceDir",stage,"-WixPath",wix,"-OutDir",msi_build],env=E,timeout=300)
+        built=msi_build/name;regular(built);have=digest(built);shutil.copyfile(built,archive);need(digest(archive)==have,"MSI copy changed")
+    else:
+        with tarfile.open(archive,"x:gz",format=tarfile.USTAR_FORMAT) as z:
+            for leaf in r["payload"]:z.add(stage/leaf,arcname=leaf,recursive=False)
+    need(inventory(out)=={name},"package producer output inventory")
+    sdk=sdk_build(f,tool,E,work,out) if target=="x86_64-pc-windows-msvc" else None
+    need(inventory(out)==({name,SDK_NAME} if sdk else {name}),"package plus required SDK inventory")
+    identity(f["source_commit"],f["source_tree"],True);need(digest(P(WASM_PATH))==w,"derived Wasm changed during SDK build")
+    need({leaf:digest(stage/leaf) for leaf in r["payload"]}==records,"package stage changed")
+    rec={"format":"wang-desktop-package/1",**run_identity(f,fpath),"version":VERSION,"target":target,"runner":r["runner"],"build_host":{"os":platform.system(),"runner_arch":os.environ["RUNNER_ARCH"],"rustc":rv},"cwang":"0","wasm":w,"linker":linker,"build_args":args,"build_exit":0,"package_exit":0,"payload":records,"archive":{"name":name,**digest(archive)},"functional_validation":"not_run_in_packaging","installed_validation":"not_run_in_packaging","sdk":sdk,"binary_identity":roles}
+    write(out/"receipt.json",rec)
+    command(["git","restore","--source=HEAD","--",WASM_PATH],env=E);identity(f["source_commit"],f["source_tree"]);need(exact_inputs(f["policy"])==f["files"],"frozen inputs changed")
+def main():
+    a=argparse.ArgumentParser();s=a.add_subparsers(dest="cmd",required=True)
+    x=s.add_parser("freeze");x.add_argument("commit");x.add_argument("tree");x.add_argument("out",type=P)
+    x=s.add_parser("wasm");x.add_argument("freeze",type=P);x.add_argument("work",type=P);x.add_argument("out",type=P)
+    x=s.add_parser("package");x.add_argument("freeze",type=P);x.add_argument("wasm",type=P);x.add_argument("target",choices=ROWS);x.add_argument("work",type=P);x.add_argument("out",type=P)
+    q=a.parse_args()
+    if q.cmd=="freeze":freeze(q.commit,q.tree,q.out.resolve())
+    elif q.cmd=="wasm":wasm(q.freeze.resolve(),q.work.resolve(),q.out.resolve())
+    else:package(q.freeze.resolve(),q.wasm.resolve(),q.target,q.work.resolve(),q.out.resolve())
+if __name__=="__main__":main()

@@ -1,0 +1,82 @@
+{
+  "format": "wang-desktop-package-policy/1",
+  "version": "1.1.0",
+  "approved": false,
+  "rust": {
+    "version": null,
+    "commit": null
+  },
+  "sdk_scope": "five-cli-plus-required-windows-x64-embed",
+  "targets": {
+    "x86_64-unknown-linux-musl": {
+      "runner": "ubuntu-24.04",
+      "os": "Linux",
+      "arch": "X64",
+      "host": "x86_64-unknown-linux-gnu",
+      "payload": null,
+      "asset_pins": null,
+      "musl": {
+        "packages": null,
+        "gcc_sha256": null
+      },
+      "wix": null
+    },
+    "aarch64-unknown-linux-musl": {
+      "runner": "ubuntu-24.04-arm",
+      "os": "Linux",
+      "arch": "ARM64",
+      "host": "aarch64-unknown-linux-gnu",
+      "payload": null,
+      "asset_pins": null,
+      "musl": {
+        "packages": null,
+        "gcc_sha256": null
+      },
+      "wix": null
+    },
+    "x86_64-pc-windows-msvc": {
+      "runner": "windows-2025",
+      "os": "Windows",
+      "arch": "X64",
+      "host": "x86_64-pc-windows-msvc",
+      "payload": [
+        "wang.exe",
+        "wang_host.dll"
+      ],
+      "asset_pins": null,
+      "musl": null,
+      "wix": {
+        "version": "5.0.2"
+      }
+    },
+    "aarch64-pc-windows-msvc": {
+      "runner": "windows-11-arm",
+      "os": "Windows",
+      "arch": "ARM64",
+      "host": "aarch64-pc-windows-msvc",
+      "payload": [
+        "wang.exe",
+        "wang_host.dll"
+      ],
+      "asset_pins": null,
+      "musl": null,
+      "wix": {
+        "version": "5.0.2"
+      }
+    },
+    "aarch64-apple-darwin": {
+      "runner": "macos-26",
+      "os": "Darwin",
+      "arch": "ARM64",
+      "host": "aarch64-apple-darwin",
+      "payload": [
+        "wang",
+        "libwang_host.dylib"
+      ],
+      "asset_pins": null,
+      "musl": null,
+      "wix": null
+    }
+  },
+  "provider_closure": null
+}
