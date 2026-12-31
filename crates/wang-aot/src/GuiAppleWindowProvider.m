@@ -172,9 +172,10 @@ int32_t wg_cpu_window_app_directory(int64_t handle,uint8_t *out,size_t cap,size_
     CHECK_HANDLE();
     if (!written || !out) return WG_INVALID;
     @autoreleasepool {
-        NSBundle *app=NSBundle.mainBundle;
-        NSURL *dir=[app.bundleURL.pathExtension isEqualToString:@"app"] ?
-            app.resourceURL : app.executableURL.URLByDeletingLastPathComponent;
+        // The launch path can be a symlink outside the application bundle.
+        // Resolve the executable before removing its last path component.
+        NSURL *binary=NSBundle.mainBundle.executableURL.URLByResolvingSymlinksInPath;
+        NSURL *dir=binary.URLByDeletingLastPathComponent;
         NSData *path=[dir.path dataUsingEncoding:NSUTF8StringEncoding];
         if (!path.length || path.length>WG_MAX_DIRECTORY_BYTES || path.length>cap) return WG_LIMIT;
         memcpy(out,path.bytes,path.length); *written=path.length;
