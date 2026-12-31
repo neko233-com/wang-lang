@@ -1,0 +1,199 @@
+name: Windows x64 FFI compile witness
+on:
+  workflow_dispatch:
+    inputs:
+      base: {description: Exact reviewed main tooling commit, required: true, type: string}
+      base_tree: {description: Exact reviewed main tree, required: true, type: string}
+      candidate: {description: Exact reviewed candidate commit, required: true, type: string}
+      tree: {description: Exact reviewed candidate tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: windows-x64-ffi-compile-witness
+  cancel-in-progress: false
+jobs:
+  scoped:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CWANG: '0'
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+      BASE: ${{ inputs.base }}
+      BASE_TREE: ${{ inputs.base_tree }}
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+    steps:
+      - name: Verify dispatch authority before checkout
+        id: authority
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($PSVersionTable.PSVersion -lt [version]'7.4') { throw 'PowerShell 7.4+ required for exact native byte redirection' }
+          if (!$env:RUNNER_TEMP -or $env:RUNNER_ARCH -cne 'X64' -or
+              $env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_SHA -cne $env:BASE -or
+              $env:GITHUB_WORKFLOW_SHA -cne $env:BASE -or $env:BASE -ceq $env:CANDIDATE) { throw 'Dispatch identity' }
+          foreach ($v in @($env:BASE,$env:BASE_TREE,$env:CANDIDATE,$env:EXPECTED_TREE)) {
+              if ($v -cnotmatch '^[0-9a-f]{40}$') { throw 'Exact Git identity required' }
+          }
+          if ($env:EXPECTED_WORKFLOW -cnotmatch '^[0-9a-f]{64}$') { throw 'Exact workflow digest required' }
+          $remote = 'https://github.com/neko233-com/wang-mig.git'
+          $validationRef = 'refs/tags/validation-win64-ffi-witness-' + $env:CANDIDATE.Substring(0,8)
+          $head = @(git ls-remote --heads $remote refs/heads/main)
+          $tag = @(git ls-remote --tags --refs $remote $validationRef)
+          if ($head.Count -ne 1 -or $head[0] -cne "$env:BASE`trefs/heads/main" -or
+              $tag.Count -ne 1 -or $tag[0] -cne "$env:CANDIDATE`t$validationRef") { throw 'Exact main and transient candidate ref required' }
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8NoBOM -Value "validation_ref=$validationRef"
+          $root = Join-Path $env:RUNNER_TEMP 'wang-win64-ffi-witness-owned'
+          if (Test-Path -LiteralPath $root) { throw 'Owned work already exists' }
+          $null = New-Item -ItemType Directory -Path $root
+          $target = Join-Path $root 'target'
+          Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8NoBOM -Value "WANG_FFI_WORK=$root"
+          Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8NoBOM -Value "CARGO_TARGET_DIR=$target"
+          $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($root))
+          if ($drive.AvailableFreeSpace -lt 10GB) { throw 'Insufficient disk headroom' }
+      - name: Checkout exact candidate without retained credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.authority.outputs.validation_ref }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Verify exact candidate and one fixture delta
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((git rev-parse HEAD) -cne $env:CANDIDATE -or
+              (git rev-parse 'HEAD^{tree}') -cne $env:EXPECTED_TREE -or
+              (git rev-parse "$($env:BASE)^{tree}") -cne $env:BASE_TREE -or
+              (git rev-list --parents -n1 HEAD) -cne "$env:CANDIDATE $env:BASE") { throw 'Exact commit/tree/parent mismatch' }
+          $fixture = 'crates/wang-aot/tests/win64_mixed_ffi.rs'
+          $changed = @(git diff --no-renames --name-status $env:BASE HEAD)
+          if ($changed.Count -ne 1 -or $changed[0] -cne "M`t$fixture" -or @(git status --porcelain).Count -ne 0) { throw 'Expected one fixture-only delta' }
+          $workflow = '.github/workflows/windows-x64-ffi-compile-witness.yml'
+          $attrs = @(git check-attr eol -- $fixture $workflow)
+          if ($attrs.Count -ne 2 -or $attrs[0] -cne "${fixture}: eol: lf" -or $attrs[1] -cne "${workflow}: eol: lf") { throw 'Exact LF checkout policy required' }
+          if ((Get-FileHash -LiteralPath $workflow -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:EXPECTED_WORKFLOW) { throw 'Workflow digest mismatch' }
+          if ((git rev-parse "$($env:BASE):$workflow") -cne (git rev-parse "HEAD:$workflow")) { throw 'Workflow changed in candidate' }
+          $old = 'c1182ea4ce27611fb01d1bebb047378bf12187a2'
+          if ((git rev-parse "$($env:BASE):$fixture") -cne $old) { throw 'Fixture old blob mismatch' }
+          $prior = Join-Path $env:WANG_FFI_WORK 'fixture-before.rs'
+          git cat-file blob $old > $prior
+          if ((git hash-object --no-filters $prior) -cne $old -or
+              (Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'b9fe962309759506109ec1cba8b2a032b0b7208443c00aa61e93aaf00565e2f3' -or
+              (Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'ce6359236bd183625e5970b462ad5a1e8811b2bca408d4e18a4ffd06edaa11dd') { throw 'Exact fixture bytes mismatch' }
+          Write-Host "base=$env:BASE tree=$env:BASE_TREE candidate=$env:CANDIDATE tree=$env:EXPECTED_TREE workflow=$env:EXPECTED_WORKFLOW"
+      - name: Verify exact Rust and locked dependencies
+        timeout-minutes: 6
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          $rust = @(rustc +1.97.0 --version --verbose)
+          $rust | Write-Host
+          if ($rust -cnotcontains 'host: x86_64-pc-windows-msvc') { throw 'Rust host mismatch' }
+          cargo +1.97.0 --version
+          cargo +1.97.0 fetch --locked --target x86_64-pc-windows-msvc
+          if ([IO.DriveInfo]::new([IO.Path]::GetPathRoot($env:WANG_FFI_WORK)).AvailableFreeSpace -lt 8GB) { throw 'Insufficient disk headroom after fetch' }
+      - name: Build and retain one stock0 libtest artifact without execution
+        timeout-minutes: 20
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          if ($env:CWANG -cne '0') { throw 'Stock parent required' }
+          $root = [IO.Path]::GetFullPath($env:WANG_FFI_WORK).TrimEnd([IO.Path]::DirectorySeparatorChar)
+          $log = Join-Path $root 'logs'
+          $null = New-Item -ItemType Directory -Path $log
+          $out = Join-Path $log 'build.jsonl'
+          $err = Join-Path $log 'build.err'
+          cargo +1.97.0 test --offline --locked --target x86_64-pc-windows-msvc -p wang-aot --test win64_mixed_ffi --no-run --message-format=json > $out 2> $err
+          $buildExit = $LASTEXITCODE
+          Write-Host "compile exit=$buildExit stdout_sha=$((Get-FileHash -LiteralPath $out).Hash.ToLowerInvariant()) stderr_sha=$((Get-FileHash -LiteralPath $err).Hash.ToLowerInvariant())"
+          if ($buildExit -ne 0) { Get-Content -LiteralPath $err -Tail 100; throw 'Fixture build failed' }
+          if ((Get-Item -LiteralPath $out).Length -gt 64MB -or (Get-Item -LiteralPath $err).Length -gt 64MB) { throw 'Build log bounds' }
+          $rows = @(Get-Content -LiteralPath $out | ForEach-Object { $_ | ConvertFrom-Json } |
+              Where-Object { $_.reason -ceq 'compiler-artifact' -and $_.target.name -ceq 'win64_mixed_ffi' -and @($_.target.kind) -ccontains 'test' -and $_.executable })
+          if ($rows.Count -ne 1) { throw 'Expected one exact libtest executable' }
+          $file = Get-Item -LiteralPath $rows[0].executable
+          $target = [IO.Path]::GetFullPath($env:CARGO_TARGET_DIR).TrimEnd([IO.Path]::DirectorySeparatorChar)
+          if (![string]::Equals($target,(Join-Path $root "target"),[StringComparison]::OrdinalIgnoreCase)) { throw "Exact owned target mismatch" }
+          if ($file.PSIsContainer -or $file.LinkType -or
+              !$file.FullName.StartsWith($target + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or
+              $file.Name -cnotmatch '^win64_mixed_ffi-[0-9a-f]{16}\.exe$') { throw 'Unexpected artifact path' }
+          $p = $file
+          while ($true) {
+              if ($p.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Artifact ancestor reparse point' }
+              if ([string]::Equals([IO.Path]::GetFullPath($p.FullName).TrimEnd([IO.Path]::DirectorySeparatorChar),$root,[StringComparison]::OrdinalIgnoreCase)) { break }
+              $p = if ($p.PSIsContainer) { $p.Parent } else { $p.Directory }
+              if (!$p) { throw 'Artifact not under owned work' }
+          }
+          $stream = [IO.File]::OpenRead($file.FullName)
+          $reader = [IO.BinaryReader]::new($stream)
+          try {
+              if ($stream.Length -lt 64 -or $reader.ReadUInt16() -ne 0x5a4d) { throw 'PE DOS header' }
+              $stream.Position = 60
+              $offset = $reader.ReadUInt32()
+              if ($offset -gt $stream.Length - 26) { throw 'PE header bounds' }
+              $stream.Position = $offset
+              if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) { throw 'PE x64 machine mismatch' }
+          } finally { $reader.Dispose() }
+          $sha = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($file.Length -lt 64 -or $file.Length -gt 256MB) { throw 'Witness artifact bounds' }
+          if ($env:CWANG -cne '0' -or @(git status --porcelain).Count -ne 0 -or
+              [IO.DriveInfo]::new([IO.Path]::GetPathRoot($root)).AvailableFreeSpace -lt 4GB) { throw 'Final custody/disk/mode mismatch' }
+          $witness = Join-Path $root 'witness'
+          if (Test-Path -LiteralPath $witness) { throw 'Witness path already exists' }
+          $item = New-Item -ItemType Directory -Path $witness
+          if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Witness reparse point' }
+          Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $witness $file.Name)
+          Copy-Item -LiteralPath $out -Destination (Join-Path $witness 'build.jsonl')
+          Copy-Item -LiteralPath $err -Destination (Join-Path $witness 'build.err')
+          $raw = @()
+          foreach ($name in @($file.Name,'build.jsonl','build.err')) {
+              $f = Get-Item -LiteralPath (Join-Path $witness $name)
+              if ($f.PSIsContainer -or $f.LinkType -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unexpected witness row' }
+              $hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              $expected = if ($name -ceq $file.Name) { $sha } elseif ($name -ceq 'build.jsonl') {
+                  (Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash.ToLowerInvariant()
+              } else { (Get-FileHash -LiteralPath $err -Algorithm SHA256).Hash.ToLowerInvariant() }
+              if ($hash -cne $expected) { throw 'Exact witness copy mismatch' }
+              $raw += [ordered]@{path=$name;bytes=$f.Length;sha256=$hash}
+          }
+          $receipt = [ordered]@{
+              format='wang.win64-ffi-compile-witness/1'; custom_target='x86_64-pc-windows-msvc'; rust='1.97.0';
+              cwang='0'; base=$env:BASE; base_tree=$env:BASE_TREE; candidate=$env:CANDIDATE; tree=$env:EXPECTED_TREE;
+              workflow_sha256=$env:EXPECTED_WORKFLOW; fixture_sha256='ce6359236bd183625e5970b462ad5a1e8811b2bca408d4e18a4ffd06edaa11dd';
+              run_id=$env:GITHUB_RUN_ID; run_attempt=$env:GITHUB_RUN_ATTEMPT; artifact=$file.Name;
+              artifact_sha256=$sha; build_exit=$buildExit; actual_controls=0; runtime_executed=$false; raw=$raw
+          }
+          $receipt | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $witness 'receipt.json') -Encoding utf8NoBOM
+          Write-Host "compile-only witness SHA256=$sha receipt_sha256=$((Get-FileHash -LiteralPath (Join-Path $witness 'receipt.json')).Hash.ToLowerInvariant()) actual_controls=0"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success()
+        with:
+          name: win64-ffi-compile-witness-${{ inputs.candidate }}
+          path: ${{ env.WANG_FFI_WORK }}/witness/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Clean exact owned work directory
+        if: always()
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (!$env:WANG_FFI_WORK) { return }
+          if (!$env:RUNNER_TEMP -or $env:WANG_FFI_WORK -cne (Join-Path $env:RUNNER_TEMP 'wang-win64-ffi-witness-owned') -or
+              $env:CARGO_TARGET_DIR -cne (Join-Path $env:WANG_FFI_WORK 'target')) { throw 'Cleanup path mismatch' }
+          if (Test-Path -LiteralPath $env:WANG_FFI_WORK) {
+              $item = Get-Item -LiteralPath $env:WANG_FFI_WORK
+              if (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                  @(Get-ChildItem -LiteralPath $item.FullName -Recurse -Force -Attributes ReparsePoint).Count) { throw 'Refuse reparse cleanup' }
+              Remove-Item -LiteralPath $item.FullName -Recurse -Force
+          }
