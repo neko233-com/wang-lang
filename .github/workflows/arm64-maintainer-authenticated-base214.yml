@@ -26,7 +26,7 @@ jobs:
       CANDIDATE: ${{ inputs.candidate }}
       EXPECTED_TREE: ${{ inputs.tree }}
       EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
-      SCRIPT_SHA: 8ef86bab8adc244e1ceb550a612a6cff8bb74f3485b030275428b31d597eb676
+      SCRIPT_SHA: a63b82b7882830b62a6704929347ac1c46dcee46bb5e09505c05a3d9f753270b
     steps:
       - name: Verify exact manual public runner authority
         run: |
@@ -64,7 +64,7 @@ jobs:
           script=scripts/maintainer-arm64-authenticated-base214.py
           test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
           test "$(sha256sum "$script" | cut -d' ' -f1)" = "$SCRIPT_SHA"
-          test "$(git rev-parse "HEAD:$script")" = 62a931c2582ffd8dd6d4bd88e18e6cf3650d122d
+          test "$(git rev-parse "HEAD:$script")" = 0777a2858b39f32a53bd9b617d27e3565d44ca88
           test "$(git rev-parse HEAD:scripts/maintainer-arm64-provenance-probe.py)" = a96769326a475aef887ba858c75a4f7e10e0a814
           test "$(git rev-parse HEAD:.github/workflows/arm64-maintainer-provenance-probe.yml)" = 032178ee80a2f192fe6306c69f6374264ec2d4b1
           test "$(git rev-parse HEAD:.gitattributes)" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
@@ -105,7 +105,7 @@ jobs:
           import pathlib,stat,sys,json,hashlib
           p=pathlib.Path(sys.argv[1])
           roles={'crt','headers','compiler-rt'}
-          allowed={'authority.txt','Keyring.json','CustodyInspection.json','Failure.json','RustAuthority.json','ToolInputs.json','BaseObserved1.json','BaseObserved2.json','BasePass1.json','BasePass2.json','Base214Inspection.json'} | {r+s for r in roles for s in ('.json','-auth.json','-observed.json')}
+          allowed={'authority.txt','Keyring.json','CustodyInspection.json','Failure.json','RustAuthority.json','ToolInputs.json','CompilerIncludeProbe.json','BaseObserved1.json','BaseObserved2.json','BasePass1.json','BasePass2.json','Base214Inspection.json'} | {r+s for r in roles for s in ('.json','-auth.json','-observed.json')}
           loader_labels={'rust-lld','zig','rust-lld-repeat','zig-repeat'}
           allowed |= {'Loader-'+label+'.json' for label in loader_labels}
           assert p.is_dir() and not p.is_symlink()
@@ -131,6 +131,26 @@ jobs:
                   assert all(x in (9,10,13) or 32<=x<=126 for x in b)
                   assert row['sha256']==hashlib.sha256(b).hexdigest()
                   assert row['scope']=='observed host loader listing before identity admission; no tool launch or provider proof'
+          if 'CompilerIncludeProbe.json' in records:
+              assert 'ToolInputs.json' in records
+              row=records['CompilerIncludeProbe.json']
+              assert set(row)=={'scope','source_sha256','argv','bytes','sha256','raw_hex'}
+              assert row['scope']=='synthetic preprocessor-only include and macro observation; no provider output'
+              assert row['source_sha256']=='5bb918ce2e804922218b2b5228034d4b7b9f4bc0c2865e42bdebaf9764b4d641'
+              t=p.parent/'tools'
+              probe=t/'compiler-include-probe'
+              expected=[str(t/'zig'/'zig'),'cc','-target','aarch64-windows-gnu','-g0','-nostdinc','-nostdlib',
+                        '-D__MSVCRT_VERSION__=0xE00','-D_WIN32_WINNT=0x0a00',
+                        '-I',str(probe/'src'),'-isystem',str(t/'zig'/'lib'/'include'),'-isystem',str(probe/'headers'),
+                        '-ffile-prefix-map='+str(probe)+'=/wang/build','-O2','-std=c11','-ffreestanding',
+                        '-fno-builtin','-fno-stack-protector','-ffunction-sections','-fdata-sections',
+                        '-DWANG_FREESTANDING','-Werror=implicit-function-declaration','-fms-extensions',
+                        '-v','-E',str(probe/'src'/'include-probe.c')]
+              assert row['argv']==expected
+              b=bytes.fromhex(row['raw_hex'])
+              assert row['raw_hex']==b.hex() and row['bytes']==len(b) and 0<len(b)<=65536
+              assert all(x in (9,10,13) or 32<=x<=126 for x in b)
+              assert row['sha256']==hashlib.sha256(b).hexdigest()
           for role in roles:
               if role+'-observed.json' in sizes: assert role+'-auth.json' in sizes
               if role+'.json' in sizes: assert {role+'-auth.json',role+'-observed.json'}<=set(sizes)
@@ -138,7 +158,7 @@ jobs:
               assert {'Keyring.json'} | {r+s for r in roles for s in ('.json','-auth.json','-observed.json')} <= set(sizes)
           for i in (1,2):
               if 'BasePass'+str(i)+'.json' in sizes:
-                  assert {'CustodyInspection.json','RustAuthority.json','ToolInputs.json','BaseObserved'+str(i)+'.json'}<=set(sizes)
+                  assert {'CustodyInspection.json','RustAuthority.json','ToolInputs.json','CompilerIncludeProbe.json','BaseObserved'+str(i)+'.json'}<=set(sizes)
           if 'Base214Inspection.json' in sizes:
               assert {'BasePass1.json','BasePass2.json'}<=set(sizes)
               r=records['Base214Inspection.json']

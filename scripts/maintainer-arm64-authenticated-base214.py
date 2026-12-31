@@ -567,6 +567,48 @@ def verify_search(trace, roots, is_c):
     need(not active and (not is_c or set(actual)==set(roots)),"unmeasured compiler include search")
     return actual
 
+# Zig 0.14.1 adds bundled libc include roots independently of -nostdinc.
+# Compile only against our explicit source/resource/signed MSYS2 roots.
+# Keep the exact MinGW UCRT and Windows-minimum macros Zig previously added.
+def compiler_include_flags(root,sr,resource,hdr):
+    return ["cc","-target","aarch64-windows-gnu","-g0","-nostdinc","-nostdlib",
+            "-D__MSVCRT_VERSION__=0xE00","-D_WIN32_WINNT=0x0a00",
+            "-I",str(sr),"-isystem",str(resource),"-isystem",str(hdr),
+            "-ffile-prefix-map="+str(root)+"=/wang/build"]
+
+C_FLAGS = ("-O2","-std=c11","-ffreestanding","-fno-builtin","-fno-stack-protector",
+           "-ffunction-sections","-fdata-sections","-DWANG_FREESTANDING",
+           "-Werror=implicit-function-declaration","-fms-extensions")
+
+PROBE_SOURCE = (b"#if !defined(__MSVCRT_VERSION__) || __MSVCRT_VERSION__ != 0xE00\n"
+                b"#error unexpected UCRT macro\n#endif\n"
+                b"#if !defined(_WIN32_WINNT) || _WIN32_WINNT != 0x0a00\n"
+                b"#error unexpected Windows minimum macro\n#endif\n"
+                b"WANG_AUTHENTICATED_ZIG_INCLUDE_PROBE_OK\n")
+
+def compiler_include_probe(t,ziglaunch,resource,evidence):
+    # Independent scratch/caches; this synthetic preprocessor-only probe never
+    # reads signed or vendor header contents and never emits an object.
+    p=t/"compiler-include-probe";fresh(p)
+    sr=p/"src";sr.mkdir(mode=0o700)
+    hdr=p/"headers";hdr.mkdir(mode=0o700)
+    src=sr/"include-probe.c";src.write_bytes(PROBE_SOURCE)
+    search=[str(sr),str(resource),str(hdr)]
+    argv=ziglaunch+compiler_include_flags(p,sr,resource,hdr)+list(C_FLAGS)+["-v","-E",str(src)]
+    log=p/"include-probe.log"
+    try:
+        trace=run(argv,p,child_env(p),log,20)
+    finally:
+        if log.is_file():
+            b=raw(log,65536)
+            need(all(x in (9,10,13) or 32<=x<=126 for x in b),"compiler include probe metadata encoding")
+            emit(evidence/"CompilerIncludeProbe.json",{
+                "scope":"synthetic preprocessor-only include and macro observation; no provider output",
+                "source_sha256":sha(PROBE_SOURCE),"argv":argv,"bytes":len(b),"sha256":sha(b),"raw_hex":b.hex()})
+    need(verify_search(trace,search,True)==search,"compiler include probe search order")
+    need(trace.decode("ascii").splitlines().count("WANG_AUTHENTICATED_ZIG_INCLUDE_PROBE_OK")==1,
+         "compiler include probe macro marker")
+
 def coff_symbols(b,role):
     if role=="AA64-short-import":
         need(len(b)>=20 and b[:4]==b"\0\0\xff\xff" and b[6:8]==b"\x64\xaa","short import identity")
@@ -736,13 +778,10 @@ def one(c, renderer, source_bytes, names, prior, packages, observed, root, tool,
     objects=[];deps={};commands={}
     for unit in UNITS:
         obj=root/(unit+".obj");dep=root/(unit+".d")
-        flags=["cc","-target","aarch64-windows-gnu","-g0","-nostdinc",
-               "-I",str(sr),"-isystem",str(resource),"-isystem",str(hdr),
-               "-ffile-prefix-map="+str(root)+"=/wang/build"]
+        flags=compiler_include_flags(root,sr,resource,hdr)
         if unit.endswith(".S"):flags+=["-x","assembler-with-cpp"]
         else:
-            flags+=["-O2","-std=c11","-ffreestanding","-fno-builtin","-fno-stack-protector",
-                    "-ffunction-sections","-fdata-sections","-DWANG_FREESTANDING","-Werror=implicit-function-declaration","-fms-extensions"]
+            flags+=C_FLAGS
             if unit=="runtime_types.c":flags+=["-include","stddef.h"]
         args=ziglaunch+flags+["-v","-MD","-MF",str(dep),"-c",str(sr/unit),"-o",str(obj)]
         log=root/(unit+".log")
@@ -826,6 +865,7 @@ def main(repo,root,evidence):
                  "zig_archive":zz,"zig_members":zi,"zig":zl,"zig_version":ver,
                  "metadata_tools":{n:digest(P(n).resolve()) for n in ("/usr/bin/readelf","/usr/bin/gpg","/usr/bin/zstd")}}
     emit(evidence/"ToolInputs.json",toolreceipt)
+    compiler_include_probe(t,ziglaunch,resource,evidence)
     passes=[]
     for i in (1,2):
         active=root/"rebuild"
