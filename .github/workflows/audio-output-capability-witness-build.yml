@@ -2,8 +2,10 @@ name: Wang Apple audio output capability integrated witness (compile only)
 on:
   workflow_dispatch:
     inputs:
-      base: {description: Exact reviewed tooling main commit, required: true, type: string}
-      base_tree: {description: Exact reviewed tooling main tree, required: true, type: string}
+      authority: {description: Exact reviewed current tooling main commit, required: true, type: string}
+      authority_tree: {description: Exact reviewed current tooling main tree, required: true, type: string}
+      base: {description: Original frozen candidate sole parent, required: true, type: string}
+      base_tree: {description: Original frozen candidate parent tree, required: true, type: string}
       candidate: {description: Exact reviewed 31-path transient source and asset commit, required: true, type: string}
       tree: {description: Exact reviewed transient source tree, required: true, type: string}
       workflow_sha256: {description: Exact workflow SHA256, required: true, type: string}
@@ -30,7 +32,19 @@ jobs:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
+      # Size-scoped witness only. Preserve development validation semantics;
+      # Cargo/rustc strip at build/link, never mutate signed executables later.
+      CARGO_PROFILE_DEV_OPT_LEVEL: s
+      CARGO_PROFILE_TEST_OPT_LEVEL: s
+      CARGO_PROFILE_DEV_STRIP: symbols
+      CARGO_PROFILE_TEST_STRIP: symbols
+      CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: 'true'
+      CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: 'true'
+      CARGO_PROFILE_DEV_OVERFLOW_CHECKS: 'true'
+      CARGO_PROFILE_TEST_OVERFLOW_CHECKS: 'true'
       CARGO_TERM_COLOR: never
+      AUTHORITY: ${{ inputs.authority }}
+      AUTHORITY_TREE: ${{ inputs.authority_tree }}
       BASE: ${{ inputs.base }}
       BASE_TREE: ${{ inputs.base_tree }}
       CANDIDATE: ${{ inputs.candidate }}
@@ -44,8 +58,8 @@ jobs:
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
           test "$GITHUB_REPOSITORY" = neko233-com/wang-mig
           test "$GITHUB_REF" = refs/heads/main
-          test "$GITHUB_SHA" = "$BASE"
-          test "$GITHUB_WORKFLOW_SHA" = "$BASE"
+          test "$GITHUB_SHA" = "$AUTHORITY"
+          test "$GITHUB_WORKFLOW_SHA" = "$AUTHORITY"
           test "$RUNNER_OS" = macOS
           test "$RUNNER_ARCH" = ARM64
           test "$(uname -m)" = arm64
@@ -54,12 +68,38 @@ jobs:
           r=json.load(open(sys.argv[1],encoding="utf-8"))["repository"]
           assert r["full_name"]=="neko233-com/wang-mig" and r["private"] is False and r["default_branch"]=="main"
           PY
-          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE_TREE" =~ ^[0-9a-f]{40}$ && "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
-          test "$BASE" != "$CANDIDATE"
+          [[ "$AUTHORITY" =~ ^[0-9a-f]{40}$ && "$AUTHORITY_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          # R6 reruns the *same immutable* R5 source and asset tree. The
+          # current tooling authority is separate so unrelated main changes
+          # never silently enter the previously compiled product source.
+          test "$BASE" = 93e9695277ec4023dfebbb0e4ff8d3c5fa8ab107
+          test "$BASE_TREE" = 05b15c6d6967cb962da23844544f69979dc42b5a
+          test "$CANDIDATE" = d2b3a218c77d611c5fe73d7523870d9974d76792
+          test "$EXPECTED_TREE" = a1d0bb9e89289fb7061fae22b2f214de120e20a0
+          test "$AUTHORITY" != "$CANDIDATE"
           remote=https://github.com/neko233-com/wang-mig.git
           ref="refs/tags/validation-audio-output-capability-${CANDIDATE:0:8}"
-          test "$(git ls-remote --heads "$remote" refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$BASE")"
+          test "$(git ls-remote --heads "$remote" refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$AUTHORITY")"
           test "$(git ls-remote --tags --refs "$remote" "$ref")" = "$(printf '%s\t%s' "$CANDIDATE" "$ref")"
+          # Bounded read-only metadata/raw workflow from the exact authority,
+          # not an additional checkout or moving-main source input.
+          python3 -I -B - <<'PY'
+          import hashlib,json,os,urllib.request
+          authority=os.environ["AUTHORITY"]
+          def read(url,cap):
+              req=urllib.request.Request(url,headers={"User-Agent":"wang-audio-capability-witness"})
+              with urllib.request.urlopen(req,timeout=30) as response:
+                  data=response.read(cap+1)
+              if len(data)>cap:raise RuntimeError("authority response exceeds bounded read")
+              return data
+          metadata=json.loads(read("https://api.github.com/repos/neko233-com/wang-mig/git/commits/"+authority,65536))
+          if metadata["sha"]!=authority or metadata["tree"]["sha"]!=os.environ["AUTHORITY_TREE"]:
+              raise RuntimeError("authority commit/tree mismatch")
+          raw=read("https://raw.githubusercontent.com/neko233-com/wang-mig/"+authority+"/.github/workflows/audio-output-capability-witness-build.yml",65536)
+          if hashlib.sha256(raw).hexdigest()!=os.environ["EXPECTED_WORKFLOW"]:
+              raise RuntimeError("current authority workflow hash mismatch")
+          print("Exact tooling authority commit/tree/raw workflow passed")
+          PY
           printf 'validation_ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
           test -n "$RUNNER_TEMP"
           root="$RUNNER_TEMP/wang-audio-capability-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
@@ -94,8 +134,8 @@ jobs:
           expected=sorted(("M" if row["old"] else "A")+"\t"+p for p,row in changed.items())
           need(len(expected)==31 and sorted(git("diff","--no-renames","--name-status",base,"HEAD").splitlines())==expected,"unexpected source/asset diff")
           workflow=pathlib.Path(".github/workflows/audio-output-capability-witness-build.yml")
-          need(hashlib.sha256(workflow.read_bytes()).hexdigest()==os.environ["EXPECTED_WORKFLOW"],"workflow hash")
-          need(git("rev-parse",base+":"+str(workflow))==git("rev-parse","HEAD:"+str(workflow)),"workflow changed")
+          need(hashlib.sha256(workflow.read_bytes()).hexdigest()=="161e834aa025acdfe53ad7fc68fb5884ffa7fff77cd961c9ddbf45ec5b5cd9d3","immutable original R5 candidate workflow hash")
+          need(git("rev-parse",base+":"+str(workflow))=="15dcdd386034de8afc3be56621de21a2cb4471a4" and git("rev-parse","HEAD:"+str(workflow))=="15dcdd386034de8afc3be56621de21a2cb4471a4","original R5 workflow changed")
           for p,expected_blob in fixed.items():
               need(git("rev-parse",base+":"+p)==expected_blob and git("rev-parse","HEAD:"+p)==expected_blob,"fixed blob "+p)
           for p,row in changed.items():
@@ -160,61 +200,101 @@ jobs:
           python3 -I -B - <<'PY'
           import hashlib,json,os,pathlib,re,shutil,stat,struct,subprocess
           P=pathlib.Path;root=P(os.environ["WITNESS_ROOT"]).resolve(strict=True);target=P(os.environ["CARGO_TARGET_DIR"]).resolve(strict=True)
+          workspace=P(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
+          MEMBER_CAP=192*1024*1024;TOTAL_CAP=384*1024*1024
           def need(ok,why):
               if not ok:raise RuntimeError(why)
-          def info(path,cap):
-              st=path.lstat();need(stat.S_ISREG(st.st_mode) and not path.is_symlink() and 0<st.st_size<=cap,"regular bounded artifact")
+          def info(path,cap,label):
+              st=path.lstat();need(stat.S_ISREG(st.st_mode) and not path.is_symlink() and 0<st.st_size<=cap,"regular bounded artifact "+label+" bytes="+str(st.st_size)+" cap="+str(cap))
               h=hashlib.sha256()
               with path.open("rb") as f:
                   for block in iter(lambda:f.read(1048576),b""):h.update(block)
-              need(path.stat().st_size==st.st_size,"artifact size changed")
+              need(path.stat().st_size==st.st_size,"artifact size changed "+label)
               return {"bytes":st.st_size,"sha256":h.hexdigest()}
+          def profile_matches(profile,is_test):
+              return (type(profile) is dict and {"test","opt_level","debuginfo","debug_assertions","overflow_checks"}<=set(profile) and
+                      profile.get("test") is is_test and profile.get("opt_level")=="s" and
+                      (profile.get("debuginfo") is None or type(profile.get("debuginfo")) is int and profile["debuginfo"]==0) and
+                      profile.get("debug_assertions") is True and profile.get("overflow_checks") is True)
+          def size_gate(rows):
+              oversized=[row["name"]+":"+str(row["bytes"]) for row in rows if not 0<row["bytes"]<=MEMBER_CAP]
+              need(not oversized,"member cap "+str(MEMBER_CAP)+" exceeded: "+",".join(oversized))
+              aggregate=sum(row["bytes"] for row in rows)
+              need(aggregate<=TOTAL_CAP,"aggregate witness cap "+str(TOTAL_CAP)+" exceeded: "+str(aggregate))
+              return aggregate
+          for mode in ("DEV","TEST"):
+              for key,value in (("OPT_LEVEL","s"),("DEBUG","0"),("STRIP","symbols"),("DEBUG_ASSERTIONS","true"),("OVERFLOW_CHECKS","true")):
+                  need(os.environ.get("CARGO_PROFILE_"+mode+"_"+key)==value,"profile environment "+mode+"_"+key)
           wanted={
-              "core":{"audio_output_capability":"core-availability","native_provider_catalogue":"core-catalogue"},
-              "aot":{"wang_aot":"aot-libtest","apple_audio_output_capability_asset_validator":"aot-asset-validator"},
-              "cli":{"wang":"wang"},
+              "core":{
+                  "audio_output_capability":("core-availability","wang-core","test","tests/audio_output_capability.rs"),
+                  "native_provider_catalogue":("core-catalogue","wang-core","test","tests/native_provider_catalogue.rs")},
+              "aot":{
+                  "wang_aot":("aot-libtest","wang-aot","lib","src/lib.rs"),
+                  "apple_audio_output_capability_asset_validator":("aot-asset-validator","wang-aot","test","tests/apple_audio_output_capability_asset_validator.rs")},
+              "cli":{"wang":("wang","wang-cli","bin","src/main.rs")},
           }
           out={"cli":root/"cli-out","tests":root/"tests-out"}
-          for path in out.values():path.mkdir(mode=0o700)
-          records={};logs={}
+          records={};logs={};selected=[]
           for phase,names in wanted.items():
               log=root/(phase+".jsonl");err=root/(phase+".err")
-              logs[phase]=info(log,64*1024*1024)
+              logs[phase]=info(log,64*1024*1024,phase+".jsonl")
               # Cargo stderr is usually nonempty, but tolerate empty successful logs.
-              need(err.stat().st_size<=16*1024*1024,"stderr cap")
+              need(err.stat().st_size<=16*1024*1024,"stderr cap "+phase)
               logs[phase+"-stderr"]={"bytes":err.stat().st_size,"sha256":hashlib.sha256(err.read_bytes()).hexdigest()}
               found={}
               with log.open(encoding="utf-8") as stream:
                   for line in stream:
                       d=json.loads(line);name=d.get("target",{}).get("name")
                       if d.get("reason")!="compiler-artifact" or name not in names or not d.get("executable"):continue
-                      need(d.get("profile",{}).get("test") is (phase!="cli"),"artifact profile identity")
-                      need(name not in found,"duplicate selected artifact")
-                      found[name]=P(d["executable"])
-              need(set(found)==set(names),"missing selected artifact "+phase)
-              for name,exe in found.items():
-                  need(exe.is_absolute() and exe.resolve(strict=True).is_relative_to(target),"artifact outside owned target")
+                      dest,crate,kind,src=names[name]
+                      expected=workspace/"crates"/crate
+                      need(d.get("target",{}).get("kind")==[kind],"artifact kind "+name)
+                      need(P(d.get("manifest_path","")).resolve(strict=True)==expected/"Cargo.toml","artifact manifest "+name)
+                      need(P(d.get("target",{}).get("src_path","")).resolve(strict=True)==expected/src,"artifact source "+name)
+                      need(d.get("features")==[],"artifact features "+name)
+                      need(profile_matches(d.get("profile",{}),phase!="cli"),"artifact profile identity "+name+" "+json.dumps(d.get("profile",{}),sort_keys=True))
+                      need(name not in found,"duplicate selected artifact "+name)
+                      found[name]=(P(d["executable"]),d["profile"])
+              need(set(found)==set(names),"missing selected artifact "+phase+" "+str(sorted(set(names)-set(found))))
+              for name,(exe,profile) in sorted(found.items()):
+                  dest,crate,kind,src=names[name]
+                  need(exe.is_absolute() and exe.resolve(strict=True).is_relative_to(target),"artifact outside owned target "+dest)
                   for ancestor in (exe,*exe.parents):
-                      need(not ancestor.is_symlink(),"symlink artifact/ancestor")
+                      need(not ancestor.is_symlink(),"symlink artifact/ancestor "+dest)
                       if ancestor==root:break
-                  else:raise RuntimeError("artifact outside witness root")
-                  with exe.open("rb") as f:h=f.read(32)
-                  need(len(h)==32 and h[:4]==b"\xcf\xfa\xed\xfe" and struct.unpack_from("<I",h,4)[0]==0x0100000c and struct.unpack_from("<I",h,12)[0]==2,"not ARM64 Mach-O executable")
-                  subprocess.run(["/usr/bin/codesign","--verify","--strict",str(exe)],check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20)
-                  meta=info(exe,192*1024*1024)
-                  group="cli" if phase=="cli" else "tests"
-                  dest=out[group]/names[name]
-                  shutil.copyfile(exe,dest)
-                  need(info(dest,192*1024*1024)==meta,"exact artifact copy")
-                  records[dest.name]=dict(meta,group=group)
-          need(sum(row["bytes"] for row in records.values())<=384*1024*1024,"aggregate witness cap")
+                  else:raise RuntimeError("artifact outside witness root "+dest)
+                  st=exe.lstat()
+                  row={"name":dest,"phase":phase,"target":name,"crate":crate,"kind":kind,"bytes":st.st_size,"regular":stat.S_ISREG(st.st_mode),"profile":profile}
+                  # Always report the exact selected name/size before any byte cap gate.
+                  print("selected artifact "+json.dumps(row,sort_keys=True,separators=(",",":")),flush=True)
+                  need(row["regular"] and not exe.is_symlink(),"nonregular selected artifact "+dest)
+                  selected.append((row,exe))
+          need(len(selected)==5 and len({row["name"] for row,_ in selected})==5,"exact five selected artifacts")
+          total=size_gate([row for row,_ in selected])
+          print("selected raw total_bytes="+str(total)+" cap="+str(TOTAL_CAP),flush=True)
+          # No copy or post-link transformation until the entire set is bounded.
+          for path in out.values():path.mkdir(mode=0o700)
+          for row,exe in selected:
+              name=row["name"]
+              with exe.open("rb") as f:h=f.read(32)
+              need(len(h)==32 and h[:4]==b"\xcf\xfa\xed\xfe" and struct.unpack_from("<I",h,4)[0]==0x0100000c and struct.unpack_from("<I",h,12)[0]==2,"not ARM64 Mach-O executable "+name)
+              subprocess.run(["/usr/bin/codesign","--verify","--strict",str(exe)],check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20)
+              meta=info(exe,MEMBER_CAP,name)
+              need(meta["bytes"]==row["bytes"],"selected size changed "+name)
+              group="cli" if row["phase"]=="cli" else "tests"
+              dest=out[group]/name
+              shutil.copyfile(exe,dest)
+              need(info(dest,MEMBER_CAP,name+" copy")==meta,"exact artifact copy "+name)
+              records[name]=dict(meta,group=group,profile=row["profile"])
+          need(sum(row["bytes"] for row in records.values())==total,"retained total changed")
           tests={
             "core-availability":["audio_output_capability_exact_carrier_and_forged_missing_sys_refusal"],
             "core-catalogue":["catalogue_is_closed_unique_and_target_specific","exact_existing_stock_abi_tables"],
             "aot-libtest":["macho_stock::tests::apple_audio_output_capability_exact_dispatcher_and_signed_profile","wbc_backend::tests::audio_output_capability_wbc_native_refuses_exact_family"],
             "aot-asset-validator":["apple_audio_output_capability_stock_asset::tests::audio_capability_bind_parser_refuses_forged_ordinal_and_weak_reference","audio_capability_frozen_asset_receipt_validate"],
           }
-          receipt={"format":"wang-apple-audio-capability-integrated-compile-witness/1","repository":os.environ["GITHUB_REPOSITORY"],"base":os.environ["BASE"],"base_tree":os.environ["BASE_TREE"],"candidate":os.environ["CANDIDATE"],"tree":os.environ["EXPECTED_TREE"],"workflow_sha256":os.environ["EXPECTED_WORKFLOW"],"run_id":os.environ["GITHUB_RUN_ID"],"run_attempt":int(os.environ["GITHUB_RUN_ATTEMPT"]),"host":"aarch64-apple-darwin","compile_exit":0,"actual_tests":0,"scope":"compile-only, no actual Wang runtime or OS device query; separately qualify exact non-hardware tests and one typed local route query","frozen_asset_sha256":"2d02ba889107636b0852aaaaa763238c537159870639967c15e5981ee9149931","files":records,"compile_log_metadata":logs,"selected_tests":tests,"validator_fixture":{"test":"audio_capability_frozen_asset_receipt_validate","downloaded_required_environment":"WANG_TEST_AUDIO_CAPABILITY_ASSET_ROOT","root_suffix":"crates/wang-aot","frozen_receipt_sha256":"c00db16a39178434b673754a029a825612506906884226709ebb621338cfd0b2","source_manifest_sha256":"b2ec5aed2a04aaa2e57c19a8241ab1bcf69bed74feb20c87a4493c4448c1f59d","scope":"Downloaded witness requires explicit exact owned fixture; ordinary cargo test may use only existing canonical compile-time package root matching runtime cwd, then identical hash gates"}}
+          receipt={"format":"wang-apple-audio-capability-integrated-compile-witness/1","repository":os.environ["GITHUB_REPOSITORY"],"authority":os.environ["AUTHORITY"],"authority_tree":os.environ["AUTHORITY_TREE"],"base":os.environ["BASE"],"base_tree":os.environ["BASE_TREE"],"candidate":os.environ["CANDIDATE"],"tree":os.environ["EXPECTED_TREE"],"workflow_sha256":os.environ["EXPECTED_WORKFLOW"],"run_id":os.environ["GITHUB_RUN_ID"],"run_attempt":int(os.environ["GITHUB_RUN_ATTEMPT"]),"host":"aarch64-apple-darwin","compile_exit":0,"actual_tests":0,"scope":"compile-only, no actual Wang runtime or OS device query; separately qualify exact non-hardware tests and one typed local route query","frozen_asset_sha256":"2d02ba889107636b0852aaaaa763238c537159870639967c15e5981ee9149931","files":records,"compile_log_metadata":logs,"build_profile_contract":{"opt_level":"s","debug":0,"strip_requested":"symbols","debug_assertions":True,"overflow_checks":True,"post_link_mutation":False,"profile_source":"Cargo compiler-artifact metadata; strip requested via process environment and final raw codesign verified"},"artifact_limits":{"per_member_bytes":MEMBER_CAP,"aggregate_bytes":TOTAL_CAP},"selected_tests":tests,"validator_fixture":{"test":"audio_capability_frozen_asset_receipt_validate","downloaded_required_environment":"WANG_TEST_AUDIO_CAPABILITY_ASSET_ROOT","root_suffix":"crates/wang-aot","frozen_receipt_sha256":"c00db16a39178434b673754a029a825612506906884226709ebb621338cfd0b2","source_manifest_sha256":"b2ec5aed2a04aaa2e57c19a8241ab1bcf69bed74feb20c87a4493c4448c1f59d","scope":"Downloaded witness requires explicit exact owned fixture; ordinary cargo test may use only existing canonical compile-time package root matching runtime cwd, then identical hash gates"}}
           for directory in out.values():
               shutil.copyfile(root/"rustc.txt",directory/"rustc.txt")
               with (directory/"receipt.json").open("x",encoding="utf-8") as f:json.dump(receipt,f,sort_keys=True,separators=(",",":"));f.write("\n")
