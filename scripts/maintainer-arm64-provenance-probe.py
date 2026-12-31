@@ -129,6 +129,7 @@ def native_graph(path):
         role=object_role(data);counts[role]=1;h.update(data)
         return {"container":"object","members":counts,"member_digest":h.hexdigest()}
     pos=8;index=0
+    headers=hashlib.sha256();special=hashlib.sha256();content=hashlib.sha256()
     while pos<len(data):
         require(index<MAX_AR_MEMBERS and pos+60<=len(data),"archive member bound")
         header=data[pos:pos+60]
@@ -139,15 +140,22 @@ def native_graph(path):
         size=int(rawsize);start=pos+60;end=start+size
         require(end<=len(data),"archive member extent")
         body=data[start:end]
-        if rawname not in (b"/",b"//"):
+        headers.update(header)
+        if rawname in (b"/",b"//"):
+            special.update(rawname+b"\0"+str(size).encode()+b"\0"+hashlib.sha256(body).digest())
+        else:
             require(not rawname.startswith(b"#1/"),"unsupported BSD archive name")
             if rawname.startswith(b"/"):require(rawname[1:].isdigit(),"unsupported archive metadata")
             role=object_role(body);counts[role]+=1
             h.update((str(index)+":"+str(start)+":"+str(size)+":"+role+":").encode())
             h.update(hashlib.sha256(body).hexdigest().encode()+b"\n")
+            content.update((str(index)+":"+str(size)+":"+role+":").encode())
+            content.update(hashlib.sha256(body).hexdigest().encode()+b"\n")
         pos=end+(size&1);index+=1
     require(pos==len(data) and sum(counts.values())>0,"empty or malformed native archive")
-    return {"container":"ar","members":counts,"member_digest":h.hexdigest()}
+    return {"container":"ar","members":counts,"member_digest":h.hexdigest(),
+            "ordered_headers_sha256":headers.hexdigest(),"ordered_special_sha256":special.hexdigest(),
+            "ordered_content_sha256":content.hexdigest()}
 
 def pe_identity(b):
     require(64<=len(b)<=MAX_INPUT and b[:2]==b"MZ","bounded DOS header")
@@ -181,6 +189,7 @@ def linked_inputs(trace, owned_root):
     require(len(found) == 1, "expected one unambiguous actual lld-link transcript")
     args = found[0]
     require(len(args)<=1024 and all(len(a)<=4096 for a in args),"selected linker argv bound")
+    require(sum(a.upper()=="-BREPRO" for a in args)==1,"expected actual deterministic COFF linker flag")
     files = [];total=0
     for arg in args[args.index("lld-link") + 1:]:
         require(not arg.startswith("@"), "response file requires explicit reviewed producer")
@@ -230,7 +239,11 @@ def main():
         labels[rel]["git_blob"]=blob
     reports = []
     for n in (1, 2):
-        root = work / ("probe" + str(n))
+        # Fresh independent physical cache trees at the same logical absolute path.
+        # No bytes are edited or reused; the prior complete tree is retained under a new name.
+        root = work / "rebuild"
+        retained = work / ("probe" + str(n))
+        require(not os.path.lexists(root) and not os.path.lexists(retained),"fresh same-path rebuild required")
         root.mkdir(mode=0o700)
         for part in ("home", "tmp", "local", "global"):
             (root / part).mkdir(mode=0o700)
@@ -250,18 +263,21 @@ def main():
         image=evidence(out)
         b=out.read_bytes();require(len(b)==image["bytes"] and hashlib.sha256(b).hexdigest()==image["sha256"],"probe image changed")
         role=pe_identity(b)
-        report={"raw_driver_log":evidence(root/"driver.log"),"probe_source":evidence(root/"probe.c"),
+        report={"build_root":str(root),"retained_root":str(retained),
+                "raw_driver_log":evidence(root/"driver.log"),"probe_source":evidence(root/"probe.c"),
                 "probe_image":image,"pe":role,"selected_link":args,"selected_inputs":files}
         serialize(evidence_dir/f"probe{n}-inspection.json",report)
         put(evidence_dir/f"probe{n}.exe",b)
         reports.append(report)
+        root.rename(retained)
+        require(not os.path.lexists(root) and retained.is_dir() and not retained.is_symlink(),"owned rebuild retirement failed")
     # A bootstrap difference is a diagnostic refusal, not a license to normalize away bytes.
     require(reports[0]["probe_image"] == reports[1]["probe_image"], "independent bootstrap images differ")
     def identity(r):
         return [(x["name"], x["bytes"], x["sha256"], x["native"]) for x in r["selected_inputs"]]
     require(identity(reports[0]) == identity(reports[1]), "independent selected input graphs differ")
     serialize(evidence_dir / "BootstrapInspection.json", {
-        "scope": "new selected probe provenance only; no provider/license completeness/asset or Windows execution claim",
+        "scope": "new same-absolute-path independent rebuild provenance only; no cross-path/host reproducibility, provider/license completeness/asset or Windows execution claim",
         "author_host": list(label), "zig_archive": {"name": archive.name, "bytes": size, "sha256": digest},
         "zig_source_commit": ZIG_SOURCE, "tool_and_source": labels, "probe": reports,
     })
