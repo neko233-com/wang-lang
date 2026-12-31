@@ -129,13 +129,29 @@ jobs:
           if ($file.PSIsContainer -or $file.LinkType -or
               !$file.FullName.StartsWith($target + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or
               $file.Name -cnotmatch '^win64_mixed_ffi-[0-9a-f]{16}\.exe$') { throw 'Unexpected artifact path' }
-          $p = $file
-          while ($true) {
-              if ($p.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Artifact ancestor reparse point' }
-              if ([string]::Equals([IO.Path]::GetFullPath($p.FullName).TrimEnd([IO.Path]::DirectorySeparatorChar),$root,[StringComparison]::OrdinalIgnoreCase)) { break }
-              $p = if ($p.PSIsContainer) { $p.Parent } else { $p.Directory }
-              if (!$p) { throw 'Artifact not under owned work' }
+          function Assert-OwnedArtifactAncestry {
+              param([Parameter(Mandatory)][string]$FilePath,[Parameter(Mandatory)][string]$RootPath,[Parameter(Mandatory)][string]$TargetPath)
+              $root = [IO.Path]::GetFullPath($RootPath).TrimEnd([IO.Path]::DirectorySeparatorChar)
+              $target = [IO.Path]::GetFullPath($TargetPath).TrimEnd([IO.Path]::DirectorySeparatorChar)
+              if (![string]::Equals($target,(Join-Path $root 'target'),[StringComparison]::OrdinalIgnoreCase)) { throw 'Exact owned target mismatch' }
+              $cursor = [IO.Path]::GetFullPath($FilePath)
+              if (!$cursor.StartsWith($target + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected artifact path' }
+              $first = $true
+              while ($true) {
+                  $p = Get-Item -LiteralPath $cursor -Force
+                  if ($p.LinkType -or ($p.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Artifact ancestor reparse point' }
+                  if ($first) {
+                      if ($p -isnot [IO.FileInfo] -or $p.Name -cnotmatch '^win64_mixed_ffi-[0-9a-f]{16}\.exe$') { throw 'Unexpected artifact path' }
+                      $first = $false
+                  } elseif ($p -isnot [IO.DirectoryInfo]) { throw 'Artifact ancestor not a directory' }
+                  $normalized = [IO.Path]::GetFullPath($p.FullName).TrimEnd([IO.Path]::DirectorySeparatorChar)
+                  if ([string]::Equals($normalized,$root,[StringComparison]::OrdinalIgnoreCase)) { break }
+                  $parent = [IO.Path]::GetDirectoryName($normalized)
+                  if (!$parent -or [string]::Equals($parent,$normalized,[StringComparison]::OrdinalIgnoreCase)) { throw 'Artifact not under owned work' }
+                  $cursor = $parent
+              }
           }
+          Assert-OwnedArtifactAncestry -FilePath $file.FullName -RootPath $root -TargetPath $target
           $stream = [IO.File]::OpenRead($file.FullName)
           $reader = [IO.BinaryReader]::new($stream)
           try {
