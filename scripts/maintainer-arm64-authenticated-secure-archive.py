@@ -506,15 +506,33 @@ def short_provenance(prefix,targetdir,signed_pins,lock,home,locked,output,prefli
     summary=unmatched_summary(rows,matched,unmatched,sources,source_map,"final")
     need(len(canonical(summary))<=128<<10,"bounded final unmatched cohort")
     return proof,summary,generated
-def actual_rustc_invocations(log,rustc,target,pkg):
+def cargo_running_records(log):
+    # Cargo 1.97 ProcessBuilder Display wraps the whole shell-escaped command in backticks.
+    # Env values (e.g. Tokio's Cargo.toml description) may contain quoted physical newlines.
+    # Preserve exact text and parse as data; never execute the recorded command.
     import shlex
-    invocations=[];final=[];owned=target.parent.parent
-    for line in log.decode("utf-8","strict").splitlines():
-        stripped=line.strip()
-        if not stripped.startswith("Running `") or not stripped.endswith("`"):continue
-        tokens=shlex.split(stripped[len("Running `"):-1])
-        if str(rustc) not in tokens:continue
-        at=tokens.index(str(rustc));args=tokens[at+1:]
+    pending=[];extent=0;count=0
+    for line in log.decode("utf-8","strict").split("\n"):
+        if not pending and not line.lstrip().startswith("Running `"):continue
+        pending.append(line);extent+=len(line.encode())+1
+        need(extent<=128<<10 and len(pending)<=512,"bounded actual Cargo Running record")
+        raw_record="\n".join(pending);framed=raw_record.lstrip()
+        if not framed.endswith("`"):continue
+        try:tokens=shlex.split(framed[len("Running `"):-1],posix=True)
+        except ValueError:continue
+        need(tokens and len(tokens)<=8192,"actual Cargo Running token bound")
+        count+=1;need(count<=1024,"actual Cargo Running record bound")
+        yield raw_record,tokens
+        pending=[];extent=0
+    need(not pending,"unterminated actual Cargo Running record")
+def actual_rustc_invocations(log,rustc,target,pkg):
+    invocations=[];final=[];owned=target.parent.parent;omissions={};signed_count=0
+    for record,tokens in cargo_running_records(log):
+        # Exactly the signed executable, after only environment assignments.
+        at=0
+        while at<len(tokens) and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=",tokens[at]):at+=1
+        if at==len(tokens) or tokens[at]!=str(rustc):continue
+        signed_count+=1;args=tokens[at+1:]
         def flag(name):
             found=[]
             for i,a in enumerate(args):
@@ -522,11 +540,16 @@ def actual_rustc_invocations(log,rustc,target,pkg):
                 elif a.startswith(name+"="):found.append(a[len(name)+1:])
             return found
         names=flag("--crate-name");targets=flag("--target");types=flag("--crate-type");outs=flag("--out-dir")
-        if targets!=[TARGET] or len(names)!=1 or len(outs)!=1:continue
+        def omit(reason):
+            if len(names)==1 and re.fullmatch(r"[A-Za-z0-9_]{1,256}",names[0]):
+                rows=omissions.setdefault(names[0],[]);need(len(rows)<16 and len(omissions)<=256,"bounded actual rustc omission classification")
+                rows.append(reason)
+        if targets!=[TARGET] or len(names)!=1 or len(outs)!=1:
+            omit("target" if targets!=[TARGET] else "out-dir");continue
         name=names[0];out=P(outs[0]);need(out.is_absolute() and out.is_relative_to(target),"actual rustc target output path")
         manifests=[x.split("=",1)[1] for x in tokens[:at] if x.startswith("CARGO_MANIFEST_DIR=")]
         if len(manifests)!=1 or not P(manifests[0]).is_absolute() or not P(manifests[0]).is_relative_to(owned):
-            need(name!="wang_secure_stock_runtime","exact final Rust manifest path");continue
+            need(name!="wang_secure_stock_runtime","exact final Rust manifest path");omit("manifest");continue
         extra=[]
         for i,a in enumerate(args):
             if a=="-C" and i+1<len(args) and args[i+1].startswith("extra-filename="):extra.append(args[i+1].split("=",1)[1])
@@ -538,14 +561,14 @@ def actual_rustc_invocations(log,rustc,target,pkg):
             if p.is_relative_to(manifest_dir) and p.is_file():
                 exact_regular_under(p,manifest_dir);source_args.append(p.relative_to(manifest_dir).as_posix())
         need(len(source_args)==1,"exact actual rustc source entry argument")
-        row={"source_entry":source_args[0],"crate":name,"target":TARGET,"manifest_dir":P(manifests[0]).relative_to(owned).as_posix(),"crate_types":types,"out_dir":out.relative_to(owned).as_posix(),"argv_sha256":sha(canonical(args)),"raw_invocation_sha256":sha(line.encode()),"rustc_sha256":info(rustc)["sha256"]}
+        row={"source_entry":source_args[0],"crate":name,"target":TARGET,"manifest_dir":P(manifests[0]).relative_to(owned).as_posix(),"crate_types":types,"out_dir":out.relative_to(owned).as_posix(),"argv_sha256":sha(canonical(args)),"raw_invocation_sha256":sha(record.encode()),"rustc_sha256":info(rustc)["sha256"]}
         if any(x in ("lib","rlib") for x in types) and len(extra)==1 and re.fullmatch(r"-[0-9a-f]{16,64}",extra[0]) and re.fullmatch(r"[A-Za-z0-9_]+",name):row["derived_rlib_path"]=(out/("lib"+name+extra[0]+".rlib")).relative_to(owned).as_posix()
         invocations.append(row);need(len(invocations)<=256,"actual rustc invocation count")
         if name=="wang_secure_stock_runtime":
             need("staticlib" in types and P(manifests[0])==pkg and row["source_entry"]=="src/lib.rs","actual frozen staticlib producer")
             final.append(row)
     need(len(final)==1,"exact actual final staticlib rustc invocation")
-    return {"final":final[0],"target_invocations":invocations}
+    return {"final":final[0],"target_invocations":invocations,"omissions":omissions,"signed_count":signed_count}
 def actual_registry_rlibs(log,compiler,md,target,home,locked,wanted):
     owned=target.parent.parent;root=home/"registry/src"
     packages={p["id"]:p for p in md["packages"]};nodes={n["id"]:n for n in md["resolve"]["nodes"]}
@@ -580,7 +603,11 @@ def actual_registry_rlibs(log,compiler,md,target,home,locked,wanted):
             manifest=P(x["manifest_path"]);check(manifest==P(p["manifest_path"]) and manifest.is_relative_to(root),"manifest")
             target_meta=x["target"];src=P(target_meta["src_path"]);check(src.is_relative_to(manifest.parent),"source-path")
             hits=[v for v in compiler["target_invocations"] if v.get("derived_rlib_path")==relative]
-            check(len(hits)==1,"invocation-count-"+str(len(hits)))
+            related=[v for v in compiler["target_invocations"] if v["crate"]==target_meta["name"].replace("-","_") and v["manifest_dir"]==manifest.parent.relative_to(owned).as_posix()]
+            evidence_detail="signed-count="+str(compiler.get("signed_count",0))+" related-count="+str(len(related))+" omitted="+names(compiler.get("omissions",{}).get(target_meta["name"].replace("-","_"),[]))
+            for v in related[:2]:
+                evidence_detail+=" candidate="+P(v.get("derived_rlib_path","unavailable")).name+" types="+names(v["crate_types"])+" argv-sha256="+v.get("argv_sha256","unavailable")+" raw-sha256="+v.get("raw_invocation_sha256","unavailable")
+            check(len(hits)==1,"invocation-count-"+str(len(hits)),evidence_detail)
             hit=hits[0]
             check(hit["crate"]==target_meta["name"].replace("-","_"),"crate-name")
             check(hit["manifest_dir"]==manifest.parent.relative_to(owned).as_posix(),"manifest-directory")
