@@ -1,0 +1,422 @@
+name: Config233 installed HTTPS stock resolver witness
+on:
+  workflow_dispatch:
+    inputs:
+      expected_head: {description: Exact reviewed workflow-only main commit, required: true, type: string}
+      expected_tree: {description: Exact reviewed workflow-only main tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: config233-installed-https-stock-witness
+  cancel-in-progress: false
+jobs:
+  witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      EXPECTED_HEAD: ${{ inputs.expected_head }}
+      EXPECTED_TREE: ${{ inputs.expected_tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+      CWANG: '0'
+    steps:
+      - name: Admit exact public workflow and owned scratch
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$EXPECTED_HEAD"
+          test "$GITHUB_WORKFLOW_SHA" = "$EXPECTED_HEAD"
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          python3.12 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1],encoding="utf8"))["repository"]
+          assert r["id"]==1485867597 and r["full_name"]=="neko233-com/wang-lang" and r["private"] is False and r["default_branch"]=="main"
+          PY
+          owned="$RUNNER_TEMP/config233-https-stock-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$owned" && test ! -L "$owned"
+          mkdir -m 700 -- "$owned"
+          (set -o noclobber; printf '%s:%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$owned/owner")
+          printf 'WITNESS_ROOT=%s\n' "$owned" >> "$GITHUB_ENV"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 1048576
+      - name: Checkout exact workflow-only commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.expected_head }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Freeze sole workflow addition and core readset
+        run: |
+          set -euo pipefail
+          base=a0a7382017036e157f61315f601b191b779a203e
+          base_tree=285955bba96312a9d554daf74b3ff218fc12a741
+          workflow=.github/workflows/config233-installed-https-stock-witness.yml
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test "$(git rev-parse "$base^{tree}")" = "$base_tree"
+          test "$(git rev-list --parents -n1 HEAD)" = "$EXPECTED_HEAD $base"
+          test -z "$(git status --porcelain)"
+          test "$(git diff --no-renames --name-status "$base" HEAD)" = "$(printf 'A\t%s' "$workflow")"
+          if git cat-file -e "$base:$workflow" 2>/dev/null; then exit 1; fi
+          test "$(sha256sum "$workflow"|cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          if git config --local --get-regexp '^http\..*\.extraheader$'; then exit 1; fi
+          : > "$WITNESS_ROOT/core-empty-config"
+          actual=$(env -i HOME="$WITNESS_ROOT" PATH=/usr/bin:/bin LANG=C.UTF-8 GIT_ALLOW_PROTOCOL=https GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$WITNESS_ROOT/core-empty-config" GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false /usr/bin/git -c credential.helper= -c http.followRedirects=false -c http.sslVerify=true -c http.proxy= ls-remote --exit-code --refs --heads https://github.com/neko233-com/wang-lang.git refs/heads/main)
+          test "$actual" = "$(printf '%s\trefs/heads/main' "$EXPECTED_HEAD")"
+          python3.12 -I -B - "$base" <<'PY'
+          import hashlib,json,pathlib,stat,subprocess,sys
+          expected=json.loads(r'''[[".gitattributes",1016,"a2063f23a3aca42ad9d319eaa9b6c689169fbc71","a2d7889c28e9c94f5235ba8e2378aeba9b82a1a4ea79e3fc00471ada0e3f2fcb"],["AGENTS.md",53202,"53822ad41d5bc8e5abc17e6274db2648872bed6a","a899e52163bea97ea0746110cf439f85aaea8c8332f9ef275c24090e2cc4685f"],["crates/wang-cli/src/main.rs",149790,"5fe4b12589aad8d3d82d200306f2b4b966404ac6","d746cb34ca8d33233c884435adb942b953924e6edb2c399c103e91ab72273d99"],["crates/wang-core/src/manifest.rs",50234,"73c2b3ca351c6c4d37eeadfd7736dc7e28f9a8d7","e6586308f5db6584b2139785f6c7a2fbec61eaa42865bb7486ae5e8f3da1effc"],["crates/wang-core/src/manifest/install.rs",39456,"a9bd24c0a5fab5a98f477112e41e7461d16e5b4c","419056589bda033c6e7f374ffb9dd6041de93fcdfecd3e7903a49462949d12aa"],["crates/wang-core/src/manifest/graph.rs",78592,"79752122d07e1edc1cd807b1fe5e4dbe6d2372b8","d28cb8f9b8bf873856d1ebef4fd4a72a676b0ef6af77e10a18012b0cfcde323e"],["crates/wang-core/src/manifest/identity_lock.rs",23405,"9a764688a6e12bff7049aa8f9dea89cda6506749","3bc72a317ea1ef64d981180cc13dce98c6b2531a0d212cc1245edd99351968af"],["docs/packages.md",69368,"c82a1d0f67046c31b367f1c62e87000b148a09ba","7b1d4c5d2fc9faec9ab3af944c54b4bfb79dce2dfab1227c05ac8bba75e2b7c8"],[".github/workflows/optional-wbc-f32-read-stock-diagnostic.yml",20641,"36d770f7bc35079e341e81a672cc3328db87c7b7","fa839270f642c00ce8a8cab9783095aed43e325bd01a005fe8de35e17b53ce99"]]''')
+          for name,size,oid,digest in expected:
+              path=pathlib.Path(name)
+              assert path.is_file() and not path.is_symlink() and stat.S_ISREG(path.lstat().st_mode)
+              data=path.read_bytes()
+              assert len(data)==size and hashlib.sha256(data).hexdigest()==digest
+              assert hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()==oid
+              for treeish in (sys.argv[1],"HEAD"):
+                  assert subprocess.check_output(["git","rev-parse",treeish+":"+name]).decode().strip()==oid
+          print("Frozen core guards:",len(expected),"sole workflow addition")
+          PY
+      - name: Stage and verify exact isolated worker
+        run: |
+          set -euo pipefail
+          test -d "$WITNESS_ROOT" && test ! -L "$WITNESS_ROOT"
+          test ! -e "$WITNESS_ROOT/worker.py"
+          cat > "$WITNESS_ROOT/worker.py" <<'CONFIG233_WORKER'
+          import hashlib,json,os,pathlib,platform,re,selectors,shutil,signal,stat,struct,subprocess,sys,tarfile,time,tomllib,urllib.parse,urllib.request
+          PLAN=json.loads(r'''{"origins":[{"canonical":"https://github.com/neko233-com/BlackEngine-Config233","repoId":1517895730,"ref":"refs/heads/main","commit":"3d5f24980afd7aaa6576ee79d7018c650ae75c48","tree":"0f591e0d4695349372a7590750930d2a87bfc3e0","tags":[]},{"canonical":"https://github.com/neko233-com/wang-csv","repoId":1502973121,"ref":"refs/heads/main","commit":"ca2fb947385c5aa77284bcd0f6bec5053c87b555","tree":"d3bc4584c2194e2f284179238dd61dc4f31e5a6e","tags":[{"name":"v0.1.0","commit":"9d5645b81c0b16b0936443d4aa41f142045527e4"}]}],"closure":{"Config233":{"manifest":"wang.toml","runtime":["src/Config233.wang","src/ConfigIndex.wang"],"imports":["Csv","JsonWire built-in","ConfigIndex relative"],"lock":"v3 single Csv branch main exact ca2fb947385c5aa77284bcd0f6bec5053c87b555","fullTreeLeaves":[[".gitattributes","100644","0488d31b2d695eecd5ee7097ac0e04d4fd50fad9",99],[".gitignore","100644","b566094369ef74a79078f00007df08621f67b100",33],["AGENTS.md","100644","11f97a3c54a43e9c67bfe069fca947f2bc5b1c83",2533],["LICENSE","100644","cbeddd6498202e65e1d324a16e731a7dae8e7baf",1064],["README-CN.md","100644","de56d32ca40f27480d806cb2f1d3c5d7ab64c888",2721],["README.md","100644","b8aa0dc84c2839297187ba3f4636e39833d39878",6218],["authoring/xlsx/AGENTS.md","100644","02040a6acd97ff0e6d56ea19d794c460fe2c73fe",739],["authoring/xlsx/README-CN.md","100644","9f3b22a6c3337082650593c4ec8860a56b9a877c",2830],["authoring/xlsx/README.md","100644","dc9c834f9bfcc9e3fa9719496d0cec075cd89fb1",6931],["authoring/xlsx/blackengine-module.toml","100644","dba11f7fdd70a766f75439849e75aceebdf1c190",67],["authoring/xlsx/scripts/xlsx-oracle.py","100644","0aa818b066b4a7466149a5440063ac72116f152a",7712],["authoring/xlsx/skills/blackengine-config233-xlsx/SKILL.md","100644","1b6d28166de4335cfa4cade7f234b1c479ca9891",1151],["authoring/xlsx/src/OoxmlEvents.wang","100644","ec8966ab06235dfd8eecc35a6df9bed99cf55cb5",12803],["authoring/xlsx/src/Xlsx.wang","100644","56b7b13f1b4e65779a6f1eb0bcc3e3c9d5de9fee",34418],["authoring/xlsx/src/XlsxPrimitives.wang","100644","e233d28b0d2558251fd08f9db9f7706328baee78",3417],["authoring/xlsx/tests/OoxmlEvents.test.wang","100644","73fd0be6788adffc93b3e3cf94531bcbff95ea30",2381],["authoring/xlsx/tests/Xlsx.test.wang","100644","b29a3dfc2ecfb8a4410f1c6a62d6b8745d5903f8",9654],["authoring/xlsx/tests/XlsxFixture.wang","100644","21ad999d320b84892bfa1a7a9594293432435b77",939],["authoring/xlsx/tests/XlsxPrimitives.test.wang","100644","0e3ba1370dbc53be69726ed0beadfd87fd3a1713",1364],["authoring/xlsx/wang-toolchain.toml","100644","0ebdae6506f16768d7849e60335f19732746b447",71],["authoring/xlsx/wang.lock","100644","62b2abf1057597f11781f6fe88199d84963ac763",1351],["authoring/xlsx/wang.toml","100644","e93ef0eceb7a8f01207912b55296de5fa484a836",381],["bench/HotIndexBench.wang","100644","cc532aaef30f7337c8c3f88d01b462e8c36f23ed",1499],["blackengine-module.toml","100644","dba11f7fdd70a766f75439849e75aceebdf1c190",67],["docs/INDEXED-RUNTIME.md","100644","caaefc7857fc3c75cf5fb0724cd5ebe14a6a0972",5085],["docs/MIGRATION-V0.2.md","100644","b6a0c4af89a6b9b5c60fb9c7ff38fa625c1429a0",6507],["docs/PLAN.md","100644","9f6c8f5281638c368834da3199d8161376d8f48f",8284],["interop/README.md","100644","1c115da62e5124b697287e262abfe47442aa69da",3015],["interop/dotnet/ConfigInterop.csproj","100644","809be40c701670be7d0bd906b04f52d568ac98d2",284],["interop/dotnet/NuGet.Config","100644","9a611e303cfe42b16b3b09fcbfd33a3e505b5f72",113],["interop/dotnet/Program.cs","100644","b9181adcd4d634b50b43ece14b1fdd7901fafa57",2606],["interop/go/main.go","100644","fb35e31f4fa9104638285395c2bde73cc9a973b7",4034],["interop/verify.py","100644","033b54f7b5c7f21b28465bc0141914ef3f3b4656",5692],["skills/blackengine-config233/SKILL.md","100644","464e24c5113f4559cd0e224a8131e1703281f68e",1774],["src/Config233.wang","100644","8321bfb0632c41b53b2b72be8c8d24135f5f41dd",39945],["src/ConfigIndex.wang","100644","4694e07459c08572e37a535e109f586189541359",3807],["tests/Config233.test.wang","100644","b2983bee23b20c4d0090092032116e3ab8e076b8",3382],["tests/ConfigIndex.test.wang","100644","f532747da6281a690e1c7d53a2b4e8ce01a40398",1411],["tests/HotPath.test.wang","100644","db2c1855b54d5d6c2c8618e8ef2cb23617a44677",4060],["tests/InteropFixture.wang","100644","680cffc891f00688ef59874753237ab083a82413",697],["tests/OwnedSnapshotReferences.test.wang","100644","595d7925f6037da7c8ab74f5529ea0220536e51f",8995],["tests/TsvProjection.test.wang","100644","2ac1cf36eff21cf2f249a8480ae55611f89cb0a5",3048],["tests/fixtures/ItemConfig.client.expected.json","100644","e55019fa90e857acc685742aaa2192c57cca40d8",156],["tests/fixtures/ItemConfig.server.expected.json","100644","40d7a303bce4aa90e43947940f1c6846edf5f279",181],["tests/fixtures/ItemConfig.tsv","100644","f3c49f448bb47b275a2cac6d0ad395b769621200",337],["wang-toolchain.toml","100644","0ebdae6506f16768d7849e60335f19732746b447",71],["wang.lock","100644","667d8fe13a7e17f3cd66165ca2f533007a90ca20",172],["wang.toml","100644","ece9eba77bab1990f2d48056b3cc78d26a7c9214",271]],"truncated":false},"Csv":{"repo":"neko233-com/wang-csv","commit":"ca2fb947385c5aa77284bcd0f6bec5053c87b555","tree":"d3bc4584c2194e2f284179238dd61dc4f31e5a6e","version":"0.2.0","entry":"src/Csv.wang","imports":["CsvStream built-in"],"dependencies":[],"lock":"absent at exact pin","sidecar":"absent at exact pin","fullTreeLeaves":[[".agents/skills/wang-csv/SKILL.md","100644","1a877aaf2fa9d1f9ad306730e0cfdda6266a6bc4",2825],[".gitignore","100644","c1efac171d6e5dfa655bc1b7caf733761fbe4288",26],["AGENTS.md","100644","c95e2c6691d66eec40ea5b4fab96c4d86da12d8e",1892],["LICENSE","100644","4ee4b52198dfcf599ca1e23fdd944f6c564854c4",1061],["README-CN.md","100644","4c6ac0c4c01ae6ebe9ce6d4cab550c4c9895f0cf",2374],["README.md","100644","88e2892038feb1efced1cd599e765f6325010464",3315],["src/Csv.wang","100644","92754924a637ffa084dbc4c0031c59cc47b57bc2",11174],["tests/Csv.test.wang","100644","b028ffaf7e92dd2811015ef3aada7b9694a32d95",6288],["tests/Smoke.wang","100644","0ea709e5f4c65576610873d3962f5187e2f6788a",208],["wang.toml","100644","ad954c633a57f1caa9e40ffd348ec1a54e044f31",209]],"truncated":false},"excluded":"authoring/xlsx is a separate package with separate lock and Archive deps; do not import, execute or qualify it. No actual engine backend dependency (engine range is metadata), interop Go/C# excluded."},"guards":[["wang.toml",271,"ece9eba77bab1990f2d48056b3cc78d26a7c9214","7aff6b4a1c0443ce967e26f8d8793e0fb014b476eb74f1507c1dcf8adb8e24f1"],["wang.lock",172,"667d8fe13a7e17f3cd66165ca2f533007a90ca20","6dcad2ed29f40d4ffa42d3e19a2b1de6668ecdc76b14fad55c9db88f0b37ecda"],["wang-toolchain.toml",71,"0ebdae6506f16768d7849e60335f19732746b447","393ee1301547e9c5fb952f9daa9531eef91db7ae57c2796e5238b7bf45282af3"],["blackengine-module.toml",67,"dba11f7fdd70a766f75439849e75aceebdf1c190","ace1da58116284a0a49788b092116836c8875ce73b698b1ba25a6e4b574ed5d2"],["README.md",6218,"b8aa0dc84c2839297187ba3f4636e39833d39878","d0efd8e2a3854e3e01feadeeae964e3849c4839343d7351b207415f59671999c"],["AGENTS.md",2533,"11f97a3c54a43e9c67bfe069fca947f2bc5b1c83","5da41a3ce6f14fedb487ecfd491ba0d3a0308d0e38ad69fb83331f4765f0c19c"],["src/Config233.wang",39945,"8321bfb0632c41b53b2b72be8c8d24135f5f41dd","86922a046a26fc14ab07a34dbbb3f3e2bf2218c6367c1eb24f5021bcd2190a0d"],["src/ConfigIndex.wang",3807,"4694e07459c08572e37a535e109f586189541359","c24f7a156e6492a7bdd1262db23edd4eeb44c03da85f1ef128ef3781a297b866"],["tests/Config233.test.wang",3382,"b2983bee23b20c4d0090092032116e3ab8e076b8","4a89b3dc9fb5aca4bb6a55a5c20cccd29a575edee8600632b42720804f1e8aca"],["tests/TsvProjection.test.wang",3048,"2ac1cf36eff21cf2f249a8480ae55611f89cb0a5","1e2b855256a9075e8a91a497c5abc205e59035330688c8ba1c59950db35d0975"],["tests/OwnedSnapshotReferences.test.wang",8995,"595d7925f6037da7c8ab74f5529ea0220536e51f","7fe6783596465faf6baed3fd5b24f16cbd21f346bb3b8dc7b5dbf2aa4e37762c"],["docs/PLAN.md",8284,"9f6c8f5281638c368834da3199d8161376d8f48f","f2d558d8fc6ab04211f7d5829c9741db178a9129140b5d0e198dad9d3705bf7f"],["skills/blackengine-config233/SKILL.md",1774,"464e24c5113f4559cd0e224a8131e1703281f68e","4101ebdbf6543d3688acbce07b4c54131330c033152972500f696fd52dcd87c5"],["Csv:wang.toml",209,"ad954c633a57f1caa9e40ffd348ec1a54e044f31","c561c930e4327e9018fd819eb542280a4da98a18a34ec6a2e4039ff3cf0963b2"],["Csv:src/Csv.wang",11174,"92754924a637ffa084dbc4c0031c59cc47b57bc2","4a6aaa327849af9834424ecb0224fbe7ffb76fcaa3e4fdd1519898e8ffadd294"]],"manifest":{"path":"wang.toml","raw":"[package]\nname = \"Config233InstalledWitness\"\nversion = \"0.1.0\"\nentry = \"src/Main.wang\"\ndescription = \"Synthetic installed Config233 consumer witness\"\n\n[dependencies]\nConfig233 = { git = \"https://github.com/neko233-com/BlackEngine-Config233\", branch = \"main\" }\nCsv = { git = \"https://github.com/neko233-com/wang-csv\", branch = \"main\" }\n","bytes":335,"git":"7010bdf8c5e019d3aef2e6e4ba0567dbcee30307","sha256":"9c6e57ae57d5bec1bba331ac3e9e75344fdd4fa980b6253858364071917639af"},"source":{"path":"src/Main.wang","raw":"import Config233;\nimport Csv;\n\nfn main() {}\n\nfn Draft()->string{\n    return \"comment\\tId\\tLabel\\tSecret\\r\\nhuman\\tID\\tLabel\\tSecret\\r\\nCLIENT\\tid\\tlabel\\t\\r\\nTYPE\\tlong\\tstring\\tstring\\r\\nSERVER\\tid\\tlabel\\tsecret\\r\\n\\t9223372036854775807\\t\\\"茶\\t杯\\\"\\\"Q\\\"\\\"\\\"\\tSERVER_ONLY_SYNTH\";\n}\n\n@Test\nfn InstalledSharedConfigAndOwnerRollback(){\n    const raw=Draft();\n    const id=\"9223372036854775807\";\n    const label=\"茶\\t杯\\\"Q\\\"\";\n    const client=Config233.CompileTsv(raw,\"ItemConfig\",\"CLIENT\",1,512,4,128,6,24);\n    const server=Config233.CompileTsv(raw,\"ItemConfig\",\"SERVER\",1,512,4,128,6,24);\n    Assert(Config233.Ok(client));\n    Assert(Config233.Ok(server));\n    AssertEq(Config233.Count(client),1);\n    AssertEq(Config233.Count(server),1);\n    AssertEq(Config233.Read(client,id,\"id\").Integer,9223372036854775807);\n    AssertEq(Config233.Read(server,id,\"id\").Integer,9223372036854775807);\n    AssertEq(Config233.Read(client,id,\"label\").Text,label);\n    AssertEq(Config233.Read(server,id,\"label\").Text,label);\n    Assert(!Config233.Read(client,id,\"secret\").Ok);\n    AssertEq(Config233.Read(server,id,\"secret\").Text,\"SERVER_ONLY_SYNTH\");\n    const cj=Config233.ExportJsonLimited(client,512);\n    const sj=Config233.ExportJsonLimited(server,512);\n    const ct=Config233.ExportTsv(client,512);\n    const st=Config233.ExportTsv(server,512);\n    Assert(cj.Ok);Assert(sj.Ok);Assert(ct.Ok);Assert(st.Ok);\n    AssertEq(cj.Text,\"[\\{\\\"id\\\":9223372036854775807,\\\"label\\\":\\\"茶\\\\t杯\\\\\\\"Q\\\\\\\"\\\"\\}]\");\n    AssertEq(sj.Text,\"[\\{\\\"id\\\":9223372036854775807,\\\"label\\\":\\\"茶\\\\t杯\\\\\\\"Q\\\\\\\"\\\",\\\"secret\\\":\\\"SERVER_ONLY_SYNTH\\\"\\}]\");\n    AssertEq(ct.Text,\"id\\tlabel\\r\\n9223372036854775807\\t\\\"茶\\t杯\\\"\\\"Q\\\"\\\"\\\"\");\n    AssertEq(st.Text,\"id\\tlabel\\tsecret\\r\\n9223372036854775807\\t\\\"茶\\t杯\\\"\\\"Q\\\"\\\"\\\"\\tSERVER_ONLY_SYNTH\");\n    Assert(!cj.Text.Contains(\"SERVER_ONLY_SYNTH\"));\n    Assert(!ct.Text.Contains(\"secret\"));\n    // Explicit direct Csv alias also resolves the exact same installed dependency.\n    const selected=Csv.ParseLimited(ct.Text,\"\\t\",512,4,128,6);\n    Assert(selected.Ok);\n    AssertEq(selected.Rows.Len(),2);\n    AssertEq(selected.Rows.Get(1).Len(),2);\n    AssertEq(selected.Rows.Get(1).Get(0),id);\n    AssertEq(selected.Rows.Get(1).Get(1),label);\n    Assert(!Config233.Ok(Config233.CompileTsv(raw+\"\\\"\",\"ItemConfig\",\"CLIENT\",1,512,4,128,6,24)));\n\n    const db=Config233.CreateDatabase(\"CLIENT\",2,48,1024,32,0);\n    Assert(db.Ready());\n    const refs:List<Config233.ReferenceSpec> = List.New();\n    const arrays:List<Config233.ArrayReferenceSpec> = List.New();\n    const first=db.BeginPrepare(0,1,1,3,128,64);\n    Assert(first>0);\n    AssertEq(db.StageTsv(first,raw,\"ItemConfig\",1,512,4,128,6,24,16,128,64,0),\"\");\n    AssertEq(db.SealPrepared(first,refs,arrays,0,0),\"\");\n    Assert(db.CommitPrepared(first,0));\n    AssertEq(Config233.Generation(db),1);\n    AssertEq(db.ResidentTables(),1);\n    AssertEq(db.ReservedSourceCells(),24);\n    AssertEq(Config233.ReadActive(db,\"ItemConfig\",id,\"label\").Text,label);\n    Assert(!Config233.ReadActive(db,\"ItemConfig\",id,\"secret\").Ok);\n    const second=db.BeginPrepare(1,2,1,3,128,64);\n    Assert(second>first);\n    AssertEq(db.StageTsv(second,raw+\"\\\"\",\"ItemConfig\",2,512,4,128,6,24,16,128,64,0),\"invalid_tsv\");\n    AssertEq(db.ReservedSourceCells(),24);\n    const replacement=raw.Replace(\"茶\",\"花\");\n    AssertEq(db.StageTsv(second,replacement,\"ItemConfig\",2,512,4,128,6,24,16,128,64,0),\"\");\n    AssertEq(db.ResidentTables(),2);\n    AssertEq(db.ReservedSourceCells(),48);\n    AssertEq(db.SealPrepared(second,refs,arrays,0,0),\"\");\n    AssertEq(Config233.Generation(db),1);\n    AssertEq(Config233.ReadActive(db,\"ItemConfig\",id,\"label\").Text,label);\n    Assert(db.AbortPrepared(second));\n    Assert(!db.CommitPrepared(second,1));\n    AssertEq(Config233.Generation(db),1);\n    AssertEq(db.ResidentTables(),1);\n    AssertEq(db.ReservedSourceCells(),24);\n    AssertEq(Config233.ReadActive(db,\"ItemConfig\",id,\"id\").Integer,9223372036854775807);\n    AssertEq(Config233.ReadActive(db,\"ItemConfig\",id,\"label\").Text,label);\n    Assert(!Config233.ReadActive(db,\"ItemConfig\",id,\"secret\").Ok);\n}\n","bytes":4120,"git":"108b5bfac478bc9c2324fc963064120631042144","sha256":"bbc9effd57966ed0d5bc3d828143bb64a0a36f952cd056b3df681b9170ed0174"}}''')
+          CASE="InstalledSharedConfigAndOwnerRollback"
+          # Frozen official release metadata and exact public HEAD redirect identities.
+          RELEASE="https://github.com/neko233-com/wang-lang/releases/download/v1.1.0/"
+          ARCHIVE="wang-1.1.0-x86_64-unknown-linux-musl.tar.gz"
+          ARCHIVE_BYTES=38791382
+          ARCHIVE_SHA="9d6465bb8af37459560ba5262f45f182c521a9d719ee0f45b4269beb6cc83888"
+          ARCHIVE_TERMINAL="/github-production-release-asset/1485867597/ca795d37-1043-40b7-9e35-e00923f9d99c"
+          PACKAGE_RECEIPT="wang-1.1.0-x86_64-unknown-linux-musl.receipt.json"
+          PACKAGE_RECEIPT_SHA="5862ec4f9d94a44c624ca5d9bac12f7539be65533e5c6816ddeb6168ba85920b"
+          PACKAGE_RECEIPT_TERMINAL="/github-production-release-asset/1485867597/ecf4b26d-ae16-453c-ac6b-eaad1aa48b28"
+          BINARY_SHA="63412b8b59ceaf38681620231b38f37ca93f5346ed38fa10aa49f06042dce6fc"
+          BINARY_BYTES=110468080
+          GIB=1024**3
+          DISK_CAP=512*1024**2
+          class Refusal(Exception):pass
+          def need(ok,code):
+              if not ok:raise Refusal(code)
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          event=json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+          need(os.environ["GITHUB_EVENT_NAME"]=="workflow_dispatch" and os.environ["GITHUB_REPOSITORY"]=="neko233-com/wang-lang" and os.environ["GITHUB_REF"]=="refs/heads/main" and event["repository"]["id"]==1485867597 and event["repository"]["private"] is False and event["repository"]["default_branch"]=="main","trusted-authority")
+          need(os.environ["GITHUB_SHA"]==os.environ["EXPECTED_HEAD"] and os.environ["GITHUB_WORKFLOW_SHA"]==os.environ["EXPECTED_HEAD"],"exact-head")
+          need(platform.system()=="Linux" and platform.machine()=="x86_64" and os.environ["RUNNER_OS"]=="Linux" and os.environ["RUNNER_ARCH"]=="X64" and sys.version_info[:2]==(3,12),"native-linux-x64-py312")
+          stage=pathlib.Path(os.environ["WITNESS_ROOT"])
+          need(stage.is_dir() and not stage.is_symlink(),"owned-stage")
+          root=stage/"work";root.mkdir(mode=0o700)
+          project=root/"project";project.mkdir()
+          blank=root/"empty-git-config";blank.write_bytes(b"")
+          home=root/"home";home.mkdir()
+          wanghome=root/"wang-home"
+          receipt={"format":"config233-installed-https-stock-witness/1","status":"Failed","stage":"setup","run_id":os.environ["GITHUB_RUN_ID"],"attempt":os.environ["GITHUB_RUN_ATTEMPT"],"workflow_sha":os.environ["GITHUB_SHA"],"commands":[],"installed":{},"branch_checks":[],"cases":{},"cleanup":False,"peak_observed_logical_scratch":0,"scope":"official Wang 1.1.0 CWANG=0 Linux x64; unchanged historical metadata; no other platform, engine or HTTPS service claim"}
+          env={"HOME":str(home),"TMPDIR":str(root),"PATH":"/usr/bin:/bin","LANG":"C.UTF-8","LC_ALL":"C.UTF-8","CWANG":"0","WANG_HOME":str(wanghome),"XDG_CACHE_HOME":str(root/"cache"),"XDG_CONFIG_HOME":str(root/"config"),"GIT_ALLOW_PROTOCOL":"https","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":str(blank),"GIT_NO_REPLACE_OBJECTS":"1","GIT_TERMINAL_PROMPT":"0","GIT_ASKPASS":"/bin/false","SSH_ASKPASS":"/bin/false"}
+          def disk():
+              n=0
+              for base,dirs,files in os.walk(root,followlinks=False):
+                  for name in files:
+                      try:s=(pathlib.Path(base)/name).lstat()
+                      except FileNotFoundError:continue
+                      if stat.S_ISREG(s.st_mode):n+=s.st_size
+              receipt["peak_observed_logical_scratch"]=max(receipt["peak_observed_logical_scratch"],n)
+              need(n<=DISK_CAP,"scratch-bound")
+          def cancel(signum,frame):raise Refusal("cancelled")
+          signal.signal(signal.SIGTERM,cancel);signal.signal(signal.SIGINT,cancel)
+          def observed_exit(p):
+              # WNOWAIT observes our direct child without reaping its PID; the owned
+              # session leader remains an unrecycled identity until group retirement.
+              info=os.waitid(os.P_PID,p.pid,os.WEXITED|os.WNOHANG|os.WNOWAIT)
+              return info is not None and info.si_pid==p.pid
+          def retire_group(p):
+              try:os.killpg(p.pid,signal.SIGKILL)
+              except ProcessLookupError:
+                  if not observed_exit(p):
+                      # Unexpected loss of the owned group while its unreaped leader
+                      # still exists: retire only that known direct PID and refuse.
+                      os.kill(p.pid,signal.SIGKILL)
+                      p.wait(timeout=5)
+                      raise Refusal("owned-group-missing")
+          def run(label,argv,seconds,cap=1048576,accept_nonzero=False):
+              receipt["stage"]=label;deadline=time.monotonic()+seconds
+              p=None;sel=selectors.DefaultSelector();buf=[bytearray(),bytearray()];row={"label":label,"timeout_seconds":seconds};start=time.monotonic()
+              identity_known=True
+              try:
+                  p=subprocess.Popen([os.fspath(x) for x in argv],cwd=project,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True)
+                  for i,f in enumerate((p.stdout,p.stderr)):
+                      os.set_blocking(f.fileno(),False);sel.register(f,selectors.EVENT_READ,i)
+                  next_disk=time.monotonic()
+                  while True:
+                      try:exited=observed_exit(p)
+                      except ChildProcessError:
+                          identity_known=False;raise Refusal("child-identity-lost")
+                      if exited and not sel.get_map():break
+                      now=time.monotonic();need(now<deadline,"child-deadline")
+                      if now>=next_disk:disk();next_disk=now+0.5
+                      for key,_ in sel.select(0.1):
+                          try:b=os.read(key.fileobj.fileno(),65536)
+                          except BlockingIOError:continue
+                          if not b:sel.unregister(key.fileobj);continue
+                          store=buf[key.data];need(len(store)+len(b)<=cap,"child-output-bound");store.extend(b)
+                  # Retire the owned session before the only successful reap. Never
+                  # signal a process group after Popen has reaped the direct child.
+                  try:retire_group(p)
+                  except ChildProcessError:
+                      identity_known=False;raise Refusal("child-identity-lost")
+                  row["exit"]=p.wait(timeout=5)
+                  need(accept_nonzero or row["exit"]==0,"child-exit");disk()
+                  return bytes(buf[0]),row["exit"]
+              finally:
+                  try:
+                      if p is not None and identity_known and p.returncode is None:
+                          try:observed_exit(p)
+                          except ChildProcessError:identity_known=False
+                          if identity_known:
+                              try:retire_group(p)
+                              except ChildProcessError:identity_known=False
+                              if identity_known:
+                                  try:p.wait(timeout=5)
+                                  except subprocess.TimeoutExpired:raise Refusal("child-retirement")
+                  finally:
+                      if p is not None:
+                          for f in (p.stdout,p.stderr):
+                              if f is not None:f.close()
+                      sel.close()
+                      row.update({"stdout_bytes":len(buf[0]),"stdout_sha256":sha(buf[0]),"stderr_bytes":len(buf[1]),"stderr_sha256":sha(buf[1]),"elapsed_ms":int((time.monotonic()-start)*1000),"stdout_excerpt":bytes(buf[0][:768]).decode("utf-8","replace").replace(str(root),"<owned>"),"stderr_excerpt":bytes(buf[1][:768]).decode("utf-8","replace").replace(str(root),"<owned>")})
+                      receipt["commands"].append(row)
+                  need(identity_known,"child-identity-lost")
+          
+          
+          class Redirect(urllib.request.HTTPRedirectHandler):
+              def __init__(self,path):self.path=path;self.count=0
+              def redirect_request(self,req,fp,code,msg,headers,newurl):
+                  self.count+=1;u=urllib.parse.urlsplit(newurl)
+                  need(self.count==1 and code==302 and urllib.parse.urlsplit(req.full_url).hostname=="github.com" and u.scheme=="https" and u.hostname=="release-assets.githubusercontent.com" and u.path==self.path and not u.username and not u.password and u.port in (None,443),"release-redirect")
+                  return super().redirect_request(req,fp,code,msg,headers,newurl)
+          def acquire(name,n,digest,terminal):
+              receipt["stage"]="acquire-"+name
+              redirect=Redirect(terminal);opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),redirect)
+              dest=root/name;h=hashlib.sha256();total=0;deadline=time.monotonic()+90
+              with opener.open(urllib.request.Request(RELEASE+name,headers={"User-Agent":"config233-installed-https-stock-witness/1","Accept-Encoding":"identity"}),timeout=20) as r,dest.open("xb") as f:
+                  u=urllib.parse.urlsplit(r.url);need(r.status==200 and redirect.count==1 and u.hostname=="release-assets.githubusercontent.com" and u.path==terminal and r.headers.get("Content-Length")==str(n),"release-terminal")
+                  while True:
+                      need(time.monotonic()<deadline,"release-deadline")
+                      data=r.read(min(1024*1024,n-total+1))
+                      if not data:break
+                      total+=len(data);need(total<=n,"release-extent");h.update(data);f.write(data)
+              need(total==n and h.hexdigest()==digest,"release-integrity");disk()
+              return dest
+          def extract_wang(archive):
+              dest=root/"wang";selected=0;expanded=0
+              with tarfile.open(archive,"r:gz") as tar:
+                  for entry in tar:
+                      p=pathlib.PurePosixPath(entry.name)
+                      need(not p.is_absolute() and ".." not in p.parts and (entry.isfile() or entry.isdir()),"archive-member")
+                      if entry.isfile():expanded+=entry.size;need(expanded<=256*1024**2,"archive-expanded-cap")
+                      if p.name=="wang" and entry.isfile():
+                          selected+=1;need(selected==1 and entry.size==BINARY_BYTES,"binary-extent")
+                          h=hashlib.sha256();total=0
+                          with tar.extractfile(entry) as stream,dest.open("xb") as out:
+                              while True:
+                                  data=stream.read(1024*1024)
+                                  if not data:break
+                                  total+=len(data);need(total<=BINARY_BYTES,"binary-extent");h.update(data);out.write(data)
+                          need(total==BINARY_BYTES and h.hexdigest()==BINARY_SHA,"binary-integrity")
+              need(selected==1,"binary-identity")
+              with dest.open("rb") as f:header=f.read(20)
+              need(header[:6]==b"\x7fELF\x02\x01" and struct.unpack_from("<H",header,18)[0]==62,"binary-architecture")
+              dest.chmod(0o700);disk();return dest
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,req,fp,code,msg,headers,newurl):
+                  raise Refusal("origin-metadata-redirect")
+          def read_public_metadata(origin):
+              name=origin["canonical"].removeprefix("https://github.com/")
+              url="https://api.github.com/repos/"+name
+              opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+              with opener.open(urllib.request.Request(url,headers={"User-Agent":"config233-installed-https-stock-witness/1","Accept":"application/vnd.github+json","Accept-Encoding":"identity"}),timeout=15) as r:
+                  need(r.status==200 and r.url==url,"origin-metadata-identity")
+                  data=r.read(65537);need(len(data)<=65536,"origin-metadata-bound")
+              d=json.loads(data)
+              need(d["id"]==origin["repoId"] and d["full_name"]==name and d["owner"]["login"]=="neko233-com" and d["owner"]["id"]==371000343 and d["private"] is False and d["visibility"]=="public" and d["fork"] is False and d["archived"] is False and d["default_branch"]=="main","origin-owner")
+              return {"owner_id":d["owner"]["id"],"repo_id":d["id"],"public":True}
+          GIT=["/usr/bin/git","-c","credential.helper=","-c","http.followRedirects=false","-c","http.sslVerify=true","-c","http.proxy=","-c","core.hooksPath=","-c","core.fsmonitor=false"]
+          def git(label,args,seconds=15):
+              data,_=run(label,GIT+args,seconds,cap=32768)
+              need(receipt["commands"][-1]["stderr_bytes"]==0,"git-stderr")
+              return data
+          def branch_checks(phase):
+              need(env["GIT_ALLOW_PROTOCOL"]=="https","online-https-only")
+              for alias,origin in zip(("Config233","Csv"),PLAN["origins"]):
+                  meta=read_public_metadata(origin)
+                  output=git(phase+"-branch-"+alias,["ls-remote","--exit-code","--refs","--heads",origin["canonical"],"refs/heads/main"],30)
+                  need(output==f'{origin["commit"]}\trefs/heads/main\n'.encode(),"named-tip-mismatch")
+                  receipt["branch_checks"].append({"phase":phase,"alias":alias,"ref":"refs/heads/main","commit":origin["commit"],"metadata":meta})
+          def blob_sha(data):
+              return hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()
+          def ordinary(path):
+              return path.is_file() and not path.is_symlink() and stat.S_ISREG(path.lstat().st_mode)
+          def file_guard(path,size,gitid,digest=None):
+              need(ordinary(path),"ordinary-file")
+              data=path.read_bytes()
+              need(len(data)==size and blob_sha(data)==gitid and (digest is None or sha(data)==digest),"raw-file-identity")
+              return data
+          def generation(origin):
+              url=origin["canonical"].encode()
+              selector="selector-v2-"+sha(b"wang-git-selector-v2"+b"b"+struct.pack("<Q",len(url))+url+b"main")
+              return sha(b"wang-git-generation-v1\0"+selector.encode()+origin["commit"].encode())
+          def actual_checkout(alias,origin):
+              need(env["GIT_ALLOW_PROTOCOL"]=="","offline-git-read")
+              pkg=wanghome/"pkg"; namespace=pkg/"installed-v1"; gen=namespace/generation(origin); repo=gen/"repo"
+              for d in (wanghome,pkg,namespace,gen,repo,repo/".git"):
+                  need(d.is_dir() and not d.is_symlink(),"installed-ordinary-dir")
+              commit=origin["commit"]; tree=origin["tree"]
+              need(git("head-"+alias,["-C",repo,"rev-parse","HEAD"])==f"{commit}\n".encode(),"installed-commit")
+              need(git("tree-"+alias,["-C",repo,"rev-parse","HEAD^{tree}"])==f"{tree}\n".encode(),"installed-tree")
+              need(ordinary(repo/".git/HEAD") and (repo/".git/HEAD").read_bytes()==f"{commit}\n".encode(),"detached-head")
+              need(git("raw-ref-"+alias,["-C",repo,"rev-parse","--verify","refs/wang/install-selected"])==f"{commit}\n".encode(),"captured-named-ref")
+              for name,expected in (("remote.origin.url",origin["canonical"]),("wang.install-full-ref","refs/heads/main"),("wang.install-raw-ref",commit)):
+                  need(git("config-"+alias+"-"+name,["-C",repo,"config","--local","--no-includes","--get-all",name])==(expected+"\n").encode(),"installed-config")
+              need(git("shallow-"+alias,["-C",repo,"rev-parse","--is-shallow-repository"])==b"true\n","depth-one-shallow")
+              need(git("clean-"+alias,["-C",repo,"status","--porcelain","--untracked-files=all"])==b"","installed-clean")
+              expected=PLAN["closure"][alias]["fullTreeLeaves"]
+              actual=[]
+              data=git("leaves-"+alias,["-C",repo,"ls-tree","-r","-l","-z","HEAD"])
+              for entry in data.split(b"\0"):
+                  if not entry:continue
+                  meta,path=entry.split(b"\t",1); mode,kind,oid,size=meta.split()
+                  need(kind==b"blob","installed-leaf-kind")
+                  actual.append([path.decode("utf8"),mode.decode(),oid.decode(),int(size)])
+              need(actual==expected,"installed-leaf-inventory")
+              rawpaths=set()
+              for base,dirs,files in os.walk(repo,followlinks=False):
+                  base=pathlib.Path(base)
+                  if base==repo:dirs[:]=[d for d in dirs if d!=".git"]
+                  for d in dirs:need(not (base/d).is_symlink(),"installed-tree-link")
+                  for name in files:rawpaths.add((base/name).relative_to(repo).as_posix())
+              need(rawpaths=={row[0] for row in expected},"installed-worktree-inventory")
+              for path,mode,oid,size in expected:
+                  actualpath=repo/path
+                  file_guard(actualpath,size,oid)
+                  need(bool(actualpath.stat().st_mode & 0o111)==(mode=="100755"),"installed-file-mode")
+              guards=0
+              for path,size,gitid,digest in PLAN["guards"]:
+                  if alias=="Csv":
+                      if not path.startswith("Csv:"):continue
+                      path=path.removeprefix("Csv:")
+                  elif path.startswith("Csv:"):continue
+                  file_guard(repo/path,size,gitid,digest);guards+=1
+              if alias=="Config233":
+                  lock=repo/"wang.lock";need(lock.stat().st_size==172 and sha(lock.read_bytes())=="6dcad2ed29f40d4ffa42d3e19a2b1de6668ecdc76b14fad55c9db88f0b37ecda","original-root-lock")
+              else:
+                  need(not (repo/"wang.lock").exists() and not (repo/"wang-toolchain.toml").exists(),"csv-historical-absence")
+              return {"commit":commit,"tree":tree,"leaves":len(expected),"raw_guards":guards,"generation":generation(origin),"detached_named_ref":True}
+          def consumer_lock():
+              path=project/"wang.lock";need(ordinary(path),"consumer-lock-ordinary")
+              raw=path.read_bytes();need(0<len(raw)<=4096,"consumer-lock-size")
+              actual=tomllib.loads(raw.decode("utf8"))
+              expected={"version":3,"packages":[{"name":alias,"git":origin["canonical"],"selector":"branch","tag":"main","commit":origin["commit"]} for alias,origin in zip(("Config233","Csv"),PLAN["origins"])]}
+              need(actual==expected,"consumer-lock-two-exact-v3-rows")
+              return raw
+          def machine_result(raw,mode,code):
+              d=json.loads(raw)
+              need(d["format"]=="wang-tests-result/1" and d["scope"]==("executed-vm-tests" if mode=="Source" else "executed-wbc-tests"),"machine-mode")
+              counts=d["counts"];rows=d["files"]
+              need(counts=={"files":1,"passed":1,"failed":0,"skipped":0,"unsupported":0,"total":1} and len(rows)==1 and len(rows[0]["cases"])==1,"machine-counts")
+              need(d["exact"] is True and d["filter"]==CASE and d["diagnostics"]==[],"machine-selection")
+              file=rows[0];row=file["cases"][0]
+              need(file["file"]=="Main.wang" and file["group"]=="Main.wang" and file["status"]=="pass" and file["counts"]=={"passed":1,"failed":0,"skipped":0,"unsupported":0,"total":1} and file["excluded"]==[] and file["diagnostics"]==[],"machine-file")
+              need(row["name"]==CASE and row["status"]=="pass" and row["diagnostics"]==[] and row["skip_reason"] is None and d["ok"] is True and code==0,"machine-case")
+              return {"scope":d["scope"],"counts":counts,"case":CASE,"status":"pass","exit":code}
+          try:
+              need(shutil.disk_usage(root).free>=GIB,"host-disk-capacity")
+              for item in (PLAN["manifest"],PLAN["source"]):
+                  target=project/item["path"];target.parent.mkdir(parents=True,exist_ok=True)
+                  with target.open("xb") as f:f.write(item["raw"].encode("utf8"))
+                  file_guard(target,item["bytes"],item["git"],item["sha256"])
+              need(not wanghome.exists() and not (project/"wang.lock").exists(),"cold-cache-and-lock")
+              meta=acquire(PACKAGE_RECEIPT,2380,PACKAGE_RECEIPT_SHA,PACKAGE_RECEIPT_TERMINAL)
+              package=json.loads(meta.read_bytes())
+              need(package["version"]=="1.1.0" and package["cwang"]=="0" and package["target"]=="x86_64-unknown-linux-musl" and package["source_commit"]=="76c103d5d01efbaba60bd3506e4306779b919fa8" and package["archive"]["bytes"]==ARCHIVE_BYTES and package["archive"]["sha256"]==ARCHIVE_SHA and package["payload"]["wang"]["bytes"]==BINARY_BYTES and package["payload"]["wang"]["sha256"]==BINARY_SHA,"official-release-receipt")
+              receipt["release"]={"source":package["source_commit"],"archive_sha256":ARCHIVE_SHA,"archive_bytes":ARCHIVE_BYTES,"receipt_sha256":PACKAGE_RECEIPT_SHA,"binary_sha256":BINARY_SHA,"binary_bytes":BINARY_BYTES}
+              archive=acquire(ARCHIVE,ARCHIVE_BYTES,ARCHIVE_SHA,ARCHIVE_TERMINAL);wang=extract_wang(archive)
+              version,_=run("version",[wang,"--version"],15)
+              need(version==b"wang 1.1.0\n" and receipt["commands"][-1]["stderr_bytes"]==0,"stock-version")
+              branch_checks("before")
+              need(not wanghome.exists() and not (project/"wang.lock").exists(),"cold-before-get")
+              get=[wang,"get",".","--install","Config233","--commit",PLAN["origins"][0]["commit"],"--install","Csv","--commit",PLAN["origins"][1]["commit"]]
+              run("single-exact-named-get",get,90)
+              branch_checks("after")
+              env["GIT_ALLOW_PROTOCOL"]=""
+              receipt["offline_protocol_empty"]=True
+              for alias,origin in zip(("Config233","Csv"),PLAN["origins"]):
+                  receipt["installed"][alias]=actual_checkout(alias,origin)
+              namespace=wanghome/"pkg/installed-v1"
+              need({x.name for x in namespace.iterdir()}=={generation(x) for x in PLAN["origins"]},"exact-two-cache-generations")
+              lock=consumer_lock();receipt["consumer_lock"]={"bytes":len(lock),"sha256":sha(lock),"rows":2}
+              for item in (PLAN["manifest"],PLAN["source"]):
+                  file_guard(project/item["path"],item["bytes"],item["git"],item["sha256"])
+              check,_=run("strict-installed",[wang,"check",".","--ownership"],45)
+              matches=re.fullmatch(rb"ok: ([1-9][0-9]*) module\(s\), ([1-9][0-9]*) function\(s\), ([0-9]+) struct\(s\)\nownership: ok \(single-owner model\)\n",check)
+              need(matches is not None and receipt["commands"][-1]["stderr_bytes"]==0,"strict-installed-proof")
+              receipt["strict_counts"]={"modules":int(matches[1]),"functions":int(matches[2]),"structs":int(matches[3])}
+              need(consumer_lock()==lock,"strict-lock-unchanged")
+              args=[wang,"test","src/Main.wang",CASE,"--exact","--strict","-j","1"]
+              for mode,flags in (("Source",["--result-json"]),("WBC",["--result-json","--wbc","--wbc-timeout-ms","30000"])):
+                  raw,code=run(mode,args+flags,90)
+                  need(receipt["commands"][-1]["stderr_bytes"]==0,"test-stderr")
+                  receipt["cases"][mode]=machine_result(raw,mode,code)
+                  need(consumer_lock()==lock,mode+"-lock-unchanged")
+              raw,code=run("Native",args+["--native","--native-timeout-ms","30000","-v"],120)
+              lines=raw.decode("utf8").splitlines()
+              need(receipt["commands"][-1]["stderr_bytes"]==0 and code==0 and lines.count("test "+CASE+" ... ok")==1 and lines.count("native: 1 passed, 0 failed, 0 unsupported, 1 file(s)")==1,"native-one-case-proof")
+              receipt["cases"]["Native"]={"case":CASE,"passed":1,"failed":0,"unsupported":0,"files":1,"exit":code}
+              need(consumer_lock()==lock,"offline-lock-unchanged")
+              for alias,origin in zip(("Config233","Csv"),PLAN["origins"]):
+                  need(actual_checkout(alias,origin)==receipt["installed"][alias],"offline-installed-readback")
+              for item in (PLAN["manifest"],PLAN["source"]):
+                  file_guard(project/item["path"],item["bytes"],item["git"],item["sha256"])
+              need(sha(wang.read_bytes())==BINARY_SHA,"stock-binary-after")
+              receipt["status"]="Passed";receipt["stage"]="complete"
+          except Refusal as e:receipt["failure_code"]=str(e)
+          except Exception as e:receipt["failure_type"]=type(e).__name__
+          finally:
+              try:shutil.rmtree(root);receipt["cleanup"]=not root.exists()
+              except OSError:receipt["cleanup"]=False
+              if not receipt["cleanup"]:receipt["status"]="Failed";receipt["stage"]="cleanup"
+              encoded=json.dumps(receipt,ensure_ascii=True,separators=(",",":")).encode()
+              need(len(encoded)<=65536,"receipt-bound")
+              print(encoded.decode())
+          sys.exit(0 if receipt["status"]=="Passed" and receipt["cleanup"] else 1)
+          CONFIG233_WORKER
+          test "$(sha256sum "$WITNESS_ROOT/worker.py"|cut -d' ' -f1)" = "f8f9896b34c7f533cfb5c715a97abd7fd4f2962ea100df191fac6b86bf32b3bc"
+      - name: Run exact named HTTPS acquisition then isolated offline consumer
+        run: |
+          set -euo pipefail
+          test -f "$WITNESS_ROOT/worker.py" && test ! -L "$WITNESS_ROOT/worker.py"
+          test "$(sha256sum "$WITNESS_ROOT/worker.py"|cut -d' ' -f1)" = "f8f9896b34c7f533cfb5c715a97abd7fd4f2962ea100df191fac6b86bf32b3bc"
+          python3.12 -I -B "$WITNESS_ROOT/worker.py"
+      - name: Retire only exact owned scratch
+        if: always()
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          owned="$RUNNER_TEMP/config233-https-stock-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if test -e "$owned" || test -L "$owned"; then
+              test -d "$owned" && test ! -L "$owned"
+              test -f "$owned/owner" && test ! -L "$owned/owner"
+              test "$(cat "$owned/owner")" = "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT"
+              rm -rf -- "$owned"
+          fi
+          test ! -e "$owned" && test ! -L "$owned"
