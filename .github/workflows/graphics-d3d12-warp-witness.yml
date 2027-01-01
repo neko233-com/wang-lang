@@ -83,16 +83,17 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $prior = 'e0ebf3d003f06e49a2595f934eab9b77d50ee91a'
+          $prior = '6421ce28b9d173eeb15ff8cceb72400d75040ea4'
           $workflow = '.github/workflows/graphics-d3d12-warp-witness.yml'
           if ((git rev-parse HEAD) -cne $env:CANDIDATE -or
               (git rev-parse 'HEAD^{tree}') -cne $env:EXPECTED_TREE -or
               (git rev-parse "$($env:BASE)^{tree}") -cne $env:BASE_TREE -or
               (git rev-list --parents -n1 HEAD) -cne "$env:CANDIDATE $env:BASE" -or
               (git rev-list --parents -n1 $env:BASE) -cne "$env:BASE $prior" -or
-              (git rev-parse "$prior^{tree}") -cne '746f08bec0a96ca15e3c7dfb3467cf1904d5d9ad') { throw 'Exact commit/tree/parent mismatch' }
+              (git rev-parse "$prior^{tree}") -cne 'b154585c5cf34843012b3106cd679cbd25448ade') { throw 'Exact commit/tree/parent mismatch' }
           $toolDelta = @(git diff --no-renames --name-status $prior $env:BASE)
-          if ($toolDelta.Count -ne 1 -or $toolDelta[0] -cne "A`t$workflow") { throw 'Expected one workflow-only main delta' }
+          if ($toolDelta.Count -ne 1 -or $toolDelta[0] -cne "M`t$workflow" -or
+              (git rev-parse "$($prior):$workflow") -cne '25e8d2fbf33451bffc0060de7b624388120f367b') { throw 'Expected exact one workflow-only revision' }
           $changed = @(git diff --no-renames --name-status $env:BASE HEAD)
           $expected = @(
               "A`tcrates/wang-aot/src/GraphicsD3d12FixedPositionV1.hlsl"
@@ -208,11 +209,58 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           if ($env:CWANG -cne '0') { throw 'Stock parent required' }
-          $python = (Get-Command python.exe -CommandType Application -ErrorAction Stop).Source
-          $exe = Get-Item -LiteralPath $python -Force
-          if ($exe.PSIsContainer -or $exe.LinkType -or ($exe.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unexpected Python executable' }
-          Write-Host "WARP_PYTHON sha256=$((Get-FileHash -LiteralPath $python -Algorithm SHA256).Hash.ToLowerInvariant())"
-          & $python -I -B -c 'import sys,struct; assert sys.version_info >= (3,11) and struct.calcsize("P")==8; print(sys.version.split()[0])'
+          # The actual R1 PATH-discovered command failed the ordinary-file guard.
+          # Do not resolve or execute that alias, do not install a replacement.
+          # Official image 20261213.340.1 documents cached CPython 3.12.10;
+          # GitHub setup-python/toolkit document this exact cache path and marker.
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
+              $env:GITHUB_ACTIONS -cne 'true' -or !$env:RUNNER_TOOL_CACHE -or
+              ![IO.Path]::IsPathFullyQualified($env:RUNNER_TOOL_CACHE)) { throw 'Official hosted toolcache required' }
+          $cacheRoot = [IO.Path]::GetFullPath($env:RUNNER_TOOL_CACHE).TrimEnd([IO.Path]::DirectorySeparatorChar)
+          if ($cacheRoot -cnotmatch '^[A-Za-z]:\\[^\\]') { throw 'Ordinary local toolcache path required' }
+          function Assert-OrdinaryCacheItem([string]$path,[bool]$directory) {
+              $item = Get-Item -LiteralPath $path -Force
+              if ($item.PSIsContainer -ne $directory -or $item.LinkType -or
+                  ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                  ![string]::Equals([IO.Path]::GetFullPath($item.FullName).TrimEnd([IO.Path]::DirectorySeparatorChar),
+                    [IO.Path]::GetFullPath($path).TrimEnd([IO.Path]::DirectorySeparatorChar),[StringComparison]::OrdinalIgnoreCase)) {
+                  throw "Refuse nonordinary toolcache item: $path"
+              }
+              return $item
+          }
+          $toolFamily = Join-Path $cacheRoot 'Python'
+          $toolVersion = Join-Path $toolFamily '3.12.10'
+          $toolDir = Join-Path $toolVersion 'x64'
+          # Check every ancestor up to the drive root, not just the final file.
+          $cursor = $toolDir
+          while ($cursor) {
+              $null = Assert-OrdinaryCacheItem $cursor $true
+              $parent = [IO.Path]::GetDirectoryName($cursor)
+              if (!$parent -or [string]::Equals($parent,$cursor,[StringComparison]::OrdinalIgnoreCase)) { break }
+              $cursor = $parent
+          }
+          $marker = Assert-OrdinaryCacheItem ($toolDir + '.complete') $false
+          if ($marker.Length -ne 0) { throw 'Unexpected toolcache completion marker' }
+          $python = Join-Path $toolDir 'python.exe'
+          $exe = Assert-OrdinaryCacheItem $python $false
+          if ($exe.Length -lt 64 -or $exe.Length -gt 32MB) { throw 'Python executable extent' }
+          $stream = [IO.File]::OpenRead($exe.FullName)
+          $reader = [IO.BinaryReader]::new($stream)
+          try {
+              if ($reader.ReadUInt16() -ne 0x5a4d) { throw 'Python DOS magic' }
+              $stream.Position = 60
+              $offset = $reader.ReadUInt32()
+              if ($offset -lt 64 -or $offset -gt $stream.Length - 26) { throw 'Python PE bounds' }
+              $stream.Position = $offset
+              if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) { throw 'Python PE AMD64 required' }
+              $stream.Position = $offset + 24
+              if ($reader.ReadUInt16() -ne 0x20b) { throw 'Python PE32+ required' }
+          } finally { $reader.Dispose() }
+          $pythonHash = (Get-FileHash -LiteralPath $python -Algorithm SHA256).Hash.ToLowerInvariant()
+          $pythonBytes = $exe.Length
+          Write-Host "WARP_PYTHON_TOOLCACHE version=3.12.10 arch=x64 bytes=$pythonBytes sha256=$pythonHash path=$python"
+          try {
+          & $python -I -B -c 'import sys,struct,pathlib; p=pathlib.Path(sys.argv[1]).resolve(strict=True); d=pathlib.Path(sys.argv[2]).resolve(strict=True); assert sys.version_info[:3]==(3,12,10) and struct.calcsize("P")==8 and pathlib.Path(sys.executable).resolve(strict=True)==p and pathlib.Path(sys.base_prefix).resolve(strict=True)==d and pathlib.Path(sys.prefix).resolve(strict=True)==d; print("EXACT_PYTHON_TOOLCACHE_IDENTITY_PASS")' $python $toolDir
           @'
           import hashlib,json,os,pathlib,platform,re,stat,struct,subprocess,sys,threading,winreg
           root=pathlib.Path(sys.argv[1]).resolve(strict=True)
@@ -395,6 +443,13 @@ jobs:
           print("EXACT_WARP_OFFSCREEN_PASS software=1 LUID-match=1 frames=2 actual packed independent interior oracle",flush=True)
           '@ | & $python -I -B - $env:WITNESS_ROOT $env:GITHUB_WORKSPACE
           if ($LASTEXITCODE -ne 0 -or @(git status --porcelain).Count -ne 0) { throw 'Exact WARP witness failed or checkout changed' }
+          } finally {
+              $after = Assert-OrdinaryCacheItem $python $false
+              $afterMarker = Assert-OrdinaryCacheItem ($toolDir + '.complete') $false
+              if ($after.Length -ne $pythonBytes -or $afterMarker.Length -ne 0 -or
+                  (Get-FileHash -LiteralPath $python -Algorithm SHA256).Hash.ToLowerInvariant() -cne $pythonHash) { throw 'Toolcache Python identity changed' }
+              Write-Host "WARP_PYTHON_TOOLCACHE_RECHECK sha256=$pythonHash"
+          }
       - name: Remove only exact owned witness scratch
         if: always()
         run: |
