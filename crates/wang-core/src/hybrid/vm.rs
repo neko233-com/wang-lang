@@ -726,6 +726,10 @@ pub struct HostHandleTable {
     live: usize,
     /// 字符串常量驻留缓存；句柄失效后惰性重建。
     strings: HashMap<String, u64>,
+    // Exact reverse key for each interned generation; shares the original
+    // immutable string backing, even if a host later replaces slot.value.
+    // Never scan the full forward cache when retiring an unrelated handle.
+    string_keys: HashMap<u64, Rc<str>>,
     // Finite immutable literals from verified code pools. Both maps are
     // owned by this root; no raw handle or mutable alias is accepted.
     any_i64_literals: HashMap<i64,u64>,
@@ -841,10 +845,23 @@ impl HostHandleTable {
             if self.resolve(handle).is_some() {
                 return handle;
             }
+            self.forget_interned_string(handle);
         }
-        let handle = self.insert(HostValue::str(value), TypeHandle(0));
+        let key: Rc<str> = Rc::from(value);
+        let handle = self.insert(HostValue::Str(key.clone()), TypeHandle(0));
         self.strings.insert(value.to_owned(), handle);
+        self.string_keys.insert(handle, key);
         handle
+    }
+
+    // Only direct exact-generation removal; a stale association must not
+    // delete a newer forward binding. Not derived from mutable slot.value.
+    fn forget_interned_string(&mut self, handle: u64) {
+        if let Some(key) = self.string_keys.remove(&handle) {
+            if self.strings.get(key.as_ref()).copied() == Some(handle) {
+                self.strings.remove(key.as_ref());
+            }
+        }
     }
 
     fn intern_any_i64_literal(&mut self,value:i64)->Result<u64,VmError>{
@@ -893,7 +910,7 @@ impl HostHandleTable {
         self.live -= 1;
         self.free.push(index);
         self.wide_pod_namespaces.remove(&handle);
-        self.strings.retain(|_, cached| *cached != handle);
+        self.forget_interned_string(handle);
         Some(value)
     }
 
@@ -943,7 +960,7 @@ impl HostHandleTable {
         self.wide_pod_namespaces.remove(&handle);
         self.free.push(index);
         self.live -= 1;
-        self.strings.retain(|_, cached| *cached != handle);
+        self.forget_interned_string(handle);
         if let Some(value)=self.any_i64_literal_handles.remove(&handle){
             if self.any_i64_literals.get(&value)==Some(&handle){self.any_i64_literals.remove(&value);}
         }
@@ -11854,6 +11871,111 @@ pub fn read() -> int { return active.Get(); }
         assert!(table.remove(a));
         let c = table.intern_string("王/WBC");
         assert_ne!(a, c);
+    }
+
+    #[test]
+    fn interned_string_reverse_index_preserves_owner_semantics() {
+        fn consistent(table: &HostHandleTable) {
+            assert_eq!(table.strings.len(), table.string_keys.len());
+            for (key, handle) in &table.strings {
+                assert_eq!(
+                    table.string_keys.get(handle).map(|s| s.as_ref()),
+                    Some(key.as_str())
+                );
+            }
+        }
+
+        let mut table = HostHandleTable::new();
+        let first = table.intern_string("first");
+        assert_eq!(first, table.intern_string("first"));
+        let second = table.intern_string("second");
+        let unrelated = table.insert(HostValue::Int(9), TypeHandle(0));
+        assert!(table.remove(unrelated));
+        consistent(&table);
+        assert_eq!(first, table.intern_string("first"));
+        assert_eq!(second, table.intern_string("second"));
+
+        // A live host may replace the slot value. Preserve the existing
+        // forward cache identity until the exact slot is actually retired.
+        let alias = table.resolve(first).unwrap().clone();
+        *table.resolve_mut(first).unwrap() = HostValue::Int(17);
+        assert_eq!(first, table.intern_string("first"));
+        assert!(matches!(table.take(first), Some(HostValue::Int(17))));
+        assert!(matches!(alias, HostValue::Str(s) if s.as_ref() == "first"));
+        assert!(table.strings.get("first").is_none());
+        assert!(table.string_keys.get(&first).is_none());
+        let replacement = table.intern_string("first");
+        assert_ne!(first, replacement);
+        assert!(!table.remove(first));
+        assert!(table.take(first).is_none());
+        assert_eq!(replacement, table.intern_string("first"));
+        consistent(&table);
+
+        // Exercise the existing defensive stale-forward path without
+        // fabricating live slots or changing any generation.
+        let stale = table.intern_string("stale");
+        assert!(table.remove(stale));
+        table.strings.insert("stale".into(), stale);
+        table.string_keys.insert(stale, Rc::from("stale"));
+        let fresh = table.intern_string("stale");
+        assert_ne!(stale, fresh);
+        assert!(table.string_keys.get(&stale).is_none());
+        assert!(!table.remove(stale));
+        assert_eq!(fresh, table.intern_string("stale"));
+        consistent(&table);
+
+        // Cloned handle tables retain independent maps and shared values.
+        let mut snapshot = table.clone();
+        assert!(snapshot.remove(second));
+        assert_eq!(table.intern_string("second"), second);
+        assert_ne!(snapshot.intern_string("second"), second);
+        consistent(&table);
+        consistent(&snapshot);
+
+        let mut bulk = Vec::new();
+        for i in 0..64 {
+            let key = format!("dynamic-{i}");
+            bulk.push(table.intern_string(&key));
+        }
+        consistent(&table);
+        for h in bulk {
+            assert!(table.remove(h));
+        }
+        consistent(&table);
+        assert_eq!(table.intern_string("first"), replacement);
+
+        // Exact existing bulk retirement retains both host pins and
+        // ordinary interned handles held by global slots.
+        let mut registry = HybridRegistry::new();
+        let global = registry.handles_mut().intern_string("global");
+        let pinned = registry.register_handle(HostValue::str("host-pin"));
+        let temp = registry.handles_mut().intern_string("temporary");
+        let entries = [GlobalEntry {
+            slot: 0,
+            module: 0,
+            name: "g".into(),
+            reg_type: 3,
+            rc_option_nominal: None,
+            mutable: false,
+            hot: false,
+        }];
+        let mut storage = GlobalStorage::from_entries(&entries);
+        storage.set(0, BcValue::Ref(global)).unwrap();
+        registry.globals.insert((1, 1), Arc::new(Mutex::new(storage)));
+        assert_eq!(registry.release_handles_unreferenced(&[global, pinned, temp]), 1);
+        assert!(registry.handles().resolve(global).is_some());
+        assert!(registry.handles().resolve(pinned).is_some());
+        assert!(registry.handles().resolve(temp).is_none());
+        assert_eq!(registry.handles_mut().intern_string("global"), global);
+        assert!(registry.handles().strings.get("temporary").is_none());
+        consistent(registry.handles());
+        registry.globals.clear();
+        assert_eq!(registry.release_handles_unreferenced(&[global, pinned]), 1);
+        assert!(registry.handles().resolve(global).is_none());
+        assert!(registry.handles().resolve(pinned).is_some());
+        assert!(registry.handles().strings.get("global").is_none());
+        assert_ne!(registry.handles_mut().intern_string("global"), global);
+        consistent(registry.handles());
     }
 
     #[test]
