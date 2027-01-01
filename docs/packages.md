@@ -740,3 +740,36 @@ partial graph lock or deletes another writer's snapshot. Concurrent edits
 are checked at the existing publication boundaries; no new cross-process
 locking guarantee. Ordinary offline loading and old updater behavior
 remain unchanged.
+
+
+### One exact local owner with independent ordinary leaves
+
+The ordinary checked filesystem loader additionally admits a path-only
+application with no root lock, 2..16 declared direct canonical relative
+local owners, exactly one genuine complete v3 Git lock in one declaring
+owner, and remaining independent ordinary leaves with no lock and no
+declared dependencies (even if unused). One local-owner exact v3 loading
+and its existing receipt are unchanged. Multi-path applications with no
+observed valid v3 owner retain their ordinary local loader.
+
+Every selected local owner must be physically disjoint from the
+application, configured cache, all other local owners, and exact Git
+package roots. No duplicate paths/overlapping roots, redirected path
+prefixes, present leaf lock or dependency declaration, cross-owner file
+import, or ambiguous source identity. Every selected local manifest and
+lock presence/digest is checked before source loading and after checked
+result. Existing bounded 1 MiB local metadata inputs and exact installed
+Git graph validation apply; local owner count limits total probe input.
+The exact declaring owner's lock authorizes its own immutable Git
+dependencies only; the ordinary leaves receive no inherited lock or
+remote authority. No acquisition, root lock creation, or legacy-cache
+fallback inside the selected mode.
+
+The checked loader receipt for this scope is
+`mixed-exact-local-owner-plus-leaves/1`: existing exact declaring owner
+and Git edge fields, plus `local_leaf_owners` containing the local alias,
+canonical root, manifest SHA-256 and explicit absent-lock fact of every
+ordinary leaf. The earlier one-owner `mixed-exact-local-owner/1` receipt
+is unchanged. More than one v3 declaring owner, nested local owner graphs,
+direct root Git/path mixtures, versioned workspace edges, session/watch
+and stable-symbol modes are not part of this scope.

@@ -1,16 +1,34 @@
-//! Closed B1 mixed owner: one explicit disjoint local path owner with its
-//! own exact v3 Git graph. No fetch, lock creation or legacy-cache fallback.
+//! Closed mixed owner: one explicit disjoint local path owner with its own
+//! exact v3 Git graph (B1), optionally independent ordinary leaves (B2a).
+//! No fetch, root lock creation or legacy-cache fallback in selected modes.
 use crate::manifest::{self, Manifest, Project, SelectedPin, LockFile};
 use crate::project::LocalWorkspaceRoot;
 use sha2::{Digest,Sha256};
 use std::{collections::HashMap,io::{Read,ErrorKind},path::{Path,PathBuf,Component}};
 
 const METADATA_CAP:usize=1024*1024;
+const MAX_LOCAL_OWNERS:usize=16;
 type Digest32=[u8;32];
+struct LeafState{
+    root:LocalWorkspaceRoot,
+    manifest:Digest32,
+}
+struct LeafCandidate{
+    alias:String,
+    root:LocalWorkspaceRoot,
+    manifest:Manifest,
+    digest:Digest32,
+}
+struct ProbedOwner{
+    alias:String,
+    root:LocalWorkspaceRoot,
+    lock:Option<(LockFile,Vec<u8>)>,
+}
 
 pub(super) struct State{
     app:LocalWorkspaceRoot,
     declaring:LocalWorkspaceRoot,
+    leaves:Vec<LeafState>,
     app_manifest:Digest32,
     declaring_manifest:Digest32,
     declaring_lock:Digest32,
@@ -27,15 +45,28 @@ pub(super) struct Prepared{
 impl State{
     pub(super) fn boundary(&self,root:&Path)->Option<&LocalWorkspaceRoot>{
         if root==self.app.path(){Some(&self.app)}
-        else if root==self.declaring.path(){Some(&self.declaring)}else{None}
+        else if root==self.declaring.path(){Some(&self.declaring)}
+        else{self.leaves.iter().find(|leaf|leaf.root.path()==root).map(|leaf|&leaf.root)}
     }
-    pub(super) fn roots(&self)->[&Path;2]{[self.app.path(),self.declaring.path()]}
+    pub(super) fn declaring_path(&self)->&Path{self.declaring.path()}
+    pub(super) fn leaf_paths(&self)->impl Iterator<Item=&Path> + '_{
+        self.leaves.iter().map(|leaf|leaf.root.path())
+    }
+    pub(super) fn roots(&self)->impl Iterator<Item=&Path> + '_{
+        std::iter::once(self.app.path()).chain(std::iter::once(self.declaring.path())).chain(self.leaf_paths())
+    }
     pub(super) fn verify_inputs(&self)->Result<(),String>{
         if bounded(&self.app,"wang.toml",false)?.as_ref().map(|b|digest(b))!=Some(self.app_manifest)||
            bounded(&self.app,"wang.lock",true)?.is_some()||
            bounded(&self.declaring,"wang.toml",false)?.as_ref().map(|b|digest(b))!=Some(self.declaring_manifest)||
            bounded(&self.declaring,"wang.lock",false)?.as_ref().map(|b|digest(b))!=Some(self.declaring_lock){
             return Err("E_GIT_PACKAGE_LOCK: mixed exact owner inputs changed while checking".into());
+        }
+        for leaf in &self.leaves{
+            if bounded(&leaf.root,"wang.toml",false)?.as_ref().map(|b|digest(b))!=Some(leaf.manifest)||
+               bounded(&leaf.root,"wang.lock",true)?.is_some(){
+                return Err("E_GIT_PACKAGE_LOCK: mixed ordinary leaf inputs changed while checking".into());
+            }
         }
         Ok(())
     }
@@ -99,7 +130,9 @@ fn exact_entry(boundary:&LocalWorkspaceRoot,path:&Path)->Result<(),String>{
 /// diagnostic. No actual v3 lock means no change to the existing local path
 /// loader; a v3 lock which cannot be admitted never falls back to legacy.
 pub(super) fn prepare(root:&Path,project:&Project,loaded_entry:&Path)->Result<Option<Prepared>,String>{
-    if project.manifest.dependencies.len()!=1{return Ok(None);}
+    if project.manifest.dependencies.len()!=1{
+        return prepare_with_leaves(root,project,loaded_entry);
+    }
     let (alias,dep)=project.manifest.dependencies.iter().next().expect("one path");
     let Some(declared)=dep.path.as_deref()else{return Ok(None)};
     let app=match LocalWorkspaceRoot::open(root){Ok(b) if b.path()==root=>b,_=>return Ok(None)};
@@ -112,6 +145,69 @@ pub(super) fn prepare(root:&Path,project:&Project,loaded_entry:&Path)->Result<Op
     let lock=manifest::parse_lock(&declaring.path().join("wang.lock"),
         std::str::from_utf8(&lock_bytes).map_err(|_|"E_GIT_PACKAGE_LOCK: invalid mixed owner lock UTF-8")?)?;
     if !lock.uses_exact_snapshots(){return Ok(None)}
+    finish_prepare(project,loaded_entry,app,declaring,alias,lock,lock_bytes,Vec::new()).map(Some)
+}
+
+fn prepare_with_leaves(root:&Path,project:&Project,loaded_entry:&Path)->Result<Option<Prepared>,String>{
+    if !(2..=MAX_LOCAL_OWNERS).contains(&project.manifest.dependencies.len())||
+       project.manifest.dependencies.values().any(|dep|dep.path.is_none()||dep.git.is_some()||dep.git_package.is_some()||
+           dep.local_package.is_some()||dep.tag.is_some()||dep.branch.is_some()||dep.require.is_some()||dep.invalid_bare_subdir.is_some()){
+        return Ok(None);
+    }
+    let app=match LocalWorkspaceRoot::open(root){Ok(b) if b.path()==root=>b,_=>return Ok(None)};
+    // Only a valid genuine v3 owner selects this new scope. Ordinary-only
+    // multi-path applications keep their old loader. Once v3 is observed,
+    // all additional declared path owners are mandatory and fail closed.
+    let probes=project.manifest.dependencies.iter().map(|(alias,dep)|->Result<ProbedOwner,String>{
+        let root=exact_relative_owner(&app,dep.path.as_deref().expect("checked local path"))?;
+        let input=bounded(&root,"wang.lock",true)?;
+        let lock=input.map(|bytes|->Result<_,String>{
+            let parsed=manifest::parse_lock(&root.path().join("wang.lock"),
+                std::str::from_utf8(&bytes).map_err(|_|"E_GIT_PACKAGE_LOCK: invalid mixed owner lock UTF-8")?)?;
+            Ok((parsed,bytes))
+        }).transpose()?;
+        Ok(ProbedOwner{alias:alias.clone(),root,lock})
+    }).collect::<Vec<_>>();
+    let selected_count=probes.iter().filter(|probe|probe.as_ref().is_ok_and(|p|
+        p.lock.as_ref().is_some_and(|(lock,_)|lock.uses_exact_snapshots()))).count();
+    if selected_count==0{return Ok(None);}
+    if selected_count!=1{return Err("E_GIT_PACKAGE_SCOPE: mixed ordinary leaves require exactly one v3 declaring owner".into());}
+    let probes=probes.into_iter().collect::<Result<Vec<_>,_>>()?;
+    // Before reading any leaf manifest, all explicit local paths are
+    // physically disjoint from app, cache and one another.
+    let app_checked=manifest::installed_application_root(app.path())?;
+    if app_checked.path()!=app.path(){return Err("E_GIT_PACKAGE_PATH: mixed application root changed".into());}
+    let mut roots=vec![app.path()];
+    for owner in &probes{
+        let checked=manifest::installed_application_root(owner.root.path())?;
+        if checked.path()!=owner.root.path()||roots.iter().any(|prior|overlaps(owner.root.path(),prior)){
+            return Err("E_GIT_PACKAGE_SCOPE: mixed local owners must be disjoint".into());
+        }
+        roots.push(owner.root.path());
+    }
+    drop(roots);
+    let mut declaring=None;let mut leaves=Vec::new();
+    for probe in probes{
+        let ProbedOwner{alias,root,lock}=probe;
+        match lock{
+            Some((lock,bytes)) if lock.uses_exact_snapshots()=>declaring=Some((alias,root,lock,bytes)),
+            Some(_)=>return Err("E_GIT_PACKAGE_SCOPE: mixed ordinary leaf requires no lock".into()),
+            None=>{
+                let bytes=bounded(&root,"wang.toml",false)?.ok_or("missing mixed ordinary leaf manifest")?;
+                let manifest=parse_manifest(&root,&bytes)?;
+                crate::loader::check_manifest_source_names(&manifest,false)?;
+                if !manifest.dependencies.is_empty(){return Err("E_GIT_PACKAGE_SCOPE: mixed ordinary leaf must have no declared dependencies".into());}
+                exact_entry(&root,&manifest.entry_path(root.path()))?;
+                leaves.push(LeafCandidate{alias,root,manifest,digest:digest(&bytes)});
+            }
+        }
+    }
+    let (alias,declaring,lock,bytes)=declaring.ok_or("E_GIT_PACKAGE_SCOPE: missing selected v3 declaring owner")?;
+    finish_prepare(project,loaded_entry,app,declaring,&alias,lock,bytes,leaves).map(Some)
+}
+
+fn finish_prepare(project:&Project,loaded_entry:&Path,app:LocalWorkspaceRoot,declaring:LocalWorkspaceRoot,
+    alias:&str,lock:LockFile,lock_bytes:Vec<u8>,leaves:Vec<LeafCandidate>)->Result<Prepared,String>{
     // Once a v3 owner is observed there is no legacy fallback.
     if app.path().starts_with(declaring.path())||declaring.path().starts_with(app.path()){
         return Err("E_GIT_PACKAGE_SCOPE: mixed local owners must be disjoint".into());
@@ -120,6 +216,13 @@ pub(super) fn prepare(root:&Path,project:&Project,loaded_entry:&Path)->Result<Op
     let declaring_checked=manifest::installed_application_root(declaring.path())?;
     if app_checked.path()!=app.path()||declaring_checked.path()!=declaring.path(){
         return Err("E_GIT_PACKAGE_PATH: mixed owner root changed".into());
+    }
+    for (index,leaf) in leaves.iter().enumerate(){
+        let checked=manifest::installed_application_root(leaf.root.path())?;
+        if checked.path()!=leaf.root.path()||overlaps(leaf.root.path(),app.path())||overlaps(leaf.root.path(),declaring.path())||
+           leaves[..index].iter().any(|prior|overlaps(leaf.root.path(),prior.root.path())){
+            return Err("E_GIT_PACKAGE_SCOPE: mixed local owners must be disjoint".into());
+        }
     }
     let selected=std::path::absolute(&project.entry).map_err(|_|"E_GIT_PACKAGE_PATH: invalid selected mixed entry")?;
     let project_root=std::path::absolute(&project.root).map_err(|_|"E_GIT_PACKAGE_PATH: invalid selected mixed root")?;
@@ -145,19 +248,37 @@ pub(super) fn prepare(root:&Path,project:&Project,loaded_entry:&Path)->Result<Op
     let graph=manifest::installed_source_graph_exact_owner(declaring.path(),&child,&lock)?;
     if graph.pins.is_empty()||graph.exact_edges.is_empty()||
         graph.pins.keys().any(|p|p.starts_with(app.path())||app.path().starts_with(p)||
-            p.starts_with(declaring.path())||declaring.path().starts_with(p)){
+            p.starts_with(declaring.path())||declaring.path().starts_with(p)||
+            leaves.iter().any(|leaf|overlaps(p,leaf.root.path()))){
         return Err("E_GIT_PACKAGE_SCOPE: mixed owner graph lacks disjoint exact Git edges".into());
     }
     let app_path=app.path().to_owned();let child_path=declaring.path().to_owned();let lock_digest=digest(&lock_bytes);
-    let receipt=serde_json::json!({
+    let mut receipt=serde_json::json!({
         "scope":"mixed-exact-local-owner/1",
         "application":&app_path,"local_owner":&child_path,"local_alias":alias,
         "declaring_lock_sha256":hex::encode(lock_digest),
         "git_edges":&graph.exact_edges,"network":false,
     });
-    let state=State{app,declaring,app_manifest:digest(&app_bytes),declaring_manifest:digest(&child_bytes),declaring_lock:lock_digest,receipt};
-    state.verify_inputs()?;
+    if !leaves.is_empty(){
+        receipt["scope"]="mixed-exact-local-owner-plus-leaves/1".into();
+        receipt["local_leaf_owners"]=serde_json::Value::Array(leaves.iter().map(|leaf|serde_json::json!({
+            "local_alias":&leaf.alias,"local_owner":leaf.root.path(),"manifest_sha256":hex::encode(leaf.digest),"lock_present":false,
+        })).collect());
+    }
     let mut manifests=graph.manifests;manifests.insert(child_path.clone(),child);
-    let mut edges=graph.edges;edges.insert(app_path,HashMap::from([(alias.clone(),child_path)]));
-    Ok(Some(Prepared{state,manifests,pins:graph.pins,edges,lock,lock_digest}))
+    let mut edges=graph.edges;
+    let mut app_edges=HashMap::from([(alias.to_owned(),child_path)]);
+    let mut leaf_states=Vec::with_capacity(leaves.len());
+    for leaf in leaves{
+        let path=leaf.root.path().to_owned();
+        if manifests.insert(path.clone(),leaf.manifest).is_some()||app_edges.insert(leaf.alias,path.clone()).is_some(){
+            return Err("E_GIT_PACKAGE_SCOPE: duplicate mixed owner identity".into());
+        }
+        leaf_states.push(LeafState{root:leaf.root,manifest:leaf.digest});
+    }
+    edges.insert(app_path,app_edges);
+    let state=State{app,declaring,leaves:leaf_states,app_manifest:digest(&app_bytes),declaring_manifest:digest(&child_bytes),declaring_lock:lock_digest,receipt};
+    state.verify_inputs()?;
+    Ok(Prepared{state,manifests,pins:graph.pins,edges,lock,lock_digest})
 }
+fn overlaps(a:&Path,b:&Path)->bool{a.starts_with(b)||b.starts_with(a)}

@@ -1382,8 +1382,9 @@ impl<'a> Loader<'a> {
         for (root,selected) in prepared.pins{
             pins.insert(root.clone(),PinnedPackage::new(&root,&selected)?);
         }
-        let declaring=prepared.state.roots()[1].to_owned();
+        let declaring=prepared.state.declaring_path().to_owned();
         self.native_locks.insert(declaring,Some((prepared.lock,prepared.lock_digest)));
+        for leaf in prepared.state.leaf_paths(){self.native_locks.insert(leaf.to_owned(),None);}
         self.ordinary_pins=pins;
         self.manifests.extend(prepared.manifests);
         self.member_edges=prepared.edges;
