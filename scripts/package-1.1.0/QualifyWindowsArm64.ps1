@@ -158,7 +158,13 @@ $receipt=[ordered]@{format='wang-winarm64-package-qualification/1';status='faile
 function ApiJson([string]$path){return Json ((& gh api $path) -join [char]10)}
 function SourceBytes([string]$path,$pin){
  SafeRelative $path;Pin $pin $true 2097152
- $r=ApiJson ("repos/$Repo/contents/"+$path+"?ref="+$m.source_commit)
+ $apiPath="repos/$Repo/contents/"+$path+"?ref="+$m.source_commit
+ if($path -ceq 'crates/wang-aot/assets/stock-windows-arm64-signed-secure223-NOTICES.txt'){
+  Need ($pin.bytes -eq 924327 -and $pin.git -ceq '0d0302edc78ea565f8d5f7b1e7fadb6ece7c5c8a' -and $pin.sha256 -ceq 'd6b8e65cb4292ceb8d7c1e94553ea1295e9c7b48d33b2bfa905bf12c3fb7c665') 'exact large signed SECURE223 notice pin'
+  # Actual contents API envelope is 1274900 bytes; only this exact notice
+  # uses a 1.5 MiB envelope cap, still checked against its raw identity.
+  $r=Json ((& gh api $apiPath) -join [char]10) 1572864
+ }else{$r=ApiJson $apiPath}
  Need ($r.type -ceq 'file' -and $r.encoding -ceq 'base64' -and $r.sha -ceq $pin.git -and $r.size -eq $pin.bytes) ('source custody '+$path)
  [byte[]]$bytes=[Convert]::FromBase64String($r.content)
  Need ($bytes.Length -eq $pin.bytes -and (Sha $bytes) -ceq $pin.sha256 -and (GitBlob $bytes) -ceq $pin.git) ('source raw digest '+$path)
