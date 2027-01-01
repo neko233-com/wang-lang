@@ -1,0 +1,345 @@
+name: Wang independent Vulkan desktop metadata-only witness
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Exact reviewed workflow main commit
+        required: true
+        type: string
+      base_tree:
+        description: Exact reviewed workflow main tree
+        required: true
+        type: string
+      workflow_sha256:
+        description: Exact reviewed workflow bytes SHA256
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: wang-graphics-vulkan-metadata-witness
+  cancel-in-progress: false
+jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+    env:
+      CWANG: '0'
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      LC_ALL: C
+      BASE: ${{ inputs.base }}
+      BASE_TREE: ${{ inputs.base_tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+    steps:
+      - name: Verify exact public workflow authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REPOSITORY_ID" = 1485867597
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$BASE"
+          test "$GITHUB_WORKFLOW_SHA" = "$BASE"
+          test "$RUNNER_ARCH" = X64
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test -f "$GITHUB_EVENT_PATH" && test ! -L "$GITHUB_EVENT_PATH"
+          event_size=$(/usr/bin/stat -c %s "$GITHUB_EVENT_PATH")
+          (( event_size > 0 && event_size <= 1048576 ))
+          /usr/bin/jq -e '.repository.id==1485867597 and .repository.full_name=="neko233-com/wang-lang" and .repository.private==false and .repository.default_branch=="main"' "$GITHUB_EVENT_PATH" >/dev/null
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          test "$(git ls-remote --heads https://github.com/neko233-com/wang-lang.git refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$BASE")"
+      - name: Checkout exact workflow main only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.base }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Freeze sole workflow addition and all exact unchanged guards
+        run: |
+          set -euo pipefail
+          parent=6028308ad8dfb4aaaef9b698116bbe4434d76757
+          workflow=.github/workflows/graphics-vulkan-metadata-witness.yml
+          test "$(git rev-parse HEAD)" = "$BASE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$BASE_TREE"
+          test "$(git rev-parse "$parent^{tree}")" = e786f5d65ec241ed8a6dfe6e678f86f7b6442ae0
+          test "$(git rev-list --parents -n1 HEAD)" = "$BASE $parent"
+          test -z "$(git status --porcelain)"
+          test "$(git diff --no-renames --name-status "$parent" HEAD)" = "$(printf 'A\t%s' "$workflow")"
+          test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          test "$(git rev-parse "HEAD:.cargo/config.toml")" = "91e7e944e65d2afa6e797bdcc514f8725d49fdab"
+          test "$(git rev-parse "HEAD:.gitattributes")" = "a2063f23a3aca42ad9d319eaa9b6c689169fbc71"
+          test "$(git rev-parse "HEAD:.github/workflows/graphics-checked-object-witness.yml")" = "fb46f40679e5dfae7ff8ce8241a309c3dc80578a"
+          test "$(git rev-parse "HEAD:.github/workflows/graphics-d3d12-warp-witness.yml")" = "78115fe24dcdc94cde7e5888e13d1161213f04d3"
+          test "$(git rev-parse "HEAD:.github/workflows/windows-x64-ffi-compile-witness.yml")" = "d657f91067f4bdee0cbc3a8c17cbd1aacdec87c2"
+          test "$(git rev-parse "HEAD:AGENTS.md")" = "53822ad41d5bc8e5abc17e6274db2648872bed6a"
+          test "$(git rev-parse "HEAD:Cargo.lock")" = "f24c1c4650929f8521541e3dc273a9550eb8da67"
+          test "$(git rev-parse "HEAD:Cargo.toml")" = "27d0a1727ff3905327580135983b32732d64259a"
+          test "$(git rev-parse "HEAD:crates/wang-aot/Cargo.toml")" = "4b4e4cf68e09e721ba748abdab03403b9d07d4af"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-linux-musl.sources")" = "d46383b0cd13a629c57a8bb629f67e9784b16565"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-linux-secure-musl.sources")" = "11e548cc3c96b27254332d06d9875912b4983cdc"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-font-secure.sources")" = "18fcaba8d980e632d42e2bf9e5cc680b3fa760ec"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-font.sources")" = "b3e5ed1d8f21a13ac43908b074814bdbd53f4401"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-gui-font-secure.sources")" = "a158d70085884bb08335ace3a55d116bcada34dd"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-gui-font.sources")" = "3aebda871dab3b21d232b6ab0c5473d6622d69c4"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-gui-secure.sources")" = "f9b015edcfca070a46f2620bf21d61246a007953"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-gui.sources")" = "14126afccc48ff12f90fe6eb47dad53c2db68718"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-secure.sources")" = "48156877c29dc75554fc44cce00e6884c9ce26f9"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-window.sources")" = "c40b07ad5d8ec2bb19a8e2f6f2d58d020ed897dd"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos.sources")" = "b17959cfb1914cd6352f9445d5ec87f43cd7a35e"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-windows-base.sources")" = "2d201d7a73a8502c1d7647807ff04738f9547acb"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-windows-secure.sources")" = "4f67849fa1e57582971008ac820f809635116408"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-x64-linux-musl.sources")" = "0f64a514d22012910b8f045739a3355dbb7bafa5"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-x64-linux-secure-musl.sources")" = "26959320b6f2f2e5ea7d45043eb030f29729dedc"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-x64-windows-cpu-window.sources")" = "416562637d7bb34468b4d5cf9d4a657ab6900fc2"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-x64-windows-d3d12.exe")" = "0c2f1739f8fb13170a470c989fb0174e12dc8c2e"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-x64-windows-d3d12.release.json")" = "61e85bb30eebf46d174d0c3bbdaff8bfbde46385"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-x64-windows-d3d12.sha256")" = "7b80b7c5bdefec12919cb6e8da73de80f067aeed"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-x64-windows-d3d12.sources")" = "d83e2e7341c411736dae3f15530cbfc46bfc0ee9"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-x64-windows-ed25519.sources")" = "81a1e825c8f3d1227fcc8b9ef4ba6a599b69fd1a"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-x64-windows-private-session.sources")" = "19541f6e0f4fd6687a6585a4f63a6da0cb966065"
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-x64-windows-secure.sources")" = "29d108ab41b375541c2fd4753ca741271069ffb1"
+          test "$(git rev-parse "HEAD:crates/wang-aot/build.rs")" = "f104b942a85aaa615e2cefa3bd3e8dd12304f481"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/GraphicsD3d12FixedPositionV1.hlsl")" = "f8323b4ec879f8d637e73a1c6063798715d07ad6"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/GraphicsD3d12ProviderV1.cpp")" = "364705874ad8b597a576685c12baa200c7725140"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/GraphicsD3d12ProviderV1.h")" = "8fd0b95cb67d88b8f5a0918513cfc7975053c44c"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/GraphicsMetalProviderV1.h")" = "bfac23b0d9583e8be7db5f90ce91ee6702a4e88b"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/GraphicsMetalProviderV1.m")" = "e7cdcd575e2e3557f2c5c4be6db94d407e7fe065"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/GraphicsPacketV1.c")" = "c16ddb5e086f0be69a1ae2e197a38856e8e10c64"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/GraphicsPacketV1.h")" = "d725344cae1cfebfc0b573441506775423597ca6"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/GraphicsSurfaceRuntimeV1.inc")" = "11d0afaf01d8dcd1862b720d505b4b14494256f7"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/GuiD3d12Provider.c")" = "b958c4da5bdb76a6a72061d9a8b406f518bde0ad"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/GuiD3d12Provider.h")" = "203716a43fd9ac70be6120107b808a133136174c"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/GuiD3d12Shaders.h")" = "efc40988b1a2e6406281e89a22fc1e3fe62ae650"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/GuiD3d12TextureShaders.h")" = "f35af484ac22dd19008f96fc67778dfff76fce92"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/elf_stock.rs")" = "3d3cb78ef6d4c63ae05dd8d12bb0db02cbce8f67"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/font_stock_abi.rs")" = "7a9eb3269fe61b545ff1b7cec9d9c733e857fead"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/font_stock_abi.txt")" = "fca8b2c1ab5b8edd1ab70fc21e5e92b349c7102e"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/graphics_checked_witness.rs")" = "873f8b0be129ebd16557c6cf5ff1d3f61b6dd3c4"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/gui_cpu_window_abi.txt")" = "a70d27b9ab7a7b16a9f1cd74b3ae58b829320a35"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/gui_stock_abi.rs")" = "a4e681583047902dbda64f5e50611d294506af30"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/gui_stock_abi.txt")" = "386f9b4712ce00c9f5f3a6598b79416be63e99ed"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/http_stock_local_selection.rs")" = "a9971ecb54a6ed52b4684b2c0987289847efae01"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/lib.rs")" = "4b2a5c533a4d024636ff15e7215bfa9d081a10f2"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/linker/mod.rs")" = "a9d716948557cfb46c2ba1e30755775fa628b059"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/msi_stock_abi.rs")" = "1bd5f07d68d17becb14aa63b495f5c2474dc30cc"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/pointer.rs")" = "5f547fa8d582e2a6c4cf767501a6dcb5a38a49b5"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/secure_stock_abi.rs")" = "ff813a4c6c4f675916702e0ba4717b12a6ea2cfe"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/secure_stock_abi.txt")" = "71998e6109e6cacf7e7fa009f46dbe4ebe74e108"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/targets.rs")" = "0ba2874fd28a37fbb575df6684a25c5760c5353d"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/win_arm64_stock.rs")" = "1b355569addba72ad9ef6b5c78ae66be3425789b"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/win_cpu_window_stock.rs")" = "a9a527f9a7c647d04858a4f881fa1aa3630f6f85"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/win_d3d12_stock.rs")" = "e2ac9df1995c9092ec58e58acaa880b46e93cc46"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/win_ed_stock.rs")" = "525770228052d326748e7c929659979580e0e0e3"
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/win_secure_stock.rs")" = "776821c5a44d2ff3729161717e0fa9e79d7b5721"
+          test "$(git rev-parse "HEAD:crates/wang-aot/tests/GraphicsD3d12ProviderV1.test.cpp")" = "c4608c7880a56e25316cdb3fa2ad105693de011e"
+          test "$(git rev-parse "HEAD:crates/wang-aot/tests/GraphicsMetalProviderV1.test.m")" = "cadc7d5bb1d57d50654e267fbec66d5efd5a2820"
+          test "$(git rev-parse "HEAD:crates/wang-core/Cargo.toml")" = "244085fd81eab8b8e1aecb8ab9baaf2f40093086"
+          test "$(git rev-parse "HEAD:crates/wang-core/src/checker.rs")" = "2a81e7d4ddea1793f39d4881ac11d28eabff93df"
+          test "$(git rev-parse "HEAD:crates/wang-core/src/driver.rs")" = "39ad400dbc495feed9d3956a2e0cca8956d009a5"
+          test "$(git rev-parse "HEAD:crates/wang-core/src/lib.rs")" = "81b25eca599a0598c14103dd3e5a8c70e6a85cc7"
+          test "$(git rev-parse "HEAD:crates/wang-core/src/native_graphics_v1.rs")" = "27fe466fc42f0e6b194ceb72cd3e8e991dffe32b"
+          test "$(git rev-parse "HEAD:crates/wang-core/src/native_provider.rs")" = "ab8c7ebab175f2de1e8d790e4dfa9f29dcbbf79c"
+          test "$(git rev-parse "HEAD:crates/wang-core/src/private_graphics_witness.rs")" = "7efce175d33cd86436f78c7f2b1df6329255bfc8"
+          test "$(git rev-parse "HEAD:rust-toolchain.toml")" = "f74a3f3008c00049c757e878f81fa11090364710"
+          test "$(git rev-parse "HEAD:scripts/kiri-ci/Dockerfile")" = "600b0a36ad9a038ada6dae61c2424359b056a27b"
+          test "$(git rev-parse "HEAD:scripts/kiri-ci/run.sh")" = "d5e3fe45c287063cb050eac4ab675950be5dd57c"
+          printf 'VULKAN_FREEZE_PASS %s\n' '77'
+      - name: Read only exact installed native desktop metadata (no driver or tools executed)
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          /usr/bin/uname -sm
+          /usr/bin/grep -E '^(ID|VERSION_ID|VERSION_CODENAME|PRETTY_NAME)=' /etc/os-release
+          test "$(/usr/bin/uname -sm)" = 'Linux x86_64'
+          test "$(/usr/bin/dpkg --print-architecture)" = amd64
+          /usr/bin/grep -Fx 'ID=ubuntu' /etc/os-release >/dev/null
+          /usr/bin/grep -Fx 'VERSION_ID="24.04"' /etc/os-release >/dev/null
+          /usr/bin/grep -Fx 'VERSION_CODENAME=noble' /etc/os-release >/dev/null
+          test "$(/usr/bin/id -u)" != 0
+          python=/usr/bin/python3.12
+          test -f "$python" && test ! -L "$python"
+          test "$(/usr/bin/realpath -e "$python")" = "$python"
+          owner=$(/usr/bin/dpkg-query -S "$python")
+          [[ "$owner" == 'python3.12-minimal: /usr/bin/python3.12' || "$owner" == 'python3.12-minimal:amd64: /usr/bin/python3.12' ]]
+          for directory in / /usr /usr/bin; do
+            test -d "$directory" && test ! -L "$directory"
+            test "$(/usr/bin/stat -c %u "$directory")" = 0
+            directory_mode=$(/usr/bin/stat -c %a "$directory")
+            [[ "$directory_mode" =~ ^[0-7]{3,4}$ ]]
+            (( (8#$directory_mode & 0022) == 0 ))
+          done
+          test "$(/usr/bin/stat -c %u "$python")" = 0
+          mode=$(/usr/bin/stat -c %a "$python")
+          [[ "$mode" =~ ^[0-7]{3,4}$ ]]
+          (( (8#$mode & 0022) == 0 ))
+          size=$(/usr/bin/stat -c %s "$python")
+          (( size > 0 && size <= 16777216 ))
+          py_sha=$(/usr/bin/sha256sum "$python" | /usr/bin/cut -d' ' -f1)
+          printf 'METADATA_PYTHON %s %s %s\n' "$python" "$size" "$py_sha"
+          rc=0
+          /usr/bin/timeout --kill-after=5s 75s /usr/bin/env -i LC_ALL=C LANG=C PATH=/usr/bin:/bin "$python" -I -B - <<'PY' || rc=$?
+          import hashlib, json, os, re, stat, struct, subprocess, sys
+          from pathlib import Path
+          
+          PREFIX = Path("/usr/lib/x86_64-linux-gnu")
+          PACKAGES = ("libvulkan1", "libvulkan-dev", "mesa-vulkan-drivers", "glslang-tools", "spirv-tools")
+          LIMIT = 96 * 1024 * 1024  # Reserve 32 MiB for two bounded interpreter hashes.
+          remaining = LIMIT
+          records = []
+          allowed_env = {"LC_ALL": "C", "LANG": "C", "PATH": "/usr/bin:/bin"}
+          
+          class Hold(Exception):
+              pass
+          
+          def require(condition, reason):
+              if not condition:
+                  raise Hold(reason)
+          
+          def dpkg(*args):
+              result = subprocess.run(["/usr/bin/dpkg-query", *args], stdin=subprocess.DEVNULL,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                      env=allowed_env, timeout=3, check=False)
+              require(len(result.stdout) <= 4096 and len(result.stderr) <= 4096, "DPKG_OUTPUT_BOUND")
+              return result.returncode, result.stdout.decode("utf-8", "strict").strip()
+          
+          def status(pkg):
+              code, raw = dpkg("-W", "-f=${Status}\t${Architecture}\t${Version}\n", pkg + ":amd64")
+              if code != 0:
+                  print("PACKAGE", pkg, "MISSING", code)
+                  return False
+              cols = raw.split("\t")
+              if len(cols) != 3 or cols[:2] != ["install ok installed", "amd64"] or not re.fullmatch(r"[A-Za-z0-9.+:~_-]{1,128}", cols[2]):
+                  print("PACKAGE", pkg, "NOT_QUALIFIED")
+                  return False
+              print("PACKAGE", pkg, "amd64", cols[2])
+              return True
+          
+          def ancestry(path):
+              for parent in reversed(path.parents):
+                  s = parent.lstat()
+                  require(stat.S_ISDIR(s.st_mode) and s.st_uid == 0 and not s.st_mode & 0o022,
+                          "DIRECTORY_IDENTITY:" + str(parent))
+          
+          def check_owner(path, pkg):
+              code, raw = dpkg("-S", str(path))
+              require(code == 0 and raw.count("\n") == 0, "PACKAGE_OWNER:" + str(path))
+              owner, sep, found = raw.partition(": ")
+              require(sep and found == str(path) and owner in {pkg, pkg + ":amd64"},
+                      "PACKAGE_OWNER:" + str(path))
+          
+          def meta(s):
+              return s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_size, s.st_mtime_ns, s.st_ctime_ns
+          
+          def regular(path, pkg, max_bytes, elf=False, collect=False):
+              global remaining
+              ancestry(path)
+              check_owner(path, pkg)
+              before = path.lstat()
+              require(stat.S_ISREG(before.st_mode) and before.st_uid == 0 and not before.st_mode & 0o022,
+                      "ORDINARY_FILE:" + str(path))
+              require(0 < before.st_size <= max_bytes and before.st_size <= remaining,
+                      "READ_BOUND:" + str(path))
+              remaining -= before.st_size
+              h = hashlib.sha256()
+              header = b""
+              payload = bytearray()
+              read = 0
+              fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+              with os.fdopen(fd, "rb", buffering=0) as f:
+                  require(meta(os.fstat(f.fileno())) == meta(before), "FILE_CHANGED:" + str(path))
+                  while read < before.st_size:
+                      chunk = f.read(min(1024 * 1024, before.st_size - read))
+                      require(bool(chunk), "FILE_SHORT_READ:" + str(path))
+                      h.update(chunk)
+                      header += chunk[:max(64 - len(header), 0)]
+                      if collect:
+                          payload.extend(chunk)
+                      read += len(chunk)
+                  require(not f.read(1) and meta(os.fstat(f.fileno())) == meta(before), "FILE_CHANGED:" + str(path))
+              require(meta(path.lstat()) == meta(before), "FILE_CHANGED:" + str(path))
+              kind = "-"
+              if elf:
+                  require(len(header) >= 64 and header[:7] == b"\x7fELF\x02\x01\x01",
+                          "ELF64_LE:" + str(path))
+                  etype, machine, ev = struct.unpack_from("<HHI", header, 16)
+                  require(etype in (2, 3) and machine == 62 and ev == 1,
+                          "ELF_AMD64:" + str(path))
+                  kind = "DYN" if etype == 3 else "EXEC"
+              records.append((str(path), pkg, before.st_size, h.hexdigest(), kind))
+              print("FILE", str(path), pkg, before.st_size, h.hexdigest(), kind)
+              return bytes(payload)
+          
+          def link(path, pkg, allowed):
+              ancestry(path)
+              check_owner(path, pkg)
+              before = path.lstat()
+              require(stat.S_ISLNK(before.st_mode) and before.st_uid == 0, "LINK_IDENTITY:" + str(path))
+              target = os.readlink(path)
+              require(0 < len(target) <= 128, "LINK_TEXT_BOUND:" + str(path))
+              if target.startswith(str(PREFIX) + "/"):
+                  target = target[len(str(PREFIX)) + 1:]
+              require("/" not in target and allowed(target), "LINK_TARGET:" + str(path))
+              require(meta(path.lstat()) == meta(before), "LINK_CHANGED:" + str(path))
+              print("LINK", str(path), pkg, target)
+              return PREFIX / target
+          
+          def unique_pairs(pairs):
+              d = {}
+              for key, val in pairs:
+                  require(key not in d, "ICD_DUPLICATE_KEY")
+                  d[key] = val
+              return d
+          
+          def version_triplet(value):
+              return isinstance(value, str) and bool(re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}", value))
+          
+          try:
+              require(sys.version_info[:2] == (3, 12) and sys.executable == "/usr/bin/python3.12"
+                      and sys.base_prefix == "/usr", "METADATA_PYTHON_IDENTITY")
+              present = [status(p) for p in PACKAGES]
+              require(all(present), "REQUIRED_PACKAGES_NOT_QUALIFIED")
+              target_pattern = lambda t: bool(re.fullmatch(r"libvulkan\.so\.1\.[0-9]+(?:\.[0-9]+){0,2}", t))
+              soname = link(PREFIX / "libvulkan.so.1", "libvulkan1", target_pattern)
+              devel = link(PREFIX / "libvulkan.so", "libvulkan-dev", lambda t: t == "libvulkan.so.1" or target_pattern(t))
+              require(devel == PREFIX / "libvulkan.so.1" or devel == soname, "LOADER_LINK_DISAGREEMENT")
+              regular(soname, "libvulkan1", 64 * 1024 * 1024, elf=True)
+              for name in ("vulkan.h", "vulkan_core.h", "vk_platform.h"):
+                  regular(Path("/usr/include/vulkan") / name, "libvulkan-dev", 16 * 1024 * 1024)
+              regular(PREFIX / "libvulkan_lvp.so", "mesa-vulkan-drivers", 100 * 1024 * 1024, elf=True)
+              manifest = regular(Path("/usr/share/vulkan/icd.d/lvp_icd.x86_64.json"),
+                                 "mesa-vulkan-drivers", 16 * 1024, collect=True)
+              d = json.loads(manifest.decode("utf-8", "strict"), object_pairs_hook=unique_pairs)
+              require(isinstance(d, dict) and set(d) == {"file_format_version", "ICD"}, "ICD_ROOT_SHAPE")
+              icd = d["ICD"]
+              require(version_triplet(d["file_format_version"]) and isinstance(icd, dict)
+                      and set(icd) == {"api_version", "library_path"} and version_triplet(icd["api_version"]),
+                      "ICD_SCHEMA")
+              require(icd["library_path"] in {"libvulkan_lvp.so", str(PREFIX / "libvulkan_lvp.so")},
+                      "ICD_LIBRARY_IDENTITY")
+              print("ICD", d["file_format_version"], icd["api_version"], icd["library_path"])
+              regular(Path("/usr/bin/glslang"), "glslang-tools", 64 * 1024 * 1024, elf=True)
+              regular(Path("/usr/bin/spirv-val"), "spirv-tools", 64 * 1024 * 1024, elf=True)
+              require(len(records) == 8, "FILE_RECORD_COUNT")
+              print("VULKAN_METADATA_ONLY PASS", "packages=5", "files=8", "links=2", "bytes=" + str(LIMIT-remaining))
+          except Hold as e:
+              print("VULKAN_METADATA_ONLY HOLD", str(e))
+              sys.exit(1)
+          except (OSError, ValueError, UnicodeError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
+              print("VULKAN_METADATA_ONLY HOLD", type(e).__name__)
+              sys.exit(1)
+          PY
+          test "$(/usr/bin/stat -c %s "$python")" = "$size"
+          test "$(/usr/bin/sha256sum "$python" | /usr/bin/cut -d' ' -f1)" = "$py_sha"
+          printf 'METADATA_PYTHON_POST_MATCH 1\n'
+          test "$rc" = 0
+          test -z "$(git status --porcelain)"
