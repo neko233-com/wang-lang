@@ -1,0 +1,485 @@
+name: Explicit HTTP-local optional selector refusal witness
+on:
+  workflow_dispatch:
+    inputs:
+      base: {description: Exact reviewed workflow main commit, required: true, type: string}
+      base_tree: {description: Exact reviewed workflow main tree, required: true, type: string}
+      candidate: {description: Exact four-path transient source commit, required: true, type: string}
+      tree: {description: Exact four-path transient source tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: http-stock-linux-optional-selector-witness
+  cancel-in-progress: false
+jobs:
+  witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 48
+    defaults:
+      run:
+        shell: bash
+    env:
+      CWANG: '0'
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+      CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+      BASE: ${{ inputs.base }}
+      BASE_TREE: ${{ inputs.base_tree }}
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+    steps:
+      - name: Verify canonical repository and immutable source authority
+        id: authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REPOSITORY_ID" = 1485867597
+          test "$(jq -er '.repository.id' "$GITHUB_EVENT_PATH")" = 1485867597
+          test "$(jq -er '.repository.full_name' "$GITHUB_EVENT_PATH")" = neko233-com/wang-lang
+          jq -e '.repository.private == false and .repository.default_branch == "main"' "$GITHUB_EVENT_PATH" >/dev/null
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$BASE"
+          test "$GITHUB_WORKFLOW_SHA" = "$BASE"
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE_TREE" =~ ^[0-9a-f]{40}$ && "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          test "$BASE" != "$CANDIDATE"
+          remote=https://github.com/neko233-com/wang-lang.git
+          ref="refs/tags/validation-http-stock-linux-optional-selector-${CANDIDATE:0:8}"
+          test "$(git ls-remote --heads "$remote" refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$BASE")"
+          test "$(git ls-remote --tags --refs "$remote" "$ref")" = "$(printf '%s\t%s' "$CANDIDATE" "$ref")"
+          printf 'validation_ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+          test -n "$RUNNER_TEMP"
+          root="$RUNNER_TEMP/wang-http-stock-linux-optional-selector-witness"
+          test ! -e "$root" && test ! -L "$root"
+          mkdir -m 700 "$root"
+          mkdir -m 700 "$root/rustup" "$root/cargo" "$root/target" "$root/tmp" "$root/out"
+          printf 'WITNESS_ROOT=%s\nCARGO_HOME=%s\nRUSTUP_HOME=%s\nCARGO_TARGET_DIR=%s\nTMPDIR=%s\n' "$root" "$root/cargo" "$root/rustup" "$root/target" "$root/tmp" >> "$GITHUB_ENV"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 10485760
+      - name: Checkout exact diagnostic source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.authority.outputs.validation_ref }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Freeze exact four-path source, unchanged profiles and workflow
+        id: freeze
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test "$(git rev-parse "$BASE^{tree}")" = "$BASE_TREE"
+          test "$(git rev-list --parents -n1 HEAD)" = "$CANDIDATE $BASE"
+          test -z "$(git status --porcelain)"
+          expected=$(printf 'A\tcrates/wang-aot/src/http_stock_local_selection.rs\nM\tcrates/wang-aot/src/lib.rs\nM\tcrates/wang-cli/Cargo.toml\nM\tcrates/wang-cli/src/main.rs\n' | LC_ALL=C sort)
+          test "$(git diff --no-renames --name-status "$BASE" HEAD | LC_ALL=C sort)" = "$expected"
+          workflow=.github/workflows/http-stock-linux-optional-selector-witness.yml
+          test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          test "$(git rev-parse "$BASE:$workflow")" = "$(git rev-parse "HEAD:$workflow")"
+          if git cat-file -e "$BASE:crates/wang-aot/src/http_stock_local_selection.rs" 2>/dev/null; then exit 1; fi
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/http_stock_local_selection.rs")" = a9971ecb54a6ed52b4684b2c0987289847efae01
+          test "$(sha256sum "crates/wang-aot/src/http_stock_local_selection.rs" | cut -d' ' -f1)" = 3ec94fecfb832532cf7a436314f4a7d674db906102c748ccceae7c2bbe4d9da2
+          test "$(wc -c < "crates/wang-aot/src/http_stock_local_selection.rs" | tr -d '[:space:]')" = 4334
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/lib.rs")" = 8adc426a28c101ae339a9e8cb4dd4150028af607
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/lib.rs")" = 983f8662f95e50a741c6f5e9c34e52f67e49b0b1
+          test "$(sha256sum "crates/wang-aot/src/lib.rs" | cut -d' ' -f1)" = 0c250854457b3fbb14ecc1af9633ae59fe4f3f85589c22966436f04a14e817f1
+          test "$(wc -c < "crates/wang-aot/src/lib.rs" | tr -d '[:space:]')" = 718572
+          test "$(git rev-parse "$BASE:crates/wang-cli/Cargo.toml")" = 6c0611e6cd42755a12540e63e32ce0e44490b29c
+          test "$(git rev-parse "HEAD:crates/wang-cli/Cargo.toml")" = 9c77c79109672b98e030e2a5df9924deb06eb421
+          test "$(sha256sum "crates/wang-cli/Cargo.toml" | cut -d' ' -f1)" = 5b840f99497dcad3c61fc8de10931a2b5926f1948e4f2e6310678c0ec28c6879
+          test "$(wc -c < "crates/wang-cli/Cargo.toml" | tr -d '[:space:]')" = 1446
+          test "$(git rev-parse "$BASE:crates/wang-cli/src/main.rs")" = ff4704c9d33c558be75d9673144ba8d441d651d9
+          test "$(git rev-parse "HEAD:crates/wang-cli/src/main.rs")" = 5fe4b12589aad8d3d82d200306f2b4b966404ac6
+          test "$(sha256sum "crates/wang-cli/src/main.rs" | cut -d' ' -f1)" = d746cb34ca8d33233c884435adb942b953924e6edb2c399c103e91ab72273d99
+          test "$(wc -c < "crates/wang-cli/src/main.rs" | tr -d '[:space:]')" = 149790
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/bytes_runtime.inc")" = 305bf298a537ce396a83706dc201257e91178ea2
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/bytes_runtime.inc")" = 305bf298a537ce396a83706dc201257e91178ea2
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/clock_us.h")" = 79ea54a7b958294ceb439e058574fd6ab9b3046e
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/clock_us.h")" = 79ea54a7b958294ceb439e058574fd6ab9b3046e
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/compress_runtime.inc")" = ab9f004007dca4186b1e03fd873e2e46850de165
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/compress_runtime.inc")" = ab9f004007dca4186b1e03fd873e2e46850de165
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/deadline_queue.inc")" = 2e6680fd57155a75392d3e8f99ad0a39b827a8a0
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/deadline_queue.inc")" = 2e6680fd57155a75392d3e8f99ad0a39b827a8a0
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/deadline_runtime_fs.inc")" = 552de1eb427890611a3101cc53f74b7acc120008
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/deadline_runtime_fs.inc")" = 552de1eb427890611a3101cc53f74b7acc120008
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/dense_list_runtime.inc")" = e6b6de5e40320085a2d2773aa70753b619b65144
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/dense_list_runtime.inc")" = e6b6de5e40320085a2d2773aa70753b619b65144
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/held_byte_writer.inc")" = a1374fff092432c00bc988f9eb1fb5cb927f5fb2
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/held_byte_writer.inc")" = a1374fff092432c00bc988f9eb1fb5cb927f5fb2
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/json_parse.inc")" = 17ddc03c11110d445ba559335fe558bb5877c6b3
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/json_parse.inc")" = 17ddc03c11110d445ba559335fe558bb5877c6b3
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/linux_stock_seal.c")" = 29c02a4c32bc5ff49ca86fe9ce9c2eab2eed48b1
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/linux_stock_seal.c")" = 29c02a4c32bc5ff49ca86fe9ce9c2eab2eed48b1
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/linux_stock_slots.S")" = 3d0a3614c57d2aede0030dd17f62ed2f3671aaca
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/linux_stock_slots.S")" = 3d0a3614c57d2aede0030dd17f62ed2f3671aaca
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/linux_stock_start.c")" = 95c3842e5d62d06c62639701f45df7e24de77fd3
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/linux_stock_start.c")" = 95c3842e5d62d06c62639701f45df7e24de77fd3
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/local_io_fs.inc")" = 49a6fb00a151be63dc70bb965522ce50e5d7c012
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/local_io_fs.inc")" = 49a6fb00a151be63dc70bb965522ce50e5d7c012
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/log_runtime.c")" = 4a09daf151b0290de2f16f8100a89def2cf1fb33
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/log_runtime.c")" = 4a09daf151b0290de2f16f8100a89def2cf1fb33
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/mac_cooperating_writer.inc")" = 3ef825a33da20110836f1cf8ba9823f98b655670
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/mac_cooperating_writer.inc")" = 3ef825a33da20110836f1cf8ba9823f98b655670
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/ordinary_worker_retire_fs.inc")" = e35df847e0eb765ea5ea0b5ae7f6ad5d1ffc237f
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/ordinary_worker_retire_fs.inc")" = e35df847e0eb765ea5ea0b5ae7f6ad5d1ffc237f
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/ownership_runtime.inc")" = a1841be52ae982d7929f2bf7747d977b8b0dd013
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/ownership_runtime.inc")" = a1841be52ae982d7929f2bf7747d977b8b0dd013
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/plugin_windows.inc")" = 68e8d9f78891625baf28e8a941ba71a040d965a3
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/plugin_windows.inc")" = 68e8d9f78891625baf28e8a941ba71a040d965a3
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_exec.inc")" = 356d314cf5100e7dc18315ee90fd0521651a7666
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_exec.inc")" = 356d314cf5100e7dc18315ee90fd0521651a7666
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_fs.inc")" = fbe922f3ce30561e1a7bfac0e96b68e33df445a5
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_fs.inc")" = fbe922f3ce30561e1a7bfac0e96b68e33df445a5
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_net.inc")" = 9321cce7084ca93adfa89cfc868bce8ee3c3e0fe
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_net.inc")" = 9321cce7084ca93adfa89cfc868bce8ee3c3e0fe
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_net_registry.inc")" = 7373f38aec29028f0bcb98a7056a9ef3766406ce
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_net_registry.inc")" = 7373f38aec29028f0bcb98a7056a9ef3766406ce
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_os.inc")" = 3516862fa853760f6dee2c46ff9a9d94cb6f97d7
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_os.inc")" = 3516862fa853760f6dee2c46ff9a9d94cb6f97d7
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_ready_owner.inc")" = f7de9d9bbf3c9c7636e3f123a9d773b8d7126f64
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_ready_owner.inc")" = f7de9d9bbf3c9c7636e3f123a9d773b8d7126f64
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_server.inc")" = 7794d8689a8b8a19f3301216c9a0e3e4a131724e
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_server.inc")" = 7794d8689a8b8a19f3301216c9a0e3e4a131724e
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_sync.inc")" = 74f59a2ff02d14b334c9bfb096fed06dac57172a
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_sync.inc")" = 74f59a2ff02d14b334c9bfb096fed06dac57172a
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/resume_worker_retire_fs.inc")" = 883051051738be4b4470b10dec6870bd49e34d3e
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/resume_worker_retire_fs.inc")" = 883051051738be4b4470b10dec6870bd49e34d3e
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/runtime.c")" = 6fd6666e3dad2bdf929788f809b712001f3ef37c
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/runtime.c")" = 6fd6666e3dad2bdf929788f809b712001f3ef37c
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/runtime_types.c")" = 7a303697b2d2c3e258c9a43342fc355ea20ff39a
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/runtime_types.c")" = 7a303697b2d2c3e258c9a43342fc355ea20ff39a
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/server_runtime.inc")" = 7edc54dc9e335786c14e2834afc081f0ee374b3a
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/server_runtime.inc")" = 7edc54dc9e335786c14e2834afc081f0ee374b3a
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/sha_stream.inc")" = 3e2251bbea9db3177237aac288b6759b6ee78d75
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/sha_stream.inc")" = 3e2251bbea9db3177237aac288b6759b6ee78d75
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/typed_deadline_custody_probe.inc")" = 1a876acdcced7540e50d520cf2f92775730a319c
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/typed_deadline_custody_probe.inc")" = 1a876acdcced7540e50d520cf2f92775730a319c
+          test "$(git rev-parse "$BASE:crates/wang-http-stock-runtime/Cargo.toml")" = 2cc47c2b376232dfd22ba2a4ca57e1e520ca62f0
+          test "$(git rev-parse "HEAD:crates/wang-http-stock-runtime/Cargo.toml")" = 2cc47c2b376232dfd22ba2a4ca57e1e520ca62f0
+          test "$(git rev-parse "$BASE:crates/wang-http-stock-runtime/src/lib.rs")" = fe39a2efc741e67120db8a7fcecd0d6c1751229c
+          test "$(git rev-parse "HEAD:crates/wang-http-stock-runtime/src/lib.rs")" = fe39a2efc741e67120db8a7fcecd0d6c1751229c
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/http_stock_local.inc")" = 7c0a1c3faa684809d10c452eea1607029188c689
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/http_stock_local.inc")" = 7c0a1c3faa684809d10c452eea1607029188c689
+          test "$(git rev-parse "$BASE:crates/wang-http-client-runtime/Cargo.toml")" = b44e6e56c60305fd2f0a79029dfb03ce5e6ede42
+          test "$(git rev-parse "HEAD:crates/wang-http-client-runtime/Cargo.toml")" = b44e6e56c60305fd2f0a79029dfb03ce5e6ede42
+          test "$(git rev-parse "$BASE:crates/wang-http-client-runtime/src/lib.rs")" = f10b58e8322559c72451db0100bd93d1ff5bcf08
+          test "$(git rev-parse "HEAD:crates/wang-http-client-runtime/src/lib.rs")" = f10b58e8322559c72451db0100bd93d1ff5bcf08
+          test "$(git rev-parse "$BASE:crates/wang-http-client-runtime/src/stock_local_http1.rs")" = 9737fbb07980f1c5207f4d43ac46062be16d5b6b
+          test "$(git rev-parse "HEAD:crates/wang-http-client-runtime/src/stock_local_http1.rs")" = 9737fbb07980f1c5207f4d43ac46062be16d5b6b
+          test "$(git rev-parse "$BASE:Cargo.lock")" = f24c1c4650929f8521541e3dc273a9550eb8da67
+          test "$(git rev-parse "HEAD:Cargo.lock")" = f24c1c4650929f8521541e3dc273a9550eb8da67
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-x64-linux-musl.sources")" = 0f64a514d22012910b8f045739a3355dbb7bafa5
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-x64-linux-musl.sources")" = 0f64a514d22012910b8f045739a3355dbb7bafa5
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/stock-linux-NOTICES.txt")" = 2b3dfd83a32ae9f389844242405e1dc8d776c88b
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/stock-linux-NOTICES.txt")" = 2b3dfd83a32ae9f389844242405e1dc8d776c88b
+          test "$(git rev-parse "$BASE:LICENSE")" = c48c8fd54fdf20d1a7fc203ea587300e6e0301f1
+          test "$(git rev-parse "HEAD:LICENSE")" = c48c8fd54fdf20d1a7fc203ea587300e6e0301f1
+          test "$(git rev-parse "$BASE:.cargo/config.toml")" = 91e7e944e65d2afa6e797bdcc514f8725d49fdab
+          test "$(git rev-parse "HEAD:.cargo/config.toml")" = 91e7e944e65d2afa6e797bdcc514f8725d49fdab
+          test "$(git rev-parse "$BASE:scripts/maintainer-arm64-authenticated-secure-archive.py")" = 841433f96d2d1b11f75e1fe4c43046e94d4a8a9d
+          test "$(git rev-parse "HEAD:scripts/maintainer-arm64-authenticated-secure-archive.py")" = 841433f96d2d1b11f75e1fe4c43046e94d4a8a9d
+          test "$(git rev-parse "$BASE:scripts/maintainer-arm64-authenticated-base214.py")" = 75d234f9ca1185c58a25525fbd571d18d3a59596
+          test "$(git rev-parse "HEAD:scripts/maintainer-arm64-authenticated-base214.py")" = 75d234f9ca1185c58a25525fbd571d18d3a59596
+          test "$(git rev-parse "$BASE:scripts/maintainer-arm64-provenance-probe.py")" = a96769326a475aef887ba858c75a4f7e10e0a814
+          test "$(git rev-parse "HEAD:scripts/maintainer-arm64-provenance-probe.py")" = a96769326a475aef887ba858c75a4f7e10e0a814
+          test "$(git rev-parse "$BASE:.gitattributes")" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+          test "$(git rev-parse "HEAD:.gitattributes")" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+          test "$(git rev-parse "$BASE:crates/wang-aot/Cargo.toml")" = 6de65c9336e5fdc52f711b81c36836953b4ae7e0
+          test "$(git rev-parse "HEAD:crates/wang-aot/Cargo.toml")" = 6de65c9336e5fdc52f711b81c36836953b4ae7e0
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/elf_stock.rs")" = 3d3cb78ef6d4c63ae05dd8d12bb0db02cbce8f67
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/elf_stock.rs")" = 3d3cb78ef6d4c63ae05dd8d12bb0db02cbce8f67
+          test "$(git rev-parse "$BASE:scripts/build-aot-linux-http-stock-local.py")" = e2a38d3154f975391a324f19ae4385061a2ee1db
+          test "$(git rev-parse "HEAD:scripts/build-aot-linux-http-stock-local.py")" = e2a38d3154f975391a324f19ae4385061a2ee1db
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/http_stock_local_abi.txt")" = 1985939addaba319374b81c44b3653ac50312e0f
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/http_stock_local_abi.txt")" = 1985939addaba319374b81c44b3653ac50312e0f
+          test "$(git rev-parse "$BASE:scripts/maintainer-linux-http-stock-tool-custody.py")" = d24384fcebd089dc2dc904f80f7b7d0427eb0ca2
+          test "$(git rev-parse "HEAD:scripts/maintainer-linux-http-stock-tool-custody.py")" = d24384fcebd089dc2dc904f80f7b7d0427eb0ca2
+          test "$(git rev-parse "$BASE:scripts/http-stock-linux-yasna-notices.json")" = ef22aa9f9f4a7dbbdee9ec584256bd6c45d8e6db
+          test "$(git rev-parse "HEAD:scripts/http-stock-linux-yasna-notices.json")" = ef22aa9f9f4a7dbbdee9ec584256bd6c45d8e6db
+          test "$(git rev-parse "$BASE:crates/wang-aot/build.rs")" = f104b942a85aaa615e2cefa3bd3e8dd12304f481
+          test "$(git rev-parse "HEAD:crates/wang-aot/build.rs")" = f104b942a85aaa615e2cefa3bd3e8dd12304f481
+          test "$(git rev-parse "$BASE:crates/wang-aot/build_support/secure_stock_asset.rs")" = 68fabf6e5a0a9cd4cbd98d546f8e2fcbc3ac205b
+          test "$(git rev-parse "HEAD:crates/wang-aot/build_support/secure_stock_asset.rs")" = 68fabf6e5a0a9cd4cbd98d546f8e2fcbc3ac205b
+          test "$(git rev-parse "$BASE:crates/wang-aot/build_support/asset_manifest.rs")" = 614a6fd2d72c38a199a8b884467f9da08f866e5e
+          test "$(git rev-parse "HEAD:crates/wang-aot/build_support/asset_manifest.rs")" = 614a6fd2d72c38a199a8b884467f9da08f866e5e
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-x64-linux-musl.release.json")" = 09e5a1eba40e9a192b58b899f8a62688ed9744e7
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-x64-linux-musl.release.json")" = 09e5a1eba40e9a192b58b899f8a62688ed9744e7
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-x64-linux-secure-musl.release.json")" = 575977c3cec715fa91cd379e542d7d6e420d418b
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-x64-linux-secure-musl.release.json")" = 575977c3cec715fa91cd379e542d7d6e420d418b
+          test "$(git rev-parse "$BASE:Cargo.toml")" = 27d0a1727ff3905327580135983b32732d64259a
+          test "$(git rev-parse "HEAD:Cargo.toml")" = 27d0a1727ff3905327580135983b32732d64259a
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-x64-linux-musl.elf")" = cf25f86566d7c225e12bb15e66e0eff8620882bc
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-x64-linux-musl.elf")" = cf25f86566d7c225e12bb15e66e0eff8620882bc
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-x64-linux-musl.sha256")" = c9cd5ac4784df2457935905cc5bada9a8a3e42e2
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-x64-linux-musl.sha256")" = c9cd5ac4784df2457935905cc5bada9a8a3e42e2
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-x64-linux-secure-musl.elf")" = ab73fdbb58daa30c46a6b8f167f18ee2cf6fdd17
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-x64-linux-secure-musl.elf")" = ab73fdbb58daa30c46a6b8f167f18ee2cf6fdd17
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-x64-linux-secure-musl.sha256")" = 3f166a38bfba8f989d8f40017fbade93074dd8f5
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-x64-linux-secure-musl.sha256")" = 3f166a38bfba8f989d8f40017fbade93074dd8f5
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-x64-linux-secure-musl.sources")" = 26959320b6f2f2e5ea7d45043eb030f29729dedc
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-x64-linux-secure-musl.sources")" = 26959320b6f2f2e5ea7d45043eb030f29729dedc
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/stock-linux-secure-NOTICES.txt")" = a572a60b20f726a8c9f5fcfe535e0c22165aac03
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/stock-linux-secure-NOTICES.txt")" = a572a60b20f726a8c9f5fcfe535e0c22165aac03
+          test "$(git rev-parse "$BASE:rust-toolchain.toml")" = f74a3f3008c00049c757e878f81fa11090364710
+          test "$(git rev-parse "HEAD:rust-toolchain.toml")" = f74a3f3008c00049c757e878f81fa11090364710
+          test "$(git rev-parse "$BASE:.github/workflows/http-stock-linux-optional-admission-witness.yml")" = 0c3cc7b1525d552297ce72549b0b847ea79b8d87
+          test "$(git rev-parse "HEAD:.github/workflows/http-stock-linux-optional-admission-witness.yml")" = 0c3cc7b1525d552297ce72549b0b847ea79b8d87
+          test "$(git rev-parse "$BASE:crates/wang-aot/build_support/http_stock_local_asset.rs")" = 9aff7bec3db7e34da2b5e26ac4364b5ef7ee6437
+          test "$(git rev-parse "HEAD:crates/wang-aot/build_support/http_stock_local_asset.rs")" = 9aff7bec3db7e34da2b5e26ac4364b5ef7ee6437
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/targets.rs")" = 0ba2874fd28a37fbb575df6684a25c5760c5353d
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/targets.rs")" = 0ba2874fd28a37fbb575df6684a25c5760c5353d
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/linker/mod.rs")" = a9d716948557cfb46c2ba1e30755775fa628b059
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/linker/mod.rs")" = a9d716948557cfb46c2ba1e30755775fa628b059
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/native_cache.rs")" = f728246a56ab7fc749c35029f58c9e59772000e9
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/native_cache.rs")" = f728246a56ab7fc749c35029f58c9e59772000e9
+          test "$(git rev-parse "$BASE:crates/wang-cli/src/crawler_policy.rs")" = f955ea91f01d2d929ae16ec6ed959877e9190d85
+          test "$(git rev-parse "HEAD:crates/wang-cli/src/crawler_policy.rs")" = f955ea91f01d2d929ae16ec6ed959877e9190d85
+          if git cat-file -e "$BASE:crates/wang-aot/build_support/http_stock_local_admission.json" 2>/dev/null || git cat-file -e "HEAD:crates/wang-aot/build_support/http_stock_local_admission.json" 2>/dev/null; then exit 1; fi
+          test ! -e "crates/wang-aot/build_support/http_stock_local_admission.json" && test ! -L "crates/wang-aot/build_support/http_stock_local_admission.json"
+          if git cat-file -e "$BASE:crates/wang-aot/assets/runtime-x64-linux-http-local-musl.elf" 2>/dev/null || git cat-file -e "HEAD:crates/wang-aot/assets/runtime-x64-linux-http-local-musl.elf" 2>/dev/null; then exit 1; fi
+          test ! -e "crates/wang-aot/assets/runtime-x64-linux-http-local-musl.elf" && test ! -L "crates/wang-aot/assets/runtime-x64-linux-http-local-musl.elf"
+          if git cat-file -e "$BASE:crates/wang-aot/assets/runtime-x64-linux-http-local-musl.release.json" 2>/dev/null || git cat-file -e "HEAD:crates/wang-aot/assets/runtime-x64-linux-http-local-musl.release.json" 2>/dev/null; then exit 1; fi
+          test ! -e "crates/wang-aot/assets/runtime-x64-linux-http-local-musl.release.json" && test ! -L "crates/wang-aot/assets/runtime-x64-linux-http-local-musl.release.json"
+          if git cat-file -e "$BASE:crates/wang-aot/assets/runtime-x64-linux-http-local-musl.sources" 2>/dev/null || git cat-file -e "HEAD:crates/wang-aot/assets/runtime-x64-linux-http-local-musl.sources" 2>/dev/null; then exit 1; fi
+          test ! -e "crates/wang-aot/assets/runtime-x64-linux-http-local-musl.sources" && test ! -L "crates/wang-aot/assets/runtime-x64-linux-http-local-musl.sources"
+          if git cat-file -e "$BASE:crates/wang-aot/assets/stock-linux-http-local-NOTICES.txt" 2>/dev/null || git cat-file -e "HEAD:crates/wang-aot/assets/stock-linux-http-local-NOTICES.txt" 2>/dev/null; then exit 1; fi
+          test ! -e "crates/wang-aot/assets/stock-linux-http-local-NOTICES.txt" && test ! -L "crates/wang-aot/assets/stock-linux-http-local-NOTICES.txt"
+          if git cat-file -e "$BASE:crates/wang-aot/assets/runtime-x64-linux-http-local-musl.Cargo.lock" 2>/dev/null || git cat-file -e "HEAD:crates/wang-aot/assets/runtime-x64-linux-http-local-musl.Cargo.lock" 2>/dev/null; then exit 1; fi
+          test ! -e "crates/wang-aot/assets/runtime-x64-linux-http-local-musl.Cargo.lock" && test ! -L "crates/wang-aot/assets/runtime-x64-linux-http-local-musl.Cargo.lock"
+          if git cat-file -e "$BASE:crates/wang-aot/assets/runtime-x64-linux-http-local-musl.registry.json" 2>/dev/null || git cat-file -e "HEAD:crates/wang-aot/assets/runtime-x64-linux-http-local-musl.registry.json" 2>/dev/null; then exit 1; fi
+          test ! -e "crates/wang-aot/assets/runtime-x64-linux-http-local-musl.registry.json" && test ! -L "crates/wang-aot/assets/runtime-x64-linux-http-local-musl.registry.json"
+          if git cat-file -e "$BASE:crates/wang-aot/assets/runtime-x64-linux-http-local-musl.ToolCustody.json" 2>/dev/null || git cat-file -e "HEAD:crates/wang-aot/assets/runtime-x64-linux-http-local-musl.ToolCustody.json" 2>/dev/null; then exit 1; fi
+          test ! -e "crates/wang-aot/assets/runtime-x64-linux-http-local-musl.ToolCustody.json" && test ! -L "crates/wang-aot/assets/runtime-x64-linux-http-local-musl.ToolCustody.json"
+          if git cat-file -e "$BASE:crates/wang-aot/assets/runtime-x64-linux-http-local-musl.RegistryAcquisition.json" 2>/dev/null || git cat-file -e "HEAD:crates/wang-aot/assets/runtime-x64-linux-http-local-musl.RegistryAcquisition.json" 2>/dev/null; then exit 1; fi
+          test ! -e "crates/wang-aot/assets/runtime-x64-linux-http-local-musl.RegistryAcquisition.json" && test ! -L "crates/wang-aot/assets/runtime-x64-linux-http-local-musl.RegistryAcquisition.json"
+          if git cat-file -e "$BASE:crates/wang-aot/assets/runtime-x64-linux-http-local-musl.NativeRepeat.json" 2>/dev/null || git cat-file -e "HEAD:crates/wang-aot/assets/runtime-x64-linux-http-local-musl.NativeRepeat.json" 2>/dev/null; then exit 1; fi
+          test ! -e "crates/wang-aot/assets/runtime-x64-linux-http-local-musl.NativeRepeat.json" && test ! -L "crates/wang-aot/assets/runtime-x64-linux-http-local-musl.NativeRepeat.json"
+          if git cat-file -e "$BASE:crates/wang-aot/assets/runtime-x64-linux-http-local-musl.ProviderBuildObservation.json" 2>/dev/null || git cat-file -e "HEAD:crates/wang-aot/assets/runtime-x64-linux-http-local-musl.ProviderBuildObservation.json" 2>/dev/null; then exit 1; fi
+          test ! -e "crates/wang-aot/assets/runtime-x64-linux-http-local-musl.ProviderBuildObservation.json" && test ! -L "crates/wang-aot/assets/runtime-x64-linux-http-local-musl.ProviderBuildObservation.json"
+          if git cat-file -e "$BASE:crates/wang-aot/assets/runtime-x64-linux-http-local-musl.TypedHttpFixture.json" 2>/dev/null || git cat-file -e "HEAD:crates/wang-aot/assets/runtime-x64-linux-http-local-musl.TypedHttpFixture.json" 2>/dev/null; then exit 1; fi
+          test ! -e "crates/wang-aot/assets/runtime-x64-linux-http-local-musl.TypedHttpFixture.json" && test ! -L "crates/wang-aot/assets/runtime-x64-linux-http-local-musl.TypedHttpFixture.json"
+      - name: Acquire pinned Rust and exactly locked dependencies
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          # This is maintainer-only Rust compiler verification, not a Wang user
+          # runtime dependency. No existing home cache or registry configuration.
+          test ! -e .cargo/config && test ! -L .cargo/config
+          test -f .cargo/config.toml && test ! -L .cargo/config.toml
+          test "$(git hash-object --no-filters .cargo/config.toml)" = 91e7e944e65d2afa6e797bdcc514f8725d49fdab
+          test "$(git rev-parse "$BASE:.cargo/config.toml")" = 91e7e944e65d2afa6e797bdcc514f8725d49fdab
+          test "$(git rev-parse "HEAD:.cargo/config.toml")" = 91e7e944e65d2afa6e797bdcc514f8725d49fdab
+          p="$(dirname "$GITHUB_WORKSPACE")"
+          while :; do
+            for file in "$p/.cargo/config" "$p/.cargo/config.toml"; do test ! -e "$file" && test ! -L "$file"; done
+            test "$p" != / || break
+            p="$(dirname "$p")"
+          done
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          rustc +1.97.0 -vV | tee "$WITNESS_ROOT/rustc.txt"
+          grep -Fx 'host: x86_64-unknown-linux-gnu' "$WITNESS_ROOT/rustc.txt"
+          grep -Fx 'commit-hash: 2d8144b7880597b6e6d3dfd63a9a9efae3f533d3' "$WITNESS_ROOT/rustc.txt"
+          cargo +1.97.0 --version | tee "$WITNESS_ROOT/cargo-version.txt"
+          cargo +1.97.0 fetch --locked --target x86_64-unknown-linux-gnu
+          test "$(du -sk "$CARGO_HOME" | cut -f1)" -le 2097152
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 8388608
+          test -z "$(git status --porcelain)"
+      - name: Compare default and opt-in locked feature graphs offline
+        id: graph
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          for profile in default enabled; do
+            extra=()
+            if [ "$profile" = enabled ]; then extra=(--features wang-cli/linux-x64-stock-http-local); fi
+            cargo +1.97.0 metadata --locked --offline --format-version 1 --filter-platform x86_64-unknown-linux-gnu "${extra[@]}" > "$WITNESS_ROOT/$profile.json"
+            test "$(wc -c < "$WITNESS_ROOT/$profile.json")" -le 16777216
+          done
+          python3 -I -B - "$WITNESS_ROOT/default.json" "$WITNESS_ROOT/enabled.json" <<'PY'
+          import json,sys
+          a,b=(json.load(open(x)) for x in sys.argv[1:])
+          def check(v,active):
+              for name,declared in (("wang-aot",[]),("wang-cli",["wang-aot/linux-x64-stock-http-local"])):
+                  pkg=[x for x in v['packages'] if x['name']==name and x['source'] is None]
+                  assert len(pkg)==1 and pkg[0]['features']['linux-x64-stock-http-local']==declared
+                  n=[x for x in v['resolve']['nodes'] if x['id']==pkg[0]['id']]
+                  assert len(n)==1 and ('linux-x64-stock-http-local' in n[0]['features'])==active
+                  if active:n[0]['features'].remove('linux-x64-stock-http-local')
+          check(a,False);check(b,True)
+          norm=lambda v:sorted(v['resolve']['nodes'],key=lambda x:x['id'])
+          assert norm(a)==norm(b) and a['packages']==b['packages']
+          PY
+          sha256sum "$WITNESS_ROOT/default.json" "$WITNESS_ROOT/enabled.json"
+          test -z "$(git status --porcelain)"
+      - name: Run two exact pure optional selector tests
+        id: tests
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        timeout-minutes: 17
+        run: |
+          set -euo pipefail
+          set +e
+          timeout --kill-after=30s 15m cargo +1.97.0 test --locked --offline --target x86_64-unknown-linux-gnu -p wang-aot --lib --features linux-x64-stock-http-local http_local_selector_ -- --test-threads=1 > "$WITNESS_ROOT/tests.out" 2> "$WITNESS_ROOT/tests.err"
+          code=$?
+          set -e
+          test "$(wc -c < "$WITNESS_ROOT/tests.out")" -le 1048576
+          test "$(wc -c < "$WITNESS_ROOT/tests.err")" -le 4194304
+          printf 'test_exit=%s\n' "$code"
+          sha256sum "$WITNESS_ROOT/tests.out" "$WITNESS_ROOT/tests.err"
+          if [ "$code" -ne 0 ]; then tail -n 40 "$WITNESS_ROOT/tests.out"; tail -n 40 "$WITNESS_ROOT/tests.err"; exit "$code"; fi
+          cat "$WITNESS_ROOT/tests.out"
+          python3 -I -B - "$WITNESS_ROOT/tests.out" <<'PY'
+          import re,sys
+          from pathlib import Path
+          lines=Path(sys.argv[1]).read_text(encoding="utf-8",errors="strict").splitlines()
+          expected={"test http_stock_local_selection::tests::"+case+" ... ok" for case in ("http_local_selector_refuses_incompatible_request_before_asset","http_local_selector_never_activates_from_synthetic_or_absent_asset")}
+          rows=[line for line in lines if line.startswith("test ") and not line.startswith("test result:")]
+          summaries=[line for line in lines if line.startswith("test result:")]
+          running=[line for line in lines if line.startswith("running ")]
+          assert len(rows)==2 and set(rows)==expected and running==["running 2 tests"]
+          assert len(summaries)==1 and re.fullmatch(r"test result: ok\. 2 passed; 0 failed; 0 ignored; 0 measured; [0-9]+ filtered out; finished in [0-9]+\.[0-9]+s",summaries[0])
+          PY
+          test -z "$(git status --porcelain)"
+          test "$(du -sk "$WITNESS_ROOT" | cut -f1)" -le 10485760
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 2097152
+      - name: Build and invoke exact host CLI opt-in refusal cases
+        id: enabled_cli
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          set +e
+          timeout --kill-after=30s 10m cargo +1.97.0 build --locked --offline --target x86_64-unknown-linux-gnu -p wang-cli --bin wang --features linux-x64-stock-http-local > "$WITNESS_ROOT/enabled-build.out" 2> "$WITNESS_ROOT/enabled-build.err"
+          code=$?
+          set -e
+          test "$(wc -c < "$WITNESS_ROOT/enabled-build.out")" -le 1048576
+          test "$(wc -c < "$WITNESS_ROOT/enabled-build.err")" -le 4194304
+          printf 'enabled_build_exit=%s\n' "$code"
+          if [ "$code" -ne 0 ]; then tail -n 40 "$WITNESS_ROOT/enabled-build.err"; exit "$code"; fi
+          python3 -I -B - "$WITNESS_ROOT" "$CARGO_TARGET_DIR" enabled <<'PY'
+          import os,sys,subprocess,hashlib,json
+          from pathlib import Path
+          root=Path(sys.argv[1]);target=Path(sys.argv[2]);profile=sys.argv[3];assert profile=="enabled"
+          wang=target/"x86_64-unknown-linux-gnu/debug/wang"
+          assert wang.is_file() and not wang.is_symlink() and 0<wang.stat().st_size<=512*1024*1024
+          dig=hashlib.sha256()
+          with wang.open("rb") as f:
+              for block in iter(lambda:f.read(1024*1024),b""):dig.update(block)
+          env=dict(os.environ);env.pop("WANG_AOT_CC",None);env["CWANG"]="0"
+          target_flag=["--target","x86_64-unknown-linux-musl"];opt=["--stock-http-local"]
+          prefix="CWANG=0 HTTP-local profile "
+          cases=[
+            ("absent","0",opt+target_flag,prefix+"asset unavailable: stock Linux HTTP local asset: no reviewed admission record"),
+            ("wrong-target","0",opt+["--target","aarch64-unknown-linux-musl"],prefix+"requires native Linux x64 host and explicit x86_64-unknown-linux-musl target"),
+            ("missing-target","0",opt,prefix+"requires native Linux x64 host and explicit x86_64-unknown-linux-musl target"),
+            ("hosted","1",opt+target_flag,prefix+"requires stock mode"),
+            ("vm","0",opt+target_flag+["--backend","vm"],prefix+"requires native backend"),
+            ("plugin","0",opt+target_flag+["--plugins"],prefix+"refuses plugins"),
+            ("incremental","0",opt+target_flag+["--incremental"],prefix+"requires an ordinary cold server build"),
+            ("old-route","0",["--backend","invalid-selection-control"],"unknown build-bin backend `invalid-selection-control`; use native or vm"),
+          ]
+          result=[];src=root/"intentionally-absent-source";assert not src.exists() and not src.is_symlink()
+          for name,cwang,args,expected in cases:
+              dest=root/("never-output-enabled-"+name);assert not dest.exists() and not dest.is_symlink()
+              child=dict(env,CWANG=cwang)
+              run=subprocess.run([str(wang),"build-bin",str(src),"--out",str(dest),*args],cwd=root,env=child,capture_output=True,timeout=10)
+              assert run.returncode==1 and not run.stdout and run.stderr==(expected+"\n").encode(),(name,run.returncode,run.stderr[:256])
+              assert not src.exists() and not src.is_symlink() and not dest.exists() and not dest.is_symlink()
+              result.append({"case":name,"exit":run.returncode,"stderr_sha256":hashlib.sha256(run.stderr).hexdigest(),"no_output":True})
+          (root/"enabled-cases.json").write_text(json.dumps({"cli_sha256":dig.hexdigest(),"cases":result},separators=(",",":"))+"\n")
+          PY
+          test -z "$(git status --porcelain)"
+          test "$(du -sk "$WITNESS_ROOT" | cut -f1)" -le 10485760
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 2097152
+      - name: Build and invoke exact host CLI default feature-off refusal controls
+        id: default_cli
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          set +e
+          timeout --kill-after=30s 10m cargo +1.97.0 build --locked --offline --target x86_64-unknown-linux-gnu -p wang-cli --bin wang > "$WITNESS_ROOT/default-build.out" 2> "$WITNESS_ROOT/default-build.err"
+          code=$?
+          set -e
+          test "$(wc -c < "$WITNESS_ROOT/default-build.out")" -le 1048576
+          test "$(wc -c < "$WITNESS_ROOT/default-build.err")" -le 4194304
+          printf 'default_build_exit=%s\n' "$code"
+          if [ "$code" -ne 0 ]; then tail -n 40 "$WITNESS_ROOT/default-build.err"; exit "$code"; fi
+          python3 -I -B - "$WITNESS_ROOT" "$CARGO_TARGET_DIR" <<'PY'
+          import os,sys,subprocess,hashlib,json
+          from pathlib import Path
+          root=Path(sys.argv[1]);target=Path(sys.argv[2]);wang=target/"x86_64-unknown-linux-gnu/debug/wang"
+          assert wang.is_file() and not wang.is_symlink() and 0<wang.stat().st_size<=512*1024*1024
+          dig=hashlib.sha256()
+          with wang.open("rb") as f:
+              for block in iter(lambda:f.read(1024*1024),b""):dig.update(block)
+          env=dict(os.environ);env.pop("WANG_AOT_CC",None);env["CWANG"]="0"
+          cases=[
+            ("feature-disabled",["--stock-http-local","--target","x86_64-unknown-linux-musl"],"CWANG=0 HTTP-local profile build feature disabled"),
+            ("old-route",["--backend","invalid-selection-control"],"unknown build-bin backend `invalid-selection-control`; use native or vm"),
+          ]
+          result=[];src=root/"intentionally-absent-source";assert not src.exists() and not src.is_symlink()
+          for name,args,expected in cases:
+              dest=root/("never-output-default-"+name);assert not dest.exists() and not dest.is_symlink()
+              run=subprocess.run([str(wang),"build-bin",str(src),"--out",str(dest),*args],cwd=root,env=env,capture_output=True,timeout=10)
+              assert run.returncode==1 and not run.stdout and run.stderr==(expected+"\n").encode(),(name,run.returncode,run.stderr[:256])
+              assert not src.exists() and not src.is_symlink() and not dest.exists() and not dest.is_symlink()
+              result.append({"case":name,"exit":run.returncode,"stderr_sha256":hashlib.sha256(run.stderr).hexdigest(),"no_output":True})
+          enabled=json.loads((root/"enabled-cases.json").read_text())
+          assert enabled["cases"][-1]==result[-1] and enabled["cli_sha256"]!=dig.hexdigest()
+          (root/"default-cases.json").write_text(json.dumps({"cli_sha256":dig.hexdigest(),"cases":result},separators=(",",":"))+"\n")
+          PY
+          test -z "$(git status --porcelain)"
+          test "$(du -sk "$WITNESS_ROOT" | cut -f1)" -le 10485760
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 2097152
+      - name: Create compact actual receipt (no binary or asset)
+        run: |
+          set -euo pipefail
+          test -d "$WITNESS_ROOT/out" && test ! -L "$WITNESS_ROOT/out"
+          test -z "$(find "$WITNESS_ROOT/out" -mindepth 1 -print -quit)"
+          jq -n --arg base "$BASE" --arg base_tree "$BASE_TREE" --arg source "$CANDIDATE" --arg tree "$EXPECTED_TREE" --arg workflow "$EXPECTED_WORKFLOW" --arg run_id "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            --arg lock "$(sha256sum Cargo.lock | cut -d' ' -f1)" --arg default_graph "$(sha256sum "$WITNESS_ROOT/default.json" | cut -d' ' -f1)" --arg feature_graph "$(sha256sum "$WITNESS_ROOT/enabled.json" | cut -d' ' -f1)" --arg output "$(sha256sum "$WITNESS_ROOT/tests.out" | cut -d' ' -f1)" --arg errors "$(sha256sum "$WITNESS_ROOT/tests.err" | cut -d' ' -f1)" \
+            --slurpfile enabled "$WITNESS_ROOT/enabled-cases.json" --slurpfile default "$WITNESS_ROOT/default-cases.json" \
+            '{format:"wang-http-local-optional-selector-refusal-witness/1",base:$base,base_tree:$base_tree,candidate:$source,tree:$tree,workflow_sha256:$workflow,run_id:$run_id,run_attempt:$attempt,host:"x86_64-unknown-linux-gnu",rust:"1.97.0",locked_graph_equivalent_except_optional_features:true,lock_sha256:$lock,default_graph_sha256:$default_graph,feature_graph_sha256:$feature_graph,stdout_sha256:$output,stderr_sha256:$errors,actual_tests:2,failed:0,enabled_cli:$enabled[0],default_cli:$default[0],old_refusal_unchanged:true,admission_record_present:false,optional_template_present:false,asset_signed:false,provider_activated:false,wang_target_executed:false,network_runtime_executed:false,scope:"private refusal-only selector boundary; actual host CLI refusals before source/output, no signed asset or public API/provider activation"}' > "$WITNESS_ROOT/out/receipt.json"
+          test "$(wc -c < "$WITNESS_ROOT/out/receipt.json")" -le 8192
+          cat "$WITNESS_ROOT/out/receipt.json"
+      - name: Retain one compact receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: http-stock-linux-optional-selector-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wang-http-stock-linux-optional-selector-witness/out/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Clean only owned witness directory
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -z "${WITNESS_ROOT:-}" ]; then exit 0; fi
+          test "$WITNESS_ROOT" = "$RUNNER_TEMP/wang-http-stock-linux-optional-selector-witness"
+          test "$CARGO_HOME" = "$WITNESS_ROOT/cargo"
+          test "$RUSTUP_HOME" = "$WITNESS_ROOT/rustup"
+          test "$CARGO_TARGET_DIR" = "$WITNESS_ROOT/target"
+          test "$TMPDIR" = "$WITNESS_ROOT/tmp"
+          test ! -L "$WITNESS_ROOT"
+          test "$(realpath -m "$WITNESS_ROOT")" = "$(realpath -m "$RUNNER_TEMP")/wang-http-stock-linux-optional-selector-witness"
+          if [ -d "$WITNESS_ROOT" ]; then rm -rf -- "$WITNESS_ROOT"; fi
+          test ! -e "$WITNESS_ROOT" && test ! -L "$WITNESS_ROOT"
