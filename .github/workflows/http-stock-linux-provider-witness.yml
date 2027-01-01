@@ -4,8 +4,8 @@ on:
     inputs:
       base: {description: Exact reviewed workflow main commit, required: true, type: string}
       base_tree: {description: Exact reviewed workflow main tree, required: true, type: string}
-      candidate: {description: Exact three-path transient source commit, required: true, type: string}
-      tree: {description: Exact three-path transient source tree, required: true, type: string}
+      candidate: {description: Exact four-path transient source commit, required: true, type: string}
+      tree: {description: Exact four-path transient source tree, required: true, type: string}
       workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
 permissions:
   contents: read
@@ -75,7 +75,7 @@ jobs:
           persist-credentials: false
           submodules: false
           lfs: false
-      - name: Freeze exact three-path private provider source
+      - name: Freeze exact four-path private provider source
         id: freeze
         run: |
           set -euo pipefail
@@ -84,15 +84,19 @@ jobs:
           test "$(git rev-parse "$BASE^{tree}")" = "$BASE_TREE"
           test "$(git rev-list --parents -n1 HEAD)" = "$CANDIDATE $BASE"
           test -z "$(git status --porcelain)"
-          expected=$(printf 'A\tscripts/build-aot-linux-http-stock-local.py\nA\tcrates/wang-aot/src/http_stock_local_abi.txt\nA\tscripts/maintainer-linux-http-stock-tool-custody.py\n' | LC_ALL=C sort)
+          expected=$(printf 'A\tscripts/build-aot-linux-http-stock-local.py\nA\tcrates/wang-aot/src/http_stock_local_abi.txt\nA\tscripts/maintainer-linux-http-stock-tool-custody.py\nA\tscripts/http-stock-linux-yasna-notices.json\n' | LC_ALL=C sort)
           test "$(git diff --no-renames --name-status "$BASE" HEAD | LC_ALL=C sort)" = "$expected"
           workflow=.github/workflows/http-stock-linux-provider-witness.yml
           test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
           test "$(git rev-parse "$BASE:$workflow")" = "$(git rev-parse "HEAD:$workflow")"
           if git cat-file -e "$BASE:scripts/build-aot-linux-http-stock-local.py" 2>/dev/null; then exit 1; fi
-          test "$(git rev-parse "HEAD:scripts/build-aot-linux-http-stock-local.py")" = 00ac2ed812887998efd9de55ed8ce760404269fa
-          test "$(sha256sum "scripts/build-aot-linux-http-stock-local.py" | cut -d' ' -f1)" = d5d548b83cfbf468368e850a10d29128f0a322d70eb638bf12b1b274fa14ae6c
-          test "$(wc -c < "scripts/build-aot-linux-http-stock-local.py" | tr -d '[:space:]')" = 33414
+          test "$(git rev-parse "HEAD:scripts/build-aot-linux-http-stock-local.py")" = 6afcb29b424eec92f8d1f851abb7b28952bc95a7
+          test "$(sha256sum "scripts/build-aot-linux-http-stock-local.py" | cut -d' ' -f1)" = 4845ef4495decd4e8675bcc23544837b2c3dab604b947759f976ddacb5e59dac
+          test "$(wc -c < "scripts/build-aot-linux-http-stock-local.py" | tr -d '[:space:]')" = 36443
+          if git cat-file -e "$BASE:scripts/http-stock-linux-yasna-notices.json" 2>/dev/null; then exit 1; fi
+          test "$(git rev-parse "HEAD:scripts/http-stock-linux-yasna-notices.json")" = ef22aa9f9f4a7dbbdee9ec584256bd6c45d8e6db
+          test "$(sha256sum "scripts/http-stock-linux-yasna-notices.json" | cut -d' ' -f1)" = 24ae4788c318412c3256ba53ddddb517961b76f9dad92670e4eea939c1773806
+          test "$(wc -c < "scripts/http-stock-linux-yasna-notices.json" | tr -d '[:space:]')" = 13228
           if git cat-file -e "$BASE:crates/wang-aot/src/http_stock_local_abi.txt" 2>/dev/null; then exit 1; fi
           test "$(git rev-parse "HEAD:crates/wang-aot/src/http_stock_local_abi.txt")" = 1985939addaba319374b81c44b3653ac50312e0f
           test "$(sha256sum "crates/wang-aot/src/http_stock_local_abi.txt" | cut -d' ' -f1)" = dbc013e52e3730dbc424def7051f53fae4710093f16ecf5dbecc5dd627e103cc
@@ -202,7 +206,7 @@ jobs:
           /usr/bin/python3 -I -B -c 'import sys; assert __debug__ and sys.version_info >= (3,12) and sys.flags.isolated and sys.flags.dont_write_bytecode'
           mkdir -m 700 "$WITNESS_ROOT/launch-home" "$WITNESS_ROOT/launch-tmp"
           set +e
-          timeout --kill-after=30s 40m env -i PATH=/usr/bin:/bin HOME="$WITNESS_ROOT/launch-home" TMPDIR="$WITNESS_ROOT/launch-tmp" LANG=C LC_ALL=C TZ=UTC /usr/bin/python3 -I -B "scripts/maintainer-linux-http-stock-tool-custody.py" "$GITHUB_WORKSPACE" "$WITNESS_ROOT" 00ac2ed812887998efd9de55ed8ce760404269fa 8a8c44a564e36de4159f7d0383ed2f6fce918d6456fb2179b489feed4d4c49e1 > "$WITNESS_ROOT/custody.stdout" 2> "$WITNESS_ROOT/custody.stderr"
+          timeout --kill-after=30s 40m env -i PATH=/usr/bin:/bin HOME="$WITNESS_ROOT/launch-home" TMPDIR="$WITNESS_ROOT/launch-tmp" LANG=C LC_ALL=C TZ=UTC /usr/bin/python3 -I -B "scripts/maintainer-linux-http-stock-tool-custody.py" "$GITHUB_WORKSPACE" "$WITNESS_ROOT" 6afcb29b424eec92f8d1f851abb7b28952bc95a7 9d56aca9e042f2c3cec14137e39693f63fd33def99593b658ff4285436ad3658 > "$WITNESS_ROOT/custody.stdout" 2> "$WITNESS_ROOT/custody.stderr"
           code=$?
           set -e
           test "$(wc -c < "$WITNESS_ROOT/custody.stdout")" -le 1048576
@@ -341,9 +345,17 @@ jobs:
            x=json.loads(files[stem+".diagnostic.json"])
            assert x["format"]=="wang-stock-linux-http-local-diagnostic/1" and x["target"]=="x86_64-unknown-linux-musl" and x["kind"]=="private-http-only-template-observation" and x["provider_abi"]=="wang-http-local-typed-v1"
            assert x["runtime_execution"] is False and x["source_promoted"] is False and x["redistribution_authorized"] is False and x["repeat_link_equal"] is True
-           assert x["prebuild_source_manifest_sha256"]=="8a8c44a564e36de4159f7d0383ed2f6fce918d6456fb2179b489feed4d4c49e1" and x["provider_signature_sha256"]=="dbc013e52e3730dbc424def7051f53fae4710093f16ecf5dbecc5dd627e103cc" and x["parent_lock_sha256"]=="2e67552dfafc8f2d357ad808226eea91906820a095392fc0b40657242b72262d"
+           assert x["prebuild_source_manifest_sha256"]=="9d56aca9e042f2c3cec14137e39693f63fd33def99593b658ff4285436ad3658" and x["provider_signature_sha256"]=="dbc013e52e3730dbc424def7051f53fae4710093f16ecf5dbecc5dd627e103cc" and x["parent_lock_sha256"]=="2e67552dfafc8f2d357ad808226eea91906820a095392fc0b40657242b72262d"
            assert x["tool_authority_sha256"]==sha(bounded(root/"ToolAuthority.json",16777216))
            assert x["source_manifest_sha256"]==sha(files[stem+".sources"]) and x["derived_lock_sha256"]==sha(files[stem+".Cargo.lock"]) and x["notice_sha256"]==sha(files["stock-linux-http-local-NOTICES.txt"])
+           supplement=bounded(pathlib.Path(os.environ["GITHUB_WORKSPACE"])/"scripts/http-stock-linux-yasna-notices.json",65536)
+           assert sha(supplement)=="24ae4788c318412c3256ba53ddddb517961b76f9dad92670e4eea939c1773806"
+           rows=json.loads(supplement)["files"];assert {v["path"] for v in rows}=={"LICENSE-MIT","LICENSE-APACHE"} and len(rows)==2
+           note=files["stock-linux-http-local-NOTICES.txt"]
+           for v in rows:
+               raw=v["text"].encode("utf-8");assert sha(raw)==v["sha256"] and raw in note
+               label=("https://github.com/qnighy/yasna.rs/blob/b7e65f9a4c317494cce2d18ea02b3d6eaaea7985/"+v["path"]).encode()
+               assert label in note and v["sha256"].encode() in note
            allowed={"wang_http_begin_v1","wang_http_fetch_h1_checked","wang_http_provider_version_v1","wang_http_result_copy_v1","wang_http_result_drop_v1","wang_http_result_size_v1"}
            assert set(x["provider_symbols"])==allowed and set(x["symbol_owners"])==allowed and len(x["provider_symbols"])==6
            for row in x["symbol_owners"].values():
