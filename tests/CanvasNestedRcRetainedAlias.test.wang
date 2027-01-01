@@ -1,0 +1,32 @@
+// Synthetic regression from the real Canvas binding failure. No imports,
+// UI, external input, system provider or compiler permission changes.
+class PinPayload { value:int64; }
+class PinBinding { source:PinPayload; owner:Rc<PinPayload>; }
+class PinTable {
+    rows:List<PinBinding>;
+    fn Add(p:PinPayload) { self.rows.Push(NewPin(p)); }
+    fn Replace(i:int32,p:PinPayload) { self.rows.Set(i,NewPin(p)); }
+}
+fn NewPin(p:PinPayload)->PinBinding {
+    const result=new PinBinding {source:new PinPayload {value:0},owner:Rc.New(p)};
+    result.source=result.owner.Get();
+    return result;
+}
+fn NewTable()->PinTable { return new PinTable {rows:List.New()}; }
+
+// An explicitly retained old class, if admitted by the ownership checker,
+// must stay alive through the replacement; not a blanket slot destructor.
+@Test fn RetainedOldClassAliasOutlivesListSet() {
+    const a=new PinPayload{value:1};const b=new PinPayload{value:2};
+    const table=NewTable();table.Add(a);
+    const previous=table.rows.Get(0).owner.Downgrade();
+    {
+        const kept=table.rows.Get(0);
+        table.Replace(0,b);
+        AssertEq(kept.source.value,1);
+        AssertEq(kept.owner.Get().value,1);
+        AssertEq(previous.StrongCount(),1);
+    }
+    AssertEq(previous.StrongCount(),0);
+    AssertEq(table.rows.Get(0).source.value,2);
+}
