@@ -2721,6 +2721,7 @@ dependencies = [
  "rustls",
  "serde_json",
  "tokio",
+ "wang_tls_static_proof",
  "webpki-roots 0.26.11",
 ]
 

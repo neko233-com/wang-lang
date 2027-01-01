@@ -20,6 +20,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "io-util", "macros", "fs"] }
 webpki-roots = "0.26"
+wang_tls_static_proof = { path = "../wang-tls-runtime", default-features = false, features = ["host-domain"] }
 
 [workspace]
 resolver = "2"

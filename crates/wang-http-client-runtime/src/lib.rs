@@ -548,3 +548,6 @@ pub fn request_from_json(url: String, opts: &JsonValue) -> Result<HttpRequest, H
     Ok(req)
 }
 
+
+/// Internal explicit local-only provider prototype; no public language ABI.
+pub mod stock_local_http1;

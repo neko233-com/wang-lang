@@ -65,6 +65,26 @@ pub struct TlsStatus {
 }
 pub type TlsResult<T> = Result<T, TlsError>;
 
+/// Build the same explicit DER / ring / TLS1.3 client configuration used by
+/// TlsDomain. Internal Rust sharing only; no new Wang-visible ABI.
+pub fn build_explicit_client_config(ca: &[u8], protocol: TlsProtocol) -> TlsResult<ClientConfig> {
+    validate_input(ca, CONFIG_MAX)?;
+    let mut roots = RootCertStore::empty();
+    roots
+        .add(CertificateDer::from(ca.to_vec()))
+        .map_err(|_| TlsError::Invalid)?;
+    let builder =
+        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .map_err(|_| TlsError::Internal)?;
+    let mut config = builder.with_root_certificates(roots).with_no_client_auth();
+    if protocol != TlsProtocol::Raw {
+        config.alpn_protocols = vec![protocol.bytes().to_vec()];
+    }
+    config.enable_early_data = false;
+    Ok(config)
+}
+
 // No wrap/reuse across domains. The map is still the authority, not a bare ID.
 fn next_id() -> TlsResult<i64> {
     static NEXT: AtomicI64 = AtomicI64::new(1);
@@ -141,20 +161,7 @@ impl TlsDomain {
         Ok(id)
     }
     pub fn client_config(&self, ca: &[u8], protocol: TlsProtocol) -> TlsResult<ConfigId> {
-        validate_input(ca, CONFIG_MAX)?;
-        let mut roots = RootCertStore::empty();
-        roots
-            .add(CertificateDer::from(ca.to_vec()))
-            .map_err(|_| TlsError::Invalid)?;
-        let builder =
-            ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-                .with_protocol_versions(&[&rustls::version::TLS13])
-                .map_err(|_| TlsError::Internal)?;
-        let mut config = builder.with_root_certificates(roots).with_no_client_auth();
-        if protocol != TlsProtocol::Raw {
-            config.alpn_protocols = vec![protocol.bytes().to_vec()];
-        }
-        config.enable_early_data = false;
+        let config = build_explicit_client_config(ca, protocol)?;
         self.add_config(Config::Client(Arc::new(config), protocol))
     }
     pub fn server_config(
