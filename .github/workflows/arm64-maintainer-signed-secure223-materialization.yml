@@ -1,0 +1,265 @@
+name: Windows ARM64 signed SECURE223 compact materialization
+on:
+  workflow_dispatch:
+    inputs:
+      candidate: {description: Exact reviewed tooling main commit, required: true, type: string}
+      tree: {description: Exact reviewed tooling main tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+      compact_custody: {description: Explicitly authorize the reviewed compact-only custody bundle, type: boolean, required: true, default: false}
+permissions:
+  contents: read
+concurrency:
+  group: win-arm64-signed-secure223-materialization
+  cancel-in-progress: false
+jobs:
+  diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 48
+    defaults:
+      run:
+        shell: bash
+    env:
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+      SCRIPT_SHA: 1868b62642300f6ae2a877daf3c417bb0930679b4d55e7eb553f71272a785a89
+      LINK_SCRIPT_SHA: e8881505727ebabea8303aaa639a8bea67ad97cb87c74c3f521650bddb08bfc8
+      COMPACT_CUSTODY: ${{ inputs.compact_custody }}
+      ARCHIVE_SCRIPT_SHA: 0ae03cc28481e52bc4f67ea9e037cf8456664d12c91823720cfa5851055a172d
+    steps:
+      - name: Verify exact manual public runner authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REPOSITORY_ID" = 1485867597
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$CANDIDATE"
+          test "$GITHUB_WORKFLOW_SHA" = "$CANDIDATE"
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          python3 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1],encoding="utf-8"))["repository"]
+          assert r["full_name"]=="neko233-com/wang-lang" and r["id"]==1485867597 and r["private"] is False and r["default_branch"]=="main"
+          PY
+          test "$(git ls-remote --heads https://github.com/neko233-com/wang-lang.git refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$CANDIDATE")"
+      - name: Checkout exact frozen tooling and source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.candidate }}
+          persist-credentials: false
+          submodules: false
+          lfs: false
+          fetch-depth: 1
+      - name: Freeze exact signed SECURE223 sources and both reviewed tooling scripts
+        id: prepare
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test -z "$(git status --porcelain)"
+          workflow=.github/workflows/arm64-maintainer-signed-secure223-materialization.yml
+          script=scripts/maintainer-arm64-signed-secure223-materialize.py
+          link_script=scripts/maintainer-arm64-signed-secure223-link-observation.py
+          archive_script=scripts/maintainer-arm64-secure-archive-materialize-r16.py
+          test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          test "$(sha256sum "$script" | cut -d' ' -f1)" = "$SCRIPT_SHA"
+          test "$(sha256sum "$archive_script" | cut -d' ' -f1)" = "$ARCHIVE_SCRIPT_SHA"
+          test "$(git rev-parse "HEAD:$script")" = e10c5ebf1cd111b7b1e2afb13f18c62088ec95f2
+          test "$(git rev-parse "HEAD:$link_script")" = a4c4c040c6e93f50f0180d131602982535538d5d
+          test "$(sha256sum "$link_script" | cut -d' ' -f1)" = "$LINK_SCRIPT_SHA"
+          test "$(git rev-parse HEAD:.github/workflows/arm64-maintainer-signed-secure223-link-observation.yml)" = 18889d097bb5a1882e89707a0f52a1ee33367261
+          test "$(git rev-parse "HEAD:$archive_script")" = 30a523026f660743eca174aeecd8fd362b3c43d1
+          test "$(git rev-parse HEAD:scripts/maintainer-arm64-authenticated-secure-archive.py)" = 841433f96d2d1b11f75e1fe4c43046e94d4a8a9d
+          test "$(git rev-parse HEAD:.github/workflows/arm64-maintainer-authenticated-secure-archive.yml)" = ba83089b86744e810a467444fca16ef40ba9bb2c
+          test "$(git rev-parse HEAD:scripts/maintainer-arm64-signed-provider.py)" = 09a61012ce36621d31bb239496e3e0d84e5e0a90
+          test "$(git rev-parse HEAD:scripts/maintainer-arm64-signed-profile-pe.py)" = 10575231221f9a27032482568c1dc389bac04ad4
+          test "$(git rev-parse HEAD:scripts/build-aot-windows-arm64-base-stock.py)" = 50e7c95a294b2ade921d23387b64758db7b1d447
+          test "$(git rev-parse HEAD:scripts/package-1.1.0/WindowsArm64SignedBase214NoticeSupplement.txt)" = 3dc3762fc965bf5ccb4b75d1c0338fb7346c5e2d
+          test -x /usr/bin/gpg && test -x /usr/bin/zstd && test -x /usr/bin/readelf
+          python3 -I -B -c 'import sys; assert sys.version_info >= (3,12)'
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 3145728
+          test "$(realpath "$RUNNER_TEMP")" = /home/runner/work/_temp
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          previous="$RUNNER_TEMP/wang-arm64-msys2-custody-53090478777-1"
+          test "$owned" != "$previous" && test ! -e "$owned" && test ! -L "$owned" && test ! -e "$previous" && test ! -L "$previous"
+          mkdir -m 700 "$owned"
+          printf '%s\n' "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$CANDIDATE" > "$owned/OWNER"
+          mkdir -m 700 "$owned/evidence" "$owned/home" "$owned/tmp"
+          printf '%s\n' "scope=one exact R16 archive and one SECURE223 link matching actual R6 proof, generated metadata gate and conditional compact custody only; no PE execution, raw archive/full PE upload or release" "commit=$CANDIDATE" "tree=$EXPECTED_TREE" "script_sha256=$SCRIPT_SHA" "workflow_sha256=$EXPECTED_WORKFLOW" > "$owned/evidence/authority.txt"
+      - name: Materialize exact signed secure compact once and verify prior actual proof
+        id: link
+        timeout-minutes: 40
+        run: |
+          set -euo pipefail
+          umask 077
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          env -i PATH=/usr/bin:/bin HOME="$owned/home" TMPDIR="$owned/tmp" LANG=C LC_ALL=C TZ=UTC RUNNER_TEMP="$RUNNER_TEMP" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_SHA="$GITHUB_SHA" CANDIDATE="$CANDIDATE" EXPECTED_TREE="$EXPECTED_TREE" python3 -I -B scripts/maintainer-arm64-signed-secure223-materialize.py "$(pwd -P)" "$owned" "$COMPACT_CUSTODY"
+          test -f "$owned/evidence/SecureLinkR4Match.json"
+          test -f "$owned/evidence/SecureLinkGeneratedMetadata.json"
+          test -f "$owned/evidence/SecureLinkCompactCustodyReceipt.json"
+          test -f "$owned/evidence/SecureLinkCleanup.json"
+          test ! -f "$owned/evidence/SecureLinkRefusal.json"
+          test -z "$(git status --porcelain)"
+      - name: Verify bounded metadata-only secure observation
+        id: metadata
+        if: always() && steps.prepare.outcome == 'success'
+        run: |
+          set -euo pipefail
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python3 -I -B - "$owned/evidence" <<'PY'
+          import pathlib,stat,sys,json,re,hashlib
+          p=pathlib.Path(sys.argv[1]);assert p.is_dir() and not p.is_symlink()
+          roles={'crt','headers','compiler-rt'}
+          allowed={'authority.txt','Keyring.json','CustodyInspection.json','SecureMaterializationFailure.json','Loader-zig.json','Loader-rust-lld.json'}
+          allowed|={r+s for r in roles for s in ('.json','-auth.json','-observed.json')}
+          single={'SecureLinkSource.json','SecureLinkArchiveMaterialization.json','SecureLinkTools.json','SecureLinkR4Match.json','SecureLinkGeneratedMetadata.json','SecureLinkCompactCustodyReceipt.json','SecureLinkExceptionalImports.json','SecureLinkContributionHeader.json','SecureLinkContributionObserved.json','SecureLinkEhObserved.json','SecureLinkEhCoffObserved.json','SecureLinkEhProof.json','SecureLinkUnwindExecutable.json','SecureLinkNoticeAggregate.json','SecureLinkCleanup.json','SecureLinkRefusal.json','SecureLinkUnwindAuth.json','SecureLinkUnwindInventory.json','SecureLinkUnwindDefinitions.json','SecureLinkExtraCrt.json'}
+          single|={'SecureLink'+x+'.json' for x in ('SecureMaterializationToolObserved','SecureMaterializationRingObserved','SecureMaterializationProvenanceObserved','SecureMaterializationObserved')}
+          single|={'SecureLink'+x+str(i)+'.json' for x in ('Raw','CompactRaw','Early','SecurityRaw','Security','Pass','Failure') for i in (1,)}
+          units=('win_arm64_base_runtime-c','runtime_types-c','sync_runtime-c','log_runtime-c','tls-c','h2-c','h3-c','crypto-c','win_arm64_secure_slots-S')
+          single|={'SecureLinkCompilerUnit'+str(i)+'-'+x+'.json' for x in units for i in (1,)}
+          chunk=re.compile(r'SecureLink(?:Relocs|Selection|Maprows|Loads|Unparsedloads|Members|Reading|Mapowners|Iat)1-[1-9][0-9]{0,2}[.]json')
+          files={}
+          for f in p.iterdir():
+              assert (f.name in allowed|single or chunk.fullmatch(f.name)) and not f.is_symlink() and stat.S_ISREG(f.lstat().st_mode)
+              b=f.read_bytes();assert 0<len(b)<=524288
+              if f.suffix=='.json':json.loads(b)
+              files[f.name]={'bytes':len(b),'sha256':hashlib.sha256(b).hexdigest()}
+          assert 'authority.txt' in files and len(files)<=1050 and sum(x['bytes'] for x in files.values())<=27*1024*1024
+          def row(n):return json.loads((p/n).read_bytes())
+          if 'SecureLinkUnwindAuth.json' in files:
+              u=row('SecureLinkUnwindAuth.json')
+              assert u['package']['raw']=={'bytes':78906,'sha256':'7ba9990ba962d3541c612bb9bbadabe6a50b6cdb127a3b6a25d632ec62e3d806'} and u['package']['sig']=={'bytes':566,'sha256':'cd488d81e13841aab3e972e1430cf0b92decde8e9dde7470bb02bf6540565300'}
+              assert u['signature']['signing_fingerprint']==u['signature']['primary_fingerprint']=='5F944B027F7FE2091985AA2EFA11531AA0AA7F57'
+          if 'SecureLinkUnwindDefinitions.json' in files:
+              u=row('SecureLinkUnwindDefinitions.json');v=row('SecureLinkUnwindInventory.json')
+              assert 'SecureLinkUnwindAuth.json' in files and u['archive']==v['inventory']['selected']['clangarm64/lib/libunwind.a']
+              assert {x['required_symbol'] for x in u['required']}=={'_Unwind_Resume','_Unwind_GetTextRelBase','_Unwind_GetDataRelBase','_Unwind_GetLanguageSpecificData','_Unwind_GetIPInfo','_Unwind_GetRegionStart','_Unwind_SetGR','_Unwind_SetIP','_GCC_specific_handler'} and len(u['required'])==9 and all(x['member']['kind']=='AA64-coff' and x['expected_dll'] is None for x in u['required'])
+          if 'SecureLinkExtraCrt.json' in files:
+              x=row('SecureLinkExtraCrt.json');v=row('crt-observed.json')
+              assert x['package_raw']==v['package_raw'] and x['signature']==v['valid_signature'] and all(x['inventory'][k]==v[k] for k in ('sorted_all_entry_map_sha256','member_count','regular_expanded_bytes'))
+              expected={'clangarm64/lib/libuserenv.a':'GetUserProfileDirectoryW','clangarm64/lib/libntdll.a':'NtCreateNamedPipeFile','clangarm64/lib/libbcrypt.a':'BCryptGenRandom','clangarm64/lib/libadvapi32.a':'SystemFunction036'}
+              assert set(x['definitions'])==set(expected)==set(x['inventory']['selected'])
+              for k,s in expected.items():
+                  d=x['definitions'][k];assert d['archive']==x['inventory']['selected'][k] and len(d['required'])==1 and d['required'][0]['required_symbol']==s and d['required'][0]['member']['kind']=='AA64-short-import'
+          if 'SecureLinkArchiveMaterialization.json' in files:
+              assert 'SecureLinkUnwindDefinitions.json' in files
+              a=row('SecureLinkArchiveMaterialization.json');assert a['format']=='wang-win-arm64-secure-archive-materialization/1' and a['exact_prior_raw_archive'] is True and a['build_passes']==1 and a['archive']=={'bytes':34081304,'sha256':'0549cd31a47b8c2fd732c303c91a4e21a99ce4c420295f46f85eff4ffb2afd7c'}
+              assert a['notices']=={'bytes':872473,'sha256':'73d13e38d9d0b32a0903e9bb5c4c894c00d2857d71665a04e7a8b05af7b9875b'} and a['provenance']=={'bytes':1500228,'sha256':'863a04dc5b835e3cf2bc8fdd175d40135033ee8f0c3fa914529eb5319056c41e'}
+              assert a['provider_release'] is False and a['redistributionAuthorized'] is False and a['executed_PE'] is False
+          def refs(v):
+              assert set(v)=={'count','parts','rows_sha256'} and type(v['count']) is int and 0<=v['count']<=32768
+              allrows=[]
+              for x in v['parts']:
+                  assert set(x)=={'leaf','bytes','sha256'} and chunk.fullmatch(x['leaf']) and x['leaf'] in files
+                  assert {k:x[k] for k in ('bytes','sha256')}==files[x['leaf']]
+                  part=row(x['leaf']);assert isinstance(part,list) and 0<len(part)<=128;allrows.extend(part)
+              assert len(allrows)==v['count'] and hashlib.sha256(json.dumps(allrows,sort_keys=True,separators=(',',':'),ensure_ascii=True).encode()).hexdigest()==v['rows_sha256']
+          for i in (1,):
+              name='SecureLinkEarly'+str(i)+'.json'
+              if name in files:
+                  for v in row(name).values():refs(v)
+              name='SecureLinkSecurityRaw'+str(i)+'.json'
+              if name in files:refs(row(name)['relocations'])
+              name='SecureLinkPass'+str(i)+'.json'
+              if name in files:
+                  x=row(name);assert x['ordinal']==i and len(x['typed_map'])==223 and len(x['imports'])==len(set(x['imports'])) and len(x['objects'])==9
+                  for v in x['attribute_parts'].values():refs(v)
+          if 'SecureLinkR4Match.json' in files:
+              expected={'SecureLinkExtraCrt.json','SecureLinkUnwindDefinitions.json','SecureLinkNoticeAggregate.json','SecureLinkExceptionalImports.json','SecureLinkContributionObserved.json','SecureLinkEhObserved.json','SecureLinkEhCoffObserved.json','SecureLinkEhProof.json','SecureLinkUnwindExecutable.json'}
+              assert expected<=set(files)
+              r=row('SecureLinkR4Match.json');a=row('SecureLinkPass1.json')
+              assert r['prior_run']==53094072105 and r['prior_receipt_sha256']=='e8509ff93522b952d9dd346f90c4d5148e56b5f9a902bd428719595785949716' and r['actual_archive_builds']==1 and r['actual_c_link_passes']==1 and r['actual_executed']==0
+              assert r['raw_pe']==a['raw_pe']=={'bytes':19900928,'sha256':'aff33c2de916e86ba413da3196f7b1a1e3981406ba3886048ec0ae7179348893'}
+              assert r['raw_map']==a['raw_map']=={'bytes':5982773,'sha256':'1107068c61120a281c0835600b14b70a5910d2767c6b394b85a8c55280d17086'}
+              assert r['compact']==a['compact']=={'bytes':3140096,'sha256':'7439fa421ba5d5dc50c7d47f760c7043ba260fa5cca9e517229c81f49cd6c19a'}
+              assert r['import_count']==len(a['imports'])==209 and r['exact_exceptional_import_count']==a['exact_r4_exceptional_import_count']==50 and r['exact_eh_field_proven'] is True and a['exact_r4_eh_field_proven'] is True
+              eh=row('SecureLinkEhProof.json');assert eh['fixup']['rva']==3252252 and eh['fixup']['entry_rva']==20064888 and eh['fixup']['word']==40988 and eh['fixup']['target_value']==5370513216 and eh['coff_relocation']['type']==14 and eh['record']['kind']=='FDE'
+              im=row('SecureLinkExceptionalImports.json');assert len(im['rows'])==50 and len({x['named'] for x in im['rows']})==50 and im['previously_unassigned']==a['unassigned_or_ambiguous_imports']
+              un=row('SecureLinkUnwindExecutable.json');assert len(un['definitions'])==9 and {x['symbol'] for x in un['definitions']}=={x['required_symbol'] for x in row('SecureLinkUnwindDefinitions.json')['required']}
+          if 'SecureLinkGeneratedMetadata.json' in files:
+              g=row('SecureLinkGeneratedMetadata.json');assert g['candidate_count']==367 and g['candidate_sha256']=='7967c098ddb0323c37192cd5d6eacfedd6948f49af43c38f86a686a126cdc598' and len(g['groups'])==20 and sum(len(x['members']) for x in g['groups'])==367 and len(g['actual_aliases'])==2
+              assert all(r['generator']['shape'] in ('import-descriptor','null-import-descriptor','null-thunk','weak-external-search-alias') for x in g['groups'] for r in x['members'])
+          if 'SecureLinkCompactCustodyReceipt.json' in files:
+              r=row('SecureLinkCompactCustodyReceipt.json');assert 'SecureLinkGeneratedMetadata.json' in files and 'SecureLinkR4Match.json' in files and r['format']=='wang-win-arm64-signed-secure223-compact-custody/1' and r['generated_ordinary_metadata']==files['SecureLinkGeneratedMetadata.json']
+              assert r['actual_normal_builds']==r['actual_archive_builds']==1 and r['actual_shadow_links']==r['actual_tests']==r['actual_executed']==0 and r['provider_release'] is False and type(r['compact_custody_authorized']) is bool
+          if 'SecureLinkCleanup.json' in files:assert row('SecureLinkCleanup.json')['prior_anchor_removed'] is True
+          print('secure metadata-only leaves',len(files),'bytes',sum(x['bytes'] for x in files.values()))
+          PY
+      - name: Retain only bounded secure diagnostic metadata
+        if: always() && steps.metadata.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: win-arm64-signed-secure223-materialization-metadata-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wang-arm64-msys2-custody-${{ github.run_id }}-${{ github.run_attempt }}/evidence/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 6
+          overwrite: false
+          include-hidden-files: false
+      - name: Verify exact four compact custody leaves
+        id: compact
+        if: steps.link.outcome == 'success' && steps.metadata.outcome == 'success' && inputs.compact_custody
+        run: |
+          set -euo pipefail
+          test "$COMPACT_CUSTODY" = true
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python3 -I -B - "$owned" <<'PY'
+          import pathlib,stat,sys,json,hashlib
+          root=pathlib.Path(sys.argv[1]);p=root/'compact-custody'
+          assert p.is_dir() and not p.is_symlink()
+          names={'runtime-arm64-windows-signed-secure223.exe','Secure223MaterializationManifest.json','Secure223MaterializationReceipt.json','Secure223-NOTICES.txt'}
+          assert {f.name for f in p.iterdir()}==names
+          def read(n,cap):
+              f=p/n;assert not f.is_symlink() and stat.S_ISREG(f.lstat().st_mode) and 0<f.stat().st_size<=cap
+              return f.read_bytes()
+          def ident(b):return {'bytes':len(b),'sha256':hashlib.sha256(b).hexdigest()}
+          exe=read('runtime-arm64-windows-signed-secure223.exe',3140096)
+          notice=read('Secure223-NOTICES.txt',924327)
+          m=read('Secure223MaterializationManifest.json',524288);r=read('Secure223MaterializationReceipt.json',65536)
+          mr=json.loads(m);rr=json.loads(r)
+          assert ident(exe)==rr['compact']=={'bytes':3140096,'sha256':'7439fa421ba5d5dc50c7d47f760c7043ba260fa5cca9e517229c81f49cd6c19a'}
+          assert ident(notice)==rr['notice']=={'bytes':924327,'sha256':'d6b8e65cb4292ceb8d7c1e94553ea1295e9c7b48d33b2bfa905bf12c3fb7c665'}
+          assert {k:rr['manifest'][k] for k in ('bytes','sha256')}==ident(m) and rr['manifest']['git']==hashlib.sha1(('blob '+str(len(m))+'\0').encode()+m).hexdigest()
+          assert rr['format']=='wang-win-arm64-signed-secure223-compact-custody/1' and mr['format']=='wang-win-arm64-signed-secure223-materialization-manifest/1' and rr['compact_custody_authorized'] is True and rr['provider_release'] is False
+          assert rr['actual_normal_builds']==rr['actual_archive_builds']==1 and rr['actual_shadow_links']==rr['actual_tests']==rr['actual_executed']==0
+          assert rr['imports']=={'bytes':6902,'sha256':'762816aad24def573089ad95831b4f9ec2452517a837da511fa992e1132dbdf1','git':'4e49633fa319d869061e82d8c1815d4c41f6fed5','count':209}
+          assert rr['typed_map_sha256']=='5f29ac7224403948c7e7660e1c85b752c58dd09a7a6b49189c3c615952c7e679' and len(mr['actual_typed_map'])==223 and rr['generated_ordinary_metadata']==mr['generated_ordinary_metadata']
+          assert r==(root/'evidence'/'SecureLinkCompactCustodyReceipt.json').read_bytes()
+          PY
+      - name: Retain only exact verified compact custody bundle
+        if: steps.compact.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: win-arm64-signed-secure223-compact-custody-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wang-arm64-msys2-custody-${{ github.run_id }}-${{ github.run_attempt }}/compact-custody/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 6
+          overwrite: false
+          include-hidden-files: false
+      - name: Clean only exact current-run owned diagnostic roots
+        if: always() && steps.prepare.outcome == 'success'
+        run: |
+          set -euo pipefail
+          test "$(realpath "$RUNNER_TEMP")" = /home/runner/work/_temp
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          previous="$RUNNER_TEMP/wang-arm64-msys2-custody-53090478777-1"
+          test "$owned" != "$previous"
+          for path in "$previous" "$owned"; do
+            test ! -L "$path"
+            if test -d "$path"; then
+              test "$(realpath "$path")" = "$path"
+              test -f "$path/OWNER" && test ! -L "$path/OWNER"
+              test "$(cat "$path/OWNER")" = "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$CANDIDATE"
+              rm -rf -- "$path"
+            fi
+          done
