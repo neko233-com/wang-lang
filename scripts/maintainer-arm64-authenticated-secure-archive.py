@@ -774,6 +774,90 @@ def inspect_coff_member(blob,m):
                     code[name]={"section":sec,"value":value,"raw_offset":rawoff+value,"section_flags":flags}
         i+=1+row[17]
     return {"undefined":sorted(undefined),"code_definitions":code,"defined_counts":defined_counts}
+def repeat_byte_identity(a,b):
+    # Raw bytes only. No rewriting, normalization, or equality inferred from metadata.
+    common=min(len(a),len(b));first=None;blocks=0
+    for start in range(0,common,65536):
+        stop=min(start+65536,common);x=a[start:stop];y=b[start:stop]
+        if x!=y:
+            blocks+=1
+            if first is None:first=start+next(i for i,(u,v) in enumerate(zip(x,y)) if u!=v)
+    if first is None and len(a)!=len(b):first=common
+    return {"equal":first is None,"pass1":{"bytes":len(a),"sha256":sha(a)},"pass2":{"bytes":len(b),"sha256":sha(b)},"first_offset":first,"common_differing_64k_blocks":blocks}
+def repeat_ar_layout(blob):
+    # Container headers/symbol tables included in comparison; no raw body exported.
+    need(blob.startswith(b"!<arch>\n"),"repeat raw archive magic")
+    rows=[];pos=8;long=b""
+    while pos<len(blob):
+        need(len(rows)<20000 and pos+60<=len(blob),"repeat archive header/count")
+        h=blob[pos:pos+60];token=h[:16].rstrip(b" ");n=h[48:58].strip()
+        need(h[58:60]==b"`\n" and n.isdigit(),"repeat archive header")
+        n=int(n);start=pos+60;end=start+n;need(end+(n&1)<=len(blob),"repeat archive extent")
+        role="member";name=token
+        if token==b"//":role="long-name-table";need(not long,"repeat long-name table");long=blob[start:end]
+        elif token in (b"/",b"/SYM64/"):role="symbol-index"
+        elif token.startswith(b"/"):
+            need(token[1:].isdigit() and int(token[1:])<len(long),"repeat long-name offset")
+            tail=long[int(token[1:]):];ends=[tail.find(x) for x in (b"\0",b"/\n") if tail.find(x)>=0]
+            need(ends,"repeat long-name terminator");name=tail[:min(ends)]
+        else:name=token.rstrip(b"/")
+        safe=name.decode("ascii") if re.fullmatch(rb"[A-Za-z0-9_.$@+/-]{1,256}",name) is not None and not name.startswith(b"/") and b"/" not in name else None
+        rows.append({"index":len(rows),"role":role,"name":safe,"name_sha256":sha(name),"header_offset":pos,"body_offset":start,"bytes":n,"body_sha256":sha(blob[start:end]),"header_sha256":sha(h)})
+        pos=end+(n&1)
+    need(pos==len(blob),"repeat archive final extent");return rows
+def coff_offset_region(body,off):
+    if off is None:return None
+    if off>=len(body):return "extent"
+    if len(body)<20 or body[:2]!=b"\x64\xaa":return "non-native-coff"
+    if off<4:return "coff-machine-section-count"
+    if off<8:return "coff-timestamp"
+    if off<16:return "coff-symbol-table-header"
+    if off<20:return "coff-flags"
+    def u16(o):return int.from_bytes(body[o:o+2],"little")
+    def u32(o):return int.from_bytes(body[o:o+4],"little")
+    nsec=u16(2);sym=u32(8);count=u32(12);head=20+u16(16)
+    if head>len(body) or head+nsec*40>len(body):return "coff-unclassified"
+    if off<head:return "coff-optional-header"
+    if off<head+nsec*40:return "coff-section-header"
+    for i in range(nsec):
+        h=head+i*40;size=u32(h+16);data=u32(h+20);rel=u32(h+24);nr=u16(h+32)
+        if size and data<=off<data+size<=len(body):return "coff-section-data"
+        if nr and rel<=off<rel+nr*10<=len(body):return "coff-relocations"
+    if sym and sym<=off<sym+count*18<=len(body):return "coff-symbol-table"
+    if sym and sym+count*18<=off<len(body):return "coff-string-table-or-tail"
+    return "coff-unclassified"
+def repeat_archive_rows(a,b):
+    x=repeat_ar_layout(a);y=repeat_ar_layout(b);first=[];different=0
+    for i in range(max(len(x),len(y))):
+        p=x[i] if i<len(x) else None;q=y[i] if i<len(y) else None
+        if p==q:continue
+        different+=1
+        if len(first)>=4:continue
+        entry={"index":i,"pass1":p,"pass2":q,"header_first_offset":None,"body_first_offset":None,"pass1_region":None,"pass2_region":None}
+        if p is not None and q is not None:
+            ah=a[p["header_offset"]:p["body_offset"]];bh=b[q["header_offset"]:q["body_offset"]]
+            ab=a[p["body_offset"]:p["body_offset"]+p["bytes"]];bb=b[q["body_offset"]:q["body_offset"]+q["bytes"]]
+            entry["header_first_offset"]=repeat_byte_identity(ah,bh)["first_offset"];off=repeat_byte_identity(ab,bb)["first_offset"];entry["body_first_offset"]=off
+            entry["pass1_region"]=coff_offset_region(ab,off);entry["pass2_region"]=coff_offset_region(bb,off)
+        first.append(entry)
+    return {"pass1_count":len(x),"pass2_count":len(y),"different_count":different,"first_rows":first}
+def repeat_source_rows(a,b):
+    x=a["sources"];y=b["sources"];first=[];different=0
+    for i in range(max(len(x),len(y))):
+        p=x[i] if i<len(x) else None;q=y[i] if i<len(y) else None
+        if p==q:continue
+        different+=1
+        if len(first)>=4:continue
+        def row(v):
+            if v is None:return None
+            return {"kind":v["kind"],"path":v["path"],"row_sha256":sha(canonical(v)),"file":v["file"],"argv_sha256":v.get("producer",{}).get("argv_sha256")}
+        first.append({"index":i,"pass1":row(p),"pass2":row(q),"changed_keys":sorted(k for k in set(p or {})|set(q or {}) if (p or {}).get(k)!=(q or {}).get(k))})
+    return {"pass1_count":len(x),"pass2_count":len(y),"different_count":different,"first_rows":first}
+def repeat_comparison(a,b,notices,prov,proofs):
+    x,y=proofs;fields={"archive":repeat_byte_identity(a,b),"notices":repeat_byte_identity(*notices),"provenance":repeat_byte_identity(canonical(prov[0]),canonical(prov[1]))}
+    for k in ("archive","graph","native_AA64_members","short_import_members","total_archive_members","short_provenance_sha256","member_map_sha256","required_definitions","build_argv"):
+        fields["structural_"+k]=repeat_byte_identity(canonical(x[k]),canonical(y[k]))
+    return {"format":"wang-win-arm64-archive-repeat-compare/1","fields":fields,"archive_rows":repeat_archive_rows(a,b),"source_rows":repeat_source_rows(*prov)}
 def main(repo,root):
     need(sys.version_info>=(3,12),"Python version")
     base=module(repo,BASE,BASE_GIT);c=base.module(repo,"signed_inputs",base.CUSTODY);r4=base.module(repo,"historical_zig_provenance",base.R4)
@@ -941,13 +1025,15 @@ def main(repo,root):
         # Retain only exact archive/receipt; remove own full build/cache before second pass.
         shutil.rmtree(active)
     stage("repeat-compare");a,b=proofs
-    need(raw(archives[0])==raw(archives[1]) and notice_rows[0]==notice_rows[1] and provenance_rows[0]==provenance_rows[1],"independent raw archive/notice/provenance mismatch")
+    raw_a,raw_b=raw(archives[0]),raw(archives[1]);comparison=repeat_comparison(raw_a,raw_b,notice_rows,provenance_rows,proofs)
+    need(len(canonical(comparison))<=64<<10,"bounded actual repeat comparison");write(evidence/"SecureArchiveRepeatCompare.json",comparison)
+    need(raw_a==raw_b and notice_rows[0]==notice_rows[1] and provenance_rows[0]==provenance_rows[1],"independent raw archive/notice/provenance mismatch")
     need(all(a[k]==b[k] for k in ("archive","graph","native_AA64_members","short_import_members","total_archive_members","short_provenance_sha256","member_map_sha256","required_definitions","build_argv")),"independent structural/graph mismatch")
     out=root/"validated-archive";out.mkdir(mode=0o700)
     shutil.copyfile(archives[0],out/"libwang_secure_stock_runtime.a")
     (out/"SecureArchiveNotices.txt").write_bytes(notice_rows[0])
     write(out/"SecureShortImportProvenance.json",provenance_rows[0])
-    write(out/"SecureArchiveReceipt.json",{"tool_authority":auth,"tool_inputs":json.loads(raw(evidence/"SecureToolInputs.json",4<<20)),"msys2_custody_sha256":{p.name:info(p,4<<20)["sha256"] for p in sorted(evidence.glob("*.json")) if p.name in ("CustodyInspection.json","Keyring.json","crt-auth.json","crt-observed.json","headers-auth.json","headers-observed.json","compiler-rt-auth.json","compiler-rt-observed.json")},"format":"wang-win-arm64-secure-archive-custody/1","source_commit":os.environ["CANDIDATE"],"source_tree":os.environ["EXPECTED_TREE"],"workflow_commit":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"attempt":os.environ["GITHUB_RUN_ATTEMPT"],"target":TARGET,"source_hashes":{p:sha(b) for p,b in src.items()},"lock_sha256":sha(src["crates/wang-secure-stock-runtime/Cargo.lock"]),"archive_sha256":a["archive"]["sha256"],"archive_bytes":a["archive"]["bytes"],"native_AA64_members":a["native_AA64_members"],"short_import_members":a["short_import_members"],"total_archive_members":a["total_archive_members"],"short_provenance_sha256":a["short_provenance_sha256"],"notices_sha256":sha(notice_rows[0]),"tool_receipt_sha256":info(evidence/"SecureToolInputs.json",4<<20)["sha256"],"registry_acquisition":acquisition,"cc_adapter_probe":cc_probe,"source_preflight_sha256":preflight["source_inventory_sha256"],"passes":proofs,"repeat_raw_equal":True,"provider_release":False,"redistributionAuthorized":False,"executed_PE":False})
+    write(out/"SecureArchiveReceipt.json",{"tool_authority":auth,"tool_inputs":json.loads(raw(evidence/"SecureToolInputs.json",4<<20)),"msys2_custody_sha256":{p.name:info(p,4<<20)["sha256"] for p in sorted(evidence.glob("*.json")) if p.name in ("CustodyInspection.json","Keyring.json","crt-auth.json","crt-observed.json","headers-auth.json","headers-observed.json","compiler-rt-auth.json","compiler-rt-observed.json")},"format":"wang-win-arm64-secure-archive-custody/1","source_commit":os.environ["CANDIDATE"],"source_tree":os.environ["EXPECTED_TREE"],"workflow_commit":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"attempt":os.environ["GITHUB_RUN_ATTEMPT"],"target":TARGET,"source_hashes":{p:sha(b) for p,b in src.items()},"lock_sha256":sha(src["crates/wang-secure-stock-runtime/Cargo.lock"]),"archive_sha256":a["archive"]["sha256"],"archive_bytes":a["archive"]["bytes"],"native_AA64_members":a["native_AA64_members"],"short_import_members":a["short_import_members"],"total_archive_members":a["total_archive_members"],"short_provenance_sha256":a["short_provenance_sha256"],"notices_sha256":sha(notice_rows[0]),"tool_receipt_sha256":info(evidence/"SecureToolInputs.json",4<<20)["sha256"],"registry_acquisition":acquisition,"cc_adapter_probe":cc_probe,"source_preflight_sha256":preflight["source_inventory_sha256"],"passes":proofs,"repeat_comparison":comparison,"repeat_raw_equal":True,"provider_release":False,"redistributionAuthorized":False,"executed_PE":False})
     print("Authenticated secure Rust archive custody only; no PE execution or provider release")
 if __name__=="__main__":
     if len(sys.argv)!=3:raise SystemExit("secure archive custody failed; see bounded diagnostic")
@@ -962,7 +1048,7 @@ if __name__=="__main__":
             expected_path=P(os.environ.get("RUNNER_TEMP","/nonexistent"))/("wang-arm64-msys2-custody-"+os.environ.get("GITHUB_RUN_ID","")+"-"+os.environ.get("GITHUB_RUN_ATTEMPT",""))
             if root==expected_path and root.is_dir() and not root.is_symlink() and root.resolve()==root and owner.is_file() and not owner.is_symlink() and owner.read_text()==expected+"\n" and (root/"evidence").is_dir() and not (root/"evidence").is_symlink():
                 p=root/"evidence"/"SecureArchiveFailure.json"
-                if not p.exists():write(p,{"scope":"incomplete archive custody only; no PE execution or release","error_type":type(e).__name__,"stage":CURRENT_STAGE,"message":redact(str(e),root,P(sys.argv[1]))[:1800],"actual_logs":failure_logs(root,P(sys.argv[1])),"member_diagnostics":[json.loads(raw(x,64<<10)) for x in sorted((root/"evidence").glob("ArchiveKindPass[12].json"))],"short_diagnostics":[json.loads(raw(x,128<<10)) for pattern in ("ShortImportStaticPass[12].json","ShortImportPass[12].json") for x in sorted((root/"evidence").glob(pattern))],"generated_diagnostics":[json.loads(raw(x,16<<10)) for x in sorted((root/"evidence").glob("ShortImportGenerated[12].json"))],"source_scan_error":e.context if isinstance(e,SourceArchiveError) else None})
+                if not p.exists():write(p,{"scope":"incomplete archive custody only; no PE execution or release","error_type":type(e).__name__,"stage":CURRENT_STAGE,"message":redact(str(e),root,P(sys.argv[1]))[:1800],"actual_logs":failure_logs(root,P(sys.argv[1])),"member_diagnostics":[json.loads(raw(x,64<<10)) for x in sorted((root/"evidence").glob("ArchiveKindPass[12].json"))],"short_diagnostics":[json.loads(raw(x,128<<10)) for pattern in ("ShortImportStaticPass[12].json","ShortImportPass[12].json") for x in sorted((root/"evidence").glob(pattern))],"generated_diagnostics":[json.loads(raw(x,16<<10)) for x in sorted((root/"evidence").glob("ShortImportGenerated[12].json"))],"source_scan_error":e.context if isinstance(e,SourceArchiveError) else None,"repeat_diagnostics":json.loads(raw(root/"evidence/SecureArchiveRepeatCompare.json",64<<10)) if (root/"evidence/SecureArchiveRepeatCompare.json").is_file() else None})
         except Exception:
             pass  # Receipt failure must not print raw exception or traceback.
         raise SystemExit("secure archive custody failed; see bounded diagnostic") from None

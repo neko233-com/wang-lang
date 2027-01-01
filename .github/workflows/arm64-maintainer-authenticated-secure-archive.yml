@@ -135,6 +135,54 @@ jobs:
                   assert rel(p["manifest_dir"]) and p["manifest_dir"].split("/")[-1]==a["package_name"]+"-"+a["package_version"] and rel(p["out_dir"]) and x["path"].startswith(p["out_dir"]+"/") and all(hx(p[k]) for k in ("argv_sha256","rustc_sha256"))
                   assert set(l)=={"crate_sha256","source_inventory_sha256","source_files","source_entry","source_entry_sha256"} and l["source_entry"]==a["source"] and integer(l["source_files"],20000) and l["source_files"]>0 and all(hx(l[k]) for k in ("crate_sha256","source_inventory_sha256","source_entry_sha256"))
           for x in sources:validate_source(x)
+          def repeat_validate(d,success):
+              def num(x,cap):return type(x) is int and 0<=x<=cap
+              def digest(x):return isinstance(x,str) and re.fullmatch(r"[0-9a-f]{64}",x) is not None
+              def path(x):return isinstance(x,str) and 0<len(x)<=4096 and re.fullmatch(r"[A-Za-z0-9_./+@-]+",x) is not None and all(v not in ("",".","..") for v in x.split("/"))
+              def ident(x,cap):return isinstance(x,dict) and set(x)=={"bytes","sha256"} and num(x["bytes"],cap) and digest(x["sha256"])
+              assert set(d)=={"format","fields","archive_rows","source_rows"} and d["format"]=="wang-win-arm64-archive-repeat-compare/1"
+              keys={"archive","notices","provenance"}|{"structural_"+k for k in ("archive","graph","native_AA64_members","short_import_members","total_archive_members","short_provenance_sha256","member_map_sha256","required_definitions","build_argv")}
+              assert set(d["fields"])==keys
+              for name,f in d["fields"].items():
+                  cap=(256<<20) if name=="archive" else (4<<20)
+                  assert set(f)=={"equal","pass1","pass2","first_offset","common_differing_64k_blocks"} and type(f["equal"]) is bool and ident(f["pass1"],cap) and ident(f["pass2"],cap)
+                  common=min(f["pass1"]["bytes"],f["pass2"]["bytes"])
+                  assert num(f["common_differing_64k_blocks"],(common+65535)//65536)
+                  if f["equal"]:assert f["pass1"]==f["pass2"] and f["first_offset"] is None and f["common_differing_64k_blocks"]==0
+                  else:
+                      assert f["pass1"]!=f["pass2"] and num(f["first_offset"],common)
+                      if f["first_offset"]==common:assert f["pass1"]["bytes"]!=f["pass2"]["bytes"] and f["common_differing_64k_blocks"]==0
+                      else:assert f["common_differing_64k_blocks"]>0
+                  if success:assert f["equal"]
+              def cohort(x,cap):
+                  assert set(x)=={"pass1_count","pass2_count","different_count","first_rows"} and num(x["pass1_count"],cap) and num(x["pass2_count"],cap) and num(x["different_count"],max(x["pass1_count"],x["pass2_count"]))
+                  assert len(x["first_rows"])==min(x["different_count"],4) and isinstance(x["first_rows"],list) and all(num(y["index"],max(x["pass1_count"],x["pass2_count"])-1) for y in x["first_rows"])
+                  assert [y["index"] for y in x["first_rows"]]==sorted({y["index"] for y in x["first_rows"]})
+                  if success:assert x["different_count"]==0 and x["pass1_count"]==x["pass2_count"]
+              ar=d["archive_rows"];cohort(ar,20000)
+              regions={None,"extent","non-native-coff","coff-machine-section-count","coff-timestamp","coff-symbol-table-header","coff-flags","coff-unclassified","coff-optional-header","coff-section-header","coff-section-data","coff-relocations","coff-symbol-table","coff-string-table-or-tail"}
+              for row in ar["first_rows"]:
+                  assert set(row)=={"index","pass1","pass2","header_first_offset","body_first_offset","pass1_region","pass2_region"} and row["pass1"]!=row["pass2"]
+                  for p in ("pass1","pass2"):
+                      v=row[p]
+                      if v is None:assert row["index"]>=ar[p+"_count"];continue
+                      assert set(v)=={"index","role","name","name_sha256","header_offset","body_offset","bytes","body_sha256","header_sha256"} and v["index"]==row["index"]<ar[p+"_count"] and v["role"] in ("member","symbol-index","long-name-table")
+                      assert v["name"] is None or (isinstance(v["name"],str) and re.fullmatch(r"[A-Za-z0-9_.$@+-]{1,256}",v["name"]) is not None)
+                      cap=d["fields"]["archive"][p]["bytes"];assert num(v["header_offset"],cap) and v["header_offset"]>=8 and v["body_offset"]==v["header_offset"]+60 and num(v["bytes"],cap) and v["body_offset"]+v["bytes"]<=cap and all(digest(v[k]) for k in ("name_sha256","body_sha256","header_sha256"))
+                  assert row["header_first_offset"] is None or num(row["header_first_offset"],59)
+                  assert row["body_first_offset"] is None or (row["pass1"] is not None and row["pass2"] is not None and num(row["body_first_offset"],min(row["pass1"]["bytes"],row["pass2"]["bytes"])))
+                  assert row["pass1_region"] in regions and row["pass2_region"] in regions
+              sr=d["source_rows"];cohort(sr,256)
+              for row in sr["first_rows"]:
+                  assert set(row)=={"index","pass1","pass2","changed_keys"} and row["pass1"]!=row["pass2"] and isinstance(row["changed_keys"],list) and 0<len(row["changed_keys"])<=16 and row["changed_keys"]==sorted(set(row["changed_keys"]))
+                  assert set(row["changed_keys"])<={"kind","path","file","regular_members","named_members","unadmitted_members","ordered_member_map_sha256","package","crate_sha256","artifact","producer","locked_source"}
+                  for p in ("pass1","pass2"):
+                      v=row[p]
+                      if v is None:assert row["index"]>=sr[p+"_count"];continue
+                      assert set(v)=={"kind","path","row_sha256","file","argv_sha256"} and v["kind"] in ("signed-target-std","locked-registry","compiler-generated-rlib") and path(v["path"]) and digest(v["row_sha256"]) and ident(v["file"],256<<20)
+                      assert (digest(v["argv_sha256"]) if v["kind"]=="compiler-generated-rlib" else v["argv_sha256"] is None)
+          repeat_validate(r["repeat_comparison"],True)
+          assert r["repeat_comparison"]["fields"]["archive"]["pass1"]==r["passes"][0]["archive"] and r["repeat_comparison"]["fields"]["archive"]["pass2"]==r["passes"][1]["archive"] and r["repeat_comparison"]["fields"]["notices"]["pass1"]=={"bytes":len(n),"sha256":hashlib.sha256(n).hexdigest()} and r["repeat_comparison"]["fields"]["provenance"]["pass1"]=={"bytes":len(prov_raw),"sha256":hashlib.sha256(prov_raw).hexdigest()}
           counts={};seen=set();candidate_sets={}
           for row in prov["matched"]:
               o=row["output"];digest=o["sha256"];assert o["index"] not in seen;seen.add(o["index"]);counts[digest]=counts.get(digest,0)+1
@@ -176,7 +224,7 @@ jobs:
               def pairs(items):
                   v=dict(items);assert len(v)==len(items);return v
               x=json.loads(p.read_bytes(),object_pairs_hook=pairs)
-              assert set(x)=={"scope","error_type","stage","message","actual_logs","member_diagnostics","short_diagnostics","generated_diagnostics","source_scan_error"}
+              assert set(x)=={"scope","error_type","stage","message","actual_logs","member_diagnostics","short_diagnostics","generated_diagnostics","source_scan_error","repeat_diagnostics"}
               assert x["scope"]=="incomplete archive custody only; no PE execution or release" and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}",x["error_type"])
               logs={"initial":[],"signed-msys":[],"signed-rust":["tools/rust-key.log","tools/rust-sign.log"],"signed-components":[],"zig":[],"tool-identity":["tools/rustc-version.log","tools/cargo-version.log","tools/zig-version.log","tools/rustc-loader.log","tools/cargo-loader.log","tools/zig-loader.log"],"zig-cc-probe":["zig-cc-probe/compile.log"],"registry-fetch":["tools/registry-fetch.log","evidence/SecureRegistryAcquisition.json","evidence/SecureCcAdapterProbe.json"],"source-preflight":["evidence/SecureRegistryAcquisition.json"],"repeat-compare":[]}
               for i in (1,2):
@@ -244,6 +292,55 @@ jobs:
                       assert set(g)=={"path","archive_sha256","member","producer_candidates","status"} and rel(g["path"]) and hx(g["archive_sha256"],64) and g["status"]=="unadmitted-candidate-no-verified-producer-lineage"
                       member(g["member"]);assert isinstance(g["producer_candidates"],list) and len(g["producer_candidates"])<=8
                       for p in g["producer_candidates"]:producer(p)
+              def repeat_validate(d,success):
+                  def num(x,cap):return type(x) is int and 0<=x<=cap
+                  def digest(x):return isinstance(x,str) and re.fullmatch(r"[0-9a-f]{64}",x) is not None
+                  def path(x):return isinstance(x,str) and 0<len(x)<=4096 and re.fullmatch(r"[A-Za-z0-9_./+@-]+",x) is not None and all(v not in ("",".","..") for v in x.split("/"))
+                  def ident(x,cap):return isinstance(x,dict) and set(x)=={"bytes","sha256"} and num(x["bytes"],cap) and digest(x["sha256"])
+                  assert set(d)=={"format","fields","archive_rows","source_rows"} and d["format"]=="wang-win-arm64-archive-repeat-compare/1"
+                  keys={"archive","notices","provenance"}|{"structural_"+k for k in ("archive","graph","native_AA64_members","short_import_members","total_archive_members","short_provenance_sha256","member_map_sha256","required_definitions","build_argv")}
+                  assert set(d["fields"])==keys
+                  for name,f in d["fields"].items():
+                      cap=(256<<20) if name=="archive" else (4<<20)
+                      assert set(f)=={"equal","pass1","pass2","first_offset","common_differing_64k_blocks"} and type(f["equal"]) is bool and ident(f["pass1"],cap) and ident(f["pass2"],cap)
+                      common=min(f["pass1"]["bytes"],f["pass2"]["bytes"])
+                      assert num(f["common_differing_64k_blocks"],(common+65535)//65536)
+                      if f["equal"]:assert f["pass1"]==f["pass2"] and f["first_offset"] is None and f["common_differing_64k_blocks"]==0
+                      else:
+                          assert f["pass1"]!=f["pass2"] and num(f["first_offset"],common)
+                          if f["first_offset"]==common:assert f["pass1"]["bytes"]!=f["pass2"]["bytes"] and f["common_differing_64k_blocks"]==0
+                          else:assert f["common_differing_64k_blocks"]>0
+                      if success:assert f["equal"]
+                  def cohort(x,cap):
+                      assert set(x)=={"pass1_count","pass2_count","different_count","first_rows"} and num(x["pass1_count"],cap) and num(x["pass2_count"],cap) and num(x["different_count"],max(x["pass1_count"],x["pass2_count"]))
+                      assert len(x["first_rows"])==min(x["different_count"],4) and isinstance(x["first_rows"],list) and all(num(y["index"],max(x["pass1_count"],x["pass2_count"])-1) for y in x["first_rows"])
+                      assert [y["index"] for y in x["first_rows"]]==sorted({y["index"] for y in x["first_rows"]})
+                      if success:assert x["different_count"]==0 and x["pass1_count"]==x["pass2_count"]
+                  ar=d["archive_rows"];cohort(ar,20000)
+                  regions={None,"extent","non-native-coff","coff-machine-section-count","coff-timestamp","coff-symbol-table-header","coff-flags","coff-unclassified","coff-optional-header","coff-section-header","coff-section-data","coff-relocations","coff-symbol-table","coff-string-table-or-tail"}
+                  for row in ar["first_rows"]:
+                      assert set(row)=={"index","pass1","pass2","header_first_offset","body_first_offset","pass1_region","pass2_region"} and row["pass1"]!=row["pass2"]
+                      for p in ("pass1","pass2"):
+                          v=row[p]
+                          if v is None:assert row["index"]>=ar[p+"_count"];continue
+                          assert set(v)=={"index","role","name","name_sha256","header_offset","body_offset","bytes","body_sha256","header_sha256"} and v["index"]==row["index"]<ar[p+"_count"] and v["role"] in ("member","symbol-index","long-name-table")
+                          assert v["name"] is None or (isinstance(v["name"],str) and re.fullmatch(r"[A-Za-z0-9_.$@+-]{1,256}",v["name"]) is not None)
+                          cap=d["fields"]["archive"][p]["bytes"];assert num(v["header_offset"],cap) and v["header_offset"]>=8 and v["body_offset"]==v["header_offset"]+60 and num(v["bytes"],cap) and v["body_offset"]+v["bytes"]<=cap and all(digest(v[k]) for k in ("name_sha256","body_sha256","header_sha256"))
+                      assert row["header_first_offset"] is None or num(row["header_first_offset"],59)
+                      assert row["body_first_offset"] is None or (row["pass1"] is not None and row["pass2"] is not None and num(row["body_first_offset"],min(row["pass1"]["bytes"],row["pass2"]["bytes"])))
+                      assert row["pass1_region"] in regions and row["pass2_region"] in regions
+                  sr=d["source_rows"];cohort(sr,256)
+                  for row in sr["first_rows"]:
+                      assert set(row)=={"index","pass1","pass2","changed_keys"} and row["pass1"]!=row["pass2"] and isinstance(row["changed_keys"],list) and 0<len(row["changed_keys"])<=16 and row["changed_keys"]==sorted(set(row["changed_keys"]))
+                      assert set(row["changed_keys"])<={"kind","path","file","regular_members","named_members","unadmitted_members","ordered_member_map_sha256","package","crate_sha256","artifact","producer","locked_source"}
+                      for p in ("pass1","pass2"):
+                          v=row[p]
+                          if v is None:assert row["index"]>=sr[p+"_count"];continue
+                          assert set(v)=={"kind","path","row_sha256","file","argv_sha256"} and v["kind"] in ("signed-target-std","locked-registry","compiler-generated-rlib") and path(v["path"]) and digest(v["row_sha256"]) and ident(v["file"],256<<20)
+                          assert (digest(v["argv_sha256"]) if v["kind"]=="compiler-generated-rlib" else v["argv_sha256"] is None)
+              if x["repeat_diagnostics"] is not None:
+                  assert x["stage"]=="repeat-compare";repeat_validate(x["repeat_diagnostics"],False)
+              if x["message"] in ("independent raw archive/notice/provenance mismatch","independent structural/graph mismatch"):assert x["repeat_diagnostics"] is not None and any(not f["equal"] for f in x["repeat_diagnostics"]["fields"].values())
               err=x["source_scan_error"]
               if err is not None:
                   assert set(err)=={"source","reason","index","offset","remaining","member_limit","header_hex","size"}
