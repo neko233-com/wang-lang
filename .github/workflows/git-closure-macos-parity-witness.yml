@@ -4,7 +4,7 @@ on:
     inputs:
       base: {description: Exact reviewed tooling main commit, required: true, type: string}
       base_tree: {description: Exact reviewed tooling main tree, required: true, type: string}
-      candidate: {description: Exact reviewed eight-path transient source commit, required: true, type: string}
+      candidate: {description: Exact reviewed seven-path transient executable source commit, required: true, type: string}
       tree: {description: Exact reviewed transient source tree, required: true, type: string}
       workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
 permissions:
@@ -77,7 +77,7 @@ jobs:
           persist-credentials: false
           submodules: false
           lfs: false
-      - name: Verify exact eight candidate paths and unchanged macOS parity readset
+      - name: Verify exact seven candidate paths and unchanged macOS parity readset
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$CANDIDATE"
@@ -85,7 +85,7 @@ jobs:
           test "$(git rev-parse "$BASE^{tree}")" = "$BASE_TREE"
           test "$(git rev-list --parents -n1 HEAD)" = "$CANDIDATE $BASE"
           test -z "$(git status --porcelain)"
-          expected=$(printf 'M\tcrates/wang-core/src/manifest/install.rs\nM\tcrates/wang-core/src/manifest/install/closure_budget.rs\nM\tcrates/wang-core/src/manifest/graph/closure_plan/apply.rs\nM\tcrates/wang-core/src/manifest/identity_lock.rs\nM\tcrates/wang-core/src/manifest.rs\nM\tcrates/wang-cli/src/main.rs\nM\tcrates/wang-cli/tests/git_closure_apply.rs\nM\tdocs/packages.md\n' | LC_ALL=C sort)
+          expected=$(printf 'M\tcrates/wang-core/src/manifest/install.rs\nM\tcrates/wang-core/src/manifest/install/closure_budget.rs\nM\tcrates/wang-core/src/manifest/graph/closure_plan/apply.rs\nM\tcrates/wang-core/src/manifest/identity_lock.rs\nM\tcrates/wang-core/src/manifest.rs\nM\tcrates/wang-cli/src/main.rs\nM\tcrates/wang-cli/tests/git_closure_apply.rs\n' | LC_ALL=C sort)
           test "$(git diff --no-renames --name-status "$BASE" HEAD | LC_ALL=C sort)" = "$expected"
           workflow=.github/workflows/git-closure-macos-parity-witness.yml
           test "$(shasum -a 256 "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
@@ -95,9 +95,9 @@ jobs:
           test "$(shasum -a 256 "crates/wang-core/src/manifest/install.rs" | cut -d' ' -f1)" = 419056589bda033c6e7f374ffb9dd6041de93fcdfecd3e7903a49462949d12aa
           test "$(wc -c < "crates/wang-core/src/manifest/install.rs" | tr -d '[:space:]')" = 39456
           test "$(git rev-parse "$BASE:crates/wang-core/src/manifest/install/closure_budget.rs")" = e95cea0a362cfad199fa8d6b91d2359eb8bf836e
-          test "$(git rev-parse "HEAD:crates/wang-core/src/manifest/install/closure_budget.rs")" = 05720a17a1f02934b2313b6ba3eba7415b119753
-          test "$(shasum -a 256 "crates/wang-core/src/manifest/install/closure_budget.rs" | cut -d' ' -f1)" = 89f5006d5424b1967f01388c00326667765b0a42f3c9ec8d05bbc409921f657c
-          test "$(wc -c < "crates/wang-core/src/manifest/install/closure_budget.rs" | tr -d '[:space:]')" = 21899
+          test "$(git rev-parse "HEAD:crates/wang-core/src/manifest/install/closure_budget.rs")" = bd51ddde996ca7fff19561c3b431cacfa1b5d5ea
+          test "$(shasum -a 256 "crates/wang-core/src/manifest/install/closure_budget.rs" | cut -d' ' -f1)" = 95ee6b8a363c20d37e27d0018aedfbf2145a1d10f4e004154988716843e225da
+          test "$(wc -c < "crates/wang-core/src/manifest/install/closure_budget.rs" | tr -d '[:space:]')" = 29008
           test "$(git rev-parse "$BASE:crates/wang-core/src/manifest/graph/closure_plan/apply.rs")" = 0252a8711abfb32819324d314a5a18f4735b14ee
           test "$(git rev-parse "HEAD:crates/wang-core/src/manifest/graph/closure_plan/apply.rs")" = 1d069d3b03a042f25955b2b9f466948cb32fa6e7
           test "$(shasum -a 256 "crates/wang-core/src/manifest/graph/closure_plan/apply.rs" | cut -d' ' -f1)" = 4f22a0ef17a51102056f790bfe12b95e98a08e45ad9fe97c4d1553d740989919
@@ -119,9 +119,9 @@ jobs:
           test "$(shasum -a 256 "crates/wang-cli/tests/git_closure_apply.rs" | cut -d' ' -f1)" = 5421145a291a14fcf817646788dd29a46da515cea97135b3c655c30f633caf03
           test "$(wc -c < "crates/wang-cli/tests/git_closure_apply.rs" | tr -d '[:space:]')" = 7630
           test "$(git rev-parse "$BASE:docs/packages.md")" = c82a1d0f67046c31b367f1c62e87000b148a09ba
-          test "$(git rev-parse "HEAD:docs/packages.md")" = b824a67294f0eb5e19f2c567de1cfc2cabf73007
-          test "$(shasum -a 256 "docs/packages.md" | cut -d' ' -f1)" = b28e326914fcb6a6fe1ba915af456da8dc609256c3eb956d4e787382dffb1082
-          test "$(wc -c < "docs/packages.md" | tr -d '[:space:]')" = 69821
+          test "$(git rev-parse "HEAD:docs/packages.md")" = c82a1d0f67046c31b367f1c62e87000b148a09ba
+          test "$(shasum -a 256 "docs/packages.md" | cut -d' ' -f1)" = 7b1d4c5d2fc9faec9ab3af944c54b4bfb79dce2dfab1227c05ac8bba75e2b7c8
+          test "$(wc -c < "docs/packages.md" | tr -d '[:space:]')" = 69368
           test "$(git rev-parse "$BASE:crates/wang-core/src/manifest/install/stage.rs")" = 84575336f294bac7015bf2c53fd4146d4267bbbb
           test "$(git rev-parse "HEAD:crates/wang-core/src/manifest/install/stage.rs")" = 84575336f294bac7015bf2c53fd4146d4267bbbb
           test "$(git rev-parse "$BASE:crates/wang-core/src/manifest/git_auth.rs")" = a3083ce359aba1392e3540ee8554b679c1260f80
@@ -177,16 +177,84 @@ jobs:
                   or not all(hasattr(os, name) for name in ("waitid", "P_PID", "WEXITED",
                                                            "WNOHANG", "WNOWAIT", "killpg"))):
               raise SystemExit(125)
-          cap = 16 * 1024 * 1024  # Each owned stdout/stderr file, hard retained cap.
+          cap = 16 * 1024 * 1024
           deadline = time.monotonic() + seconds
-          child = subprocess.Popen(sys.argv[2:], start_new_session=True,
-                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+          counts = {1: 0, 2: 0}
+          
+          def diagnostic(stage, errno=0):
+              # Fixed stage and numeric errno only, bounded within retained stderr.
+              row = ("watchdog " + stage + " errno=" + str(errno) + "\n").encode("ascii")
+              retained = row[:cap-counts[2]]
+              if retained:
+                  sys.stderr.buffer.write(retained)
+                  sys.stderr.buffer.flush()
+                  counts[2] += len(retained)
+          
+          def observe(proc):
+              info = os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+              if info is not None and info.si_pid != proc.pid:
+                  raise RuntimeError("unexpected child identity")
+              return info
+          
+          import stat
+          path = "/bin/cat"
+          m = os.lstat(path)
+          if (not stat.S_ISREG(m.st_mode) or m.st_uid != 0 or m.st_mode & 0o022
+                  or not m.st_mode & 0o111 or os.path.realpath(path) != path):
+              diagnostic("anchor-custody")
+              raise SystemExit(125)
+          anchor = subprocess.Popen([path], env={}, stdin=subprocess.PIPE,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    process_group=0)
+          child = None
+          
+          def verify_anchor():
+              if observe(anchor) is not None or os.getpgid(anchor.pid) != anchor.pid:
+                  raise RuntimeError("anchor not live and owned")
+          
+          def verify_child():
+              if observe(child) is not None:
+                  return
+              try:
+                  same = os.getpgid(child.pid) == anchor.pid
+              except ProcessLookupError:
+                  same = False
+              if not same and observe(child) is None:
+                  raise RuntimeError("child group mismatch")
+          
+          def reap(proc, phase):
+              try:
+                  return proc.wait(timeout=3)
+              except (OSError, subprocess.TimeoutExpired) as error:
+                  diagnostic(phase, getattr(error, "errno", 0) or 0)
+                  return None
+          
+          def retire_group():
+              killed = False
+              try:
+                  verify_anchor()
+                  os.killpg(anchor.pid, signal.SIGKILL)
+                  killed = True
+              except (OSError, RuntimeError) as error:
+                  diagnostic("anchor-retire", getattr(error, "errno", 0) or 0)
+              finally:
+                  anchor.stdin.close()  # The pipe was never written.
+              status = reap(anchor, "anchor-reap")
+              return killed and status == -signal.SIGKILL
+          
+          try:
+              verify_anchor()
+              child = subprocess.Popen(sys.argv[2:], stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, process_group=anchor.pid)
+          except (OSError, RuntimeError) as error:
+              diagnostic("child-spawn", getattr(error, "errno", 0) or 0)
+              retire_group()
+              raise SystemExit(125)
           reason = None
           try:
               with selectors.DefaultSelector() as ready:
                   ready.register(child.stdout, selectors.EVENT_READ, 1)
                   ready.register(child.stderr, selectors.EVENT_READ, 2)
-                  counts = {1: 0, 2: 0}
                   while ready.get_map():
                       remaining = deadline - time.monotonic()
                       if remaining <= 0:
@@ -210,50 +278,42 @@ jobs:
                               break
                       if reason is not None:
                           break
-          except Exception:
+          except Exception as error:
+              diagnostic("stream-read", getattr(error, "errno", 0) or 0)
               reason = 125
-          # Single owner, default SIGCHLD, no other waits: nonreaping observation
-          # retains the child PID while retiring its original process group.
-          def observe():
-              info = os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
-              if info is not None and info.si_pid != child.pid:
-                  raise RuntimeError("unexpected child identity")
-              return info
-          
           if reason is None:
-              while True:
-                  try:
-                      info = observe()
-                  except (ChildProcessError, OSError, RuntimeError):
-                      # Lost ownership: never signal an unproven PID.
-                      raise SystemExit(125)
-                  if info is not None:
-                      break
-                  remaining = deadline - time.monotonic()
-                  if remaining <= 0:
-                      reason = 124
-                      break
-                  time.sleep(min(0.05, remaining))
-          try:
-              observe()
-          except (ChildProcessError, OSError, RuntimeError):
-              raise SystemExit(125)
-          # Timeout/cap path: bounded TERM grace, then hard group KILL before reap.
-          # Success path: retire any same-group descendants before reaping the
-          # already-exited leader. Nested independent groups are not claimed.
-          signals = (signal.SIGTERM, signal.SIGKILL) if reason is not None else (signal.SIGKILL,)
-          for sig in signals:
               try:
-                  os.killpg(child.pid, sig)
-              except ProcessLookupError:
-                  pass
-              except OSError:
-                  raise SystemExit(125)
-              if sig == signal.SIGTERM:
-                  time.sleep(5)
+                  while True:
+                      verify_anchor()
+                      verify_child()
+                      if observe(child) is not None:
+                          break
+                      remaining = deadline - time.monotonic()
+                      if remaining <= 0:
+                          reason = 124
+                          break
+                      time.sleep(min(0.05, remaining))
+              except (OSError, RuntimeError) as error:
+                  diagnostic("child-observe", getattr(error, "errno", 0) or 0)
+                  reason = 125
+          
+          enrolled = False
           try:
-              status = child.wait(timeout=5)
-          except subprocess.TimeoutExpired:
+              verify_child()
+              enrolled = True
+          except (OSError, RuntimeError) as error:
+              diagnostic("child-identity", getattr(error, "errno", 0) or 0)
+          retired = retire_group()
+          if not enrolled or not retired:
+              reason = 125
+              # Best effort only on our still-owned direct child, never another group.
+              try:
+                  if observe(child) is None:
+                      child.kill()
+              except (OSError, RuntimeError) as error:
+                  diagnostic("child-cleanup", getattr(error, "errno", 0) or 0)
+          status = reap(child, "child-reap")
+          if status is None:
               raise SystemExit(125)
           if reason is not None:
               raise SystemExit(reason)
@@ -261,22 +321,33 @@ jobs:
           PY
           # Native qualification of the exact owned watchdog before rustup.
           watchdog="$WITNESS_ROOT/deadline.py"
+          set +e
           python3 -I -B "$watchdog" 3s python3 -I -B -c 'import sys; print("out"); print("err",file=sys.stderr)' > "$WITNESS_ROOT/watchdog-normal.out" 2> "$WITNESS_ROOT/watchdog-normal.err"
-          test "$(cat "$WITNESS_ROOT/watchdog-normal.out")" = out
-          test "$(cat "$WITNESS_ROOT/watchdog-normal.err")" = err
+          normal_status=$?
+          set -e
+          if [ "$normal_status" != 0 ] || [ "$(cat "$WITNESS_ROOT/watchdog-normal.out")" != out ] || [ "$(cat "$WITNESS_ROOT/watchdog-normal.err")" != err ]; then
+            printf 'watchdog-normal exit=%s\n' "$normal_status"
+            tail -c 1024 "$WITNESS_ROOT/watchdog-normal.err"
+            exit 1
+          fi
           set +e
           python3 -I -B "$watchdog" 1s python3 -I -B -c 'import time; time.sleep(30)' > "$WITNESS_ROOT/watchdog-timeout.out" 2> "$WITNESS_ROOT/watchdog-timeout.err"
           timeout_status=$?
           set -e
-          test "$timeout_status" = 124
-          test ! -s "$WITNESS_ROOT/watchdog-timeout.out" && test ! -s "$WITNESS_ROOT/watchdog-timeout.err"
+          if [ "$timeout_status" != 124 ] || [ -s "$WITNESS_ROOT/watchdog-timeout.out" ] || [ -s "$WITNESS_ROOT/watchdog-timeout.err" ]; then
+            printf 'watchdog-timeout exit=%s\n' "$timeout_status"
+            tail -c 1024 "$WITNESS_ROOT/watchdog-timeout.err"
+            exit 1
+          fi
           set +e
           python3 -I -B "$watchdog" 10s python3 -I -B -c 'import sys; x=b"x"*65536; [sys.stdout.buffer.write(x) for _ in range(257)]; sys.stdout.buffer.flush()' > "$WITNESS_ROOT/watchdog-cap.out" 2> "$WITNESS_ROOT/watchdog-cap.err"
           cap_status=$?
           set -e
-          test "$cap_status" = 123
-          test "$(wc -c < "$WITNESS_ROOT/watchdog-cap.out" | tr -d ' ')" = 16777216
-          test ! -s "$WITNESS_ROOT/watchdog-cap.err"
+          if [ "$cap_status" != 123 ] || [ "$(wc -c < "$WITNESS_ROOT/watchdog-cap.out" | tr -d ' ')" != 16777216 ] || [ -s "$WITNESS_ROOT/watchdog-cap.err" ]; then
+            printf 'watchdog-cap exit=%s\n' "$cap_status"
+            tail -c 1024 "$WITNESS_ROOT/watchdog-cap.err"
+            exit 1
+          fi
           rm -- "$WITNESS_ROOT/watchdog-normal.out" "$WITNESS_ROOT/watchdog-normal.err" "$WITNESS_ROOT/watchdog-timeout.out" "$WITNESS_ROOT/watchdog-timeout.err" "$WITNESS_ROOT/watchdog-cap.out" "$WITNESS_ROOT/watchdog-cap.err"
           printf '%s\n' 'owned watchdog native success, deadline and output cap controls passed'
           rustup toolchain install 1.97.0 --profile minimal --no-self-update
