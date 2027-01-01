@@ -1,0 +1,229 @@
+name: Wang dormant typed graphics carrier and object witness
+on:
+  workflow_dispatch:
+    inputs:
+      base: {description: Exact reviewed workflow main commit, required: true, type: string}
+      base_tree: {description: Exact reviewed workflow main tree, required: true, type: string}
+      candidate: {description: Exact reviewed four-path transient source commit, required: true, type: string}
+      tree: {description: Exact reviewed transient source tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: wang-graphics-typed-adapter-object-witness
+  cancel-in-progress: false
+jobs:
+  witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      CWANG: '0'
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+      CARGO_PROFILE_DEV_OPT_LEVEL: '0'
+      CARGO_PROFILE_TEST_OPT_LEVEL: '0'
+      BASE: ${{ inputs.base }}
+      BASE_TREE: ${{ inputs.base_tree }}
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+    steps:
+      - name: Verify exact public main and transient reference
+        id: authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$BASE"
+          test "$GITHUB_WORKFLOW_SHA" = "$BASE"
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          python3 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys,pathlib
+          p=pathlib.Path(sys.argv[1])
+          assert p.is_file() and not p.is_symlink() and 0<p.stat().st_size<=1048576
+          event=json.loads(p.read_bytes())
+          r=event["repository"]
+          assert r["id"]==1485867597 and r["full_name"]=="neko233-com/wang-lang" and r["private"] is False and r["default_branch"]=="main"
+          PY
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE_TREE" =~ ^[0-9a-f]{40}$ && "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          test "$BASE" != "$CANDIDATE"
+          remote=https://github.com/neko233-com/wang-lang.git
+          ref="refs/tags/validation-graphics-typed-adapter-object-${CANDIDATE:0:8}"
+          test "$(git ls-remote --heads "$remote" refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$BASE")"
+          test "$(git ls-remote --tags --refs "$remote" "$ref")" = "$(printf '%s\t%s' "$CANDIDATE" "$ref")"
+          printf 'validation_ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+          test -n "$RUNNER_TEMP"
+          root="$RUNNER_TEMP/wang-graphics-typed-adapter-object-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$root" && test ! -L "$root"
+          mkdir -m 700 "$root"
+          mkdir -m 700 "$root/tmp"
+          printf 'WITNESS_ROOT=%s\nCARGO_TARGET_DIR=%s\nCARGO_HOME=%s\nTMPDIR=%s\nTEMP=%s\nTMP=%s\n' "$root" "$root/target" "$root/cargo" "$root/tmp" "$root/tmp" "$root/tmp" >> "$GITHUB_ENV"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 8388608
+      - name: Checkout exact advertised validation reference
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.authority.outputs.validation_ref }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Freeze exact four new dormant files and unchanged source closure
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test "$(git rev-parse "$BASE^{tree}")" = "$BASE_TREE"
+          test "$(git rev-list --parents -n1 HEAD)" = "$CANDIDATE $BASE"
+          test -z "$(git status --porcelain)"
+          expected=$(printf '%s\n' 'A	crates/wang-aot/src/GraphicsSurfaceRuntimeV1.inc' 'A	crates/wang-aot/tests/GraphicsSurfaceRuntimeV1.test.c' 'A	crates/wang-aot/tests/graphics_typed_authority_v1.rs' 'A	crates/wang-core/src/native_graphics_v1.rs')
+          test "$(git diff --no-renames --name-status "$BASE" HEAD)" = "$expected"
+          workflow=.github/workflows/graphics-typed-adapter-object-witness.yml
+          test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          test "$(git rev-parse "$BASE:$workflow")" = "$(git rev-parse "HEAD:$workflow")"
+          test "$(git rev-parse "$BASE:.cargo/config.toml")" = 91e7e944e65d2afa6e797bdcc514f8725d49fdab
+          test "$(git rev-parse "HEAD:.cargo/config.toml")" = 91e7e944e65d2afa6e797bdcc514f8725d49fdab
+          test "$(git rev-parse "$BASE:AGENTS.md")" = 53822ad41d5bc8e5abc17e6274db2648872bed6a
+          test "$(git rev-parse "HEAD:AGENTS.md")" = 53822ad41d5bc8e5abc17e6274db2648872bed6a
+          test "$(git rev-parse "$BASE:Cargo.lock")" = f24c1c4650929f8521541e3dc273a9550eb8da67
+          test "$(git rev-parse "HEAD:Cargo.lock")" = f24c1c4650929f8521541e3dc273a9550eb8da67
+          test "$(git rev-parse "$BASE:Cargo.toml")" = 27d0a1727ff3905327580135983b32732d64259a
+          test "$(git rev-parse "HEAD:Cargo.toml")" = 27d0a1727ff3905327580135983b32732d64259a
+          test "$(git rev-parse "$BASE:crates/wang-aot/Cargo.toml")" = 6de65c9336e5fdc52f711b81c36836953b4ae7e0
+          test "$(git rev-parse "HEAD:crates/wang-aot/Cargo.toml")" = 6de65c9336e5fdc52f711b81c36836953b4ae7e0
+          test "$(git rev-parse "$BASE:crates/wang-aot/build.rs")" = f104b942a85aaa615e2cefa3bd3e8dd12304f481
+          test "$(git rev-parse "HEAD:crates/wang-aot/build.rs")" = f104b942a85aaa615e2cefa3bd3e8dd12304f481
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/GraphicsMetalProviderV1.h")" = bfac23b0d9583e8be7db5f90ce91ee6702a4e88b
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/GraphicsMetalProviderV1.h")" = bfac23b0d9583e8be7db5f90ce91ee6702a4e88b
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/GraphicsMetalProviderV1.m")" = e7cdcd575e2e3557f2c5c4be6db94d407e7fe065
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/GraphicsMetalProviderV1.m")" = e7cdcd575e2e3557f2c5c4be6db94d407e7fe065
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/GraphicsPacketV1.c")" = c16ddb5e086f0be69a1ae2e197a38856e8e10c64
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/GraphicsPacketV1.c")" = c16ddb5e086f0be69a1ae2e197a38856e8e10c64
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/GraphicsPacketV1.h")" = d725344cae1cfebfc0b573441506775423597ca6
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/GraphicsPacketV1.h")" = d725344cae1cfebfc0b573441506775423597ca6
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/GuiSurfaceRuntime.inc")" = d4a122f4bf12a4d09815474d5dc846c06b7825ee
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/GuiSurfaceRuntime.inc")" = d4a122f4bf12a4d09815474d5dc846c06b7825ee
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/gui_stock_abi.rs")" = a4e681583047902dbda64f5e50611d294506af30
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/gui_stock_abi.rs")" = a4e681583047902dbda64f5e50611d294506af30
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/gui_stock_abi.txt")" = 386f9b4712ce00c9f5f3a6598b79416be63e99ed
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/gui_stock_abi.txt")" = 386f9b4712ce00c9f5f3a6598b79416be63e99ed
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/lib.rs")" = b59ce3a0ec8d93cabd733a6fa1f312952ceff761
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/lib.rs")" = b59ce3a0ec8d93cabd733a6fa1f312952ceff761
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/runtime_types.c")" = 7a303697b2d2c3e258c9a43342fc355ea20ff39a
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/runtime_types.c")" = 7a303697b2d2c3e258c9a43342fc355ea20ff39a
+          test "$(git rev-parse "$BASE:crates/wang-core/src/lib.rs")" = 2d66b76e593b5eb057b536b0f3266befc9149394
+          test "$(git rev-parse "HEAD:crates/wang-core/src/lib.rs")" = 2d66b76e593b5eb057b536b0f3266befc9149394
+          test "$(git rev-parse "$BASE:crates/wang-core/src/native_provider.rs")" = ab8c7ebab175f2de1e8d790e4dfa9f29dcbbf79c
+          test "$(git rev-parse "HEAD:crates/wang-core/src/native_provider.rs")" = ab8c7ebab175f2de1e8d790e4dfa9f29dcbbf79c
+          test "$(git rev-parse "$BASE:rust-toolchain.toml")" = f74a3f3008c00049c757e878f81fa11090364710
+          test "$(git rev-parse "HEAD:rust-toolchain.toml")" = f74a3f3008c00049c757e878f81fa11090364710
+          ! git cat-file -e "$BASE:crates/wang-core/src/native_graphics_v1.rs" 2>/dev/null
+          test "$(git rev-parse "HEAD:crates/wang-core/src/native_graphics_v1.rs")" = 27fe466fc42f0e6b194ceb72cd3e8e991dffe32b
+          test "$(sha256sum 'crates/wang-core/src/native_graphics_v1.rs' | cut -d' ' -f1)" = 4fd3dc030b5693272e95da11a52e303e223f8dc7eca4f38776fa7165bee8339a
+          test "$(wc -c < 'crates/wang-core/src/native_graphics_v1.rs' | tr -d '[:space:]')" = 7372
+          ! git cat-file -e "$BASE:crates/wang-aot/src/GraphicsSurfaceRuntimeV1.inc" 2>/dev/null
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/GraphicsSurfaceRuntimeV1.inc")" = 11d0afaf01d8dcd1862b720d505b4b14494256f7
+          test "$(sha256sum 'crates/wang-aot/src/GraphicsSurfaceRuntimeV1.inc' | cut -d' ' -f1)" = 3419c1f6747ec50561d8a9bc4f8c670d05f1ff59f7554669bc1201a804453652
+          test "$(wc -c < 'crates/wang-aot/src/GraphicsSurfaceRuntimeV1.inc' | tr -d '[:space:]')" = 4214
+          ! git cat-file -e "$BASE:crates/wang-aot/tests/graphics_typed_authority_v1.rs" 2>/dev/null
+          test "$(git rev-parse "HEAD:crates/wang-aot/tests/graphics_typed_authority_v1.rs")" = c4bcdfeb5f45fa20153abf76c267bfbcf752342e
+          test "$(sha256sum 'crates/wang-aot/tests/graphics_typed_authority_v1.rs' | cut -d' ' -f1)" = 630a959bf9484eb150bcd74c35100d658910a89fdd5e42c57143c7c9968a0e61
+          test "$(wc -c < 'crates/wang-aot/tests/graphics_typed_authority_v1.rs' | tr -d '[:space:]')" = 3739
+          ! git cat-file -e "$BASE:crates/wang-aot/tests/GraphicsSurfaceRuntimeV1.test.c" 2>/dev/null
+          test "$(git rev-parse "HEAD:crates/wang-aot/tests/GraphicsSurfaceRuntimeV1.test.c")" = 41500ca322f08bd86210bad01381bd5effaaeec5
+          test "$(sha256sum 'crates/wang-aot/tests/GraphicsSurfaceRuntimeV1.test.c' | cut -d' ' -f1)" = 34a402182616816fc58c0656de5709b6ceafa6f742701d1aa02b252107c697c7
+          test "$(wc -c < 'crates/wang-aot/tests/GraphicsSurfaceRuntimeV1.test.c' | tr -d '[:space:]')" = 5185
+      - name: Compile and execute exact mocked carrier only
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          /usr/bin/cc --version | sed -n '1p'
+          /usr/bin/timeout --kill-after=2s 30s /usr/bin/cc -std=c11 -O2 -fno-fast-math -Wall -Wextra -Werror crates/wang-aot/tests/GraphicsSurfaceRuntimeV1.test.c -o "$WITNESS_ROOT/carrier"
+          test -f "$WITNESS_ROOT/carrier" && test ! -L "$WITNESS_ROOT/carrier"
+          sha256sum "$WITNESS_ROOT/carrier"
+          (ulimit -f 128; /usr/bin/timeout --kill-after=2s 10s "$WITNESS_ROOT/carrier" > "$WITNESS_ROOT/carrier.out" 2> "$WITNESS_ROOT/carrier.err")
+          test ! -s "$WITNESS_ROOT/carrier.err"
+          printf '%s\n' 'Exact six adapter carriers, bounded readback, refused views, status and allocation cleanup OK' | cmp - "$WITNESS_ROOT/carrier.out"
+          wc -c "$WITNESS_ROOT/carrier.out" "$WITNESS_ROOT/carrier.err"
+          sha256sum "$WITNESS_ROOT/carrier.out" "$WITNESS_ROOT/carrier.err"
+      - name: Prepare exact locked Rust dependencies
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          rustc +1.97.0 -vV | tee "$WITNESS_ROOT/rustc.txt"
+          grep -Fx 'host: x86_64-unknown-linux-gnu' "$WITNESS_ROOT/rustc.txt"
+          grep -Fx 'commit-hash: 2d8144b7880597b6e6d3dfd63a9a9efae3f533d3' "$WITNESS_ROOT/rustc.txt"
+          cargo +1.97.0 fetch --locked --target x86_64-unknown-linux-gnu
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 6291456
+      - name: Execute only three dormant authority and synthetic object tests
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+          python3 -I -B - "$WITNESS_ROOT" <<'PY'
+          import hashlib,os,pathlib,re,selectors,subprocess,sys
+          root=pathlib.Path(sys.argv[1]); cap=16*1024*1024
+          assert root.is_dir() and not root.is_symlink()
+          def digest(b):return hashlib.sha256(b).hexdigest()
+          def run():
+              paths={1:root/"test.out",2:root/"test.err"};counts={1:0,2:0};overflow=False
+              args=["/usr/bin/timeout","--kill-after=5s","27m","cargo","+1.97.0","test","--offline","--locked","--target","x86_64-unknown-linux-gnu","-p","wang-aot","--test","graphics_typed_authority_v1","--","--test-threads=1","--include-ignored"]
+              with paths[1].open("xb") as out,paths[2].open("xb") as err:
+                  p=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+                  with selectors.DefaultSelector() as sel:
+                      sel.register(p.stdout,selectors.EVENT_READ,(1,out));sel.register(p.stderr,selectors.EVENT_READ,(2,err))
+                      while sel.get_map():
+                          for key,_ in sel.select():
+                              data=os.read(key.fileobj.fileno(),65536)
+                              if not data:sel.unregister(key.fileobj);continue
+                              number,sink=key.data;kept=data[:cap-counts[number]]
+                              sink.write(kept);counts[number]+=len(kept)
+                              if len(kept)!=len(data):overflow=True
+                  status=p.wait()
+              stdout=paths[1].read_bytes();stderr=paths[2].read_bytes()
+              print("graphics-authority-object",status,"stdout",len(stdout),digest(stdout),"stderr",len(stderr),digest(stderr),flush=True)
+              if status!=0 or overflow:
+                  sys.stdout.buffer.write(stdout[-8192:]);sys.stdout.buffer.write(stderr[-16384:]);sys.stdout.flush()
+              assert not overflow,"retained-output-bound"
+              return status,stdout
+          expected=sorted(["test exact_graphics_import_object_requires_distinct_stock_asset ... ok",
+                           "test graphics::tests::exact_graphics_authority_and_import_spelling ... ok",
+                           "test graphics::tests::planning_is_not_asset_authority ... ok"])
+          def passed(status,data):
+              if status!=0:return False
+              try:lines=data.decode("utf8").splitlines()
+              except UnicodeError:return False
+              running=[line for line in lines if line.startswith("running ")]
+              cases=[line for line in lines if line.startswith("test ") and not line.startswith("test result:")]
+              summaries=[line for line in lines if line.startswith("test result:")]
+              return running==["running 3 tests"] and sorted(cases)==expected and len(summaries)==1 and re.fullmatch(r"test result: ok\. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in [0-9.]+s",summaries[0]) is not None
+          good=("running 3 tests\n"+"\n".join(expected)+"\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n").encode()
+          assert passed(0,good)
+          assert not passed(0,good+b"test extra ... ok\n") and not passed(1,good)
+          status,stdout=run()
+          ok=passed(status,stdout);print("EXACT_GRAPHICS_AUTHORITY_OBJECT",status,"pass" if ok else "not-passed",flush=True)
+          assert ok
+          PY
+          test -z "$(git status --porcelain)"
+      - name: Remove only owned witness scratch
+        if: always()
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/wang-graphics-typed-adapter-object-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if [ -d "$root" ] && [ ! -L "$root" ] && [ "${WITNESS_ROOT:-}" = "$root" ]; then
+            rm -rf -- "$root"
+            test ! -e "$root"
+          fi
