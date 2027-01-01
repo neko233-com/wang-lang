@@ -64,7 +64,7 @@ fn shape(project:&CheckedProject,key:&str,depth:usize,path:&mut HashSet<String>,
  }}
  path.remove(key);true
 }
-struct Walk<'a>{native:bool,result_ty:&'a Type,project:&'a CheckedProject,keys:&'a HashSet<String>,borrowed_formals:&'a HashSet<String>,seen:usize,used:HashSet<String>,unsupported:bool}
+struct Walk<'a>{native:bool,direct_scalar_local:bool,result_ty:&'a Type,project:&'a CheckedProject,keys:&'a HashSet<String>,borrowed_formals:&'a HashSet<String>,seen:usize,used:HashSet<String>,unsupported:bool}
 impl Walk<'_>{
  fn key(&self,e:&Expr)->Option<&str>{let key=class_key(self.project.types.get(e.id as usize)?)?;self.keys.contains(key).then_some(key)}
  fn resolution(&self,e:&Expr)->Option<&Res>{self.project.resolutions.get(e.id as usize)}
@@ -98,8 +98,12 @@ impl Walk<'_>{
  fn collection_call(&self,callee:&Expr,call:&Expr)->bool{
   let ExprKind::Field{base,..}=&callee.kind else{return false;};let Some(Res::Method{name})=self.resolution(call)else{return false;};
   self.managed_collection(base)&&self.project.types.get(base.id as usize).is_some_and(|ty|collection_method(ty,name))
+   &&(!self.direct_scalar_local||matches!(name.as_str(),"Push"|"Set"|"Get"|"Len"|"IsEmpty"))
  }
- fn expr(&mut self,e:&Expr,depth:usize){
+ fn expr(&mut self,e:&Expr,depth:usize){self.expr_with_observer(e,depth,false)}
+ // Permission is local to the immediate checked zero-argument observer
+ // receiver. It is never inherited by children, raw field values or calls.
+ fn expr_with_observer(&mut self,e:&Expr,depth:usize,observer:bool){
   self.seen+=1;if depth>256||self.seen>1<<24{self.unsupported=true;return;}
   if self.native {
    if let Some(key)=match self.resolution(e){Some(Res::StructCtor{key})=>Some(key.clone()),_=>None}{if self.keys.contains(&key)&&self.key(e)!=Some(key.as_str()){self.used.insert(key);self.unsupported=true;}}
@@ -160,13 +164,33 @@ impl Walk<'_>{
      }
      // Direct call names are not first-class function values. Traverse only
      // the real receiver/operands; opaque callable values remain refused.
-     match &callee.kind{ExprKind::Field{base,..}=>self.expr(base,depth+1),ExprKind::Ident(_)=>{},_=>self.expr(callee,depth+1)}
+     match &callee.kind{
+      ExprKind::Field{base,..}=>{
+       let observer=self.direct_scalar_local&&args.is_empty()
+        &&matches!(self.resolution(e),Some(Res::Method{name}) if matches!(name.as_str(),"Get"|"Downgrade"|"StrongCount"));
+       self.expr_with_observer(base,depth+1,observer);
+      },ExprKind::Ident(_)=>{},_=>self.expr(callee,depth+1)
+     }
     }else{self.expr(callee,depth+1);}
     for arg in args{self.expr(arg,depth+1);}
    },
-   ExprKind::Field{base,..}=>self.expr(base,depth+1),
-   ExprKind::Index{base,index}=>{if self.key(base).is_some()||self.key(index).is_some(){self.unsupported=true;}self.expr(base,depth+1);self.expr(index,depth+1);},
-   ExprKind::StructLit{fields,..}=>{if fields.iter().any(|(_,v)|self.managed_collection(v))||fields.iter().any(|(_,v)|self.key(v).is_some())&&self.key(e).is_none(){self.unsupported=true;}for(_,v)in fields{self.expr(v,depth+1);}},
+   ExprKind::Field{base,..}=>{
+    if self.direct_scalar_local&&self.key(base).is_some()&&(!observer||!matches!(self.resolution(e),Some(Res::None))||!matches!(self.project.types.get(e.id as usize),Some(Type::Rc(inner)) if matches!(inner.as_ref(),Type::Int(crate::types::IntTy::I64)))){self.unsupported=true;}
+    self.expr(base,depth+1);
+   },
+   ExprKind::Index{base,index}=>{if self.direct_scalar_local&&self.managed_collection(base)||self.key(base).is_some()||self.key(index).is_some(){self.unsupported=true;}self.expr(base,depth+1);self.expr(index,depth+1);},
+   ExprKind::StructLit{fields,..}=>{
+    if self.direct_scalar_local&&self.key(e).is_some(){
+     let valid=fields.len()==1&&self.key(e).and_then(|key|self.project.structs.get(key)).is_some_and(|def|def.fields.len()==1&&def.fields[0].0==fields[0].0)
+      &&matches!(&fields[0].1.kind,ExprKind::Call{args,..} if args.len()==1
+        &&matches!(self.resolution(&fields[0].1),Some(Res::Builtin{name}) if name=="Rc.New")
+        &&matches!(self.project.types.get(fields[0].1.id as usize),Some(Type::Rc(inner)) if matches!(inner.as_ref(),Type::Int(crate::types::IntTy::I64)))
+        &&matches!(self.project.types.get(args[0].id as usize),Some(Type::Int(crate::types::IntTy::I64)|Type::LitInt(_)))
+        &&matches!(self.resolution(&args[0]),Some(Res::None))
+        &&matches!(&args[0].kind,ExprKind::Int(_)|ExprKind::Ident(_)));
+     if !valid{self.unsupported=true;}
+    }
+    if fields.iter().any(|(_,v)|self.managed_collection(v))||fields.iter().any(|(_,v)|self.key(v).is_some())&&self.key(e).is_none(){self.unsupported=true;}for(_,v)in fields{self.expr(v,depth+1);}},
    ExprKind::Array(items)=>{if items.iter().any(|v|self.key(v).is_some()||self.managed_collection(v)){self.unsupported=true;}for v in items{self.expr(v,depth+1);}},
    ExprKind::Binary{op,left,right}=>{if self.managed_collection(left)||self.managed_collection(right)||self.native&&matches!(op,BinOp::And|BinOp::Or)&&!self.pure_native_scalar_condition(e,0,&mut 128){self.unsupported=true;}if (self.key(left).is_some()||self.key(right).is_some())&&(self.native||!matches!(op,BinOp::Eq|BinOp::Ne)){self.unsupported=true;}self.expr(left,depth+1);self.expr(right,depth+1);},
    ExprKind::Range{start,end}=>{self.expr(start,depth+1);self.expr(end,depth+1);},
@@ -180,8 +204,12 @@ impl Walk<'_>{
  fn block(&mut self,block:&Block,depth:usize){
   if depth>256{self.unsupported=true;return;}
   for stmt in &block.stmts{self.seen+=1;if self.seen>1<<24{self.unsupported=true;return;}match stmt{
-   Stmt::Let{name,init,ty,..}=>{if self.native&&ty.is_some()&&!self.managed_collection(init){let mut found=HashSet::new();if let Some(ty)=self.project.types.get(init.id as usize){collect_candidates(ty,self.keys,&mut found);}if !found.is_empty(){self.used.extend(found);self.unsupported=true;}}if self.borrowed_formals.contains(name){self.unsupported=true;}if self.key(init).is_some()&&matches!(&init.kind,ExprKind::Ident(source) if !self.borrowed_formals.contains(source))&&!self.project.source_class_moves.by_expr.contains_key(&init.id){self.unsupported=true;}self.expr(init,depth+1);},
-   Stmt::Assign{target,value,op,..}=>{if self.managed_collection(value)&&(*op!=AssignOp::Set||!matches!(&target.kind,ExprKind::Ident(_))){self.unsupported=true;}if self.native{let mut found=HashSet::new();if let Some(ty)=self.project.types.get(value.id as usize){collect_candidates(ty,self.keys,&mut found);}if !found.is_empty()&&self.project.types.get(value.id as usize)!=self.project.types.get(target.id as usize){self.used.extend(found);self.unsupported=true;}}if self.key(value).is_some(){
+   Stmt::Let{name,init,ty,..}=>{
+    if self.direct_scalar_local&&self.managed_collection(init)&&!matches!((&init.kind,self.resolution(init)),(ExprKind::Call{args,..},Some(Res::Builtin{name})) if args.is_empty()&&name=="List.New"){self.unsupported=true;}
+    if self.native&&ty.is_some()&&!self.managed_collection(init){let mut found=HashSet::new();if let Some(ty)=self.project.types.get(init.id as usize){collect_candidates(ty,self.keys,&mut found);}if !found.is_empty(){self.used.extend(found);self.unsupported=true;}}if self.borrowed_formals.contains(name){self.unsupported=true;}if self.key(init).is_some()&&matches!(&init.kind,ExprKind::Ident(source) if !self.borrowed_formals.contains(source))&&!self.project.source_class_moves.by_expr.contains_key(&init.id){self.unsupported=true;}self.expr(init,depth+1);},
+   Stmt::Assign{target,value,op,..}=>{
+    if self.direct_scalar_local&&(self.managed_collection(value)||self.managed_collection(target)||matches!(&target.kind,ExprKind::Field{base,..} if self.key(base).is_some())||matches!(&target.kind,ExprKind::Index{base,..} if self.managed_collection(base))){self.unsupported=true;}
+    if self.managed_collection(value)&&(*op!=AssignOp::Set||!matches!(&target.kind,ExprKind::Ident(_))){self.unsupported=true;}if self.native{let mut found=HashSet::new();if let Some(ty)=self.project.types.get(value.id as usize){collect_candidates(ty,self.keys,&mut found);}if !found.is_empty()&&self.project.types.get(value.id as usize)!=self.project.types.get(target.id as usize){self.used.extend(found);self.unsupported=true;}}if self.key(value).is_some(){
     let allowed=*op==AssignOp::Set&&!matches!(self.resolution(target),Some(Res::Global{..}))&&match (&target.kind,&value.kind){
       (ExprKind::Ident(dst),ExprKind::Ident(src))=>dst==src,
       (ExprKind::Ident(_),_)=>true,
@@ -210,13 +238,61 @@ pub(crate) fn candidates(project:&CheckedProject)->Result<HashSet<String>,String
 }
 /// Initial native heap RC cohort: only actual owning class payload trees,
 /// no scoped stack-move cohort or opaque class/wrapper boundary.
-pub fn native_heap_class_candidates(project:&CheckedProject)->HashSet<String>{candidates_mode(project,true).0}
+pub fn native_heap_class_candidates(project:&CheckedProject)->HashSet<String>{
+ let mut keys=candidates_mode(project,true).0;
+ keys.extend(native_direct_scalar_local_lists(project));keys
+}
 /// Any overlapping owning class collection with an unproved escape must not
 /// silently fall back to ordinary pointer slots (that would leak child owners).
 pub fn native_heap_class_admission(project:&CheckedProject)->Result<HashSet<String>,String>{
- let (keys,typed)=candidates_mode(project,true);
+ let (mut keys,typed)=candidates_mode(project,true);
  if let Some(key)=typed.iter().filter(|key|!keys.contains(*key)).min(){return Err(format!("E_NATIVE_CLASS_COLLECTION_OWNER: unproved typed class collection owner {key}"));}
- Ok(keys)
+ keys.extend(native_direct_scalar_local_lists(project));Ok(keys)
+}
+// Native-only pilot: one exact non-generic class field Rc<int64>, created
+// from a fresh checked scalar Rc.New, and a lexically local List of that
+// class. Existing WBC candidate authority and ordinary native fallback are
+// untouched. No nested container field, owner method, external/async
+// signature, global, raw value, field mutation or list alias admission.
+fn native_direct_scalar_local_lists(project:&CheckedProject)->HashSet<String>{
+ let mut keys=HashSet::new();
+ for ty in &project.types{
+  let Type::List(inner)=ty else{continue;};
+  let Some(key)=class_key(inner)else{continue;};
+  let Some(def)=project.structs.get(key)else{continue;};
+  if !def.is_value&&def.type_params.is_empty()&&def.generic_instance.is_none()&&def.fields.len()==1
+   &&matches!(&def.fields[0].1,Type::Rc(inner) if matches!(inner.as_ref(),Type::Int(crate::types::IntTy::I64))){
+   keys.insert(key.to_owned());if keys.len()>MAX_COHORT_NODES{return HashSet::new();}
+  }
+ }
+ if keys.is_empty(){return keys;}
+ let mut blocked=HashSet::new();
+ for ty in &project.types{
+  // A direct builtin callee can have a function-shaped checked type
+  // without being a first-class value; Walk validates actual expression
+  // uses. Only forbidden container/wrapper carriers are blocked here.
+  if matches!(ty,Type::Rc(_)|Type::Weak(_)|Type::RcOption(_)|Type::Arc(_)|Type::Array(_)|Type::List(_)|Type::Map(_,_)|Type::Set(_)|Type::Queue(_)|Type::ReadOnlyList(_)|Type::ReadOnlyMap(_,_)|Type::ReadOnlySet(_)|Type::Channel(_)|Type::ArenaRef(_)|Type::TaskResult(_)|Type::AsyncTask(_))
+   &&!matches!(ty,Type::List(inner) if class_key(inner).is_some_and(|key|keys.contains(key))){
+   collect_candidates(ty,&keys,&mut blocked);
+  }
+ }
+ for g in project.globals.values(){collect_candidates(&g.ty,&keys,&mut blocked);}
+ for def in project.structs.values(){for(_,ty,_)in &def.fields{collect_candidates(ty,&keys,&mut blocked);}}
+ for plan in project.source_class_moves.by_expr.values(){if keys.contains(&plan.owner){blocked.insert(plan.owner.clone());}}
+ let none=HashSet::new();
+ for def in project.functions.values(){
+  let mut used=HashSet::new();collect_candidates(&def.ret,&keys,&mut used);for(_,ty)in &def.params{collect_candidates(ty,&keys,&mut used);}
+  // No value of the pilot class or its collection crosses a function ABI.
+  blocked.extend(used.iter().cloned());
+  let named=def.key.rsplit_once("::").and_then(|(owner,_)|keys.contains(owner).then(||owner.to_owned()));
+  if let Some(owner)=named.as_ref(){used.insert(owner.clone());blocked.insert(owner.clone());}
+  let unsupported=def.is_async||def.is_extern||named.is_some()||!def.take_params.is_empty()||!def.mutable_params.is_empty()||project.may_unwind_fallible_task(&def.key);
+  if let Some(body)=&def.body{
+   let mut walk=Walk{native:true,direct_scalar_local:true,result_ty:&def.ret,project,keys:&keys,borrowed_formals:&none,seen:0,used,unsupported};
+   walk.block(body,0);if walk.unsupported{blocked.extend(walk.used);}
+  }
+ }
+ keys.retain(|key|!blocked.contains(key));keys
 }
 fn candidates_mode(project:&CheckedProject,native:bool)->(HashSet<String>,HashSet<String>){
  let mut seen=HashSet::new();let mut keys=HashSet::new();let mut components=Cohorts::default();
@@ -244,7 +320,7 @@ fn candidates_mode(project:&CheckedProject,native:bool)->(HashSet<String>,HashSe
   let named_method=def.key.rsplit_once("::").and_then(|(owner,_)|keys.contains(owner).then(||owner.to_owned()));
   if let Some(owner)=named_method.as_ref(){used.insert(owner.clone());}
   let unsupported=def.is_async||def.is_extern||named_method.is_some()||!def.take_params.is_empty()||!def.mutable_params.is_empty()||(native&&project.may_unwind_fallible_task(&def.key));
-  if let Some(body)=&def.body{let borrowed_formals:HashSet<String>=def.params.iter().enumerate().filter(|(i,(_,ty))|!def.take_params.contains(i)&&!def.mutable_params.contains(i)&&class_key(ty).is_some_and(|k|keys.contains(k))).map(|(_, (name,_))|name.clone()).collect();let mut walk=Walk{native,result_ty:&def.ret,project,keys:&keys,borrowed_formals:&borrowed_formals,seen:0,used,unsupported};walk.block(body,0);if walk.unsupported{blocked.extend(walk.used);}}
+  if let Some(body)=&def.body{let borrowed_formals:HashSet<String>=def.params.iter().enumerate().filter(|(i,(_,ty))|!def.take_params.contains(i)&&!def.mutable_params.contains(i)&&class_key(ty).is_some_and(|k|keys.contains(k))).map(|(_, (name,_))|name.clone()).collect();let mut walk=Walk{native,direct_scalar_local:false,result_ty:&def.ret,project,keys:&keys,borrowed_formals:&borrowed_formals,seen:0,used,unsupported};walk.block(body,0);if walk.unsupported{blocked.extend(walk.used);}}
   else if unsupported{blocked.extend(used);}
  }
  components.remove_blocked(&mut keys,&blocked);(keys,typed)
@@ -286,6 +362,27 @@ mod native_heap_tests {
   assert!(!admitted(&source.replace(old,"observed==7 && observed/observed>0")));
  }
 
+ #[test]
+ fn native_direct_scalar_rc_local_list_admission_is_closed(){
+  let source=include_str!("../../../../tests/CanvasNestedScalarRcListSet.test.wang");
+  let retained=include_str!("../../../../tests/CanvasNestedScalarRcRetainedAlias.test.wang");
+  let admitted=|body:&str|{
+   let project=crate::driver::build_sources("Main.wang",&[("Main.wang".into(),body.into())]).unwrap();
+   let native=native_heap_class_admission(&project).unwrap();
+   let ordinary=candidates(&project).unwrap();
+   assert!(!ordinary.iter().any(|key|key.ends_with("::ScalarPin")),"pilot must not alter WBC authority");
+   native.iter().any(|key|key.ends_with("::ScalarPin"))
+  };
+  assert!(admitted(source));assert!(admitted(retained));
+  assert!(!admitted(&format!("{source}\nvar GlobalRows:List<ScalarPin> = List.New();\n")));
+  assert!(!admitted(&format!("{source}\nclass TableWithRows {{ rows:List<ScalarPin>; }}\n")));
+  assert!(!admitted(&source.replace("    AssertEq(rows.Get(0).owner.Get(),4000000002);","    AssertEq(rows.Get(0).owner.Get(),4000000002);rows.Clear();")));
+  assert!(!admitted(&source.replace("    AssertEq(rows.Get(0).owner.Get(),4000000002);","    const raw=rows.Get(0).owner;AssertEq(raw.Get(),4000000002);")));
+  assert!(!admitted(&source.replace("    AssertEq(rows.Get(0).owner.Get(),4000000002);","    const raw=rows.Get(0).owner.Clone();AssertEq(raw.Get(),4000000002);")));
+  assert!(!admitted(&source.replace("    AssertEq(rows.Get(0).owner.Get(),4000000002);","    AssertEq(rows[0].owner.Get(),4000000002);")));
+  assert!(!admitted(&source.replace("    AssertEq(rows.Get(0).owner.Get(),4000000002);","    rows[0]=new ScalarPin{owner:Rc.New(4000000003)};")));
+
+ }
  #[test]
  fn native_heap_cohort_excludes_overlapping_opaque_collection(){
   let source=r#"

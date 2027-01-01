@@ -1,0 +1,11 @@
+// Independent scalar nested owner control; no class source alias.
+class ScalarPin { owner:Rc<int64>; }
+@Test fn ScalarRcFieldListSetRetiresNestedOwner() {
+    const rows:List<ScalarPin> = List.New();
+    rows.Push(new ScalarPin{owner:Rc.New(4000000001)});
+    const old=rows.Get(0).owner.Downgrade();AssertEq(old.StrongCount(),1);
+    rows.Set(0,new ScalarPin{owner:Rc.New(4000000002)});
+    if(old.StrongCount()!=0){Panic("scalar nested list old pin actual="+ToString(old.StrongCount())+" expected=0");}
+    const now=rows.Get(0).owner.Downgrade();AssertEq(now.StrongCount(),1);
+    AssertEq(rows.Get(0).owner.Get(),4000000002);
+}

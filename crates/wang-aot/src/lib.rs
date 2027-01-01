@@ -5132,6 +5132,9 @@ impl<'a> AotCompiler<'a> {
         for (index,(_,ty,_)) in def.fields.iter().enumerate(){let kind=match ty{
             Type::Int(_)|Type::UInt(_)|Type::Float(_)|Type::Bool=>0u64,
             Type::RcOption(_)=>1,
+            // The native-only local-list cohort proves fresh exact Rc<int64>
+            // field custody. Existing tag1 releases the same OwnCell.
+            Type::Rc(inner) if matches!(inner.as_ref(),Type::Int(wang_core::types::IntTy::I64))=>1,
             Type::Struct(key) if self.native_heap_classes.contains(key)=>2,
             _=>return Err("unproved native heap class owned field kind".into()),
         };packed|=kind<<(8+2*index);}

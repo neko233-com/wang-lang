@@ -1,0 +1,16 @@
+// Independent local scalar Rc field alias control. No receiver-owned list.
+class ScalarPin { owner:Rc<int64>; }
+@Test fn ScalarRcFieldListSetPreservesRetainedAlias() {
+    const rows:List<ScalarPin> = List.New();
+    rows.Push(new ScalarPin{owner:Rc.New(4000000001)});
+    const old=rows.Get(0).owner.Downgrade();AssertEq(old.StrongCount(),1);
+    {
+        const kept=rows.Get(0);
+        rows.Set(0,new ScalarPin{owner:Rc.New(4000000002)});
+        if(old.StrongCount()!=1){Panic("retained scalar old pin must remain live");}
+        AssertEq(kept.owner.Get(),4000000001);
+        const now=rows.Get(0).owner.Downgrade();AssertEq(now.StrongCount(),1);
+        AssertEq(rows.Get(0).owner.Get(),4000000002);
+    }
+    if(old.StrongCount()!=0){Panic("retained scalar old pin after alias scope");}
+}
