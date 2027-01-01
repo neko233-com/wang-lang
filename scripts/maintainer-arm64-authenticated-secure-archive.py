@@ -270,6 +270,53 @@ def graph_and_notices(md,home,lock,repo,prefix,packages,c):
         deps=sorted([{"name":x["name"],"id":identity(pkgs[x["pkg"]]),"kinds":x["dep_kinds"]} for x in n["deps"]],key=canonical)
         resolved.append([identity(pkgs[n["id"]]),sorted(n["features"]),sorted([identity(pkgs[i]) for i in n["dependencies"]]),deps])
     return {"nodes":69,"registry":65,"graph_sha256":sha(canonical(sorted(resolved,key=canonical))),"registry_archives":files,"licenses":ident},out
+def zig_target_argv(argv):
+    # Exact cc-rs Clang spelling seen in actual R4 ring0.17.14 failure.
+    # Canonical Zig target is already in the immutable wrapper prefix.
+    out=[];seen=False
+    for arg in argv:
+        if type(arg) is not bytes:raise ValueError("target adapter expects raw argv bytes")
+        if arg==b"--target=aarch64-pc-windows-gnu":
+            if seen:raise ValueError("duplicate cc-rs target")
+            seen=True;continue
+        if arg.startswith((b"--target",b"-target",b"--triple",b"-triple")) or arg in (b"-arch",b"--arch") or arg.startswith((b"-arch=",b"--arch=")):
+            raise ValueError("unreviewed target argument")
+        out.append(arg)
+    return out
+def write_cc_wrapper(p,zig,zigroot,packages):
+    # Use exact argv bytes, not shell reparse; generated helper is the reviewed pure function itself.
+    import inspect
+    prefix=[os.fsencode(x) for x in (zig,"cc","-target","aarch64-windows-gnu","-nostdinc","-nostdlib","-D__MSVCRT_VERSION__=0xE00","-D_WIN32_WINNT=0x0a00","-isystem",zigroot/"lib/include","-isystem",packages/"clangarm64/include")]
+    wrapper=("#!/usr/bin/python3 -I\nimport os,sys\n"+inspect.getsource(zig_target_argv)+
+             "\ntry:\n    args=zig_target_argv([os.fsencode(x) for x in sys.argv[1:]])\nexcept ValueError:\n    raise SystemExit('unreviewed secure C compiler target') from None\n"+
+             "prefix="+repr(prefix)+"\nos.execv(prefix[0],prefix+args)\n").encode("utf-8")
+    need(not p.exists() and not p.is_symlink(),"new secure C adapter")
+    with p.open("xb") as f:f.write(wrapper)
+    p.chmod(0o700)
+    return sha(wrapper)
+def signed_cc_probe(base,c,root,evidence,zig,zigroot,packages):
+    # One trivial signed-tool compile only; no PE, process execution, or source admission.
+    probe=root/"zig-cc-probe";base.fresh(probe);cc=probe/"cc";wrapper_sha=write_cc_wrapper(cc,zig,zigroot,packages)
+    source=probe/"target-probe.c";obj=probe/"target-probe.obj"
+    b=(b"#include <stdint.h>\n#include <stddef.h>\n"
+       b"#if !defined(_WIN32) || !defined(__aarch64__) || __MSVCRT_VERSION__ != 0xE00 || _WIN32_WINNT != 0x0a00\n"
+       b"#error target mismatch\n#endif\n"
+       b"_Static_assert(sizeof(void*)==8 && sizeof(long)==4 && sizeof(uint64_t)==8, \"Windows ARM64 LLP64\");\n"
+       b"uint64_t wang_secure_cc_adapter_probe(uint64_t value) { return value + 1; }\n")
+    source.write_bytes(b)
+    argv=[cc,"--target=aarch64-pc-windows-gnu","-O2","-g0","-v","-std=c11","-c",source,"-o",obj]
+    trace=base.run(argv,probe,base.child_env(probe),probe/"compile.log",60)
+    need(0<len(trace)<=65536,"secure C adapter probe transcript bound")
+    roots=[str(zigroot/"lib/include"),str(packages/"clangarm64/include")]
+    need(base.verify_search(trace,roots,True)==roots,"exact signed header search order")
+    data=raw(obj,65536)
+    need(c.object_role(data)=="AA64-coff","actual target probe AA64 COFF")
+    _,external,_=base.coff_symbols(data,"AA64-coff")
+    need("wang_secure_cc_adapter_probe" in external,"actual target probe definition")
+    # Compact metadata only; object bytes remain in owned scratch.
+    proof={"scope":"signed Zig adapter include and AA64 object compile only; no PE execution","wrapper_sha256":wrapper_sha,"source_sha256":sha(b),"argv_target":"--target=aarch64-pc-windows-gnu","canonical_zig_target":"aarch64-windows-gnu","trace_sha256":sha(trace),"trace_bytes":len(trace),"object":{"bytes":len(data),"sha256":sha(data),"machine":"aa64","format":"COFF"},"include_roots":["authenticated Zig resource","signed MSYS2 headers"],"external_definition":"wang_secure_cc_adapter_probe"}
+    write(evidence/"SecureCcAdapterProbe.json",proof)
+    return proof
 CURRENT_STAGE="initial"
 def stage(name):
     global CURRENT_STAGE
@@ -290,11 +337,12 @@ def failure_logs(root,repo):
         "signed-msys":[],
         "signed-rust":["tools/rust-key.log","tools/rust-sign.log"],
         "tool-identity":["tools/rustc-version.log","tools/cargo-version.log","tools/zig-version.log","tools/rustc-loader.log","tools/cargo-loader.log","tools/zig-loader.log"],
-        "registry-fetch":["tools/registry-fetch.log","evidence/SecureRegistryAcquisition.json"],
+        "zig-cc-probe":["zig-cc-probe/compile.log"],
+        "registry-fetch":["tools/registry-fetch.log","evidence/SecureRegistryAcquisition.json","evidence/SecureCcAdapterProbe.json"],
     }
     for i in (1,2):
         logmap["registry-copy-"+str(i)]=["evidence/SecureRegistryAcquisition.json"]
-        logmap["cargo-build-"+str(i)]=["evidence/SecureRegistryAcquisition.json","rebuild/cargo-build.log"]
+        logmap["cargo-build-"+str(i)]=["evidence/SecureRegistryAcquisition.json","evidence/SecureCcAdapterProbe.json","rebuild/cargo-build.log"]
         logmap["cargo-metadata-"+str(i)]=["rebuild/cargo-build.log","rebuild/metadata.json"]
         logmap["license-custody-"+str(i)]=["rebuild/metadata.json"]
         logmap["archive-scan-"+str(i)]=["rebuild/cargo-build.log"]
@@ -426,6 +474,7 @@ def main(repo,root):
     need(targetdir.is_dir() and not targetdir.is_symlink(),"signed target std")
     tools["target_std_map_sha256"]=sha(canonical({p.name:info(p) for p in sorted(targetdir.iterdir()) if p.is_file() and not p.is_symlink()}))
     write(evidence/"SecureToolInputs.json",{"components":components,"zig":zi,"versions":[rv,cv,zv],"tools":tools})
+    stage("zig-cc-probe");cc_probe=signed_cc_probe(base,c,root,evidence,zig,zigroot,packages)
     source_dir=root/"frozen-source";source_dir.mkdir(mode=0o700)
     for rel,b in src.items():
         p=source_dir/rel;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b)
@@ -454,7 +503,7 @@ def main(repo,root):
         import shlex
         def wrapper(p,args):
             p.write_text("#!/bin/sh\nexec "+shlex.join(map(str,args))+" \"$@\"\n");p.chmod(0o700)
-        wrapper(cc,[zig,"cc","-target","aarch64-windows-gnu","-nostdinc","-nostdlib","-D__MSVCRT_VERSION__=0xE00","-D_WIN32_WINNT=0x0a00","-isystem",zigroot/"lib/include","-isystem",packages/"clangarm64/include"])
+        need(write_cc_wrapper(cc,zig,zigroot,packages)==cc_probe["wrapper_sha256"],"exact signed target adapter wrapper")
         wrapper(ar,[zig,"ar"])
         maps=[(source_dir,"/wang/source"),(active,"/wang/build"),(home,"/wang/registry"),(prefix,"/wang/rust-toolchain")]
         renv=base.child_env(active)|{"LD_LIBRARY_PATH":str(prefix/"lib"),"CARGO_HOME":str(home),"CARGO_NET_OFFLINE":"true","CARGO_REGISTRIES_CRATES_IO_PROTOCOL":"sparse","CARGO_TARGET_DIR":str(target),"RUSTC":str(rustc),
@@ -508,7 +557,7 @@ def main(repo,root):
     out=root/"validated-archive";out.mkdir(mode=0o700)
     shutil.copyfile(archives[0],out/"libwang_secure_stock_runtime.a")
     (out/"SecureArchiveNotices.txt").write_bytes(notice_rows[0])
-    write(out/"SecureArchiveReceipt.json",{"tool_authority":auth,"tool_inputs":json.loads(raw(evidence/"SecureToolInputs.json",4<<20)),"msys2_custody_sha256":{p.name:info(p,4<<20)["sha256"] for p in sorted(evidence.glob("*.json")) if p.name in ("CustodyInspection.json","Keyring.json","crt-auth.json","crt-observed.json","headers-auth.json","headers-observed.json","compiler-rt-auth.json","compiler-rt-observed.json")},"format":"wang-win-arm64-secure-archive-custody/1","source_commit":os.environ["CANDIDATE"],"source_tree":os.environ["EXPECTED_TREE"],"workflow_commit":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"attempt":os.environ["GITHUB_RUN_ATTEMPT"],"target":TARGET,"source_hashes":{p:sha(b) for p,b in src.items()},"lock_sha256":sha(src["crates/wang-secure-stock-runtime/Cargo.lock"]),"archive_sha256":a["archive"]["sha256"],"archive_bytes":a["archive"]["bytes"],"native_AA64_members":a["native_AA64_members"],"notices_sha256":sha(notice_rows[0]),"tool_receipt_sha256":info(evidence/"SecureToolInputs.json",4<<20)["sha256"],"registry_acquisition":acquisition,"passes":proofs,"repeat_raw_equal":True,"provider_release":False,"redistributionAuthorized":False,"executed_PE":False})
+    write(out/"SecureArchiveReceipt.json",{"tool_authority":auth,"tool_inputs":json.loads(raw(evidence/"SecureToolInputs.json",4<<20)),"msys2_custody_sha256":{p.name:info(p,4<<20)["sha256"] for p in sorted(evidence.glob("*.json")) if p.name in ("CustodyInspection.json","Keyring.json","crt-auth.json","crt-observed.json","headers-auth.json","headers-observed.json","compiler-rt-auth.json","compiler-rt-observed.json")},"format":"wang-win-arm64-secure-archive-custody/1","source_commit":os.environ["CANDIDATE"],"source_tree":os.environ["EXPECTED_TREE"],"workflow_commit":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"attempt":os.environ["GITHUB_RUN_ATTEMPT"],"target":TARGET,"source_hashes":{p:sha(b) for p,b in src.items()},"lock_sha256":sha(src["crates/wang-secure-stock-runtime/Cargo.lock"]),"archive_sha256":a["archive"]["sha256"],"archive_bytes":a["archive"]["bytes"],"native_AA64_members":a["native_AA64_members"],"notices_sha256":sha(notice_rows[0]),"tool_receipt_sha256":info(evidence/"SecureToolInputs.json",4<<20)["sha256"],"registry_acquisition":acquisition,"cc_adapter_probe":cc_probe,"passes":proofs,"repeat_raw_equal":True,"provider_release":False,"redistributionAuthorized":False,"executed_PE":False})
     print("Authenticated secure Rust archive custody only; no PE execution or provider release")
 if __name__=="__main__":
     if len(sys.argv)!=3:raise SystemExit("secure archive custody failed; see bounded diagnostic")
