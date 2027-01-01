@@ -98,9 +98,9 @@ jobs:
           test "$(sha256sum "crates/wang-aot/src/http_stock_local_abi.txt" | cut -d' ' -f1)" = dbc013e52e3730dbc424def7051f53fae4710093f16ecf5dbecc5dd627e103cc
           test "$(wc -c < "crates/wang-aot/src/http_stock_local_abi.txt" | tr -d '[:space:]')" = 265
           if git cat-file -e "$BASE:scripts/maintainer-linux-http-stock-tool-custody.py" 2>/dev/null; then exit 1; fi
-          test "$(git rev-parse "HEAD:scripts/maintainer-linux-http-stock-tool-custody.py")" = f276f6b2ba80f89b39f022621fc99c19562ffca7
-          test "$(sha256sum "scripts/maintainer-linux-http-stock-tool-custody.py" | cut -d' ' -f1)" = 340b60698af66fb19f87591130813ea8243bef2a6523f310427a2d8ebaf21ca7
-          test "$(wc -c < "scripts/maintainer-linux-http-stock-tool-custody.py" | tr -d '[:space:]')" = 36192
+          test "$(git rev-parse "HEAD:scripts/maintainer-linux-http-stock-tool-custody.py")" = 9095d897d42d64a5a467ffd4d381e24a459b6b8d
+          test "$(sha256sum "scripts/maintainer-linux-http-stock-tool-custody.py" | cut -d' ' -f1)" = 8ab34e7f783ecceafaf5347c94882912a2517c51a42269e7956a13ad791ccd31
+          test "$(wc -c < "scripts/maintainer-linux-http-stock-tool-custody.py" | tr -d '[:space:]')" = 46577
           test "$(git rev-parse "$BASE:crates/wang-aot/src/bytes_runtime.inc")" = 305bf298a537ce396a83706dc201257e91178ea2
           test "$(git rev-parse "HEAD:crates/wang-aot/src/bytes_runtime.inc")" = 305bf298a537ce396a83706dc201257e91178ea2
           test "$(git rev-parse "$BASE:crates/wang-aot/src/clock_us.h")" = 79ea54a7b958294ceb439e058574fd6ab9b3046e
@@ -242,16 +242,68 @@ jobs:
           assert not ret.exists() and not ret.is_symlink()
           assert e.is_dir() and not e.is_symlink()
           names={p.name for p in e.iterdir()}
-          assert names<={"ToolCustody.json","RegistryAcquisition.json","ToolFailure.json"} and names
+          assert names<={"ToolCustody.json","RegistryAcquisition.json","ToolFailure.json","NativeRepeat.json"} and names
           keep=[]
+          NATIVE_KEYS={"crt","libc","compiler_rt","unwind"}
+          PRIOR_NATIVE={"compiler_rt":{"archive_members":{"objects":1,"special":2},"file":{"bytes":1725816,"sha256":"637c6f18f0ce3f5d6651aadfeeef19629aeca86f364ab324b008d587418f5a3e"},"name":"libcompiler_rt.a","owned_cache_path":"global/o/46d0b3d329239f73c6f9fab063e3b87a/libcompiler_rt.a"},"crt":{"archive_members":{"objects":1,"special":0},"file":{"bytes":11600,"sha256":"91a851635cb8aeb16a844ec2ccba64a5496ff64ff4b4388661ca3edaaf2cd5e7"},"name":"rcrt1.o","owned_cache_path":"global/o/44d72055a57994cbf12d2cf66c194085/rcrt1.o"},"libc":{"archive_members":{"objects":1346,"special":2},"file":{"bytes":8474438,"sha256":"eb840cd92a50cfde4415b646c67d960f8b043e91303d0dce07ee1e74f076f909"},"name":"libc.a","owned_cache_path":"global/o/c0a0e2d352c3b7987a92283602ab2e4e/libc.a"},"unwind":{"archive_members":{"objects":11,"special":2},"file":{"bytes":291262,"sha256":"03089781ba861e5384ce607696e6dc655553311acddb8c2d9b7366688d440f81"},"name":"libunwind.a","owned_cache_path":"global/o/7a927cfc7806ae42666a0593071fb7d4/libunwind.a"}}
+          def native_inputs(x):
+           assert set(x)==NATIVE_KEYS
+           for k,row in x.items():
+               assert set(row)=={"file","archive_members","name","owned_cache_path"}
+               assert row["name"]=={"crt":"rcrt1.o","libc":"libc.a","compiler_rt":"libcompiler_rt.a","unwind":"libunwind.a"}[k]
+               digest(row["file"]);assert row["file"]["bytes"]<=268435456
+               m=row["archive_members"];assert set(m)=={"objects","special"} and type(m["objects"]) is int and type(m["special"]) is int and 1<=m["objects"]<=50000 and 0<=m["special"]<=50000
+               assert re.fullmatch(r"(global|local)/[-A-Za-z0-9_./+]+",row["owned_cache_path"]) and ".." not in pathlib.PurePosixPath(row["owned_cache_path"]).parts
+          def stable_row(x):return {k:x[k] for k in ("file","archive_members","name")}
+          def native_pass(x,num,strip):
+           assert set(x)=={"ordinal","strip_at_producer","inputs","compiler_rt","probe_sha256","probe_elf","trace"} and x["ordinal"]==num and x["strip_at_producer"] is strip
+           native_inputs(x["inputs"]);assert hex64(x["probe_sha256"])
+           assert x["probe_elf"]=={"elf_type":3,"machine":62,"interpreter":False,"needed":False,"relro":True,"entry_rx_owners":1}
+           c=x["compiler_rt"];assert set(c)=={"archive_sha256","bytes","members","native","section_count","sections_sha256","debug_count"} and c["archive_sha256"]==x["inputs"]["compiler_rt"]["file"]["sha256"] and c["bytes"]==x["inputs"]["compiler_rt"]["file"]["bytes"] and c["bytes"]<=16777216
+           assert hex64(c["sections_sha256"]) and type(c["section_count"]) is int and 1<=c["section_count"]<=8192 and type(c["debug_count"]) is int and 0<=c["debug_count"]<=c["section_count"]
+           assert len(c["members"])==3 and c["native"] in c["members"] and c["native"]["name"] not in ("/","//","/SYM64/")
+           for m in c["members"]:
+               assert set(m)=={"name","offset","bytes","header_sha256","body_sha256"} and re.fullmatch(r"[-A-Za-z0-9_./+$]{1,16}",m["name"]) and type(m["offset"]) is int and type(m["bytes"]) is int and 0<=m["bytes"]<=c["bytes"] and 68<=m["offset"]<=c["bytes"] and m["offset"]+m["bytes"]<=c["bytes"] and hex64(m["header_sha256"]) and hex64(m["body_sha256"])
+           ti=x["trace"];assert set(ti)=={"source","exec_count","lld_count","selected_count","verbose_exact_count","trace_sha256","argv_sha256"}
+           assert ti["source"]=="signed-zig-successful-execve" and ti["selected_count"]==1 and type(ti["exec_count"]) is int and type(ti["lld_count"]) is int and 1<=ti["lld_count"]<=ti["exec_count"]<=4096 and type(ti["verbose_exact_count"]) is int and 0<=ti["verbose_exact_count"]<=4096 and hex64(ti["trace_sha256"]) and hex64(ti["argv_sha256"])
+          def same_fields(eq,pair):
+           assert set(eq)==NATIVE_KEYS and all(type(v) is bool for v in eq.values())
+           for k,v in eq.items():
+               if v:assert stable_row(pair[0]["inputs"][k])==stable_row(pair[1]["inputs"][k])
+          repeat=None
+          if "NativeRepeat.json" in names:
+           p=e/"NativeRepeat.json";repeat=js(p)
+           basekeys={"format","original","original_raw_equal","compiler_rt_difference","prior_r7_compiler_rt_sha256","prior_r3_compiler_rt_sha256","cross_run_compiler_rt_equal_claim","mode","selected_raw_equal"}
+           assert set(repeat)==basekeys|({"corrected","corrected_raw_equal"} if repeat["mode"]=="explicit-fstrip" else set())|({"selected_inputs"} if repeat["selected_raw_equal"] else set())
+           assert repeat["format"]=="wang-http-linux-native-repeat/1" and repeat["mode"] in ("original","explicit-fstrip") and repeat["cross_run_compiler_rt_equal_claim"] is False and type(repeat["selected_raw_equal"]) is bool
+           assert repeat["prior_r7_compiler_rt_sha256"]==PRIOR_NATIVE["compiler_rt"]["file"]["sha256"] and repeat["prior_r3_compiler_rt_sha256"]=="093f7826d44b4f39f945450855d7946dd8c27d69e4e16e15e337d576da926c49"
+           org=repeat["original"];assert len(org)==2
+           native_pass(org[0],1,False);native_pass(org[1],2,False);same_fields(repeat["original_raw_equal"],org)
+           assert org[0]["probe_sha256"]==org[1]["probe_sha256"]=="87b51ce58266c7830968ca9ec1ce2132cfb6c9ffe3548aa3bf5d84b8e121c319"
+           assert all(repeat["original_raw_equal"][k] and all(stable_row(p["inputs"][k])==stable_row(PRIOR_NATIVE[k]) for p in org) for k in ("crt","libc","unwind"))
+           d=repeat["compiler_rt_difference"];assert d["class"] in ("raw-equal","nonalloc-debug-only","unclassified-size-difference","unclassified-raw-difference") and len(d["changed_sections"])<=64
+           assert set(d) in ({"class","changed_bytes","changed_sections"},{"class","changed_bytes","first_offset","last_offset","changed_sections","changed_section_count"})
+           if "first_offset" in d:assert type(d["changed_bytes"]) is int and 1<=d["changed_bytes"]<=16777216 and 0<=d["first_offset"]<=d["last_offset"]<16777216 and len(d["changed_sections"])<=d["changed_section_count"]<=8192
+           for c in d["changed_sections"]:assert set(c)=={"name","first_sha256","second_sha256"} and re.fullmatch(r"[-A-Za-z0-9_.$+]{1,256}",c["name"]) and all(v is None or hex64(v) for v in (c["first_sha256"],c["second_sha256"]))
+           if repeat["mode"]=="explicit-fstrip":
+               assert d["class"]=="nonalloc-debug-only" and repeat["original_raw_equal"]["compiler_rt"] is False
+               corr=repeat["corrected"];assert len(corr)==2
+               native_pass(corr[0],3,True);native_pass(corr[1],4,True);same_fields(repeat["corrected_raw_equal"],corr);chosen=corr;eq=repeat["corrected_raw_equal"]
+           else:chosen=org;eq=repeat["original_raw_equal"]
+           if repeat["selected_raw_equal"]:
+               assert all(eq.values()) and repeat["selected_inputs"]==chosen[1]["inputs"] and chosen[0]["probe_sha256"]==chosen[1]["probe_sha256"]
+               if repeat["mode"]=="original":assert d["class"]=="raw-equal"
+               else:assert all(p["compiler_rt"]["debug_count"]==0 for p in chosen)
+           keep.append(e/"NativeRepeat.json")
           if "ToolCustody.json" in names:
            p=e/"ToolCustody.json";x=js(p)
            assert x["format"]=="wang-http-linux-x64-tool-custody-observation/1" and x["target"]=="x86_64-unknown-linux-musl" and x["host"]=="x86_64-unknown-linux-gnu" and x["executed_target"] is False and x["redistribution_authorized"] is False
-           pins={"rust_authority":"28e8c9bd32b2cbaf4c260d398c0c7a84edb7cab67a45349e771d6fdd7fc597e9","components":"d297e85540b90ea9c056ff83b2a68c02e9dacb4c10f57d885a5194b72cf46869","zig_auth":"f74ebab69851bce19eeebffe24fcd715528679170be5a946da5a9e33e94a879f","runner_tool_custody":"c8ff2442fcec6962925fcfaf73939b00005d67353ad8bb8eb1dfe1c88c80e619","host_tools":"5cc4dd2375d4de67b42e8825f3289b17240a6ef59118efb1188eeec1c44b9210","host_libraries":"593c11f018041bb7e07157ede516816fa40bddd09567a2b578e45465941fd00d","native_inputs":"11f3e8bda66d12a761297f117d5758c09de550e8e51f50fd6b1f29e66ab95c03","executed_tools":"b2ebfa2f2e406b9b05a51de62dfd2e2637d7860278d9437fe21957a0cfb50b46","rust_full_tree":"de0caae9bc31d08154d8e715bd377b70aa0768fbc87aa8d689a162b02ff223f6","zig_full_tree":"0160bd0badd275b9fd49833e04b9f391c3e180f37cc54d78679395d5f44ffc3f"}
+           pins={"rust_authority":"28e8c9bd32b2cbaf4c260d398c0c7a84edb7cab67a45349e771d6fdd7fc597e9","components":"d297e85540b90ea9c056ff83b2a68c02e9dacb4c10f57d885a5194b72cf46869","zig_auth":"f74ebab69851bce19eeebffe24fcd715528679170be5a946da5a9e33e94a879f","runner_tool_custody":"c8ff2442fcec6962925fcfaf73939b00005d67353ad8bb8eb1dfe1c88c80e619","host_tools":"5cc4dd2375d4de67b42e8825f3289b17240a6ef59118efb1188eeec1c44b9210","host_libraries":"593c11f018041bb7e07157ede516816fa40bddd09567a2b578e45465941fd00d","executed_tools":"b2ebfa2f2e406b9b05a51de62dfd2e2637d7860278d9437fe21957a0cfb50b46","rust_full_tree":"de0caae9bc31d08154d8e715bd377b70aa0768fbc87aa8d689a162b02ff223f6","zig_full_tree":"0160bd0badd275b9fd49833e04b9f391c3e180f37cc54d78679395d5f44ffc3f"}
            for k,h in pins.items():
                if k in ("rust_full_tree","zig_full_tree"):assert x[k]["map_sha256"]==h
                else:assert sha(canonical(x[k]))==h
            assert set(x["native_inputs"])=={"crt","libc","compiler_rt","unwind"} and set(x["executed_tools"])=={"zig"}
+           assert repeat is not None and repeat["selected_raw_equal"] is True and x["native_repeat"]==repeat and x["native_inputs"]==repeat["selected_inputs"]
            for row in x["native_inputs"].values():digest(row["file"])
            ti=x["link_trace_identity"];assert set(ti)=={"source","exec_count","lld_count","selected_count","verbose_exact_count","trace_sha256","argv_sha256"}
            assert ti["source"]=="signed-zig-successful-execve" and ti["selected_count"]==1 and 1<=ti["lld_count"]<=ti["exec_count"]<=4096 and ti["argv_sha256"]==x["link_argv_sha256"] and hex64(ti["trace_sha256"])
@@ -272,7 +324,7 @@ jobs:
            if "tool" in d:assert re.fullmatch(r"[-A-Za-z0-9_.+]{1,64}",d["tool"]) and type(d["exit"]) is int and hex64(d["stderr_sha256"])
            assert re.fullmatch(r"[-a-z_]{1,64}",x["stage"]) and re.fullmatch(r"[A-Za-z]{1,64}",x["error_type"]);keep.append(p)
           else:
-           assert names=={"ToolCustody.json","RegistryAcquisition.json"} and o.is_dir() and not o.is_symlink()
+           assert names=={"ToolCustody.json","RegistryAcquisition.json","NativeRepeat.json"} and o.is_dir() and not o.is_symlink()
            stem="runtime-x64-linux-http-local-musl";pn={stem+".diagnostic.json",stem+".sources",stem+".Cargo.lock",stem+".registry.json","stock-linux-http-local-NOTICES.txt"}
            assert {p.name for p in o.iterdir()}==pn
            files={p.name:bounded(p) for p in o.iterdir()}
@@ -293,7 +345,7 @@ jobs:
            for name,b in files.items():
                t=b.decode("utf-8");assert all((ord(c)>=32 and ord(c)!=127) or c in "\r\n\t" for c in t)
            keep.extend(o/p for p in sorted(pn))
-          assert len(keep)<=7 and sum(p.stat().st_size for p in keep)<=16777216
+          assert len(keep)<=8 and sum(p.stat().st_size for p in keep)<=16777216
           ret.mkdir(mode=0o700)
           for p in keep:
            q=ret/p.name;assert not q.exists();q.write_bytes(bounded(p))
