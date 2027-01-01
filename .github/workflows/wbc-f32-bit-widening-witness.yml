@@ -4,7 +4,7 @@ on:
     inputs:
       base: {description: Exact reviewed tooling main commit, required: true, type: string}
       base_tree: {description: Exact reviewed tooling main tree, required: true, type: string}
-      candidate: {description: Exact reviewed two-path transient source and fixture commit, required: true, type: string}
+      candidate: {description: Exact reviewed four-path transient source and fixtures commit, required: true, type: string}
       tree: {description: Exact reviewed transient source tree, required: true, type: string}
       workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
 permissions:
@@ -77,7 +77,7 @@ jobs:
           persist-credentials: false
           submodules: false
           lfs: false
-      - name: Verify exact two candidate paths and unchanged Float32 readset
+      - name: Verify exact four candidate paths and unchanged Float32 readset
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$CANDIDATE"
@@ -85,19 +85,27 @@ jobs:
           test "$(git rev-parse "$BASE^{tree}")" = "$BASE_TREE"
           test "$(git rev-list --parents -n1 HEAD)" = "$CANDIDATE $BASE"
           test -z "$(git status --porcelain)"
-          expected=$(printf 'M\tcrates/wang-core/src/ir/register/lower.rs\nA\ttests/WbcFloat32BitsWiden.test.wang\n' | LC_ALL=C sort)
+          expected=$(printf 'M\tcrates/wang-core/src/ir/register/lower.rs\nA\ttests/WbcFloat32BitsDirect.test.wang\nA\ttests/WbcFloat32BitsRead.test.wang\nA\ttests/WbcFloat32BitsEdge.test.wang\n' | LC_ALL=C sort)
           test "$(git diff --no-renames --name-status "$BASE" HEAD | LC_ALL=C sort)" = "$expected"
           workflow=.github/workflows/wbc-f32-bit-widening-witness.yml
           test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
           test "$(git rev-parse "$BASE:$workflow")" = "$(git rev-parse "HEAD:$workflow")"
           test "$(git rev-parse "$BASE:crates/wang-core/src/ir/register/lower.rs")" = b888fdefebb3c0fd96aab88df3804ab77676b900
-          test "$(git rev-parse "HEAD:crates/wang-core/src/ir/register/lower.rs")" = 4c82d454d906f2decf2afb23af3e97c3457fac18
-          test "$(sha256sum "crates/wang-core/src/ir/register/lower.rs" | cut -d' ' -f1)" = dce7d23fa3ea236eb2152988e36edb34dc78edd86df75e764e041856f2e5a17c
-          test "$(wc -c < "crates/wang-core/src/ir/register/lower.rs" | tr -d '[:space:]')" = 423376
-          if git cat-file -e "$BASE:tests/WbcFloat32BitsWiden.test.wang" 2>/dev/null; then exit 1; fi
-          test "$(git rev-parse "HEAD:tests/WbcFloat32BitsWiden.test.wang")" = 03800f03bdbc5ec90d9188a2d14e7bed2e8874b3
-          test "$(sha256sum "tests/WbcFloat32BitsWiden.test.wang" | cut -d' ' -f1)" = 6766c2a6924c59c8f213db187144d4ec1164dd61650008cfccd916407ffe5536
-          test "$(wc -c < "tests/WbcFloat32BitsWiden.test.wang" | tr -d '[:space:]')" = 1894
+          test "$(git rev-parse "HEAD:crates/wang-core/src/ir/register/lower.rs")" = 94b9db50f63258630e1eac234541327a876b2f18
+          test "$(sha256sum "crates/wang-core/src/ir/register/lower.rs" | cut -d' ' -f1)" = d414eb24a49cab159b39e39a424f0cc52df86c8bab60001694e29c6182f6cbf4
+          test "$(wc -c < "crates/wang-core/src/ir/register/lower.rs" | tr -d '[:space:]')" = 424318
+          if git cat-file -e "$BASE:tests/WbcFloat32BitsDirect.test.wang" 2>/dev/null; then exit 1; fi
+          test "$(git rev-parse "HEAD:tests/WbcFloat32BitsDirect.test.wang")" = 621dd341e783e5c494e481bf0a0467bf33bbfaa1
+          test "$(sha256sum "tests/WbcFloat32BitsDirect.test.wang" | cut -d' ' -f1)" = fc2f1d93ca1320d27003ded0bd259875997991eaf699cfbf11077ac41c1672f3
+          test "$(wc -c < "tests/WbcFloat32BitsDirect.test.wang" | tr -d '[:space:]')" = 207
+          if git cat-file -e "$BASE:tests/WbcFloat32BitsRead.test.wang" 2>/dev/null; then exit 1; fi
+          test "$(git rev-parse "HEAD:tests/WbcFloat32BitsRead.test.wang")" = b18eca68855390bd440742530643a7bc18efb10e
+          test "$(sha256sum "tests/WbcFloat32BitsRead.test.wang" | cut -d' ' -f1)" = a69ec90a3506212bddf0bc2f9bc2a0e0ab6167387a46a4f0f7455cc32592bf5d
+          test "$(wc -c < "tests/WbcFloat32BitsRead.test.wang" | tr -d '[:space:]')" = 321
+          if git cat-file -e "$BASE:tests/WbcFloat32BitsEdge.test.wang" 2>/dev/null; then exit 1; fi
+          test "$(git rev-parse "HEAD:tests/WbcFloat32BitsEdge.test.wang")" = 75bc0ac28be40fa9017cc72b455f83b1ab9a4be9
+          test "$(sha256sum "tests/WbcFloat32BitsEdge.test.wang" | cut -d' ' -f1)" = 1709dc569cd2647850a34b765c5b02ffa614e4f5a59a6acf1d25358b464858fc
+          test "$(wc -c < "tests/WbcFloat32BitsEdge.test.wang" | tr -d '[:space:]')" = 1488
           test "$(git rev-parse "$BASE:crates/wang-core/src/ir/register/mod.rs")" = 3dcfd04c8ce23cbf92148a3d11405dc86ae4dba9
           test "$(git rev-parse "HEAD:crates/wang-core/src/ir/register/mod.rs")" = 3dcfd04c8ce23cbf92148a3d11405dc86ae4dba9
           test "$(git rev-parse "$BASE:crates/wang-core/src/ir/register/verify.rs")" = 20150af528901950ca9a5ae764c66b057f129bb2
@@ -146,6 +154,7 @@ jobs:
           test "$(git rev-parse "HEAD:crates/wang-cli/Cargo.toml")" = 6c0611e6cd42755a12540e63e32ce0e44490b29c
           test "$(git rev-parse "$BASE:crates/wang-aot/Cargo.toml")" = 7cabfeb7921a66821a51c1b5a0286628e1a7af92
           test "$(git rev-parse "HEAD:crates/wang-aot/Cargo.toml")" = 7cabfeb7921a66821a51c1b5a0286628e1a7af92
+          if git cat-file -e "$BASE:tests/WbcFloat32BitsWiden.test.wang" 2>/dev/null || git cat-file -e "HEAD:tests/WbcFloat32BitsWiden.test.wang" 2>/dev/null; then exit 1; fi
       - name: Prepare exact locked Rust dependencies
         timeout-minutes: 5
         run: |
@@ -198,9 +207,12 @@ jobs:
               for block in iter(lambda:f.read(1048576),b""):h.update(block)
           print("exact compiled CLI bytes",cli.stat().st_size,"sha256",h.hexdigest(),flush=True)
           selected=[
-              ("tests/WbcFloat32BitsWiden.test.wang","03800f03bdbc5ec90d9188a2d14e7bed2e8874b3","6766c2a6924c59c8f213db187144d4ec1164dd61650008cfccd916407ffe5536",["DirectFloatBits","CombinedReadF32","Binary32ExactContextualWidening"]),
+              ("tests/WbcFloat32BitsDirect.test.wang","621dd341e783e5c494e481bf0a0467bf33bbfaa1","fc2f1d93ca1320d27003ded0bd259875997991eaf699cfbf11077ac41c1672f3",["DirectFloatBits"]),
+              ("tests/WbcFloat32BitsRead.test.wang","b18eca68855390bd440742530643a7bc18efb10e","a69ec90a3506212bddf0bc2f9bc2a0e0ab6167387a46a4f0f7455cc32592bf5d",["CombinedReadF32"]),
+              ("tests/WbcFloat32BitsEdge.test.wang","75bc0ac28be40fa9017cc72b455f83b1ab9a4be9","1709dc569cd2647850a34b765c5b02ffa614e4f5a59a6acf1d25358b464858fc",["Binary32ExactContextualWidening"]),
           ]
           actual={"source":0,"wbc":0,"native":0}
+          failures=[]
           for index,(rel,git,digest,names) in enumerate(selected):
               raw=(repo/rel).read_bytes()
               assert sha(raw)==digest and hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()==git
@@ -213,24 +225,29 @@ jobs:
                   if index==0 and mode=="source":
                       out,err=run("version",[cli,"--version"],work,env,"15s");assert not err and out.startswith(b"wang ")
                       print("actual CLI",out.decode("ascii").strip(),flush=True)
-                  out,err=run(str(index)+"-"+mode,[cli,"test",leaf,"--strict","-j","1",*flags],work,env,"90s")
-                  assert not err,(mode,"unexpected stderr")
-                  if mode!="native":
-                      doc=json.loads(out)
-                      assert doc["format"]=="wang-tests-result/1" and doc["scope"]==("executed-wbc-tests" if mode=="wbc" else "executed-vm-tests") and doc["ok"] is True
-                      assert doc["counts"]=={"files":1,"passed":len(names),"failed":0,"skipped":0,"unsupported":0,"total":len(names)}
-                      assert len(doc["files"])==1
-                      cases=doc["files"][0]["cases"]
-                      assert sorted(c["name"] for c in cases)==sorted(names) and all(c["status"]=="pass" for c in cases)
-                  else:
-                      lines=out.decode("utf-8").splitlines()
-                      assert lines.count(f"native: {len(names)} passed, 0 failed, 0 unsupported, 1 file(s)")==1
-                      matched=[m.group(1) for line in lines if (m:=re.fullmatch(r"test ([A-Za-z0-9_]+) \.\.\. ok",line))]
-                      assert sorted(matched)==sorted(names)
-                  actual[mode]+=len(names)
-                  print("WBC_F32_WIDEN",index,mode,len(names),"exact named cases passed",flush=True)
-          assert actual=={"source":3,"wbc":3,"native":3}
+                  try:
+                      out,err=run(str(index)+"-"+mode,[cli,"test",leaf,"--strict","-j","1",*flags],work,env,"90s")
+                      assert not err,(mode,"unexpected stderr")
+                      if mode!="native":
+                          doc=json.loads(out)
+                          assert doc["format"]=="wang-tests-result/1" and doc["scope"]==("executed-wbc-tests" if mode=="wbc" else "executed-vm-tests") and doc["ok"] is True
+                          assert doc["counts"]=={"files":1,"passed":len(names),"failed":0,"skipped":0,"unsupported":0,"total":len(names)}
+                          assert len(doc["files"])==1
+                          cases=doc["files"][0]["cases"]
+                          assert sorted(c["name"] for c in cases)==sorted(names) and all(c["status"]=="pass" for c in cases)
+                      else:
+                          lines=out.decode("utf-8").splitlines()
+                          assert lines.count(f"native: {len(names)} passed, 0 failed, 0 unsupported, 1 file(s)")==1
+                          matched=[m.group(1) for line in lines if (m:=re.fullmatch(r"test ([A-Za-z0-9_]+) \.\.\. ok",line))]
+                          assert sorted(matched)==sorted(names)
+                      actual[mode]+=len(names)
+                      print("WBC_F32_WIDEN",index,mode,len(names),"exact named cases passed",flush=True)
+                  except (RuntimeError,AssertionError,json.JSONDecodeError,UnicodeError,KeyError,TypeError) as error:
+                      failures.append({"case":names[0],"mode":mode,"type":type(error).__name__})
+                      print("WBC_F32_WIDEN_REFUSED",names[0],mode,type(error).__name__,flush=True)
           print("WBC_F32_WIDEN_ACTUAL",json.dumps(actual,sort_keys=True),flush=True)
+          print("WBC_F32_WIDEN_FAILURES",json.dumps(failures,sort_keys=True),flush=True)
+          assert not failures and actual=={"source":3,"wbc":3,"native":3}
           PY
           test -z "$(git status --porcelain)"
       - name: Remove only owned diagnostic scratch
