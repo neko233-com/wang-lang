@@ -424,8 +424,9 @@ impl PreparedSource {
             "fetch the one selected Git ref",budget.as_deref_mut(),transport_home.as_ref())?;
         let (raw, historical) = source.acquire_selected_ref(&repo, protocol, &refspec, reachable,budget.as_deref_mut(),transport_home.as_ref())?;
         if let Some(budget)=budget.as_deref_mut(){
-            let mut command=Command::new("git");command.arg("-C").arg(&repo);
-            configure_closure_transport_git(&mut command,&repo,"",transport_home.as_ref().ok_or("E_GIT_CLOSURE_PATH: missing transport home")?)?;
+            let owner=transport_home.as_ref().ok_or("E_GIT_CLOSURE_PATH: missing transport home")?;
+            let mut command=owner.command();command.arg("-C").arg(&repo);
+            configure_closure_transport_git(&mut command,&repo,"",owner)?;
             command.args(["--git-dir=.git","--work-tree=."]);
             budget.checkout_extent(&repo,&source.commit,command)?;
         }
@@ -491,11 +492,79 @@ fn require_git_cwd(path: &Path) -> Result<(), String> {
 #[cfg(not(windows))]
 fn require_git_cwd(_path: &Path) -> Result<(), String> { Ok(()) }
 
-// The supervised lane deliberately uses only the standard Linux Git
-// installation and default system trust. A clean owned HOME prevents
+// The supervised lane deliberately uses installed standard Git and default
+// system trust. A clean owned HOME prevents
 // netrc lookup in the user's home; an empty environment removes NETRC,
 // proxy, auth, dynamic-loader and certificate override variables. This
 // does not isolate the OS network, trust store, or executable filesystem.
+#[cfg(all(target_os="macos",target_arch="aarch64"))]
+fn standard_mac_developer_root(root:&Path)->bool{
+    if root==Path::new("/Library/Developer/CommandLineTools"){return true;}
+    let Some(bundle)=root.parent().and_then(Path::parent)else{return false;};
+    root.ends_with("Contents/Developer")&&bundle.parent()==Some(Path::new("/Applications"))&&
+        bundle.file_name().and_then(|name|name.to_str()).is_some_and(|name|name.starts_with("Xcode")&&name.ends_with(".app"))
+}
+#[cfg(all(target_os="macos",target_arch="aarch64"))]
+fn installed_mac_git()->Result<PathBuf,String>{
+    use std::os::unix::fs::PermissionsExt;
+    let unavailable=||"E_GIT_CLOSURE_SCOPE: macOS closure requires an installed standard Git in absolute PATH".to_owned();
+    let executable=|path:&Path|->Option<PathBuf>{
+        if !path.is_absolute(){return None;}
+        let canonical=path.canonicalize().ok()?;
+        let meta=fs::metadata(&canonical).ok()?;
+        (meta.is_file()&&meta.permissions().mode()&0o111!=0).then_some(canonical)
+    };
+    // Old offline identity readers still use PATH. Require that their first
+    // Git resolves to the same standard installation (or Apple's installed
+    // developer-tools shim) before any cold acquisition.
+    let path=std::env::var_os("PATH").ok_or_else(unavailable)?;
+    let mut selected=None;
+    for dir in std::env::split_paths(&path){
+        if !dir.is_absolute(){return Err(unavailable());}
+        if let Some(git)=executable(&dir.join("git")){selected=Some(git);break;}
+    }
+    let selected=selected.ok_or_else(unavailable)?;
+    if executable(Path::new("/opt/homebrew/bin/git")).as_ref()==Some(&selected)&&selected.starts_with("/opt/homebrew"){
+        return Ok(selected);
+    }
+    for path in ["/Library/Developer/CommandLineTools","/Applications/Xcode.app/Contents/Developer"]{
+        if let Ok(developer)=Path::new(path).canonicalize(){
+            if standard_mac_developer_root(&developer)&&selected.starts_with(&developer)&&
+               executable(&developer.join("usr/bin/git")).as_ref()==Some(&selected){return Ok(selected);}
+        }
+    }
+    // Never run the /usr/bin/git installation prompt stub to discover Git.
+    // xcode-select only prints the active developer directory; an absent or
+    // invalid installation is an explicit refusal. The direct Git executable
+    // is used for transport; no Xcode build or compiler is invoked.
+    let mut select=Command::new("/usr/bin/xcode-select");
+    select.env_clear().env("PATH","/usr/bin:/bin").env("LANG","C").env("LC_ALL","C");
+    // The system shim's active developer root must agree with the direct
+    // transport executable; do not inherit a caller's developer override.
+    if std::env::var_os("DEVELOPER_DIR").is_some(){
+        return Err("E_GIT_CLOSURE_SCOPE: macOS Git shim requires no DEVELOPER_DIR override".into());
+    }
+    let result=select.arg("-p").stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null())
+        .output().map_err(|_|unavailable())?;
+    if !result.status.success()||result.stdout.len()>4096{return Err(unavailable());}
+    let developer=std::str::from_utf8(&result.stdout).map_err(|_|unavailable())?.trim_end_matches(['\r','\n']);
+    if developer.is_empty()||developer.chars().any(char::is_control){return Err(unavailable());}
+    let developer=Path::new(developer).canonicalize().map_err(|_|unavailable())?;
+    if !standard_mac_developer_root(&developer){return Err(unavailable());}
+    let direct=executable(&developer.join("usr/bin/git")).filter(|git|git.starts_with(&developer)).ok_or_else(unavailable)?;
+    if selected==direct||executable(Path::new("/usr/bin/git")).as_ref()==Some(&selected){return Ok(direct);}
+    Err(unavailable())
+}
+fn closure_git_program()->Result<PathBuf,String>{
+    #[cfg(target_os="linux")]
+    {return Ok(PathBuf::from("git"));}
+    #[cfg(all(target_os="macos",target_arch="aarch64"))]
+    {return installed_mac_git();}
+    #[cfg(not(any(target_os="linux",all(target_os="macos",target_arch="aarch64"))))]
+    {Err("E_GIT_CLOSURE_SCOPE: supervised cold acquisition requires Linux or macOS ARM64".into())}
+}
+pub(super) fn require_closure_platform()->Result<(),String>{closure_git_program().map(|_|())}
+
 fn closure_transport_home(repo:&Path)->Result<PathBuf,String>{
     let parent=repo.parent().ok_or("E_GIT_CLOSURE_PATH: missing owned stage parent")?;
     if parent.canonicalize().ok().as_deref()!=Some(parent){return Err("E_GIT_CLOSURE_PATH: invalid owned stage parent".into());}
@@ -503,26 +572,28 @@ fn closure_transport_home(repo:&Path)->Result<PathBuf,String>{
 }
 struct ClosureTransportHome{
     path:PathBuf,
-    #[cfg(target_os="linux")]
+    program:PathBuf,
+    #[cfg(any(target_os="linux",all(target_os="macos",target_arch="aarch64")))]
     held:fs::File,
     active:bool,
 }
 impl ClosureTransportHome{
-    #[cfg(target_os="linux")]
+    #[cfg(any(target_os="linux",all(target_os="macos",target_arch="aarch64")))]
     fn create(repo:&Path)->Result<Self,String>{
         use std::os::unix::fs::{DirBuilderExt,OpenOptionsExt};
+        let program=closure_git_program()?;
         let path=closure_transport_home(repo)?;
         fs::DirBuilder::new().mode(0o700).create(&path)
             .map_err(|_|"E_GIT_CLOSURE_PATH: cannot create owned transport home")?;
         let held=fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW|libc::O_DIRECTORY)
             .open(&path).map_err(|_|"E_GIT_CLOSURE_PATH: cannot hold transport home; stage retained")?;
-        let home=Self{path,held,active:true};home.checked(repo)?;Ok(home)
+        let home=Self{path,program,held,active:true};home.checked(repo)?;Ok(home)
     }
-    #[cfg(not(target_os="linux"))]
+    #[cfg(not(any(target_os="linux",all(target_os="macos",target_arch="aarch64"))))]
     fn create(_repo:&Path)->Result<Self,String>{
-        Err("E_GIT_CLOSURE_SCOPE: supervised cold acquisition currently requires Linux".into())
+        Err("E_GIT_CLOSURE_SCOPE: supervised cold acquisition requires Linux or macOS ARM64".into())
     }
-    #[cfg(target_os="linux")]
+    #[cfg(any(target_os="linux",all(target_os="macos",target_arch="aarch64")))]
     fn checked_path(&self)->Result<&Path,String>{
         use std::os::unix::fs::MetadataExt;
         let invalid=||"E_GIT_CLOSURE_PATH: transport home not owned, ordinary and empty".to_owned();
@@ -535,12 +606,13 @@ impl ClosureTransportHome{
         }
         Ok(&self.path)
     }
-    #[cfg(not(target_os="linux"))]
-    fn checked_path(&self)->Result<&Path,String>{Err("E_GIT_CLOSURE_SCOPE: supervised cold acquisition currently requires Linux".into())}
+    #[cfg(not(any(target_os="linux",all(target_os="macos",target_arch="aarch64"))))]
+    fn checked_path(&self)->Result<&Path,String>{Err("E_GIT_CLOSURE_SCOPE: supervised cold acquisition requires Linux or macOS ARM64".into())}
     fn checked(&self,repo:&Path)->Result<&Path,String>{
         if self.path!=closure_transport_home(repo)?{return Err("E_GIT_CLOSURE_PATH: wrong transport home".into());}
         self.checked_path()
     }
+    fn command(&self)->Command{Command::new(&self.program)}
     fn finish(mut self)->Result<(),String>{
         let result=self.checked_path().and_then(|path|fs::remove_dir(path)
             .map_err(|_|"E_GIT_CLOSURE_PATH: cannot remove owned transport home".to_owned()));
@@ -561,9 +633,15 @@ impl Drop for ClosureTransportHome{
 }
 fn configure_closure_transport_git(command:&mut Command,repo:&Path,protocol:&str,owner:&ClosureTransportHome)->Result<(),String>{
     let home=owner.checked(repo)?;
-    command.env_clear().env("PATH","/usr/bin:/bin").env("LANG","C").env("LC_ALL","C")
+    if command.get_program()!=owner.program.as_os_str(){return Err("E_GIT_CLOSURE_SCOPE: wrong supervised Git identity".into());}
+    #[cfg(all(target_os="macos",target_arch="aarch64"))]
+    let safe_path=std::env::join_paths([owner.program.parent().ok_or("E_GIT_CLOSURE_SCOPE: invalid Git executable parent")?,
+        Path::new("/usr/bin"),Path::new("/bin")]).map_err(|_|"E_GIT_CLOSURE_SCOPE: invalid Git executable path")?;
+    #[cfg(not(all(target_os="macos",target_arch="aarch64")))]
+    let safe_path=std::ffi::OsString::from("/usr/bin:/bin");
+    command.env_clear().env("PATH",safe_path).env("LANG","C").env("LC_ALL","C")
         .env("HOME",&home).env("XDG_CONFIG_HOME",&home);
-    // The explicit Linux closure lane never calls the legacy helper that
+    // The explicit closure lane never calls the legacy helper that
     // can create an empty user-global Git config control file.
     command.env("GIT_CONFIG_NOSYSTEM","1").env("GIT_CONFIG_GLOBAL","/dev/null")
         .env("GIT_NO_REPLACE_OBJECTS","1").env("GIT_TRACE2","0").env("GIT_TRACE2_EVENT","0")
@@ -575,7 +653,7 @@ fn configure_closure_transport_git(command:&mut Command,repo:&Path,protocol:&str
     Ok(())
 }
 
-#[cfg(all(test,target_os="linux"))]
+#[cfg(all(test,any(target_os="linux",all(target_os="macos",target_arch="aarch64"))))]
 #[test]
 fn closure_transport_home_and_command_environment_are_isolated(){
     use std::sync::atomic::{AtomicUsize,Ordering};
@@ -586,9 +664,16 @@ fn closure_transport_home_and_command_environment_are_isolated(){
     fs::create_dir(&root).unwrap();
     let scratch=Scratch(root.canonicalize().unwrap());
     let repo=scratch.0.join("repo");fs::create_dir(&repo).unwrap();
+    #[cfg(all(target_os="macos",target_arch="aarch64"))]
+    {
+        assert!(standard_mac_developer_root(Path::new("/Library/Developer/CommandLineTools")));
+        assert!(standard_mac_developer_root(Path::new("/Applications/Xcode_26.1.app/Contents/Developer")));
+        assert!(!standard_mac_developer_root(Path::new("/tmp/Xcode.app/Contents/Developer")));
+        assert!(!standard_mac_developer_root(Path::new("/Applications/Other.app/Contents/Developer")));
+    }
     let owner=ClosureTransportHome::create(&repo).unwrap();
     let home=owner.checked(&repo).unwrap().to_owned();
-    let mut cmd=Command::new("git");
+    let mut cmd=owner.command();
     cmd.env("NETRC","untrusted").env("HTTPS_PROXY","untrusted").env("GIT_ASKPASS","untrusted")
         .env("SSL_CERT_FILE","untrusted").env("LD_PRELOAD","untrusted");
     configure_closure_transport_git(&mut cmd,&repo,"https",&owner).unwrap();
@@ -599,8 +684,9 @@ fn closure_transport_home_and_command_environment_are_isolated(){
         assert!(explicit.get(std::ffi::OsStr::new(key)).and_then(|v|*v).is_none());
     }
     assert!(ClosureTransportHome::create(&repo).is_err());
+    assert!(configure_closure_transport_git(&mut Command::new("not-git"),&repo,"https",&owner).is_err());
     fs::write(home.join(".netrc"),b"synthetic").unwrap();
-    assert!(configure_closure_transport_git(&mut Command::new("git"),&repo,"https",&owner).is_err());
+    assert!(configure_closure_transport_git(&mut owner.command(),&repo,"https",&owner).is_err());
     assert!(owner.checked(&repo).is_err());
     fs::remove_file(home.join(".netrc")).unwrap();owner.finish().unwrap();
     assert!(!home.exists());
@@ -614,11 +700,12 @@ fn invoke_git_scoped(
     repo:&Path,protocol:&str,origin:&str,bind:bool,args:&[&str],step:&str,budget:Option<&mut ClosureBudget>,home:Option<&ClosureTransportHome>,
 )->Result<(),String>{
     let Some(budget)=budget else{return invoke_git(repo,protocol,origin,bind,args,step)};
-    let mut command=Command::new("git");command.arg("-C").arg(repo);
+    let owner=home.ok_or("E_GIT_CLOSURE_PATH: missing transport home")?;
+    let mut command=owner.command();command.arg("-C").arg(repo);
     // New closure mode permits only public credential-free exact origins;
     // never inherit even a separately configured HTTPS auth file from the
     // legacy explicit direct installer.
-    configure_closure_transport_git(&mut command,repo,protocol,home.ok_or("E_GIT_CLOSURE_PATH: missing transport home")?)?;
+    configure_closure_transport_git(&mut command,repo,protocol,owner)?;
     if args.first().copied()==Some("fetch"){
         command.args(["-c","fetch.unpackLimit=1","-c","transfer.unpackLimit=1"]);
     }

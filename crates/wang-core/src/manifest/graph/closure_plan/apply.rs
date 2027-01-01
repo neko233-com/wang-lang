@@ -11,8 +11,9 @@ fn root_unchanged(root:&LocalWorkspaceRoot,manifest_raw:&[u8],lock_raw:Option<&[
 }
 pub(in crate::manifest::graph) fn apply(path:&Path,requested:&[(&str,&str)],reachable:bool,
     plan_path:&Path,policy_path:&Path)->Result<Vec<PathBuf>,String>{
-    // Linux cold acquisition only until a separately qualified supervisor.
-    if !cfg!(target_os="linux"){return Err("E_GIT_CLOSURE_SCOPE: closure apply currently requires Linux".into());}
+    // Refuse unsupported cold acquisition before any root/cache input or
+    // transport effect. macOS validates the installed Git tool first.
+    install::require_closure_platform()?;
     let root=LocalWorkspaceRoot::open(path).map_err(|_|"E_GIT_CLOSURE_PATH: invalid application root")?;
     let inputs=policy::Inputs::read(&root,plan_path,policy_path)?;
     let expected=plan(root.path(),requested,reachable)?;

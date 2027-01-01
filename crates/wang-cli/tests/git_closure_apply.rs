@@ -1,5 +1,5 @@
 //! Exact recursive closure apply; local named origins only, no public transport.
-#![cfg(target_os="linux")]
+#![cfg(any(target_os="linux",all(target_os="macos",target_arch="aarch64"),windows))]
 #[allow(dead_code)]
 mod support;
 use std::{fs,path::{Path,PathBuf},process::{Command,Output}};
@@ -39,6 +39,7 @@ fn url(dir:&Path)->String{format!("file://{}",dir.canonicalize().unwrap().to_str
 fn published(home:&Path)->usize{
     match fs::read_dir(home.join("pkg").join("installed-v1")){Ok(entries)=>entries.count(),Err(e) if e.kind()==std::io::ErrorKind::NotFound=>0,Err(e)=>panic!("{e}")}
 }
+#[cfg(any(target_os="linux",all(target_os="macos",target_arch="aarch64")))]
 #[test]
 fn exact_recursive_apply_requires_each_tuple_before_publish(){
     let scratch=Scratch::new();let root=&scratch.0;
@@ -83,4 +84,18 @@ fn exact_recursive_apply_requires_each_tuple_before_publish(){
     // The cold plan is now stale; never reacquire or rewrite the lock.
     refuse(wang(&app,&home,"file",&apply),"E_GIT_CLOSURE_POLICY");
     assert_eq!(fs::read(app.join("wang.lock")).unwrap(),bytes);assert_eq!(published(&home),2);
+}
+
+#[cfg(windows)]
+#[test]
+fn cold_closure_windows_refuses_before_root_or_cache_effects(){
+    let scratch=Scratch::new();let app=scratch.0.join("app");let home=scratch.0.join("home");
+    package(&app,"app","[dependencies]\nParentFixture={git='https://example.invalid/owner/repo',tag='v1.0.0'}\n","fn main(){}\n");
+    let commit="a".repeat(40);
+    // Intentionally absent plan/policy. Platform refusal must win before
+    // reading them or creating any Wang home, lock, stage or network client.
+    refuse(wang(&app,&home,"none",&["get",".","--install","ParentFixture","--commit",&commit,"--closure",
+        "--closure-plan-file","plan.json","--closure-policy","policy.json"]),"E_GIT_CLOSURE_SCOPE");
+    assert!(!home.exists());assert!(!app.join("wang.lock").exists());
+    assert!(!app.join("plan.json").exists()&&!app.join("policy.json").exists());
 }

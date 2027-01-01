@@ -1,4 +1,4 @@
-//! Linux-first supervised exact closure acquisition. Owned logical stage
+//! Linux/macOS ARM64 supervised exact closure acquisition. Owned logical stage
 //! bytes/entries are observed before, during and after each Git command;
 //! RLIMIT_FSIZE is a hard per-file cap, NOT a filesystem quota. No claims
 //! about physical peak disk use or platform support outside this lane.
@@ -13,6 +13,112 @@ const FREE_FLOOR:u64=64*1024*1024;
 const BOUND:&str="E_GIT_CLOSURE_BOUND: supervised acquisition budget exceeded";
 const UNSAFE_PATH:&str="E_GIT_CLOSURE_PATH: stage is not an ordinary owned tree";
 
+#[cfg(all(target_os="macos",target_arch="aarch64"))]
+struct MacGroupAnchor{
+    child:Option<std::process::Child>,
+    input:Option<std::process::ChildStdin>,
+    pid:libc::pid_t,
+}
+#[cfg(all(target_os="macos",target_arch="aarch64"))]
+fn mac_observe_child(child:&std::process::Child)->Result<bool,String>{
+    let pid=i32::try_from(child.id()).ok().filter(|p|*p>0)
+        .ok_or("E_GIT_CLOSURE_ACQUIRE: invalid supervised Mac child identity")?;
+    let mut info=unsafe{std::mem::zeroed::<libc::siginfo_t>()};
+    let waited=unsafe{libc::waitid(libc::P_PID,pid as libc::id_t,&mut info,libc::WEXITED|libc::WNOHANG|libc::WNOWAIT)};
+    if waited!=0{return Err("E_GIT_CLOSURE_ACQUIRE: supervised Mac child ownership unavailable".into());}
+    let observed=unsafe{info.si_pid()};
+    if observed!=0&&observed!=pid{return Err("E_GIT_CLOSURE_ACQUIRE: unexpected supervised Mac child identity".into());}
+    Ok(observed==pid)
+}
+#[cfg(all(target_os="macos",target_arch="aarch64"))]
+fn mac_reap_child(child:&mut std::process::Child)->Result<std::process::ExitStatus,String>{
+    let end=Instant::now()+Duration::from_secs(1);
+    loop{
+        match child.try_wait(){
+            Ok(Some(status))=>return Ok(status),
+            Ok(None)=>{},
+            Err(error) if error.kind()==ErrorKind::Interrupted=>{},
+            Err(_)=>return Err("E_GIT_CLOSURE_ACQUIRE: supervised Mac child reap failed".into()),
+        }
+        if Instant::now()>=end{return Err("E_GIT_CLOSURE_ACQUIRE: supervised Mac child reap deadline".into());}
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+#[cfg(all(target_os="macos",target_arch="aarch64"))]
+impl MacGroupAnchor{
+    fn new()->Result<Self,String>{
+        use std::os::unix::{fs::{MetadataExt,PermissionsExt},process::CommandExt};
+        let path=Path::new("/bin/cat");
+        let trusted=fs::symlink_metadata(path).is_ok_and(|m|m.is_file()&&m.uid()==0&&
+            m.permissions().mode()&0o111!=0&&m.permissions().mode()&0o022==0)
+            &&path.canonicalize().ok().as_deref()==Some(path);
+        if !trusted{return Err("E_GIT_CLOSURE_SCOPE: standard Mac process anchor unavailable".into());}
+        // XNU rejects a group whose only member is an unreaped zombie.
+        // Hold a live, owned, zero-input system process until group retirement.
+        let mut child=Command::new(path).env_clear().stdin(Stdio::piped())
+            .stdout(Stdio::null()).stderr(Stdio::null()).process_group(0)
+            .spawn().map_err(|_|"E_GIT_CLOSURE_ACQUIRE: cannot start Mac process anchor")?;
+        let pid=i32::try_from(child.id()).unwrap_or(0);
+        let input=child.stdin.take();
+        let anchor=Self{child:Some(child),input,pid};
+        anchor.verify_live()?;
+        Ok(anchor)
+    }
+    fn verify_live(&self)->Result<(),String>{
+        let child=self.child.as_ref().ok_or("E_GIT_CLOSURE_ACQUIRE: Mac process anchor unavailable")?;
+        if self.pid<=0||self.input.is_none()||mac_observe_child(child)?||
+           unsafe{libc::getpgid(self.pid)}!=self.pid{
+            return Err("E_GIT_CLOSURE_ACQUIRE: Mac process anchor is no longer live and owned".into());
+        }
+        Ok(())
+    }
+    fn verify_git(&self,child:&std::process::Child)->Result<(),String>{
+        let pid=i32::try_from(child.id()).ok().filter(|p|*p>0)
+            .ok_or("E_GIT_CLOSURE_ACQUIRE: invalid supervised Mac Git identity")?;
+        // CommandExt::process_group enrolled the child before exec. If it
+        // is still live, independently confirm that exact group, allowing
+        // only the normal race where an owned child has already exited.
+        if !mac_observe_child(child)?&&unsafe{libc::getpgid(pid)}!=self.pid&&
+           !mac_observe_child(child)?{
+            return Err("E_GIT_CLOSURE_ACQUIRE: supervised Mac Git left its owned group".into());
+        }
+        Ok(())
+    }
+    fn retire(&mut self)->Result<(),String>{
+        use std::os::unix::process::ExitStatusExt;
+        if self.child.is_none(){return Err("E_GIT_CLOSURE_ACQUIRE: Mac process anchor already retired".into());}
+        let live=self.verify_live().is_ok();
+        // No EPERM or other group-signal error is treated as success.
+        // The sole owner keeps the anchor PID reserved through this signal.
+        let killed=live&&unsafe{libc::kill(-self.pid,libc::SIGKILL)}==0;
+        self.input.take(); // Close the never-written pipe even on failure.
+        let mut child=self.child.take().expect("checked owned Mac anchor");
+        let status=mac_reap_child(&mut child)?;
+        if !killed||status.signal()!=Some(libc::SIGKILL){
+            return Err("E_GIT_CLOSURE_ACQUIRE: supervised Mac group retirement failed".into());
+        }
+        Ok(())
+    }
+    fn retire_git(&mut self,child:&mut std::process::Child)->Result<std::process::ExitStatus,String>{
+        let enrolled=self.verify_git(child).is_ok();
+        let retired=self.retire().is_ok();
+        if !enrolled||!retired{
+            // Best effort only for this still-owned direct child, never a
+            // guessed group, and never a successful outcome on this path.
+            if mac_observe_child(child)==Ok(false){let _=child.kill();}
+        }
+        let status=mac_reap_child(child)?;
+        if !enrolled||!retired{return Err("E_GIT_CLOSURE_ACQUIRE: supervised Mac Git group could not retire".into());}
+        Ok(status)
+    }
+}
+#[cfg(all(target_os="macos",target_arch="aarch64"))]
+impl Drop for MacGroupAnchor{
+    fn drop(&mut self){
+        if self.child.is_some(){let _=self.retire();}
+    }
+}
+
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
 pub(in crate::manifest) struct Extent{pub(in crate::manifest) bytes:u64,pub(in crate::manifest) entries:usize}
 pub(in crate::manifest) struct Budget{
@@ -26,8 +132,8 @@ pub(in crate::manifest) struct Budget{
 }
 impl Budget{
     pub(in crate::manifest) fn new(sources:usize,stage_bytes:u64,file_bytes:u64,seconds:u64)->Result<Self,String>{
-        if !cfg!(target_os="linux"){
-            return Err("E_GIT_CLOSURE_SCOPE: supervised cold acquisition currently requires Linux".into());
+        if !cfg!(any(target_os="linux",all(target_os="macos",target_arch="aarch64"))){
+            return Err("E_GIT_CLOSURE_SCOPE: supervised cold acquisition requires Linux or macOS ARM64".into());
         }
         if !(1..=MAX_SOURCES).contains(&sources)||!(1024*1024..=1024*1024*1024).contains(&stage_bytes)||
             !(1024..=256*1024*1024).contains(&file_bytes)||file_bytes>stage_bytes||!(1..=300).contains(&seconds){
@@ -80,7 +186,7 @@ impl Budget{
     // Every network/write command follows the same owned stage and deadline.
     // Output is discarded unless the one bounded tree-inventory file is
     // explicitly supplied. No unbounded pipe or remote diagnostics.
-    #[cfg(target_os="linux")]
+    #[cfg(any(target_os="linux",all(target_os="macos",target_arch="aarch64")))]
     pub(super) fn run(&mut self,repo:&Path,mut command:Command,stdout:Option<File>,output_limit:Option<u64>)->Result<(),String>{
         use std::os::unix::process::CommandExt;
         let measured=self.measure(repo,false)?;
@@ -91,7 +197,7 @@ impl Budget{
         if self.commands>MAX_COMMANDS{return Err(BOUND.into());}
         let limit=self.file_limit.min(remaining).min(output_limit.unwrap_or(u64::MAX));
         if limit==0{return Err(BOUND.into());}
-        // This internal Linux lane requires a single child owner and no
+        // This internal supported Unix lane requires a single child owner and no
         // concurrent wait-any caller. A custom SIGCHLD handler could reap
         // the leader between WNOWAIT and group retirement; refuse it too.
         // This is not a sandbox and does not cover escaped process groups.
@@ -112,12 +218,36 @@ impl Budget{
         command.stdin(Stdio::null()).stderr(Stdio::null())
             .stdout(stdout.map(Stdio::from).unwrap_or_else(Stdio::null))
             .process_group(0);
-        // Linux-specific pre-exec performs only the resource-limit syscall
+        // Supported Unix pre-exec performs only the resource-limit syscall
         // before exec. No allocation, filesystem operation or user callback.
         unsafe{command.pre_exec(move||{
             if libc::setrlimit(libc::RLIMIT_FSIZE,&hard)!=0{return Err(std::io::Error::last_os_error())}
             Ok(())
         });}
+        #[cfg(all(target_os="macos",target_arch="aarch64"))]
+        {
+            let mut anchor=MacGroupAnchor::new()?;
+            command.process_group(anchor.pid);
+            let mut child=command.spawn().map_err(|_|"E_GIT_CLOSURE_ACQUIRE: cannot start supervised Mac Git")?;
+            loop{
+                let admitted=anchor.verify_live().and_then(|_|anchor.verify_git(&child))
+                    .and_then(|_|mac_observe_child(&child));
+                match admitted{
+                    Ok(true)=>{
+                        let status=anchor.retire_git(&mut child)?;
+                        self.measure(repo,false)?;
+                        if status.success(){return Ok(())}
+                        return Err("E_GIT_CLOSURE_ACQUIRE: supervised Git command refused".into());
+                    },
+                    Ok(false)=>{},
+                    Err(error)=>{anchor.retire_git(&mut child)?;return Err(error);}
+                }
+                if let Err(error)=self.measure(repo,true){anchor.retire_git(&mut child)?;return Err(error);}
+                std::thread::sleep(Duration::from_millis(25));
+            }
+        }
+        #[cfg(target_os="linux")]
+        {
         let mut child=command.spawn().map_err(|_|"E_GIT_CLOSURE_ACQUIRE: cannot start supervised Git")?;
         let stop=|child:&mut std::process::Child|->Result<(),String>{
             // The leader is still owned and unreaped under the single-owner
@@ -160,10 +290,11 @@ impl Budget{
             if let Err(error)=self.measure(repo,true){stop(&mut child)?;return Err(error);}
             std::thread::sleep(Duration::from_millis(25));
         }
+        }
     }
-    #[cfg(not(target_os="linux"))]
+    #[cfg(not(any(target_os="linux",all(target_os="macos",target_arch="aarch64"))))]
     pub(super) fn run(&mut self,_repo:&Path,_command:Command,_stdout:Option<File>,_output_limit:Option<u64>)->Result<(),String>{
-        Err("E_GIT_CLOSURE_SCOPE: supervised cold acquisition currently requires Linux".into())
+        Err("E_GIT_CLOSURE_SCOPE: supervised cold acquisition requires Linux or macOS ARM64".into())
     }
 
     /// Before checkout, inspect one exact named-selected commit's full
@@ -232,7 +363,7 @@ fn scan(root:&Path,cap:Extent,file_cap:u64,transient:bool)->Result<Extent,String
     }
     Ok(amount)
 }
-#[cfg(target_os="linux")]
+#[cfg(any(target_os="linux",all(target_os="macos",target_arch="aarch64")))]
 fn free_space(repo:&Path,remaining:u64)->Result<(),String>{
     use std::os::unix::ffi::OsStrExt;
     let path=std::ffi::CString::new(repo.as_os_str().as_bytes()).map_err(|_|UNSAFE_PATH)?;
@@ -243,7 +374,7 @@ fn free_space(repo:&Path,remaining:u64)->Result<(),String>{
     if available<remaining.checked_add(FREE_FLOOR).ok_or(BOUND)?{return Err(BOUND.into());}
     Ok(())
 }
-#[cfg(target_os="linux")]
+#[cfg(any(target_os="linux",all(target_os="macos",target_arch="aarch64")))]
 fn remove_owned_inventory(file:&File,path:&Path)->Result<(),String>{
     use std::os::unix::fs::MetadataExt;
     let opened=file.metadata().map_err(|_|UNSAFE_PATH)?;
@@ -252,7 +383,7 @@ fn remove_owned_inventory(file:&File,path:&Path)->Result<(),String>{
        path.canonicalize().ok().as_deref()!=Some(path){return Err(UNSAFE_PATH.into());}
     fs::remove_file(path).map_err(|_|UNSAFE_PATH.into())
 }
-#[cfg(not(target_os="linux"))]
+#[cfg(not(any(target_os="linux",all(target_os="macos",target_arch="aarch64"))))]
 fn remove_owned_inventory(_file:&File,_path:&Path)->Result<(),String>{Err(UNSAFE_PATH.into())}
 
 fn tree_extent(bytes:&[u8],oid_len:usize,cap:Extent,file_cap:u64)->Result<Extent,String>{
@@ -302,7 +433,7 @@ mod tests{
     fn entry(mode:&str,kind:&str,size:&str,path:&str)->Vec<u8>{
         format!("{mode} {kind} {} {size}\t{path}\0","a".repeat(40)).into_bytes()
     }
-    #[cfg(target_os="linux")]
+    #[cfg(any(target_os="linux",all(target_os="macos",target_arch="aarch64")))]
     #[test]fn supervised_process_group_deadline_and_file_limit(){
         use std::sync::atomic::{AtomicUsize,Ordering};
         static NEXT:AtomicUsize=AtomicUsize::new(0);
@@ -311,6 +442,13 @@ mod tests{
         let path=std::env::temp_dir().join(format!("wang-closure-budget-{}-{}",std::process::id(),NEXT.fetch_add(1,Ordering::Relaxed)));
         fs::create_dir(&path).unwrap();let scratch=Scratch(path.canonicalize().unwrap());let root=&scratch.0;
         let mut budget=Budget::new(1,1024*1024,1024,5).unwrap();budget.begin_source().unwrap();
+        #[cfg(all(target_os="macos",target_arch="aarch64"))]
+        {
+            let mut missing=Command::new(root.join("missing-executable"));missing.current_dir(root);
+            assert!(budget.run(root,missing,None,None).is_err());
+            let mut ok=Command::new("/usr/bin/true");ok.current_dir(root);
+            assert!(budget.run(root,ok,None,None).is_ok());
+        }
         let mut write=Command::new("sh");write.current_dir(root).args(["-c","head -c 2048 /dev/zero > limited"]);
         assert!(budget.run(root,write,None,None).is_err());
         assert!(fs::metadata(root.join("limited")).unwrap().len()<=1024);

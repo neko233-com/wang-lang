@@ -1083,7 +1083,7 @@ pub fn plan_git_source_closure(project:&Path,requested:&[(&str,&str)],reachable:
     for (alias,_) in requested{crate::loader::check_declared_dependency_name(alias)?;}
     graph::plan_exact_closure(project,requested,reachable)
 }
-/// Explicit Linux exact closure apply; the caller owns and supplies both
+/// Explicit Linux/macOS ARM64 exact closure apply; caller owns and supplies both
 /// the reviewed read-only plan and exact source transport authority.
 pub fn apply_git_source_closure(project:&Path,requested:&[(&str,&str)],reachable:bool,plan_path:&Path,policy_path:&Path)->Result<Vec<PathBuf>,String>{
     for (alias,_) in requested{crate::loader::check_declared_dependency_name(alias)?;}

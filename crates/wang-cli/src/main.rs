@@ -651,7 +651,7 @@ enum Command {
         /// Read-only exact installed-snapshot closure plan; never downloads or writes locks/cache.
         #[arg(long, requires_all = ["install", "commit"], conflicts_with = "update")]
         closure_plan: bool,
-        /// Apply a reviewed exact closure plan with explicit per-source transport authority (Linux).
+        /// Apply a reviewed exact closure plan with explicit per-source transport authority (Linux/macOS ARM64).
         #[arg(long, requires_all = ["install", "commit", "closure_plan_file", "closure_policy"], conflicts_with_all = ["update", "closure_plan"])]
         closure: bool,
         /// Ordinary direct-child plan filename produced by --closure-plan.

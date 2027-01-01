@@ -381,7 +381,7 @@ impl PinnedCheckout {
     pub(crate) fn read_bounded_text(&self, root:&Path, file:&Path, cap:usize)->Result<Option<String>,String>{
         self.read_bounded_exact_text(root,file,cap,1024*1024,"metadata",false)
     }
-    /// New Linux closure apply only: independently cap the selected Git
+    /// New supported Unix closure apply only: independently cap the selected Git
     /// entry blob and its live bytes using the caller's logical file/total
     /// extent. The old ordinary source loader and metadata limits stay intact.
     pub(super) fn read_bounded_entry_text(&self,root:&Path,file:&Path,cap:usize)->Result<Option<String>,String>{
@@ -493,7 +493,7 @@ fn windows_checkout_rendering(blob: &[u8], worktree: &[u8]) -> bool {
     observed.next().is_none()
 }
 
-#[cfg(all(test,target_os="linux"))]
+#[cfg(all(test,any(target_os="linux",all(target_os="macos",target_arch="aarch64"))))]
 #[test]
 fn bounded_entry_revalidates_exact_blob_and_live_bytes(){
     use std::{fs,path::PathBuf,sync::atomic::{AtomicUsize,Ordering}};
