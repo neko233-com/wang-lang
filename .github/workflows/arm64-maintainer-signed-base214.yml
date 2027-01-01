@@ -26,7 +26,7 @@ jobs:
       CANDIDATE: ${{ inputs.candidate }}
       EXPECTED_TREE: ${{ inputs.tree }}
       EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
-      SCRIPT_SHA: ba0d641bfb75d9f2410c37dc241db8eecf09184f8546bb98bcf0675fbc9117a1
+      SCRIPT_SHA: 91e9cc5bc57c6f94e87989ab619fd2a46493bc062ff0c91f0ea69fa945992482
     steps:
       - name: Verify exact manual public runner authority
         run: |
@@ -65,7 +65,7 @@ jobs:
           script=scripts/maintainer-arm64-signed-provider.py
           test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
           test "$(sha256sum "$script" | cut -d' ' -f1)" = "$SCRIPT_SHA"
-          test "$(git rev-parse "HEAD:$script")" = 87d53fdc5261491c75fe441de323ef757a1ade59
+          test "$(git rev-parse "HEAD:$script")" = 09a61012ce36621d31bb239496e3e0d84e5e0a90
           test "$(git rev-parse HEAD:scripts/maintainer-arm64-signed-profile-pe.py)" = 10575231221f9a27032482568c1dc389bac04ad4
           test "$(sha256sum scripts/maintainer-arm64-signed-profile-pe.py | cut -d' ' -f1)" = cfad4d81f831ff61063386b10ed33b4f44c65ae04803df3ed990d5f5b9b24510
           test "$(git rev-parse HEAD:scripts/maintainer-arm64-authenticated-base214.py)" = 75d234f9ca1185c58a25525fbd571d18d3a59596
@@ -114,6 +114,7 @@ jobs:
           loader_labels={'rust-lld','zig','rust-lld-repeat','zig-repeat'}
           allowed |= {'Loader-'+label+'.json' for label in loader_labels}
           allowed |= {name+str(i)+'.json' for name in ('SecurityRoots','SecurityPeObserved','SelectedTrace','ArchiveAttributionObserved') for i in (1,2)}
+          allowed |= {'ShadowLinkObserved1.json','ShadowTrace1.json','ShadowArchiveAttributionObserved1.json','ShadowDiscardedProof1.json'}
           units=('win_arm64_base_runtime.c','win_arm64_base_slots.S','runtime_types.c','sync_runtime.c','log_runtime.c')
           allowed |= {'CompilerUnit-'+str(i)+'-'+u+'.json' for i in (1,2) for u in units}
           assert p.is_dir() and not p.is_symlink()
@@ -233,15 +234,16 @@ jobs:
                   assert x['raw_file_offsets']==[s['raw_offset']+r-s['rva'] for s in matches]
               if 'BaseObserved'+str(i)+'.json' in records:
                   assert all(records['BaseObserved'+str(i)+'.json'][k]==row[k] for k in ('raw_pe','raw_map','raw_link_log'))
-          for i in (1,2):
-              name='SelectedTrace'+str(i)+'.json'
+          for i,label in ((1,'SelectedTrace'),(2,'SelectedTrace'),(1,'ShadowTrace')):
+              name=label+str(i)+'.json'
               if name not in records:continue
-              rawname='RawPeObserved'+str(i)+'.json'
+              rawname='RawPeObserved'+str(i)+'.json' if label=='SelectedTrace' else 'ShadowLinkObserved1.json'
               assert rawname in records and sizes[name]<=131072
+              raw=records[rawname] if label=='SelectedTrace' else records[rawname]['raw']
               row=records[name]
               assert set(row)=={'scope','ordinal','raw_log','line_count','selection_count','selection_bytes','complete','rows'}
               assert row['scope']=='bounded actual authenticated linker selection trace; no PE execution or archive bytes' and row['ordinal']==i
-              assert row['raw_log']==records[rawname]['raw_link_log'] and type(row['complete']) is bool
+              assert row['raw_log']==raw['raw_link_log'] and type(row['complete']) is bool
               assert all(type(row[k]) is int and 0<=row[k]<=row['raw_log']['bytes'] for k in ('line_count','selection_count','selection_bytes'))
               assert row['selection_count']<=row['line_count']
               if not row['complete']:
@@ -370,17 +372,18 @@ jobs:
                   obs=records['BaseObserved'+str(i)+'.json'];assert obs['compact_security_equal'] is True and hx(obs['compact_security_sha256'],64)
               if 'BasePass'+str(i)+'.json' in sizes:
                   assert {'CustodyInspection.json','RustAuthority.json','ToolInputs.json','CompilerIncludeProbe.json','RawPeObserved'+str(i)+'.json','BaseObserved'+str(i)+'.json','ArchiveAttributionObserved'+str(i)+'.json'} | {'CompilerUnit-'+str(i)+'-'+u+'.json' for u in units} <= set(sizes)
-          for i in (1,2):
-              name='ArchiveAttributionObserved'+str(i)+'.json'
+          for i,label in ((1,'ArchiveAttributionObserved'),(2,'ArchiveAttributionObserved'),(1,'ShadowArchiveAttributionObserved')):
+              name=label+str(i)+'.json'
               if name not in records:continue
-              bname='BaseObserved'+str(i)+'.json'
+              bname='BaseObserved'+str(i)+'.json' if label=='ArchiveAttributionObserved' else 'ShadowLinkObserved1.json'
               assert bname in records and sizes[name]<=262144
+              base=records[bname] if label=='ArchiveAttributionObserved' else records[bname]['raw']
               row=records[name]
               common={'scope','ordinal','raw_pe','raw_map','raw_log','failure'}
-              optional={'weak_candidate_count','weak_candidates','loaded_count','loaded_candidates','map_archive_count','map_archive_bytes','map_archive_rows','alias_map','failed_pick','alias_binding','reading_mismatch'}
+              optional={'weak_candidate_count','weak_candidates','loaded_count','loaded_candidates','map_archive_count','map_archive_bytes','map_archive_rows','alias_map','failed_pick','alias_binding','reading_mismatch','discarded_members'}
               assert common<=set(row)<=common|optional and row['ordinal']==i
               assert row['scope']=='bounded signed archive selection metadata; no archive or PE bytes and no import authority'
-              assert all(row[k]==records[bname][v] for k,v in (('raw_pe','raw_pe'),('raw_map','raw_map'),('raw_log','raw_link_log')))
+              assert all(row[k]==base[v] for k,v in (('raw_pe','raw_pe'),('raw_map','raw_map'),('raw_log','raw_link_log')))
               assert row['failure'] is None or isinstance(row['failure'],str) and len(row['failure'])<=2000
               def member(v):
                   assert set(v)=={'archive','name','full_name','raw_header_hex','index','offset','bytes','sha256','kind','import'}
@@ -410,13 +413,64 @@ jobs:
                   v=row['alias_binding'];assert set(v) in ({'weak_member','terminal_member','terminal_header'},{'weak_member','terminal_member','terminal_header','iat_rva'})
                   member(v['weak_member']);member(v['terminal_member'])
                   assert set(v['terminal_header'])=={'signature','version','machine','timestamp','payload_bytes','hint_or_ordinal','type','name_type','symbol','dll','export_as','named_import'}
-              if 'BasePass'+str(i)+'.json' in records:
+              if label=='ArchiveAttributionObserved' and 'BasePass'+str(i)+'.json' in records:
                   assert row['failure'] is None and all(row[k] is not None for k in ('weak_candidates','loaded_candidates','map_archive_rows','alias_map'))
                   assert records['BasePass'+str(i)+'.json']['member_attribution']['weak_alias_binding']==row.get('alias_binding')
+          if 'ShadowLinkObserved1.json' in records:
+              assert 'BaseObserved1.json' in records and sizes['ShadowLinkObserved1.json']<=131072
+              sh=records['ShadowLinkObserved1.json'];base=records['BaseObserved1.json'];raw=sh['raw']
+              assert set(sh)=={'scope','ordinal','argv','exact_link_inputs','raw'} and sh['ordinal']==1
+              assert sh['scope']=='diagnostic-only non-GC shadow linker metadata; never provider bytes'
+              assert sh['exact_link_inputs']==base['exact_link_inputs']
+              expected=[]
+              inserted=False
+              for arg in base['link_command']:
+                  if arg in base['exact_link_inputs'] and not inserted:
+                      expected.append('/incremental:no');inserted=True
+                  if arg=='/opt:ref':arg='/opt:noref,icf'
+                  elif arg.startswith('/out:'):arg='/out:'+str(p.parent/'rebuild'/'shadow-noref.exe')
+                  elif arg.startswith('/map:'):arg='/map:'+str(p.parent/'rebuild'/'shadow-noref.map')
+                  expected.append(arg)
+              assert inserted and sh['argv']==expected
+              assert raw['header']['machine']==0xaa64 and raw['header']['magic']==0x20b and raw['ordinal']==1
+              for k,cap in (('raw_pe',32*1024*1024),('raw_map',16*1024*1024),('raw_link_log',4*1024*1024)):
+                  assert set(raw[k])=={'bytes','sha256'} and ui(raw[k]['bytes']) and 0<raw[k]['bytes']<=cap and hx(raw[k]['sha256'],64)
+          if 'ShadowDiscardedProof1.json' in records:
+              assert {'ShadowLinkObserved1.json','ShadowTrace1.json','ShadowArchiveAttributionObserved1.json','SelectedTrace1.json','BaseObserved1.json'}<=set(records)
+              sh=records['ShadowDiscardedProof1.json'];v=sh['proof'];base=records['BaseObserved1.json']
+              assert set(sh)=={'scope','proof'} and sh['scope']=='one diagnostic-only shadow exact discarded-member proof; never provider bytes'
+              assert set(v)=={'normal_members','discarded_members','input_identity','selection_sequence_sha256','normal_imports_sha256','shadow_imports','shadow_attribution_sha256','shadow_raw'}
+              assert v['input_identity']==base['exact_link_inputs'] and v['shadow_raw']==records['ShadowLinkObserved1.json']['raw']['raw_pe']
+              assert all(hx(v[k],64) for k in ('selection_sequence_sha256','normal_imports_sha256','shadow_attribution_sha256'))
+              assert v['normal_imports_sha256']=='fd2984ecfcc64e8345012a4057174617f08c4fd95bb0f86c765071df0be14218'
+              assert records['ShadowArchiveAttributionObserved1.json']['failure'] is None
+              a,b=(records[n] for n in ('SelectedTrace1.json','ShadowTrace1.json'))
+              assert a['complete'] and b['complete']
+              x,y=([v['raw_ascii'].rstrip('\r\n') for v in z['rows']] for z in (a,b))
+              assert x==y and hashlib.sha256(json.dumps(x,separators=(',',':')).encode()).hexdigest()==v['selection_sequence_sha256']
+              assert len(v['shadow_imports'])==len(set(v['shadow_imports']))==155 and len(base['observed_imports'])==149
+              assert not set(base['observed_imports'])-set(v['shadow_imports'])
+              dead=v['discarded_members'];assert len(dead)==6 and len({(x['member']['archive'],x['member']['index']) for x in dead})==6
+              extra=set(v['shadow_imports'])-set(base['observed_imports'])
+              assert {x['member']['import'] for x in dead}==extra and len(extra)==6
+              assert all(x.startswith('KERNEL32.dll!') for x in extra)
+              for x in dead:
+                  assert set(x)=={'member','header','iat_rva','map_row'} and ui(x['iat_rva'])
+                  member(x['member']);m=x['member'];h=x['header']
+                  assert m['archive']=='libkernel32.a' and m['name']=='KERNEL32.dll' and m['kind']=='AA64-short-import'
+                  assert h['name_type']==1 and h['type'] in (0,1,2) and h['named_import']==m['import'] and h['dll']=='KERNEL32.dll'
+                  assert x['map_row'] in records['ShadowArchiveAttributionObserved1.json']['map_archive_rows']
+              assert 0<len(v['normal_members'])<=1024
+              for m in v['normal_members']:member(m)
+              for i in (1,2):
+                  n='BasePass'+str(i)+'.json'
+                  if n in records:
+                      a=records[n]['member_attribution'];assert a['selected_members']==v['normal_members'] and a['discarded_members']==dead
           if 'BaseRepeatObserved.json' in records:
               assert {'BasePass1.json','BasePass2.json'}<=set(records)
               repeat=records['BaseRepeatObserved.json']
-              assert set(repeat)=={'scope','repeat_raw_equal','pass_sha256','raw_pe','compact_raw','compact_security_equal','import_delta'}
+              assert set(repeat)=={'scope','repeat_raw_equal','pass_sha256','raw_pe','compact_raw','compact_security_equal','import_delta','shadow_proof_sha256','actual_diagnostic_shadow_links'}
+              assert repeat['actual_diagnostic_shadow_links']==1 and repeat['shadow_proof_sha256']==hashlib.sha256((p/'ShadowDiscardedProof1.json').read_bytes()).hexdigest()
               assert repeat['repeat_raw_equal'] is True and repeat['compact_security_equal'] is True
               assert repeat['scope']=='exact signed structural raw repeat and compact metadata; no provider or redistribution authority'
               assert repeat['pass_sha256']==[hashlib.sha256((p/('BasePass'+str(i)+'.json')).read_bytes()).hexdigest() for i in (1,2)]

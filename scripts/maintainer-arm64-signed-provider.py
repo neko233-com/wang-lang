@@ -700,7 +700,8 @@ def members(c,b):
     need(pos==len(b) and rows,"archive final extent")
     return rows
 
-def selected_trace_observation(log, ordinal, evidence):
+def selected_trace_observation(log, ordinal, evidence, label="SelectedTrace"):
+    need(label in ("SelectedTrace","ShadowTrace"),"exact selection trace evidence role")
     # Actual exact selection metadata only; retain raw line bytes via ASCII text
     # including their EOL. Never publish unrelated diagnostics, PE, or archives.
     need(0<len(log)<=MAX_LOG,"bounded raw link transcript")
@@ -716,7 +717,7 @@ def selected_trace_observation(log, ordinal, evidence):
     row={"scope":"bounded actual authenticated linker selection trace; no PE execution or archive bytes",
          "ordinal":ordinal,"raw_log":{"bytes":len(log),"sha256":sha(log)},"line_count":line_count,
          "selection_count":count,"selection_bytes":size,"complete":valid,"rows":rows if valid else None}
-    emit(evidence/("SelectedTrace"+str(ordinal)+".json"),row)
+    emit(evidence/(label+str(ordinal)+".json"),row)
     need(valid,"selected trace metadata exceeds exact bounded encoding or capacity")
 
 def exact_lld_lines(log):
@@ -851,7 +852,7 @@ def exact_terminal_iat(pe, named):
     need(len(slots)==1 and dr<=slots[0] and slots[0]+8<=dr+dn,"alias terminal exact named IAT slot")
     return slots[0]
 
-def attribution(c, paths, log, mapfile, pe_imports, units, pe, report):
+def attribution(c, paths, log, mapfile, pe_imports, units, pe, report, discarded=None):
     catalog={};archive_bytes={}
     for p in paths:
         if p.suffix==".a":
@@ -985,7 +986,20 @@ def attribution(c, paths, log, mapfile, pe_imports, units, pe, report):
     if measured!=read:
         report["reading_mismatch"]={"missing":[[ar,m,n] for (ar,m),n in sorted((read-measured).items())],
                                     "extra":[[ar,m,n] for (ar,m),n in sorted((measured-read).items())]}
-    need(read and measured==read,"linker Reading/member identities mismatch")
+    records=[identity(ar,row) for (ar,i),row in sorted(selected.items())]
+    if discarded is None:
+        need(read and measured==read,"linker Reading/member identities mismatch")
+    else:
+        # Normal link must match the shadow-selected live complement exactly;
+        # six independently named dead-only members explain every extra read.
+        need(records==discarded["normal_members"],"normal exact member set differs from shadow live complement")
+        dead=discarded["discarded_members"]
+        need(len(dead)==6 and all(x["member"]["archive"]=="libkernel32.a" and x["member"]["name"]=="KERNEL32.dll" for x in dead),
+             "shadow evidence exact six discarded Kernel32 members")
+        removed=collections.Counter((x["member"]["archive"],x["member"]["name"]) for x in dead)
+        need(read and measured+removed==read and not measured-read and read-measured==removed,
+             "normal Reading/member mismatch not exactly reconciled by diagnostic shadow")
+        report["discarded_members"]=dead
     imp_rows=[r["import"] for r in selected.values() if r["import"]]
     imp=set(imp_rows)
     need(len(imp)==len(imp_rows),"ambiguous duplicate named import member ownership")
@@ -993,7 +1007,6 @@ def attribution(c, paths, log, mapfile, pe_imports, units, pe, report):
     # For named PE import rows not represented by a short import, require later
     # exact member/source review; no unproven import authority is admitted.
     missing=sorted(set(pe_imports)-imp)
-    records=[identity(ar,row) for (ar,i),row in sorted(selected.items())]
     tls_inputs=[]
     for (ar,i),row in sorted(selected.items()):
         if row["kind"]!="AA64-coff":continue
@@ -1007,7 +1020,7 @@ def attribution(c, paths, log, mapfile, pe_imports, units, pe, report):
     return {"selected_members":records,"tls_inputs":tls_inputs,"direct_reads":dict(direct),"reading_sequence":reading_sequence,
             "reading_count":sum(read.values()),"loaded_reasons":[list(x) for x in loaded],
             "map_archive_rows":len(map_rows),"short_import_rows":sorted(imp),"unassigned_pe_imports":missing,
-            "weak_alias_binding":report.get("alias_binding")}
+            "weak_alias_binding":report.get("alias_binding"),"discarded_members":[] if discarded is None else discarded["discarded_members"]}
 def input_object_cap(path,root):
     if path==root/(SLOT_UNIT+".obj"):
         need(git(raw(root/"src"/SLOT_UNIT,MAX_OBJ))==SOURCE_GIT[SOURCE_DIR+SLOT_UNIT],
@@ -1382,7 +1395,134 @@ def security_pe_observation(b, observed, roots, link_log, map_bytes, row):
     need(all(a+8<=z for a,z in zip(sorted(fixes),sorted(fixes)[1:])),"overlapping original DIR64 extents")
     row["complete"]=True
 
-def one(c, renderer, signed, source_bytes, names, prior, packages, observed, root, tool, rustlaunch, ziglaunch, resource, evidence, ordinal):
+def selection_sequence(log):
+    return [raw_line for raw_line,line in exact_lld_lines(log)]
+
+def shadow_discarded_members(normal_imports, shadow_imports, selected, report, pe, library):
+    # This is diagnostic-only reconciliation, never a new product import list.
+    need(len(normal_imports)==149 and len(set(normal_imports))==149 and
+         sha(("\n".join(sorted(normal_imports))+"\n").encode("ascii"))=="fd2984ecfcc64e8345012a4057174617f08c4fd95bb0f86c765071df0be14218",
+         "normal named imports differ from exact R3-R5 observed cohort")
+    extra=sorted(set(shadow_imports)-set(normal_imports))
+    need(len(shadow_imports)==155 and len(set(shadow_imports))==155 and not set(normal_imports)-set(shadow_imports)
+         and len(extra)==6 and all(x.startswith("KERNEL32.dll!") for x in extra),
+         "diagnostic no-ref shadow does not have exactly six additional Kernel32 imports")
+    need(not selected["unassigned_pe_imports"] and set(selected["short_import_rows"])==set(shadow_imports),
+         "diagnostic shadow named import graph not fully assigned")
+    all_members=selected["selected_members"]
+    dead=[];keys=set()
+    for named in extra:
+        rr=[m for m in all_members if m["import"]==named]
+        need(len(rr)==1,"diagnostic shadow extra import member not unique")
+        m=rr[0];k=(m["archive"],m["index"])
+        need(k not in keys and m["archive"]=="libkernel32.a" and m["name"]=="KERNEL32.dll" and m["kind"]=="AA64-short-import",
+             "diagnostic shadow extra member outside exact signed Kernel32 archive")
+        keys.add(k)
+        body=library[m["offset"]:m["offset"]+m["bytes"]]
+        need(len(body)==m["bytes"] and sha(body)==m["sha256"],"diagnostic shadow signed short import raw member drift")
+        h=signed_short_import_header(body)
+        need(h["machine"]==0xaa64 and h["signature"]==[0,65535] and h["name_type"]==1 and h["type"] in (0,1,2)
+             and h["dll"]=="KERNEL32.dll" and h["symbol"]==named.split("!",1)[1] and h["export_as"] is None and h["named_import"]==named,
+             "diagnostic shadow exact named Kernel32 short import header")
+        # Independent exact named IAT location, bound to the actual map row.
+        slot=exact_terminal_iat(pe,named)
+        rows=[]
+        for x in report["map_archive_rows"]:
+            mm=re.match(r"^\s+[0-9A-Fa-f]{4}:[0-9A-Fa-f]{8}\s+(\S+)\s+([0-9A-Fa-f]{16})\s+(\S+)",x["raw"])
+            if mm and mm[1]=="__imp_"+h["symbol"]:
+                rows.append((x,int(mm[2],16),mm[3]))
+        need(len(rows)==1 and rows[0][1]==pe.base+slot and rows[0][2]=="libkernel32:KERNEL32.dll",
+             "diagnostic shadow exact additional IAT map slot")
+        dead.append({"member":m,"header":h,"iat_rva":slot,"map_row":rows[0][0]})
+    live=[m for m in all_members if (m["archive"],m["index"]) not in keys]
+    need(len(all_members)-len(live)==6 and {m["import"] for m in live if m["import"]}==set(normal_imports),
+         "diagnostic shadow live complement exact named import set")
+    return {"normal_members":live,"discarded_members":dead}
+
+class ShadowNamedPe:
+    """Diagnostic-only AA64 named-import reader, never a product profile."""
+    def __init__(self,b,observed):
+        self.b=b;h=observed["header"];self.base=h["image_base"];self.image=h["image_size"]
+        self.dirs=observed["directories"];self.sec={};raw_ranges=[];virtual=[]
+        need(h["machine"]==0xaa64 and h["magic"]==0x20b and h["directory_count"]==16 and self.base>0 and self.image>0
+             and 0<h["header_size"]<=len(b) and h["section_alignment"]==4096 and h["file_alignment"]==512,
+             "diagnostic shadow AA64 named import header")
+        for x in observed["sections"]:
+            name=bytes.fromhex(x["name_hex"]).split(b"\x00",1)[0].decode("ascii")
+            vs,va,n,off,ch=(x[k] for k in ("virtual_size","rva","raw_size","raw_offset","flags"))
+            need(name and name not in self.sec and vs>0 and va>=h["header_size"] and va%4096==0 and va+max(vs,n)<=self.image
+                 and ch&0xa0000000!=0xa0000000 and not x["reloc_count"] and not x["line_count"],
+                 "diagnostic shadow named import section bounds")
+            need((n==off==0) or (n>0 and off>=h["header_size"] and off%512==n%512==0 and x["raw_range_in_file"] and off+n<=len(b)),
+                 "diagnostic shadow raw section bounds")
+            if n:raw_ranges.append((off,off+n))
+            virtual.append((va,va+max(vs,n)))
+            self.sec[name]=(x["index"],vs,va,n,off,ch)
+        for spans in (sorted(raw_ranges),sorted(virtual)):
+            need(all(a[1]<=z[0] for a,z in zip(spans,spans[1:])),"diagnostic shadow overlapping sections")
+        for i in (1,12):
+            r,n=self.dir(i);need(r>0 and n>0,"diagnostic shadow named import/IAT missing");self.off(r,n)
+    def dir(self,i):
+        d=self.dirs[i]
+        return d["rva_or_certificate_offset"],d["size"]
+    def off(self,r,n):
+        need(0<=r<self.image and 0<n<=self.image-r,"diagnostic shadow named RVA bounds")
+        rows=[s for s in self.sec.values() if s[2]<=r and r+n<=s[2]+min(s[1],s[3])]
+        need(len(rows)==1,"diagnostic shadow RVA outside unique raw/virtual section")
+        return rows[0][4]+r-rows[0][2]
+    def name(self,r):
+        at=self.off(r,1)
+        end=next(s[4]+min(s[1],s[3]) for s in self.sec.values() if s[4]<=at<s[4]+min(s[1],s[3]))
+        z=self.b.find(b"\x00",at,end)
+        need(0<z-at<=255,"diagnostic shadow named import string extent")
+        return self.b[at:z].decode("ascii")
+
+def one_shadow(c, renderer, root, env, rustlaunch, inputs, before, paths, units, normal_imports, trace, evidence):
+    # Only a single first-pass diagnostic shadow link of exact same object and
+    # archive files. LLVM COFF Driver.cpp changes doGC with noref; explicit
+    # icf and incremental:no preserve the normal effective other settings.
+    need(LINK_FLAGS.count("/opt:ref")==1 and not any(x.startswith("/incremental") for x in LINK_FLAGS),"exact normal linker optimization profile")
+    flags=[("/opt:noref,icf" if x=="/opt:ref" else x) for x in LINK_FLAGS]+["/incremental:no"]
+    exe=root/"shadow-noref.exe";mp=root/"shadow-noref.map";log=root/"shadow-noref.log"
+    argv=rustlaunch+["-flavor","link",*flags,*map(str,inputs),"/out:"+str(exe),"/map:"+str(mp),"/verbose"]
+    shadowtrace=run(argv,root,env,log,120)
+    need(all(digest(P(p),input_object_cap(P(p),root))==v for p,v in before.items()),"shadow immutable normal link input drift")
+    shadowpe=raw(exe,MAX_PE);shadowmap=digest(mp,MAX_OBJ);shadowlog=digest(log,MAX_LOG)
+    observed=raw_pe_observation(shadowpe,1,shadowmap,shadowlog)
+    emit(evidence/"ShadowLinkObserved1.json",{"scope":"diagnostic-only non-GC shadow linker metadata; never provider bytes",
+         "ordinal":1,"argv":argv,"exact_link_inputs":before,"raw":observed})
+    selected_trace_observation(shadowtrace,1,evidence,"ShadowTrace")
+    need(selection_sequence(shadowtrace)==selection_sequence(trace),"diagnostic shadow ordered pre-GC Reading/Loaded sequence differs")
+    sp=ShadowNamedPe(shadowpe,observed);si=sorted(renderer.imports(sp))
+    rep={"scope":"bounded signed archive selection metadata; no archive or PE bytes and no import authority",
+         "ordinal":1,"raw_pe":observed["raw_pe"],"raw_map":shadowmap,"raw_log":shadowlog,"failure":None}
+    try:
+        selected=attribution(c,paths,shadowtrace,mp,si,units,sp,rep)
+        library=raw(root/"clangarm64/lib/libkernel32.a",32_000_000)
+        proof=shadow_discarded_members(normal_imports,si,selected,rep,sp,library)
+        proof["input_identity"]=before
+        proof["selection_sequence_sha256"]=sha(json.dumps(selection_sequence(trace),separators=(",",":")).encode())
+        proof["normal_imports_sha256"]=sha(("\n".join(normal_imports)+"\n").encode("ascii"))
+        proof["shadow_imports"]=si
+        proof["shadow_attribution_sha256"]=sha(json.dumps(selected,sort_keys=True,separators=(",",":")).encode())
+        proof["shadow_raw"]=observed["raw_pe"]
+        emit(evidence/"ShadowDiscardedProof1.json",{"scope":"one diagnostic-only shadow exact discarded-member proof; never provider bytes","proof":proof})
+        return proof
+    except Exception as ex:
+        rep["failure"]=str(ex)[:2000]
+        raise
+    finally:
+        emit(evidence/"ShadowArchiveAttributionObserved1.json",rep)
+
+def compact_security_digests(row):
+    # Raw/compact PE bytes are never changed. Retain the actual ordinal-tagged
+    # metadata hash, and compare a second digest excluding only run ordinal.
+    need(type(row.get("ordinal")) is int and row["ordinal"] in (1,2),"compact security exact repeat ordinal")
+    full=sha(json.dumps(row,sort_keys=True,separators=(",",":")).encode())
+    comparable=sha(json.dumps({k:v for k,v in row.items() if k!="ordinal"},sort_keys=True,separators=(",",":")).encode())
+    return comparable,full
+
+def one(c, renderer, signed, source_bytes, names, prior, packages, observed, root, tool, rustlaunch, ziglaunch, resource, evidence, ordinal, discarded):
     fresh(root)
     env=child_env(root)
     sr=root/"src";sr.mkdir(mode=0o700)
@@ -1462,6 +1602,7 @@ def one(c, renderer, signed, source_bytes, names, prior, packages, observed, roo
         if isinstance(x,list):return [semantic(v) for v in x]
         return x
     need(semantic(compact_security)==semantic(security),"signed security profile changed through compaction")
+    compact_security_hash,compact_security_full_hash=compact_security_digests(compact_security)
     evidence_row={"scope":"base214 actual structural diagnostic only; no PE execution or release",
                   "ordinal":ordinal,"source_raw":{n:{"bytes":len(b),"sha256":sha(b)} for n,b in source_bytes.items()},
                   "commands":commands,"link_command":argv,"exact_link_inputs":before,
@@ -1470,18 +1611,27 @@ def one(c, renderer, signed, source_bytes, names, prior, packages, observed, roo
                   "actual_objects":{o.name:digest(o,input_object_cap(o,root)) for o in objects},
                   "raw_pe":digest(exe,MAX_PE),"raw_map":digest(mp,MAX_OBJ),"raw_link_log":digest(linklog,MAX_LOG),
                   "compact_raw":{"bytes":len(compact),"sha256":sha(compact)},
-                  "compact_security_sha256":sha(json.dumps(compact_security,sort_keys=True,separators=(",",":")).encode()),
+                  "compact_security_sha256":compact_security_hash,
+                  "compact_security_full_sha256":compact_security_full_hash,
                   "compact_security_equal":True,
                   "unwind_rows":pdata,"exports":len(mapped),"typed_map":mapped,
                   "observed_imports":imports,"historical_imports_equal":imports==prior,
                   "historical_missing":sorted(set(prior)-set(imports)),"historical_extra":sorted(set(imports)-set(prior))}
     # Preserve observed structural/import evidence before additional member custody gates.
     emit(evidence/("BaseObserved"+str(ordinal)+".json"),evidence_row)
+    if ordinal==1:
+        need(discarded is None,"shadow must run exactly once")
+        discarded=one_shadow(c,renderer,root,env,rustlaunch,inputs,before,archives+objects,objects,imports,trace,evidence)
+    else:
+        need(ordinal==2 and discarded is not None and discarded["input_identity"]==before and
+             discarded["selection_sequence_sha256"]==sha(json.dumps(selection_sequence(trace),separators=(",",":")).encode()) and
+             discarded["normal_imports_sha256"]==sha(("\n".join(imports)+"\n").encode("ascii")),
+             "independent normal rebuild cannot reuse unmatched diagnostic shadow proof")
     attr={"scope":"bounded signed archive selection metadata; no archive or PE bytes and no import authority",
           "ordinal":ordinal,"raw_pe":evidence_row["raw_pe"],"raw_map":evidence_row["raw_map"],
           "raw_log":evidence_row["raw_link_log"],"failure":None}
     try:
-        evidence_row["member_attribution"]=attribution(c,archives+objects,trace,mp,imports,objects,pe,attr)
+        evidence_row["member_attribution"]=attribution(c,archives+objects,trace,mp,imports,objects,pe,attr,discarded)
     except Exception as ex:
         attr["failure"]=str(ex)[:2000]
         raise
@@ -1493,7 +1643,7 @@ def one(c, renderer, signed, source_bytes, names, prior, packages, observed, roo
          sorted([x["section"] for x in ti if x["archive"]==P(tls_root["archive"]).name and x["member_index"]==m["index"] and x["member_sha256"]==m["sha256"]],key=lambda x:x["index"])==tls_root["tls_sections"],
          "selected signed TLS input alignment not fully reconciled")
     emit(evidence/("BasePass"+str(ordinal)+".json"),evidence_row)
-    return evidence_row,rawpe,raw(mp,MAX_OBJ),{o.name:raw(o,input_object_cap(o,root)) for o in objects}
+    return evidence_row,rawpe,raw(mp,MAX_OBJ),{o.name:raw(o,input_object_cap(o,root)) for o in objects},discarded
 
 def main(repo,root,evidence):
     need(sys.version_info>=(3,12) and repo.is_absolute() and repo.resolve()==repo and P(__file__).resolve()==repo/"scripts/maintainer-arm64-signed-provider.py",
@@ -1537,20 +1687,24 @@ def main(repo,root,evidence):
                  "metadata_tools":{n:digest(P(n).resolve()) for n in ("/usr/bin/readelf","/usr/bin/gpg","/usr/bin/zstd")}}
     emit(evidence/"ToolInputs.json",toolreceipt)
     compiler_include_probe(t,ziglaunch,resource,evidence)
-    passes=[]
+    passes=[];discarded=None
     for i in (1,2):
         active=root/"rebuild"
-        result=one(c,renderer,signed,source_bytes,names,prior,packages,observed,active,t,rustlaunch,ziglaunch,resource,evidence,i)
+        result=one(c,renderer,signed,source_bytes,names,prior,packages,observed,active,t,rustlaunch,ziglaunch,resource,evidence,i,discarded)
+        discarded=result[4]
         need(all(digest(p,20_000_000)["sha256"]==observed[r]["package_raw"]["sha256"] for r,p in packages),
              "authenticated package mutated")
         active.rename(root/("retained"+str(i)))
         passes.append(result)
-    r1,pe1,map1,obj1=passes[0];r2,pe2,map2,obj2=passes[1]
+    r1,pe1,map1,obj1,d1=passes[0];r2,pe2,map2,obj2,d2=passes[1]
+    need(d1==d2 and len(d1["discarded_members"])==6,"one exact shadow evidence retained across both normal repeats")
     # No input/raw output rewriting. Retain both raw transcript hashes; compare
     # exact selection sequence instead of incidental linker log prose/order summaries.
     need(pe1==pe2 and map1==map2 and obj1==obj2,"independent raw PE/map/object inequality")
-    a={k:v for k,v in r1.items() if k not in ("ordinal","raw_link_log")}
-    b={k:v for k,v in r2.items() if k not in ("ordinal","raw_link_log")}
+    need(r1["ordinal"]==1 and r2["ordinal"]==2 and r1["compact_security_full_sha256"]!=r2["compact_security_full_sha256"],
+         "actual ordinal-tagged compact security receipts")
+    a={k:v for k,v in r1.items() if k not in ("ordinal","raw_link_log","compact_security_full_sha256")}
+    b={k:v for k,v in r2.items() if k not in ("ordinal","raw_link_log","compact_security_full_sha256")}
     need(a==b,"independent exact selected graph/metadata inequality")
     need(source(repo)[0]==source_bytes,"frozen source drift")
     need(digest(rustarchive,MAX_ARCHIVE_BYTES)==rr and digest(zigarchive,ZIG_BYTES)==zz and digest(rusttool)==ri["tool"]
@@ -1564,6 +1718,7 @@ def main(repo,root,evidence):
     emit(evidence/"BaseRepeatObserved.json",{"scope":"exact signed structural raw repeat and compact metadata; no provider or redistribution authority",
          "repeat_raw_equal":True,"pass_sha256":[digest(evidence/("BasePass"+str(i)+".json"),MAX_JSON)["sha256"] for i in (1,2)],
          "raw_pe":r1["raw_pe"],"compact_raw":r1["compact_raw"],"compact_security_equal":True,
+         "shadow_proof_sha256":digest(evidence/"ShadowDiscardedProof1.json",MAX_JSON)["sha256"],"actual_diagnostic_shadow_links":1,
          "import_delta":{"historical_equal":r1["historical_imports_equal"],"missing":r1["historical_missing"],"extra":r1["historical_extra"],
                          "unassigned":r1["member_attribution"]["unassigned_pe_imports"]}})
     need(not r1["member_attribution"]["unassigned_pe_imports"],"unassigned named import member identity")
