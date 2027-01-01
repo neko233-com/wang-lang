@@ -86,7 +86,28 @@ pub class CronSchedule {
     }
 
     pub fn matches_date(year: int64, month: int64, day: int64, hour: int64, minute: int64) -> bool {
-        return matches_fields(self, year, month, day, hour, minute);
+        // A caller supplies civil fields rather than an epoch; reject dates
+        // which cannot exist before the day-of-month/weekday OR rule.
+        if (month < 1 || month > 12 || day < 1 ||
+            hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+            return false;
+        }
+        // Gregorian leap years and weekdays repeat every 400 years
+        // (146097 days, exactly divisible by 7). Reducing first keeps
+        // calendar arithmetic bounded even for signed64 endpoint years.
+        const calendar_year: int64 = floor_mod(year, 400);
+        var last_day: int64 = 31;
+        if (month == 2) {
+            last_day = 28;
+            if (calendar_year % 4 == 0 &&
+                (calendar_year % 100 != 0 || calendar_year == 0)) {
+                last_day = 29;
+            }
+        } else if (month == 4 || month == 6 || month == 9 || month == 11) {
+            last_day = 30;
+        }
+        if (day > last_day) { return false; }
+        return matches_fields(self, calendar_year, month, day, hour, minute);
     }
 
     pub fn next_after(epoch_ms: int64) -> int64 {

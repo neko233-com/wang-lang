@@ -67,6 +67,8 @@ older versions reject explicit 7. For a mixed deployment, spell Sunday as
 `CronSchedule` methods: `expression`, `offset`, `with_offset`,
 `matches_epoch_ms`, `matches_date`, `next_after`, `next_matches`.
 
+`matches_date(year, month, day, hour, minute)` tests explicit local civil fields. Invalid Gregorian dates (including impossible leap days and month/day combinations) and out-of-range clock fields return false, even for a wildcard schedule or a day-of-month/weekday OR rule. Weekday and leap calculations use the exact proleptic Gregorian 400-year cycle, so any signed int64 year is handled without overflowing calendar intermediates. This does not change epoch-based matching, fixed offsets, successor search, or cron expression syntax.
+
 ## Matching a minute vs. finding the next one
 
 `matches_epoch_ms` tests the **containing** local minute. Offsets are whole

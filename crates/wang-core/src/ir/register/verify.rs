@@ -1073,7 +1073,7 @@ impl Program {
     fn verify_inner(&self, project: &CheckedProject) -> Option<()> {
         let has_spill=self.ops.iter().any(|op|matches!(op,Op::SpillLoad{..}|Op::SpillStore{..}|Op::SpillClear{..}));
         if has_spill&&(!self.wbc_annotations||self.kinds.iter().any(|kind|super::spill::tag(*kind).is_none())
-            ||self.ops.iter().any(|op|!matches!(op,Op::Statement(_)|Op::EndStatement|Op::Const(..)|Op::Copy(..)|Op::CastInteger{..}|Op::Unary{..}|Op::Binary{..}|Op::IntegerShift{..}|Op::If{..}|Op::Jump(_)|Op::Call{..}|Op::Return(_)|Op::ReturnVoid|Op::SpillLoad{..}|Op::SpillStore{..}|Op::SpillClear{..}))){return None;}
+            ||self.ops.iter().any(|op|!matches!(op,Op::Statement(_)|Op::EndStatement|Op::Const(..)|Op::Copy(..)|Op::CastInteger{..}|Op::Unary{..}|Op::Binary{..}|Op::IntegerShift{..}|Op::If{..}|Op::Jump(_)|Op::Call{..}|Op::Return(_)|Op::ReturnVoid|Op::SpillLoad{..}|Op::SpillStore{..}|Op::SpillClear{..}|Op::WhileHead{..}|Op::WhileCheck{..}|Op::LoopNext{..}))){return None;}
         if self.ops.is_empty()
             || self.ops.len() > if has_spill{super::spill::MAX_IR_OPS}else{MAX_OPS}
             || self.kinds.len() > MAX_REGISTERS
@@ -1243,6 +1243,7 @@ impl Program {
                                 | Op::InlineSumPayload { .. }
                                 | Op::InlineSumEquals { .. }
                                 | Op::IntegerShift { .. }
+                                | Op::SpillLoad { .. }
                         ) {
                             return None; // only forward scalar evaluation in a guard
                         }

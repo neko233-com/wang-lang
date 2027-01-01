@@ -522,18 +522,19 @@ enum LocalBinding {
     // Exact checked U32 tag and independent Arc claim; no whole-value carrier.
     OwnedTagged { declaration: crate::ast::ExprId, tag: Reg, owner: Reg },
 }
-/// Only activated for a checked forward scalar method at lexical pressure.
+/// Only activated for a checked forward scalar method or one checked scalar while at lexical pressure.
 struct LexicalSpills{next:u32,scopes:Vec<Vec<(u32,Kind)>>}
 fn lexical_spill_plan(project:&CheckedProject,f:&FnDef,is_method:bool,wbc:bool)->bool{
     if !wbc||is_method||f.is_async||f.is_extern||project.continuation(&f.key).is_some()
         ||f.params.iter().any(|(_,ty)|!super::spill::source_primitive(ty))
         ||!(f.ret==Type::Void||super::spill::source_primitive(&f.ret)){return false;}
-    let Some(body)=f.body.as_ref()else{return false};let mut todo=vec![(body,f.params.len())];let(mut peak,mut work)=(f.params.len(),0usize);
+    let Some(body)=f.body.as_ref()else{return false};let mut todo=vec![(body,f.params.len())];let(mut peak,mut work,mut loops)=(f.params.len(),0usize,0usize);
     while let Some((block,mut live))=todo.pop(){for stmt in &block.stmts{let Some(next)=work.checked_add(1)else{return false};work=next;if work>super::spill::MAX_IR_OPS{return false;}
         match stmt{
           crate::ast::Stmt::Let{init,using_resource,..}=>{if *using_resource||!project.types.get(init.id as usize).is_some_and(super::spill::source_primitive){return false;}let Some(next)=live.checked_add(1)else{return false};live=next;peak=peak.max(live);},
           crate::ast::Stmt::If{then_block,else_block,..}=>{todo.push((then_block,live));if let Some(child)=else_block{todo.push((child,live));}},
           crate::ast::Stmt::Block(child)=>todo.push((child,live)),
+          crate::ast::Stmt::While{body,..}=>{loops+=1;if loops>1{return false;}todo.push((body,live));},
           crate::ast::Stmt::Assign{..}|crate::ast::Stmt::Expr(_)|crate::ast::Stmt::Return{..}=>{},
           _=>return false,
         }
