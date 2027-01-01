@@ -20,9 +20,10 @@ to be present. It does not weaken the final aggregate/global release gate.
   present, checked in, and bound to the genuine original frozen run/checkout.
   `Freeze.STATIC` must include this script in its exact source readset.
   Their production Mac-first cross-package contracts and actual toolchain
-  receipts must be established separately. This folder currently has neither
-  sibling verifier; the CLI refuses rather than importing 1.1.0 or spoofing
-  the original workflow environment.
+  receipts must be established separately. The versioned sibling verifiers
+  are present, but the policy is unapproved and real package eligibility is
+  not yet established; the CLI never imports 1.1.0 or spoofs the original
+  workflow environment.
 - In a future original packaging run, after the exact selected target's
   package and successful terminal status have become available, stage both
   verified artifact directories under an owned immutable staging root.
@@ -103,13 +104,13 @@ redirected object alternates, nonordinary paths, missing inputs, duplicate
 JSON keys and nonfinite constants or exponent-overflowed floats. No network acquisition or checkout
 mutation is requested.
 
-Future `Freeze.STATIC` must include this exact helper and the reviewed
+The versioned `Freeze.STATIC` includes this helper and the reviewed
 versioned policy and sibling verifiers. Freeze must independently prove the
 actual build checkout, runtime/linker/SDK and host, run/attempt and Wasm
 identity; Collect must verify real payload custody. SourceProof alone is not
-a Freeze, package, handoff or qualification receipt. In particular, missing
-versioned Freeze, Collect, policy or package workflow is an intentional
-refusal; historical 1.1.0 verifiers may not substitute for those inputs.
+a Freeze, package, handoff or qualification receipt. Missing any versioned Freeze, Collect, policy or package workflow remains
+an intentional refusal, as in the earlier source-only stage; historical
+1.1.0 verifiers may not substitute for the current versioned inputs.
 Historical signed materialization metadata is only immutable source input.
 
 Private local controls used Python's standard library and tiny synthetic Git
@@ -163,3 +164,57 @@ versioned Freeze binding cases passed. Final seven Python source ASTs, the
 manual YAML and five Bash/two PowerShell blocks parsed successfully. These
 are read-only scope checks and syntax, not actual compiler build, Wasm,
 MSI/SDK, package, hosted workflow, other target, installation or release.
+
+## Independent target custody from an actual package run
+
+The reviewed owner-operated `AcceptanceController.py` is a detached
+maintainer entry point, not a runner impersonation or a release command.
+Use `python3 -I -B scripts/package-1.1.1/AcceptanceController.py probe
+<commit> <tree> <run-id> <attempt> <target> <helper-sha256> <workflow-sha256>`
+from the exact trusted source. The supplied source and pins must already
+have been approved. The command reads canonical repository, commit,
+workflow attempt, jobs and artifact inventory through the existing authorized
+GitHub CLI. A target may become custody-ready while other matrix rows remain
+running; only its own package job plus shared freeze/Wasm success matter.
+The stable package job name is `package-<target>`. Wrong source, attempt,
+workflow, artifact identity/digest/expiry or a failed selected job refuses;
+missing selected evidence remains pending. Metadata readiness alone neither
+proves payload custody nor authorizes release.
+
+For the `verify` mode, supply `--zips` naming an owned directory outside the
+source checkout with exactly four raw GitHub artifact ZIPs: freeze.zip,
+wasm.zip, package.zip and status.zip. They must be the exact remote ZIP bytes,
+not the already-extracted output of a download tool. No automatic download is
+performed. The controller re-queries actual metadata, validates raw ZIP
+size/SHA-256, checks a bounded classic single-disk central directory before
+ZIP parsing, requires exact member inventories, and extracts only known
+ordinary member names into private temporary storage. SHA verification,
+extraction and recheck use the same held regular descriptor; path replacement
+refuses. ZIP64 end/locator, central and local sentinel/extra structures,
+NUL aliases, duplicate or overlapping rows and excessive directory metadata
+are refused. This is a deliberately bounded classic-format cohort; actual
+GitHub package ZIP format support remains to be witnessed. It reuses the
+versioned immutable source proof, actual checkout/policy, Wasm, package and
+status verifiers. It does not synthesize GITHUB_* variables. A successful
+result binds the run/attempt, target, exact artifact ids/digests, source
+proof and package handoff; it explicitly requires separate actual target
+qualification. It does not run or install the package, publish, or set
+Latest. The caller must keep the input ZIPs immutable and use a clean owned
+checkout with the reviewed source and checkout EOL materialization.
+
+Actual local tests: four new tiny synthetic metadata/ZIP controls passed,
+with an unfinished unrelated job allowed, pending/failed selected rows,
+wrong source/attempt/artifact refusals and bounded tiny ZIP extraction and
+cleanup. Only the existing affected exact STATIC/policy control was also
+rerun successfully, plus final controller Python AST and manual workflow
+YAML parsing. Read-only actual GitHub metadata from an older diagnostic
+workflow confirmed the field shape (run/attempt/job identity and ZIP
+SHA-256/size), not a new package workflow. The affected ZIP case and two new held-path/central-directory controls
+then passed on the hardened exact source. These include deterministic path
+substitution, valid compressed ZIP/comment, wrong count/extent, NUL alias
+and ZIP64 refusal. The held descriptor prevents pathname substitution; it
+does not establish immunity to adversarial in-place mutation beyond the
+same-byte checks and trusted immutable-input assumption. Bounds constrain
+metadata and extracted bytes, not measured total process RSS. No actual
+1.1.1 package artifact was downloaded, extracted, installed or qualified in
+these controls.

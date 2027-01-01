@@ -94,6 +94,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   build:
+    name: package-${{ matrix.target }}
     needs: [freeze, wasm]
     strategy:
       fail-fast: false

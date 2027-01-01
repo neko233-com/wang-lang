@@ -8,7 +8,7 @@ SOURCE_PROOF=BASE+"/SourceProof.py"
 POLICY=BASE+"/TargetPolicy.json"
 WASM_PATH="crates/wang-core/assets/wang_wasm.wasm"
 EXTRAS=("scripts/install.sh","scripts/install.ps1","LICENSE")
-STATIC=(POLICY,SOURCE_PROOF,SOURCE_GATE,BASE+"/Freeze.py",BASE+"/Collect.py",BASE+"/TargetHandoff.py",".github/workflows/package-1.1.1.yml","Cargo.toml","Cargo.lock","rust-toolchain.toml",".cargo/config.toml",".gitattributes","scripts/stage-release-wasm-input.ps1","scripts/build-msi.ps1","deploy/wang.msi.wxs","scripts/package-windows-embed-sdk.ps1","examples/embed/wang_embed.h",WASM_PATH,*EXTRAS)
+STATIC=(POLICY,SOURCE_PROOF,SOURCE_GATE,BASE+"/Freeze.py",BASE+"/Collect.py",BASE+"/TargetHandoff.py",BASE+"/AcceptanceController.py",".github/workflows/package-1.1.1.yml","Cargo.toml","Cargo.lock","rust-toolchain.toml",".cargo/config.toml",".gitattributes","scripts/stage-release-wasm-input.ps1","scripts/build-msi.ps1","deploy/wang.msi.wxs","scripts/package-windows-embed-sdk.ps1","examples/embed/wang_embed.h",WASM_PATH,*EXTRAS)
 # Signed ARM64 metadata outside the full crates/wang-aot provider tree.
 # The four paths are exact ordinary checkout inputs; historical commits and
 # their frozen artifacts are not altered.
