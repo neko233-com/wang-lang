@@ -1,0 +1,185 @@
+name: Wang Linux x64 HTTP stock tool custody witness
+on:
+  workflow_dispatch:
+    inputs:
+      base: {description: Exact reviewed workflow main commit, required: true, type: string}
+      base_tree: {description: Exact reviewed workflow main tree, required: true, type: string}
+      candidate: {description: Exact one-path transient source commit, required: true, type: string}
+      tree: {description: Exact one-path transient source tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: http-stock-linux-tool-custody-profile-witness
+  cancel-in-progress: false
+jobs:
+  witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    env:
+      CWANG: '0'
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+      CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+      BASE: ${{ inputs.base }}
+      BASE_TREE: ${{ inputs.base_tree }}
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+    steps:
+      - name: Verify canonical repository and immutable source authority
+        id: authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REPOSITORY_ID" = 1485867597
+          test "$(jq -er '.repository.id' "$GITHUB_EVENT_PATH")" = 1485867597
+          test "$(jq -er '.repository.full_name' "$GITHUB_EVENT_PATH")" = neko233-com/wang-lang
+          jq -e '.repository.private == false and .repository.default_branch == "main"' "$GITHUB_EVENT_PATH" >/dev/null
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$BASE"
+          test "$GITHUB_WORKFLOW_SHA" = "$BASE"
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE_TREE" =~ ^[0-9a-f]{40}$ && "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          test "$BASE" != "$CANDIDATE"
+          remote=https://github.com/neko233-com/wang-lang.git
+          ref="refs/tags/validation-http-stock-linux-tool-custody-${CANDIDATE:0:8}"
+          test "$(git ls-remote --heads "$remote" refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$BASE")"
+          test "$(git ls-remote --tags --refs "$remote" "$ref")" = "$(printf '%s\t%s' "$CANDIDATE" "$ref")"
+          printf 'validation_ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+          test -n "$RUNNER_TEMP"
+          root="$RUNNER_TEMP/wang-http-stock-linux-tool-custody-witness"
+          test ! -e "$root" && test ! -L "$root"
+          mkdir -m 700 "$root"
+          printf 'WITNESS_ROOT=%s\n' "$root" >> "$GITHUB_ENV"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 10485760
+      - name: Checkout exact diagnostic source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.authority.outputs.validation_ref }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Freeze exact one-path private tool-custody source
+        id: freeze
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test "$(git rev-parse "$BASE^{tree}")" = "$BASE_TREE"
+          test "$(git rev-list --parents -n1 HEAD)" = "$CANDIDATE $BASE"
+          test -z "$(git status --porcelain)"
+          test "$(git diff --no-renames --name-status "$BASE" HEAD)" = "$(printf 'A\tscripts/maintainer-linux-http-stock-tool-custody.py')"
+          workflow=.github/workflows/http-stock-linux-tool-custody.yml
+          test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          test "$(git rev-parse "$BASE:$workflow")" = "$(git rev-parse "HEAD:$workflow")"
+          if git cat-file -e "$BASE:scripts/maintainer-linux-http-stock-tool-custody.py" 2>/dev/null; then exit 1; fi
+          test "$(git rev-parse "HEAD:scripts/maintainer-linux-http-stock-tool-custody.py")" = d3dce117914195f99ac7c33dbd6d15d910eb5bd7
+          test "$(sha256sum "scripts/maintainer-linux-http-stock-tool-custody.py" | cut -d' ' -f1)" = d1e7eb448b3b68d8d761b7e22d1049e28695bfcd9be4188b7f1d9b6ec26f636c
+          test "$(wc -c < "scripts/maintainer-linux-http-stock-tool-custody.py")" = 20084
+          test "$(git rev-parse "$BASE:scripts/maintainer-arm64-authenticated-secure-archive.py")" = 841433f96d2d1b11f75e1fe4c43046e94d4a8a9d
+          test "$(git rev-parse "HEAD:scripts/maintainer-arm64-authenticated-secure-archive.py")" = 841433f96d2d1b11f75e1fe4c43046e94d4a8a9d
+          test "$(git rev-parse "$BASE:scripts/maintainer-arm64-authenticated-base214.py")" = 75d234f9ca1185c58a25525fbd571d18d3a59596
+          test "$(git rev-parse "HEAD:scripts/maintainer-arm64-authenticated-base214.py")" = 75d234f9ca1185c58a25525fbd571d18d3a59596
+          test "$(git rev-parse "$BASE:scripts/maintainer-arm64-provenance-probe.py")" = a96769326a475aef887ba858c75a4f7e10e0a814
+          test "$(git rev-parse "HEAD:scripts/maintainer-arm64-provenance-probe.py")" = a96769326a475aef887ba858c75a4f7e10e0a814
+          test "$(git rev-parse "$BASE:.gitattributes")" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+          test "$(git rev-parse "HEAD:.gitattributes")" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+      - name: Verify signed tool custody and one exact native link-only fixture
+        id: custody
+        timeout-minutes: 26
+        run: |
+          set -euo pipefail
+          test -x /usr/bin/python3
+          /usr/bin/python3 -I -B -c 'import sys; assert __debug__ and sys.version_info >= (3,12) and sys.flags.isolated and sys.flags.dont_write_bytecode'
+          mkdir -m 700 "$WITNESS_ROOT/launch-home" "$WITNESS_ROOT/launch-tmp"
+          set +e
+          timeout --kill-after=30s 24m env -i PATH=/usr/bin:/bin HOME="$WITNESS_ROOT/launch-home" TMPDIR="$WITNESS_ROOT/launch-tmp" LANG=C LC_ALL=C TZ=UTC /usr/bin/python3 -I -B "scripts/maintainer-linux-http-stock-tool-custody.py" "$GITHUB_WORKSPACE" "$WITNESS_ROOT" > "$WITNESS_ROOT/custody.stdout" 2> "$WITNESS_ROOT/custody.stderr"
+          code=$?
+          set -e
+          test "$(wc -c < "$WITNESS_ROOT/custody.stdout")" -le 1048576
+          test "$(wc -c < "$WITNESS_ROOT/custody.stderr")" -le 1048576
+          printf 'custody exit=%s\n' "$code"
+          sha256sum "$WITNESS_ROOT/custody.stdout" "$WITNESS_ROOT/custody.stderr"
+          test -z "$(git status --porcelain)"
+          exit "$code"
+      - name: Validate only bounded compact metadata receipt
+        id: receipt
+        if: always()
+        env:
+          CUSTODY_OUTCOME: ${{ steps.custody.outcome }}
+        run: |
+          set -euo pipefail
+          missing_receipt() {
+            if [ "$CUSTODY_OUTCOME" = success ]; then printf 'successful custody missing receipt\n'; exit 1; fi
+            exit 0
+          }
+          test -n "${WITNESS_ROOT:-}" || missing_receipt
+          test "$WITNESS_ROOT" = "$RUNNER_TEMP/wang-http-stock-linux-tool-custody-witness"
+          e="$WITNESS_ROOT/evidence"
+          { test -d "$e" && test ! -L "$e"; } || missing_receipt
+          set +e
+          /usr/bin/python3 -I -B - <<'PY'
+          import json,os,pathlib,re
+          e=pathlib.Path(os.environ["WITNESS_ROOT"])/"evidence"
+          fs=list(e.iterdir())
+          assert len(fs)==1 and fs[0].is_file() and not fs[0].is_symlink()
+          f=fs[0];assert 0<f.stat().st_size<=1048576
+          x=json.loads(f.read_bytes());assert x["executed_target"] is False
+          outcome=os.environ["CUSTODY_OUTCOME"]
+          if f.name=="ToolFailure.json":
+              assert outcome!="success" and set(x)=={"format","stage","error_type","detail","executed_target"}
+              detail=x["detail"];assert set(detail) in ({"reason"},{"reason","tool","exit","stderr_sha256"})
+              assert re.fullmatch(r"[A-Za-z0-9 ._+:-]{1,120}",detail["reason"])
+              if "tool" in detail:assert re.fullmatch(r"[-A-Za-z0-9_.+]{1,64}",detail["tool"]) and isinstance(detail["exit"],int) and re.fullmatch("[0-9a-f]{64}",detail["stderr_sha256"])
+              assert x["format"]=="wang-http-linux-x64-tool-custody-failure/1"
+              assert re.fullmatch(r"[-a-z_]{1,64}",x["stage"]) and re.fullmatch(r"[A-Za-z]{1,64}",x["error_type"])
+          elif f.name=="ToolCustody.json":
+              assert outcome=="success"
+              assert x["format"]=="wang-http-linux-x64-tool-custody-observation/1" and x["target"]=="x86_64-unknown-linux-musl" and x["host"]=="x86_64-unknown-linux-gnu"
+              assert x["redistribution_authorized"] is False and set(x["native_inputs"])=={"crt","libc","compiler_rt","unwind"} and set(x["executed_tools"])=={"zig"}
+              def digest(row):assert set(row)=={"bytes","sha256"} and isinstance(row["bytes"],int) and row["bytes"]>0 and re.fullmatch("[0-9a-f]{64}",row["sha256"])
+              for row in x["native_inputs"].values():digest(row["file"])
+              assert all(re.fullmatch("[0-9a-f]{64}",x[k]) for k in ("link_argv_sha256","probe_sha256"))
+              assert x["zig_auth"]["trusted_file"]=="zig-x86_64-linux-0.14.1.tar.xz"
+              assert x["rust_full_tree"]["files"]>0 and x["zig_full_tree"]["files"]>0
+          else:raise AssertionError("unapproved receipt leaf")
+          print(f.name)
+          PY
+          ok=$?
+          set -e
+          if [ "$ok" -eq 0 ]; then printf 'valid=true\n' >> "$GITHUB_OUTPUT"; else printf 'receipt gate refused upload\n'; test "$CUSTODY_OUTCOME" != success || exit 1; fi
+      - name: Retain compact metadata only
+        if: always() && steps.receipt.outputs.valid == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: http-stock-linux-tool-custody-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wang-http-stock-linux-tool-custody-witness/evidence/Tool*.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Clean only owned witness directory
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -z "${WITNESS_ROOT:-}" ]; then exit 0; fi
+          test "$WITNESS_ROOT" = "$RUNNER_TEMP/wang-http-stock-linux-tool-custody-witness"
+          test ! -L "$WITNESS_ROOT"
+          test "$(realpath -m "$WITNESS_ROOT")" = "$(realpath -m "$RUNNER_TEMP")/wang-http-stock-linux-tool-custody-witness"
+          if [ -d "$WITNESS_ROOT" ]; then rm -rf -- "$WITNESS_ROOT"; fi
+          test ! -e "$WITNESS_ROOT" && test ! -L "$WITNESS_ROOT"
