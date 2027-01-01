@@ -35,7 +35,7 @@ SIGNED_INPUTS = (
     "scripts/package-1.1.0/WindowsArm64SignedSecure223Materialization.json",
 )
 STATIC = (
-    POLICY, SCRIPT, BASE + "/Freeze.py", BASE + "/Collect.py",
+    POLICY, SCRIPT, BASE + "/SourceGate.py", BASE + "/Freeze.py", BASE + "/Collect.py",
     BASE + "/TargetHandoff.py", ".github/workflows/package-1.1.1.yml",
     "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml",
     ".gitattributes", "scripts/stage-release-wasm-input.ps1",

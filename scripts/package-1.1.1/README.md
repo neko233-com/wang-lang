@@ -122,3 +122,44 @@ exponent overflows inside an otherwise valid policy and a finite control.
 The CLI self-file comparison is static-reviewed only at this stage. Its
 post-execution comparison is not a trust boundary: a future caller must
 pin and verify the trusted helper bytes before execution.
+
+## Versioned packaging entry and approval boundary
+
+The 1.1.1 package wrapper, collector and manual build-only workflow are now
+separate versioned files, ported from proven packaging mechanics rather than
+calling a historical verifier. They retain one exact source, one derived Wasm
+input, five independent bounded standard target rows, and separate per-target
+package/status artifacts. The collector's all-five package custody is not
+functional or installed qualification and never changes release tags or
+Latest. Individual handoff rows may be considered independently; each still
+requires separate qualification evidence before release. The reusable Mac
+cross-producer path needs its own actual toolchain/linker/SDK and run custody;
+this workflow is the genuine standard platform fallback, not an assertion
+that Mac can produce all targets today.
+
+The new `TargetPolicy.json` is intentionally **unapproved**: no target is
+selected, provider closure and target pins are null, and current compiler
+source must independently reach 1.1.1. Before dispatch, a maintainer must
+review the final provider subtree and all five exact target rows and supply
+its actual closure pins, approve the policy, and affirm the exact source,
+tree and reviewed SourceProof SHA-256 from outside the candidate checkout.
+The preserved target rows are known host/payload/musl/WiX contracts, not
+newly measured support. Never fill a pin from a prior or hypothetical asset.
+The manual workflow uses read-only repository authority and cannot publish.
+
+The trusted versioned Freeze source loads the fixed companion gate from its
+selected Git object, then verifies the externally reviewed SourceProof bytes
+*before* executing those exact in-memory bytes. Freeze records immutable
+source proof and working checkout byte custody separately (PowerShell CRLF
+materialization is intentional), binds both to the real run/attempt and
+shared Wasm, and verifies the source receipt again on each downstream row
+without re-reading every large Git blob. Source proof, freeze and handoff
+schemas are not trusted as stand-alone external receipts; the actual trusted
+source and run/artifact identity remain required. No old 1.1.0 policy or
+verifier can serve as the new authority.
+
+Local synthetic checks: two new SourceGate cases passed, and three new
+versioned Freeze binding cases passed. Final seven Python source ASTs, the
+manual YAML and five Bash/two PowerShell blocks parsed successfully. These
+are read-only scope checks and syntax, not actual compiler build, Wasm,
+MSI/SDK, package, hosted workflow, other target, installation or release.

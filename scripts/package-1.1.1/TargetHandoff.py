@@ -138,7 +138,7 @@ def main():
     need(Path(Freeze.__file__).resolve() == here / "Freeze.py"
          and Path(Collect.__file__).resolve() == here / "Collect.py"
          and Freeze.VERSION == Collect.VERSION == VERSION and Freeze.BASE == DIRECTORY
-         and SCRIPT in Freeze.STATIC, "handoff not in exact 1.1.1 freeze authority")
+         and {SCRIPT, DIRECTORY + "/SourceProof.py", DIRECTORY + "/SourceGate.py"} <= set(Freeze.STATIC), "handoff not in exact 1.1.1 freeze authority")
     # Do not forge GitHub run environment: check_freeze requires the actual
     # source checkout/run. Its future Mac producer adaptation is separate.
     f = Freeze.check_freeze(q.freeze)
