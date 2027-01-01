@@ -41,6 +41,8 @@ fn clones(arms: &str) -> bool {
 
 #[test]
 fn bytes_payload_borrow_observers_preserve_subject_ownership() {
+    assert!(!clones("Result.Ok(block) => block==data,"));
+    assert!(!clones("Result.Ok(block) => data!=block,"));
     assert!(!clones("Result.Ok(block) => block.Len()==n&&Binary.copy(data,at,block,0,n),"));
     assert!(!clones("Result.Ok(block) => block.Len()==n&&Result.UnwrapOr(Crypto.Sha256Append(hash,at as int64,block),-1 as int64)==at+n,"));
     assert!(!clones("Result.Ok(block) if (block.Len()==n) => block[0]==120, Result.Ok(_) => false,"));

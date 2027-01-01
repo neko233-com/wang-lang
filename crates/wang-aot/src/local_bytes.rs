@@ -1,5 +1,6 @@
 //! Lexical ownership for nonescaping byte buffers on the existing native ABI.
 use super::*;
+use wang_core::ir::SimdOp;
 use wang_core::ast::{Block as SourceBlock, ExprId, Stmt};
 
 #[derive(Default)]
@@ -122,6 +123,30 @@ impl<'a> Proof<'a> {
                     for arg in args { self.borrowed(arg); }
                     return;
                 }
+                if let Some(c) = &call {
+                    match c.target {
+                        CallTarget::Simd(SimdOp::Load | SimdOp::Store) => {
+                            for arg in args { self.borrowed(arg); }
+                            return;
+                        }
+                        CallTarget::Function { module, name: "copy", is_extern: false }
+                            if args.len() == 5 && !c.requires_checked_direct_call() =>
+                        {
+                            for (i, arg) in args.iter().enumerate() {
+                                if matches!(i, 0 | 2)
+                                    && matches!(&arg.kind, ExprKind::Ident(n) if self.active.contains_key(n.as_str()))
+                                    && patterns::bytes_payload_borrow::checked_copy(self.project, module, i == 0)
+                                {
+                                    self.borrowed(arg);
+                                } else {
+                                    self.expr(arg);
+                                }
+                            }
+                            return;
+                        }
+                        _ => {}
+                    }
+                }
                 if let Some(CallTarget::BuiltinMethod {
                     receiver, name: "Len" | "Get" | "Set" | "Clear" | "Slice" | "AsString",
                 }) = call.map(|c| c.target) {
@@ -182,6 +207,31 @@ mod tests {
         let project = &build.program;
         let f = &project.functions["m0::main"];
         Plan::checked(project, f).map_or(0, |plan| plan.sites.len())
+    }
+
+    #[test]
+    fn local_owners_survive_checked_copy_and_simd_borrows_only() {
+        assert_eq!(count(r#"
+            import Binary;
+            fn main() {
+                const a=Bytes.New(32);
+                const b=a.Slice(0,24);
+                Simd.Store(b,0,Simd.Load(a,0));
+                Assert(Binary.copy(a,2,b,0,20));
+                Assert(Binary.copy(b,3,b,0,16));
+            }
+        "#), 2);
+        assert_eq!(count(r#"
+            fn copy(dst:bytes, at:int32, src:bytes, offset:int32, length:int32)->bool {
+                const alias=[src,dst];
+                return alias.Len()==2;
+            }
+            fn main(){
+                const a=Bytes.New(32);
+                const b=Bytes.New(16);
+                Assert(copy(a,0,b,0,16));
+            }
+        "#), 0);
     }
 
     #[test]

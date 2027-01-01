@@ -31,6 +31,9 @@
 
 以下按实际依赖阻塞和用户影响排序，允许独立工作并行。状态区分已知红项、局部已证、待重审和未实现；只在当前候选定向实证后更新完成状态，不自动把旧小样升级为全部签收。
 
+**AOT local bytes / 局部字节所有权（2027-01-01，局部已证）**。macOS ARM64、`CWANG=0` 验证同步 SIMD 和已解析标准库 `Binary.copy` 的源与目标借用，以及 match 成功载荷的直接字节相等比较。512 次 200 KiB 复制和同缓冲重叠复制，旧开发编译器的进程峰值 RSS 为 111.28 MB，本轮为 2.23 MB。定向复核命令为 `cargo test -p wang-aot --lib -- local_bytes bytes_payload_borrow`。别名、视图、任务、返回、容器和未证调用仍走保守路径。无语法、ABI 或发行物变更。
+Synchronous SIMD and checked standard-library copies can borrow fresh local bytes until scope exit. A matched result can lend its bytes to direct equality. The nine focused tests cover generated ownership operations and refusal cases. Escaping allocations and general object lifetimes remain open.
+
 | 优先项 | 现状与下一退出条件 |
 |---|---|
 | P0 · Git 包解析、锁与缓存闭环 | 已知清洁缓存的递归历史依赖、锁拥有者混合本地/Git 关系及 typed cache 传播出现拒绝。先按同一精确 commit、历史 ref 可达性与锁拥有者图重现，禁止悄悄前移 branch/repin、伪造 installed slot 或扩大 hook 权限；确定性递归图、冲突/环/路径拒绝、单一 lock authority、精确历史依赖与外部本地 alias 消费的小样验收，失败不留下部分锁/缓存授权。已完成的局部源/本地路径消费证据不等于全新 Git 安装。 |

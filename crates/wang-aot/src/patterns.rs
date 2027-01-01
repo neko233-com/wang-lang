@@ -3,7 +3,7 @@
 use super::*;
 use cranelift_codegen::ir::TrapCode;
 use wang_core::ir::{PatternIndex, PatternLength, PatternPlan};
-mod bytes_payload_borrow;
+pub(super) mod bytes_payload_borrow;
 
 fn require(builder: &mut FunctionBuilder, test: Value, miss: Block) {
     let pass = builder.create_block();
