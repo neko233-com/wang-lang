@@ -1,0 +1,46 @@
+class Child { value:int32; }
+class Holder { child:Option<Rc<Child>>; }
+class Parent { holder:Holder; }
+fn ReadChild(h:Holder)->int32 {
+ return match(h.child){Option.Some(x)=>x.Get().value,Option.None()=>-1};
+}
+fn AliasOutlivesWrapper(w:Weak<Child>)->Parent {
+ const wrapper=Rc.New(new Parent{holder:new Holder{child:w.Upgrade()}});
+ return wrapper.Get();
+}
+@Test fn AndKeepsIndependentAliasLive() {
+ const root=Rc.New(new Child{value:7});const w=root.Downgrade();
+ {const alias=AliasOutlivesWrapper(w);
+  if (w.StrongCount()!=2) {Panic("count-before-and");}
+  const value=ReadChild(alias.holder);
+  var marker=0;
+  if (value==7 && value>0) {marker=1;}
+  if (marker!=1) {Panic("and-branch");}
+  if (ReadChild(alias.holder)!=7) {Panic("value-after-and");}
+  if (w.StrongCount()!=2) {Panic("count-after-and");}
+ }
+ if (w.StrongCount()!=1) {Panic("count-after-and-scope");}
+}
+@Test fn OrKeepsIndependentAliasLive() {
+ const root=Rc.New(new Child{value:7});const w=root.Downgrade();
+ {const alias=AliasOutlivesWrapper(w);const value=ReadChild(alias.holder);var marker=0;
+  if (value==0 || value==7) {marker=1;}
+  if (marker!=1) {Panic("or-branch");}
+  if (ReadChild(alias.holder)!=7) {Panic("value-after-or");}
+  if (w.StrongCount()!=2) {Panic("count-after-or");}
+ }
+ if (w.StrongCount()!=1) {Panic("count-after-or-scope");}
+}
+@Test fn FalseAndTrueOrUseIntegralScalarBranches() {
+ const root=Rc.New(new Child{value:7});const w=root.Downgrade();
+ {const alias=AliasOutlivesWrapper(w);const value=ReadChild(alias.holder);var marker=0;
+  if (value==0 && value>0) {marker=9;}
+  if (marker!=0) {Panic("false-and");}
+  if (value==7 || value<0) {marker=1;}
+  if (marker!=1) {Panic("true-or");}
+  if ((value==7 && value>0) || value<0) {marker=2;}
+  if (marker!=2) {Panic("nested-scalar");}
+  if (w.StrongCount()!=2) {Panic("count-after-nested");}
+ }
+ if (w.StrongCount()!=1) {Panic("count-after-nested-scope");}
+}

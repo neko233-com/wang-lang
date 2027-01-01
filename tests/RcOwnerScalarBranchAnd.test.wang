@@ -1,0 +1,26 @@
+class Child { value:int32; }
+class Holder { child:Option<Rc<Child>>; }
+class Parent { holder:Holder; }
+fn ReadChild(h:Holder)->int32 {
+ return match(h.child){Option.Some(x)=>x.Get().value,Option.None()=>-1};
+}
+fn AliasOutlivesWrapper(w:Weak<Child>)->Parent {
+ const wrapper=Rc.New(new Parent{holder:new Holder{child:w.Upgrade()}});
+ return wrapper.Get();
+}
+@Test fn ScalarBranchKeepsNestedClassOwner() {
+ const root=Rc.New(new Child{value:7});
+ const w=root.Downgrade();
+ {
+  const alias=AliasOutlivesWrapper(w);
+  AssertEq(w.StrongCount(),2);
+  const observed=ReadChild(alias.holder);
+  AssertEq(observed,7);
+  var branch:int32=0;
+  if (observed==7 && observed>0) { branch=1; }
+  AssertEq(branch,1);
+  AssertEq(ReadChild(alias.holder),7);
+  AssertEq(w.StrongCount(),2);
+ }
+ AssertEq(w.StrongCount(),1);
+}

@@ -68,6 +68,32 @@ struct Walk<'a>{native:bool,result_ty:&'a Type,project:&'a CheckedProject,keys:&
 impl Walk<'_>{
  fn key(&self,e:&Expr)->Option<&str>{let key=class_key(self.project.types.get(e.id as usize)?)?;self.keys.contains(key).then_some(key)}
  fn resolution(&self,e:&Expr)->Option<&Res>{self.project.resolutions.get(e.id as usize)}
+ // Existing native logical codegen branches before the right operand, but
+ // its owner cleanup stack is shared across the two CFG edges. Only permit
+ // expressions proved to need no owner, allocation, calls or failure path.
+ // A small explicit integral/bool tree is sufficient; fields/globals,
+ // calls, casts, arithmetic (including division), floats and all other
+ // carriers retain the previous conservative admission refusal.
+ fn pure_native_scalar_condition(&self,e:&Expr,depth:usize,budget:&mut usize)->bool{
+  if depth>24||*budget==0{return false;}*budget-=1;
+  let Some(ty)=self.project.types.get(e.id as usize)else{return false;};
+  if !matches!(ty,Type::Bool|Type::Int(_)|Type::UInt(_)|Type::LitInt(_)){return false;}
+  match &e.kind{
+   ExprKind::Ident(_)|ExprKind::Int(_)|ExprKind::WideInt(_)|ExprKind::Bool(_)=>matches!(self.resolution(e),Some(Res::None)),
+   ExprKind::Binary{op,left,right} if *ty==Type::Bool=>{
+    let expected=match op{
+     BinOp::And=>crate::ir::Code::StopOn(false),
+     BinOp::Or=>crate::ir::Code::StopOn(true),
+     BinOp::Eq|BinOp::Ne|BinOp::Lt|BinOp::Le|BinOp::Gt|BinOp::Ge=>crate::ir::Code::Binary(*op),
+     _=>return false,
+    };
+    let Some(Res::Compute{op:checked})=self.resolution(e)else{return false;};
+    if checked.code!=expected||checked.integer.is_some()||Some(*checked)!=crate::ir::Compute::lower(e,ty,&self.project.types,&self.project.resolutions){return false;}
+    self.pure_native_scalar_condition(left,depth+1,budget)&&self.pure_native_scalar_condition(right,depth+1,budget)
+   },
+   _=>false,
+  }
+ }
  fn managed_collection(&self,e:&Expr)->bool{self.native&&self.project.types.get(e.id as usize).and_then(collection_key).is_some_and(|key|self.keys.contains(key))}
  fn collection_call(&self,callee:&Expr,call:&Expr)->bool{
   let ExprKind::Field{base,..}=&callee.kind else{return false;};let Some(Res::Method{name})=self.resolution(call)else{return false;};
@@ -142,7 +168,7 @@ impl Walk<'_>{
    ExprKind::Index{base,index}=>{if self.key(base).is_some()||self.key(index).is_some(){self.unsupported=true;}self.expr(base,depth+1);self.expr(index,depth+1);},
    ExprKind::StructLit{fields,..}=>{if fields.iter().any(|(_,v)|self.managed_collection(v))||fields.iter().any(|(_,v)|self.key(v).is_some())&&self.key(e).is_none(){self.unsupported=true;}for(_,v)in fields{self.expr(v,depth+1);}},
    ExprKind::Array(items)=>{if items.iter().any(|v|self.key(v).is_some()||self.managed_collection(v)){self.unsupported=true;}for v in items{self.expr(v,depth+1);}},
-   ExprKind::Binary{op,left,right}=>{if self.managed_collection(left)||self.managed_collection(right)||self.native&&matches!(op,BinOp::And|BinOp::Or){self.unsupported=true;}if (self.key(left).is_some()||self.key(right).is_some())&&(self.native||!matches!(op,BinOp::Eq|BinOp::Ne)){self.unsupported=true;}self.expr(left,depth+1);self.expr(right,depth+1);},
+   ExprKind::Binary{op,left,right}=>{if self.managed_collection(left)||self.managed_collection(right)||self.native&&matches!(op,BinOp::And|BinOp::Or)&&!self.pure_native_scalar_condition(e,0,&mut 128){self.unsupported=true;}if (self.key(left).is_some()||self.key(right).is_some())&&(self.native||!matches!(op,BinOp::Eq|BinOp::Ne)){self.unsupported=true;}self.expr(left,depth+1);self.expr(right,depth+1);},
    ExprKind::Range{start,end}=>{self.expr(start,depth+1);self.expr(end,depth+1);},
    ExprKind::Cast{expr,..}|ExprKind::Unary{expr,..}|ExprKind::TypeApply{callee:expr,..}=>{if self.key(expr).is_some()||self.managed_collection(expr){self.unsupported=true;}self.expr(expr,depth+1);},
    ExprKind::Await(inner)|ExprKind::Lambda{body:inner,..}=>{self.unsupported=true;self.expr(inner,depth+1);},
@@ -242,6 +268,24 @@ mod native_heap_tests {
   let keys=native_heap_class_candidates(&project);
   for name in ["Child","Holder","Parent"]{assert!(keys.iter().any(|key|key.ends_with(&format!("::{name}"))),"missing exact native owning class {name}: {keys:?}");}
  }
+ #[test]
+ fn native_heap_scalar_short_circuit_is_strictly_pure(){
+  let source=include_str!("../../../../tests/RcOwnerScalarBranchAnd.test.wang");
+  let admitted=|body:&str|{
+   let project=crate::driver::build_sources("Main.wang",&[("Main.wang".into(),body.into())]).unwrap();
+   native_heap_class_candidates(&project).iter().any(|key|key.ends_with("::Parent"))
+  };
+  let branch="if (observed==7 && observed>0) { branch=1; }";
+  assert_eq!(source.matches(branch).count(),1);
+  assert!(admitted(&source.replace(branch,"if (observed==7) { if (observed>0) { branch=1; } }")));
+  assert!(admitted(source));
+  let old="observed==7 && observed>0";
+  assert_eq!(source.matches(old).count(),1);
+  assert!(admitted(&source.replace(old,"observed==0 || observed==7")));
+  assert!(!admitted(&source.replace(old,"ReadChild(alias.holder)==7 && observed>0")));
+  assert!(!admitted(&source.replace(old,"observed==7 && observed/observed>0")));
+ }
+
  #[test]
  fn native_heap_cohort_excludes_overlapping_opaque_collection(){
   let source=r#"
