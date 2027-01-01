@@ -5537,6 +5537,66 @@ fn ordinary_bulk_value(value: &Value, tag: Option<u32>, permit_float: bool) -> b
     }
 }
 
+// A local, temporary membership index for the exact direct String subset.
+// Call only after the existing bounds/type/alias gates. Never iterate the
+// index to produce public order, never keep it across a borrow or mutation.
+fn direct_string_set_bulk(
+    op: crate::ir::SetBulkOp, set: &RefCell<Vec<Value>>, other: &[Value],
+) -> Option<Value> {
+    use crate::ir::SetBulkOp::*;
+    use std::collections::HashSet;
+    fn text(value: &Value) -> &Rc<str> {
+        // The complete borrowed input vectors were checked before any mutation.
+        let Value::Str(s) = value else { unreachable!("validated direct string set row") };
+        s
+    }
+    let left = set.borrow();
+    if !left.iter().chain(other).all(|value| matches!(value, Value::Str(_))) {
+        return None;
+    }
+    let mut seen = HashSet::<Rc<str>>::new();
+    let reserve = match op {
+        AddRange | Union => left.len().checked_add(other.len())?,
+        RemoveRange | Intersection => other.len(),
+    };
+    // Bound optional extra index allocation. Exceeding this private threshold
+    // or a failed reserve takes the exact legacy scan, never a new refusal.
+    if reserve > (1 << 18) { return None; }
+    seen.try_reserve(reserve).ok()?;
+    match op {
+        AddRange | Union => {
+            seen.extend(left.iter().map(|value| text(value).clone()));
+            if op == Union {
+                let mut out = left.clone();
+                for value in other {
+                    if seen.insert(text(value).clone()) { out.push(value.clone()); }
+                }
+                Some(Value::set(out))
+            } else {
+                drop(left);
+                let mut target = set.borrow_mut();
+                let before = target.len();
+                for value in other {
+                    if seen.insert(text(value).clone()) { target.push(value.clone()); }
+                }
+                Some(Value::Int((target.len() - before) as i64))
+            }
+        }
+        RemoveRange | Intersection => {
+            seen.extend(other.iter().map(|value| text(value).clone()));
+            if op == Intersection {
+                Some(Value::set(left.iter().filter(|value| seen.contains(text(value))).cloned().collect()))
+            } else {
+                drop(left);
+                let mut target = set.borrow_mut();
+                let before = target.len();
+                target.retain(|value| !seen.contains(text(value)));
+                Some(Value::Int((before - target.len()) as i64))
+            }
+        }
+    }
+}
+
 pub(crate) fn set_bulk_update(
     op: crate::ir::SetBulkOp, set: &Rc<RefCell<Vec<Value>>>,
     other: &Rc<RefCell<Vec<Value>>>, tag: Option<u32>,
@@ -5567,6 +5627,11 @@ pub(crate) fn set_bulk_update(
         });
     }
     let other = other.borrow();
+    if matches!(tag, None | Some(0)) {
+        if let Some(result) = direct_string_set_bulk(op, set, &other) {
+            return Ok(result);
+        }
+    }
     match op {
         AddRange => {
             let mut set = set.borrow_mut();
@@ -5596,6 +5661,67 @@ pub(crate) fn set_bulk_update(
         Intersection => Ok(Value::set(set.borrow().iter()
             .filter(|item| other.iter().any(|candidate| values_equal(item, candidate)))
             .cloned().collect())),
+    }
+}
+
+#[cfg(test)]
+mod direct_string_set_bulk_tests {
+    use super::*;
+    use crate::ir::SetBulkOp::*;
+    fn values(strings: &[&str]) -> Vec<Value> {
+        strings.iter().map(|s| Value::str(*s)).collect()
+    }
+    fn rows(strings: &[&str]) -> Rc<RefCell<Vec<Value>>> {
+        Rc::new(RefCell::new(values(strings)))
+    }
+    fn strings(actual: &[Value], expected: &[&str]) {
+        assert_eq!(actual.len(), expected.len());
+        for (actual, expected) in actual.iter().zip(expected) {
+            assert!(matches!(actual, Value::Str(s) if s.as_ref() == *expected));
+        }
+    }
+    #[test]
+    fn direct_string_set_bulk_preserves_order_alias_and_fallback() {
+        // Deliberately retain preexisting duplicate rows in the raw host
+        // vector: the old scans do not canonicalize existing input.
+        for tag in [None, Some(0)] {
+            let left = rows(&["b", "a", "b"]);
+            let right = rows(&["a", "", "京", "京", "c"]);
+            let indexed = direct_string_set_bulk(Union, &left, &right.borrow()).unwrap();
+            let Value::Set(indexed) = indexed else { panic!("expected Set") };
+            strings(&indexed.borrow(), &["b","a","b","","京","c"]);
+            let Value::Set(union) = set_bulk_update(Union, &left, &right, tag).unwrap() else { panic!("expected Set") };
+            strings(&union.borrow(), &["b","a","b","","京","c"]);
+            strings(&left.borrow(), &["b","a","b"]);
+            let Value::Set(intersection) = set_bulk_update(Intersection, &left, &right, tag).unwrap() else { panic!("expected Set") };
+            strings(&intersection.borrow(), &["a"]);
+            assert!(matches!(set_bulk_update(AddRange, &left, &right, tag).unwrap(), Value::Int(3)));
+            strings(&left.borrow(), &["b","a","b","","京","c"]);
+            assert!(matches!(set_bulk_update(AddRange, &left, &left, tag).unwrap(), Value::Int(0)));
+            let Value::Set(alias) = set_bulk_update(Union, &left, &left, tag).unwrap() else { panic!("expected Set") };
+            strings(&alias.borrow(), &["b","a","b","","京","c"]);
+            assert!(!Rc::ptr_eq(&alias, &left));
+            assert!(matches!(set_bulk_update(RemoveRange, &left, &right, tag).unwrap(), Value::Int(4)));
+            strings(&left.borrow(), &["b","b"]);
+            assert!(matches!(set_bulk_update(RemoveRange, &left, &left, tag).unwrap(), Value::Int(2)));
+            strings(&left.borrow(), &[]);
+            strings(&right.borrow(), &["a","","京","京","c"]);
+        }
+        // Non-string inputs keep the exact legacy path, including bool/int.
+        let mixed=Rc::new(RefCell::new(vec![Value::Bool(true),Value::Int(7)]));
+        let other=Rc::new(RefCell::new(vec![Value::Int(7),Value::Bool(false)]));
+        assert!(direct_string_set_bulk(AddRange,&mixed,&other.borrow()).is_none());
+        assert!(set_bulk_update(AddRange,&mixed,&other,Some(0)).is_err());
+        assert!(matches!(set_bulk_update(AddRange,&mixed,&other,None).unwrap(), Value::Int(1)));
+        assert!(matches!(mixed.borrow().as_slice(), [Value::Bool(true),Value::Int(7),Value::Bool(false)]));
+        // Bounded distinct cohort: each row is indexed once, not pairwise.
+        let left=Rc::new(RefCell::new((0..128).map(|i| Value::str(format!("k{i}"))).collect()));
+        let right=Rc::new(RefCell::new((64..192).map(|i| Value::str(format!("k{i}"))).collect()));
+        assert!(matches!(set_bulk_update(AddRange,&left,&right,None).unwrap(),Value::Int(64)));
+        assert_eq!(left.borrow().len(),192);
+        for (i,value) in left.borrow().iter().enumerate() {
+            assert!(matches!(value,Value::Str(s) if s.as_ref()==format!("k{i}")));
+        }
     }
 }
 
