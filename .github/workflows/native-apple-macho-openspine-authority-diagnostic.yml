@@ -1,0 +1,139 @@
+name: Wang original Apple sizing public authority diagnostic only
+on:
+  workflow_dispatch:
+    inputs:
+      source: {description: Exact reviewed public workflow commit, required: true, type: string}
+permissions: {}
+concurrency:
+  group: wang-stock-macho-public-repository-authority
+  cancel-in-progress: false
+jobs:
+  authority:
+    runs-on: macos-26
+    timeout-minutes: 6
+    defaults:
+      run:
+        shell: bash
+    env:
+      SOURCE: ${{ inputs.source }}
+    steps:
+      - name: Verify immutable public event and native runner authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$SOURCE"
+          test "$GITHUB_WORKFLOW_SHA" = "$SOURCE"
+          test "$RUNNER_ARCH" = ARM64
+          test "$(uname -m)" = arm64
+          [[ "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          python3 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1],encoding="utf-8"))["repository"]
+          assert r["id"]==1485867597 and r["full_name"]=="neko233-com/wang-lang" and r["private"] is False and r["default_branch"]=="main"
+          PY
+      - name: Exact ordered public repository predicates with finite receipt only
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY'
+          import json,os,re,ssl,sys,urllib.request,urllib.error
+          REPOS={"wang-lang":1485867597,"OpenSpine":1515440970,"wang-gui-style-apple":1515993866,"wang-gui":1495289028,"wang-av":1505211134,"wang-bytes":1505154841,"wang-json":1505154190,"wang-deflate":1505240859,"wang-crc":1505186068,"wang-image":1505127670}
+          LIMIT=1048576
+          FORMAT="wang-public-repo-authority-diagnostic/1"
+          REASONS=("Accepted","HttpStatus","Redirect","Transport","ResponseUrl","ResponseSize","Json","Shape","Id","Name","Visibility","DefaultBranch","Archived","Unexpected")
+          class Redirect(Exception):pass
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):raise Redirect()
+          def evaluate(name,identity,url,status,actual_url,raw):
+              if status!=200:return "HttpStatus"
+              if actual_url!=url:return "ResponseUrl"
+              if len(raw)>LIMIT:return "ResponseSize"
+              try:d=json.loads(raw)
+              except (ValueError,UnicodeError):return "Json"
+              if not isinstance(d,dict) or not all(k in d for k in ("id","full_name","private","default_branch","archived")):return "Shape"
+              if d["id"]!=identity:return "Id"
+              if d["full_name"]!="neko233-com/"+name:return "Name"
+              if d["private"] is not False:return "Visibility"
+              if d["default_branch"]!="main":return "DefaultBranch"
+              if d["archived"] is not False:return "Archived"
+              return "Accepted"
+          def probe(name,identity):
+              url="https://api.github.com/repos/neko233-com/"+name
+              status=None
+              try:
+                  op=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect(),urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+                  request=urllib.request.Request(url,headers={"User-Agent":"Wang-D0-metadata-only/1","Accept":"application/vnd.github+json","Accept-Encoding":"identity"})
+                  with op.open(request,timeout=20) as response:
+                      status=response.status
+                      if status!=200:return status,"HttpStatus"
+                      actual=response.geturl()
+                      if actual!=url:return status,"ResponseUrl"
+                      raw=response.read(LIMIT+1)
+                      return status,evaluate(name,identity,url,status,actual,raw)
+              except Redirect:return status,"Redirect"
+              except urllib.error.HTTPError as error:
+                  code=error.code
+                  return code if type(code) is int and 100<=code<=599 else None,"HttpStatus"
+              except (urllib.error.URLError,TimeoutError,OSError):return status,"Transport"
+              except Exception:return status,"Unexpected"
+          def finite_status(status):
+              return status if type(status) is int and 100<=status<=599 else None
+          def format_row(ordinal,status,reason):
+              assert type(ordinal) is int and 1<=ordinal<=10 and reason in REASONS
+              code=finite_status(status)
+              assert reason!="Accepted" or code==200
+              return {"ordinal":ordinal,"httpStatus":code,"reason":reason}
+          def receipt(rows):
+              assert 1<=len(rows)<=10
+              assert [r["ordinal"] for r in rows]==list(range(1,len(rows)+1))
+              assert all(r["reason"]=="Accepted" for r in rows[:-1])
+              accepted=len(rows)==10 and all(r["reason"]=="Accepted" for r in rows)
+              data=json.dumps({"format":FORMAT,"status":"Accepted" if accepted else "Refused","rows":rows},sort_keys=True,separators=(",",":")).encode("ascii")
+              assert len(data)<=4096
+              return data,accepted
+          def inert():
+              checks=0
+              for name,identity in REPOS.items():
+                  url="https://api.github.com/repos/neko233-com/"+name
+                  exact={"id":identity,"full_name":"neko233-com/"+name,"private":False,"default_branch":"main","archived":False}
+                  def enc(d):return json.dumps(d,separators=(",",":")).encode("utf8")
+                  assert evaluate(name,identity,url,200,url,enc(exact))=="Accepted"
+                  checks+=1
+              name,identity=next(iter(REPOS.items()))
+              url="https://api.github.com/repos/neko233-com/"+name
+              exact={"id":identity,"full_name":"neko233-com/"+name,"private":False,"default_branch":"main","archived":False}
+              raw=enc(exact)
+              for key,val,expected in [("id",0,"Id"),("full_name","other","Name"),("private",True,"Visibility"),("default_branch","other","DefaultBranch"),("archived",True,"Archived")]:
+                  assert evaluate(name,identity,url,200,url,enc({**exact,key:val}))==expected
+                  checks+=1
+              for status,loc,body,reason in [(403,url,raw,"HttpStatus"),(200,url+"/changed",raw,"ResponseUrl"),(200,url,b"x"*(LIMIT+1),"ResponseSize"),(200,url,b"{","Json"),(200,url,b"[]","Shape"),(200,url,b"{}","Shape")]:
+                  assert evaluate(name,identity,url,status,loc,body)==reason
+                  checks+=1
+              assert evaluate(name,identity,url,200,url,enc({**exact,"private":0}))=="Visibility"
+              assert evaluate(name,identity,url,200,url,enc({**exact,"archived":0}))=="Archived"
+              checks+=2
+              assert format_row(1,999,"Transport")=={"ordinal":1,"httpStatus":None,"reason":"Transport"}
+              assert format_row(1,302,"Redirect")["reason"]=="Redirect"
+              checks+=2
+              data,ok=receipt([format_row(i,200,"Accepted") for i in range(1,11)])
+              assert ok and json.loads(data)["status"]=="Accepted"
+              data,ok=receipt([format_row(1,200,"Accepted"),format_row(2,403,"HttpStatus")])
+              assert not ok and json.loads(data)["status"]=="Refused"
+              checks+=2
+              assert checks==27
+          if __name__=="__main__":
+              inert()
+              if sys.argv[1:]==["--inert-only"]:
+                  print("inert authority predicates 27/27")
+                  sys.exit(0)
+              assert len(sys.argv)==1
+              rows=[]
+              for ordinal,(name,identity) in enumerate(REPOS.items(),1):
+                  status,reason=probe(name,identity)
+                  rows.append(format_row(ordinal,status,reason))
+                  if reason!="Accepted":break
+              data,accepted=receipt(rows)
+              print(data.decode("ascii"),flush=True)
+              sys.exit(0 if accepted else 1)
+          PY
