@@ -1,0 +1,411 @@
+name: Private independent D3D12 WARP offscreen witness
+on:
+  workflow_dispatch:
+    inputs:
+      base: {description: Exact reviewed workflow main commit, required: true, type: string}
+      base_tree: {description: Exact reviewed workflow main tree, required: true, type: string}
+      candidate: {description: Exact reviewed four-path transient source commit, required: true, type: string}
+      tree: {description: Exact reviewed transient source tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: wang-independent-graphics-d3d12-warp-witness
+  cancel-in-progress: false
+jobs:
+  witness:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CWANG: '0'
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      BASE: ${{ inputs.base }}
+      BASE_TREE: ${{ inputs.base_tree }}
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+    steps:
+      - name: Verify exact public authority and immutable validation reference
+        id: authority
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($PSVersionTable.PSVersion -lt [version]'7.4' -or ![Environment]::Is64BitProcess -or
+              $env:RUNNER_ARCH -cne 'X64' -or $env:PROCESSOR_ARCHITECTURE -cne 'AMD64' -or
+              $env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or $env:GITHUB_REPOSITORY -cne 'neko233-com/wang-lang' -or
+              $env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_SHA -cne $env:BASE -or
+              $env:GITHUB_WORKFLOW_SHA -cne $env:BASE -or $env:BASE -ceq $env:CANDIDATE) { throw 'Exact public dispatch identity' }
+          foreach ($value in @($env:BASE,$env:BASE_TREE,$env:CANDIDATE,$env:EXPECTED_TREE)) {
+              if ($value -cnotmatch '^[0-9a-f]{40}$') { throw 'Exact Git identity required' }
+          }
+          if ($env:EXPECTED_WORKFLOW -cnotmatch '^[0-9a-f]{64}$' -or
+              $env:GITHUB_RUN_ID -cnotmatch '^[0-9]+$' -or $env:GITHUB_RUN_ATTEMPT -cnotmatch '^[0-9]+$') {
+              throw 'Exact workflow and run identity required'
+          }
+          $event = Get-Item -LiteralPath $env:GITHUB_EVENT_PATH -Force
+          if ($event.PSIsContainer -or $event.LinkType -or ($event.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+              $event.Length -le 0 -or $event.Length -gt 1MB) { throw 'Invalid event receipt' }
+          $repository = (Get-Content -LiteralPath $event.FullName -Raw | ConvertFrom-Json).repository
+          if ($repository.id -ne 1485867597 -or $repository.full_name -cne 'neko233-com/wang-lang' -or
+              $repository.private -ne $false -or $repository.default_branch -cne 'main') { throw 'Unexpected repository receipt' }
+          $remote = 'https://github.com/neko233-com/wang-lang.git'
+          $validationRef = 'refs/tags/validation-graphics-d3d12-warp-' + $env:CANDIDATE.Substring(0,8)
+          $head = @(git ls-remote --heads $remote refs/heads/main)
+          $tag = @(git ls-remote --tags --refs $remote $validationRef)
+          if ($head.Count -ne 1 -or $head[0] -cne "$env:BASE`trefs/heads/main" -or
+              $tag.Count -ne 1 -or $tag[0] -cne "$env:CANDIDATE`t$validationRef") { throw 'Exact advertised reference required' }
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8NoBOM -Value "validation_ref=$validationRef"
+          $temp = Get-Item -LiteralPath $env:RUNNER_TEMP -Force
+          if (!$temp.PSIsContainer -or $temp.LinkType -or ($temp.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Untrusted runner temp' }
+          $root = Join-Path $temp.FullName "wang-graphics-d3d12-warp-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if (Test-Path -LiteralPath $root) { throw 'Owned scratch already exists' }
+          $work = New-Item -ItemType Directory -Path $root
+          if (!$work.PSIsContainer -or ($work.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Scratch reparse point' }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8NoBOM -Value "WITNESS_ROOT=$($work.FullName)"
+          $null = New-Item -ItemType Directory -Path (Join-Path $root 'tmp')
+          if ([IO.DriveInfo]::new([IO.Path]::GetPathRoot($root)).AvailableFreeSpace -lt 512MB) { throw 'Insufficient scratch headroom' }
+      - name: Checkout exact advertised validation reference
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.authority.outputs.validation_ref }}
+          fetch-depth: 3
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Freeze four new-only source paths and all unchanged guards
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $prior = 'e0ebf3d003f06e49a2595f934eab9b77d50ee91a'
+          $workflow = '.github/workflows/graphics-d3d12-warp-witness.yml'
+          if ((git rev-parse HEAD) -cne $env:CANDIDATE -or
+              (git rev-parse 'HEAD^{tree}') -cne $env:EXPECTED_TREE -or
+              (git rev-parse "$($env:BASE)^{tree}") -cne $env:BASE_TREE -or
+              (git rev-list --parents -n1 HEAD) -cne "$env:CANDIDATE $env:BASE" -or
+              (git rev-list --parents -n1 $env:BASE) -cne "$env:BASE $prior" -or
+              (git rev-parse "$prior^{tree}") -cne '746f08bec0a96ca15e3c7dfb3467cf1904d5d9ad') { throw 'Exact commit/tree/parent mismatch' }
+          $toolDelta = @(git diff --no-renames --name-status $prior $env:BASE)
+          if ($toolDelta.Count -ne 1 -or $toolDelta[0] -cne "A`t$workflow") { throw 'Expected one workflow-only main delta' }
+          $changed = @(git diff --no-renames --name-status $env:BASE HEAD)
+          $expected = @(
+              "A`tcrates/wang-aot/src/GraphicsD3d12FixedPositionV1.hlsl"
+              "A`tcrates/wang-aot/src/GraphicsD3d12ProviderV1.cpp"
+              "A`tcrates/wang-aot/src/GraphicsD3d12ProviderV1.h"
+              "A`tcrates/wang-aot/tests/GraphicsD3d12ProviderV1.test.cpp"
+          )
+          if (($changed -join "`n") -cne ($expected -join "`n") -or @(git status --porcelain).Count -ne 0) { throw 'Expected exactly four new source paths' }
+          if ((Get-FileHash -LiteralPath $workflow -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:EXPECTED_WORKFLOW -or
+              (git rev-parse "$($env:BASE):$workflow") -cne (git rev-parse "HEAD:$workflow")) { throw 'Workflow bytes mismatch' }
+          $guards = [ordered]@{
+              '.cargo/config.toml' = '91e7e944e65d2afa6e797bdcc514f8725d49fdab'
+              '.gitattributes' = 'a2063f23a3aca42ad9d319eaa9b6c689169fbc71'
+              '.github/workflows/windows-x64-ffi-compile-witness.yml' = 'd657f91067f4bdee0cbc3a8c17cbd1aacdec87c2'
+              'AGENTS.md' = '53822ad41d5bc8e5abc17e6274db2648872bed6a'
+              'Cargo.lock' = 'f24c1c4650929f8521541e3dc273a9550eb8da67'
+              'Cargo.toml' = '27d0a1727ff3905327580135983b32732d64259a'
+              'crates/wang-aot/Cargo.toml' = '4b4e4cf68e09e721ba748abdab03403b9d07d4af'
+              'crates/wang-aot/assets/runtime-arm64-linux-musl.sources' = 'd46383b0cd13a629c57a8bb629f67e9784b16565'
+              'crates/wang-aot/assets/runtime-arm64-linux-secure-musl.sources' = '11e548cc3c96b27254332d06d9875912b4983cdc'
+              'crates/wang-aot/assets/runtime-arm64-macos-font-secure.sources' = '18fcaba8d980e632d42e2bf9e5cc680b3fa760ec'
+              'crates/wang-aot/assets/runtime-arm64-macos-font.sources' = 'b3e5ed1d8f21a13ac43908b074814bdbd53f4401'
+              'crates/wang-aot/assets/runtime-arm64-macos-gui-font-secure.sources' = 'a158d70085884bb08335ace3a55d116bcada34dd'
+              'crates/wang-aot/assets/runtime-arm64-macos-gui-font.sources' = '3aebda871dab3b21d232b6ab0c5473d6622d69c4'
+              'crates/wang-aot/assets/runtime-arm64-macos-gui-secure.sources' = 'f9b015edcfca070a46f2620bf21d61246a007953'
+              'crates/wang-aot/assets/runtime-arm64-macos-gui.sources' = '14126afccc48ff12f90fe6eb47dad53c2db68718'
+              'crates/wang-aot/assets/runtime-arm64-macos-secure.sources' = '48156877c29dc75554fc44cce00e6884c9ce26f9'
+              'crates/wang-aot/assets/runtime-arm64-macos-window.sources' = 'c40b07ad5d8ec2bb19a8e2f6f2d58d020ed897dd'
+              'crates/wang-aot/assets/runtime-arm64-macos.sources' = 'b17959cfb1914cd6352f9445d5ec87f43cd7a35e'
+              'crates/wang-aot/assets/runtime-arm64-windows-base.sources' = '2d201d7a73a8502c1d7647807ff04738f9547acb'
+              'crates/wang-aot/assets/runtime-arm64-windows-secure.sources' = '4f67849fa1e57582971008ac820f809635116408'
+              'crates/wang-aot/assets/runtime-x64-linux-musl.sources' = '0f64a514d22012910b8f045739a3355dbb7bafa5'
+              'crates/wang-aot/assets/runtime-x64-linux-secure-musl.sources' = '26959320b6f2f2e5ea7d45043eb030f29729dedc'
+              'crates/wang-aot/assets/runtime-x64-windows-cpu-window.sources' = '416562637d7bb34468b4d5cf9d4a657ab6900fc2'
+              'crates/wang-aot/assets/runtime-x64-windows-d3d12.exe' = '0c2f1739f8fb13170a470c989fb0174e12dc8c2e'
+              'crates/wang-aot/assets/runtime-x64-windows-d3d12.release.json' = '61e85bb30eebf46d174d0c3bbdaff8bfbde46385'
+              'crates/wang-aot/assets/runtime-x64-windows-d3d12.sha256' = '7b80b7c5bdefec12919cb6e8da73de80f067aeed'
+              'crates/wang-aot/assets/runtime-x64-windows-d3d12.sources' = 'd83e2e7341c411736dae3f15530cbfc46bfc0ee9'
+              'crates/wang-aot/assets/runtime-x64-windows-ed25519.sources' = '81a1e825c8f3d1227fcc8b9ef4ba6a599b69fd1a'
+              'crates/wang-aot/assets/runtime-x64-windows-private-session.sources' = '19541f6e0f4fd6687a6585a4f63a6da0cb966065'
+              'crates/wang-aot/assets/runtime-x64-windows-secure.sources' = '29d108ab41b375541c2fd4753ca741271069ffb1'
+              'crates/wang-aot/build.rs' = 'f104b942a85aaa615e2cefa3bd3e8dd12304f481'
+              'crates/wang-aot/src/GraphicsMetalProviderV1.h' = 'bfac23b0d9583e8be7db5f90ce91ee6702a4e88b'
+              'crates/wang-aot/src/GraphicsMetalProviderV1.m' = 'e7cdcd575e2e3557f2c5c4be6db94d407e7fe065'
+              'crates/wang-aot/src/GraphicsPacketV1.c' = 'c16ddb5e086f0be69a1ae2e197a38856e8e10c64'
+              'crates/wang-aot/src/GraphicsPacketV1.h' = 'd725344cae1cfebfc0b573441506775423597ca6'
+              'crates/wang-aot/src/GraphicsSurfaceRuntimeV1.inc' = '11d0afaf01d8dcd1862b720d505b4b14494256f7'
+              'crates/wang-aot/src/GuiD3d12Provider.c' = 'b958c4da5bdb76a6a72061d9a8b406f518bde0ad'
+              'crates/wang-aot/src/GuiD3d12Provider.h' = '203716a43fd9ac70be6120107b808a133136174c'
+              'crates/wang-aot/src/GuiD3d12Shaders.h' = 'efc40988b1a2e6406281e89a22fc1e3fe62ae650'
+              'crates/wang-aot/src/GuiD3d12TextureShaders.h' = 'f35af484ac22dd19008f96fc67778dfff76fce92'
+              'crates/wang-aot/src/elf_stock.rs' = '3d3cb78ef6d4c63ae05dd8d12bb0db02cbce8f67'
+              'crates/wang-aot/src/font_stock_abi.rs' = '7a9eb3269fe61b545ff1b7cec9d9c733e857fead'
+              'crates/wang-aot/src/font_stock_abi.txt' = 'fca8b2c1ab5b8edd1ab70fc21e5e92b349c7102e'
+              'crates/wang-aot/src/graphics_checked_witness.rs' = '873f8b0be129ebd16557c6cf5ff1d3f61b6dd3c4'
+              'crates/wang-aot/src/gui_cpu_window_abi.txt' = 'a70d27b9ab7a7b16a9f1cd74b3ae58b829320a35'
+              'crates/wang-aot/src/gui_stock_abi.rs' = 'a4e681583047902dbda64f5e50611d294506af30'
+              'crates/wang-aot/src/gui_stock_abi.txt' = '386f9b4712ce00c9f5f3a6598b79416be63e99ed'
+              'crates/wang-aot/src/http_stock_local_selection.rs' = 'a9971ecb54a6ed52b4684b2c0987289847efae01'
+              'crates/wang-aot/src/lib.rs' = '4b2a5c533a4d024636ff15e7215bfa9d081a10f2'
+              'crates/wang-aot/src/linker/mod.rs' = 'a9d716948557cfb46c2ba1e30755775fa628b059'
+              'crates/wang-aot/src/msi_stock_abi.rs' = '1bd5f07d68d17becb14aa63b495f5c2474dc30cc'
+              'crates/wang-aot/src/pointer.rs' = '5f547fa8d582e2a6c4cf767501a6dcb5a38a49b5'
+              'crates/wang-aot/src/secure_stock_abi.rs' = 'ff813a4c6c4f675916702e0ba4717b12a6ea2cfe'
+              'crates/wang-aot/src/secure_stock_abi.txt' = '71998e6109e6cacf7e7fa009f46dbe4ebe74e108'
+              'crates/wang-aot/src/targets.rs' = '0ba2874fd28a37fbb575df6684a25c5760c5353d'
+              'crates/wang-aot/src/win_arm64_stock.rs' = '1b355569addba72ad9ef6b5c78ae66be3425789b'
+              'crates/wang-aot/src/win_cpu_window_stock.rs' = 'a9a527f9a7c647d04858a4f881fa1aa3630f6f85'
+              'crates/wang-aot/src/win_d3d12_stock.rs' = 'e2ac9df1995c9092ec58e58acaa880b46e93cc46'
+              'crates/wang-aot/src/win_ed_stock.rs' = '525770228052d326748e7c929659979580e0e0e3'
+              'crates/wang-aot/src/win_secure_stock.rs' = '776821c5a44d2ff3729161717e0fa9e79d7b5721'
+              'crates/wang-aot/tests/GraphicsMetalProviderV1.test.m' = 'cadc7d5bb1d57d50654e267fbec66d5efd5a2820'
+              'crates/wang-core/Cargo.toml' = '244085fd81eab8b8e1aecb8ab9baaf2f40093086'
+              'crates/wang-core/src/checker.rs' = '2a81e7d4ddea1793f39d4881ac11d28eabff93df'
+              'crates/wang-core/src/driver.rs' = '39ad400dbc495feed9d3956a2e0cca8956d009a5'
+              'crates/wang-core/src/lib.rs' = '81b25eca599a0598c14103dd3e5a8c70e6a85cc7'
+              'crates/wang-core/src/native_graphics_v1.rs' = '27fe466fc42f0e6b194ceb72cd3e8e991dffe32b'
+              'crates/wang-core/src/native_provider.rs' = 'ab8c7ebab175f2de1e8d790e4dfa9f29dcbbf79c'
+              'crates/wang-core/src/private_graphics_witness.rs' = '7efce175d33cd86436f78c7f2b1df6329255bfc8'
+              'rust-toolchain.toml' = 'f74a3f3008c00049c757e878f81fa11090364710'
+          }
+          if ($guards.Count -ne 69) { throw 'All 68 source guards plus attributes required' }
+          foreach ($path in $guards.Keys) {
+              if ((git rev-parse "$($env:BASE):$path") -cne $guards[$path] -or
+                  (git rev-parse "HEAD:$path") -cne $guards[$path]) { throw "Guard changed: $path" }
+          }
+          # Read the previously inaccessible old signed binary bytes without
+          # executing it. Both Git guard and actual checkout digests must match.
+          $oldAsset = 'crates/wang-aot/assets/runtime-x64-windows-d3d12.exe'
+          if ((git hash-object --no-filters $oldAsset) -cne $guards[$oldAsset] -or
+              (Get-Item -LiteralPath $oldAsset).Length -ne 75264 -or
+              (Get-FileHash -LiteralPath $oldAsset -Algorithm SHA256).Hash.ToLowerInvariant() -cne
+              'd49ce823f7f683250bfed4cda63ad77ad5e99b17ddf5621d8594ed10b732ddae') { throw 'Old signed asset raw bytes mismatch' }
+          $files = [ordered]@{
+              'crates/wang-aot/src/GraphicsD3d12ProviderV1.h' = @('8fd0b95cb67d88b8f5a0918513cfc7975053c44c','f4c3babb3d6ea5441d397bf8c72cf44bbf1608b2ef41dba31527c2354a8bf2c9',1651)
+              'crates/wang-aot/src/GraphicsD3d12ProviderV1.cpp' = @('364705874ad8b597a576685c12baa200c7725140','eedf88b259497a4c60597608448bc0a71cb8f43c911b6bb06abd586de710d736',25368)
+              'crates/wang-aot/src/GraphicsD3d12FixedPositionV1.hlsl' = @('f8323b4ec879f8d637e73a1c6063798715d07ad6','771000e2220bb3858af4e8c731ae31c9e4d30214bb281fbe7261dabfa2e75f13',1328)
+              'crates/wang-aot/tests/GraphicsD3d12ProviderV1.test.cpp' = @('c4608c7880a56e25316cdb3fa2ad105693de011e','bc3cadd728d1879c05d81c2fb54798d61549e7f09f1d227f3ec7649d4263d8f1',8340)
+          }
+          foreach ($path in $files.Keys) {
+              $entry = $files[$path]
+              # Exact name-status A establishes absence in the reviewed base.
+              $item = Get-Item -LiteralPath $path -Force
+              if ($item.PSIsContainer -or $item.LinkType -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                  $item.Length -ne $entry[2] -or (git rev-parse "HEAD:$path") -cne $entry[0] -or
+                  (git hash-object --no-filters $path) -cne $entry[0] -or
+                  (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -cne $entry[1]) { throw "Exact source bytes mismatch: $path" }
+          }
+          Write-Host "WARP_FREEZE_PASS base=$env:BASE tree=$env:BASE_TREE candidate=$env:CANDIDATE tree=$env:EXPECTED_TREE guards=68 attributes=1 old-signed-binary=verified new=4"
+      - name: Compile fixed SDK shader and one standalone WARP fixture, then execute once
+        timeout-minutes: 9
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:CWANG -cne '0') { throw 'Stock parent required' }
+          $python = (Get-Command python.exe -CommandType Application -ErrorAction Stop).Source
+          $exe = Get-Item -LiteralPath $python -Force
+          if ($exe.PSIsContainer -or $exe.LinkType -or ($exe.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unexpected Python executable' }
+          Write-Host "WARP_PYTHON sha256=$((Get-FileHash -LiteralPath $python -Algorithm SHA256).Hash.ToLowerInvariant())"
+          & $python -I -B -c 'import sys,struct; assert sys.version_info >= (3,11) and struct.calcsize("P")==8; print(sys.version.split()[0])'
+          @'
+          import hashlib,json,os,pathlib,platform,re,stat,struct,subprocess,sys,threading,winreg
+          root=pathlib.Path(sys.argv[1]).resolve(strict=True)
+          repo=pathlib.Path(sys.argv[2]).resolve(strict=True)
+          assert struct.calcsize("P")==8 and platform.machine().upper()=="AMD64"
+          assert os.environ["CWANG"]=="0"
+          assert root==pathlib.Path(os.environ["WITNESS_ROOT"]).resolve(strict=True)
+          assert root.parent==pathlib.Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+          cap=1024*1024
+          def sha(data):return hashlib.sha256(data).hexdigest()
+          def ordinary(path,kind="file"):
+              path=pathlib.Path(path)
+              info=path.stat(follow_symlinks=False)
+              assert not info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT, str(path)
+              assert path.is_file() if kind=="file" else path.is_dir(), str(path)
+              return path.resolve(strict=True)
+          def under(path,parent):
+              path=path.resolve(strict=True);parent=parent.resolve(strict=True)
+              assert path.is_relative_to(parent),str(path)
+              return path
+          def file_digest(path,limit=128*1024*1024):
+              path=ordinary(path);size=path.stat().st_size
+              assert 0<size<=limit,str(path)
+              with path.open("rb") as source:
+                  digest=hashlib.file_digest(source,"sha256").hexdigest()
+              return {"path":str(path),"bytes":size,"sha256":digest}
+          def native(label,args,seconds,env=None):
+              output={1:bytearray(),2:bytearray()};overflow=[False,False];errors=[]
+              p=subprocess.Popen([str(x) for x in args],cwd=root,env=env,stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE,stderr=subprocess.PIPE,creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+              def reader(pipe,number):
+                  try:
+                      while True:
+                          data=pipe.read(65536)
+                          if not data:break
+                          kept=data[:max(0,cap-len(output[number]))]
+                          output[number].extend(kept)
+                          if len(kept)!=len(data):overflow[number-1]=True
+                  except Exception as e:
+                      errors.append(type(e).__name__)
+                  finally:pipe.close()
+              workers=[threading.Thread(target=reader,args=(p.stdout,1),daemon=True),
+                       threading.Thread(target=reader,args=(p.stderr,2),daemon=True)]
+              for t in workers:t.start()
+              timed=False
+              try:status=p.wait(timeout=seconds)
+              except subprocess.TimeoutExpired:
+                  timed=True
+                  # Exact live owned child PID only on an isolated disposable runner.
+                  if p.poll() is None:
+                      taskkill=pathlib.Path(os.environ["SystemRoot"])/"System32"/"taskkill.exe"
+                      try:subprocess.run([str(taskkill),"/PID",str(p.pid),"/T","/F"],stdin=subprocess.DEVNULL,
+                                         stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=5,check=False)
+                      except subprocess.TimeoutExpired:pass
+                  if p.poll() is None:p.kill()
+                  status=p.wait(timeout=5)
+              for t in workers:t.join(timeout=3)
+              live=any(t.is_alive() for t in workers)
+              out,err=bytes(output[1]),bytes(output[2])
+              print("WARP_PHASE",label,"exit",status,"timeout",timed,"stdout",len(out),sha(out),
+                    "stderr",len(err),sha(err),"overflow",any(overflow),"pipe-live",live,flush=True)
+              if status or timed or any(overflow) or live or errors:
+                  sys.stdout.buffer.write(out[-4096:]);sys.stdout.buffer.write(err[-8192:]);sys.stdout.flush()
+                  raise RuntimeError("failed exact phase "+label)
+              return out,err
+          def binary(path,limit,magic):
+              path=ordinary(path);size=path.stat().st_size
+              assert 0<size<=limit and path.is_relative_to(root)
+              data=path.read_bytes();assert data.startswith(magic)
+              print("WARP_GENERATED",path.name,size,sha(data),flush=True)
+              return data
+          pf86=ordinary(pathlib.Path(os.environ["ProgramFiles(x86)"]),"directory")
+          vswhere=under(ordinary(pf86/"Microsoft Visual Studio"/"Installer"/"vswhere.exe"),pf86)
+          out,err=native("VS_METADATA",[vswhere,"-latest","-products","*","-requires",
+                         "Microsoft.VisualStudio.Component.VC.Tools.x86.x64","-format","json","-utf8"],20)
+          assert not err
+          records=json.loads(out.decode("utf-8-sig"));assert len(records)==1
+          record=records[0];assert record.get("isComplete") is True and record.get("isLaunchable") is True
+          install=ordinary(pathlib.Path(record["installationPath"]),"directory")
+          allowed=[ordinary(pathlib.Path(os.environ["ProgramFiles"]),"directory"),pf86]
+          assert any(install.is_relative_to(parent) for parent in allowed)
+          default_version=under(ordinary(install/"VC"/"Auxiliary"/"Build"/"Microsoft.VCToolsVersion.default.txt"),install)
+          vc_version=default_version.read_text(encoding="utf-8-sig").strip()
+          assert re.fullmatch(r"\d+\.\d+\.\d+(?:\.\d+)?",vc_version)
+          vc=under(ordinary(install/"VC"/"Tools"/"MSVC"/vc_version,"directory"),install)
+          vcbin=under(ordinary(vc/"bin"/"Hostx64"/"x64","directory"),vc)
+          cl=under(ordinary(vcbin/"cl.exe"),vcbin);link=under(ordinary(vcbin/"link.exe"),vcbin)
+          with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,r"SOFTWARE\Microsoft\Windows Kits\Installed Roots",0,
+                              winreg.KEY_READ|winreg.KEY_WOW64_32KEY) as key:
+              path,kind=winreg.QueryValueEx(key,"KitsRoot10")
+          assert kind==winreg.REG_SZ
+          sdk=ordinary(pathlib.Path(path),"directory")
+          assert sdk==ordinary(pf86/"Windows Kits"/"10","directory")
+          sdk_include=ordinary(sdk/"Include","directory")
+          versions=[x.name for x in sdk_include.iterdir() if re.fullmatch(r"10\.0\.\d+\.\d+",x.name)]
+          assert versions
+          # Select the highest installed version deterministically, then require all
+          # its exact x64 components. No silent downgrade, install or alternate SDK.
+          sdk_version=max(versions,key=lambda value:tuple(int(x) for x in value.split(".")))
+          inc=under(ordinary(sdk_include/sdk_version,"directory"),sdk)
+          libs=under(ordinary(sdk/"Lib"/sdk_version,"directory"),sdk)
+          sdkbin=under(ordinary(sdk/"bin"/sdk_version/"x64","directory"),sdk)
+          fxc=under(ordinary(sdkbin/"fxc.exe"),sdkbin)
+          includes=[ordinary(vc/"include","directory")]+[ordinary(inc/name,"directory") for name in ("ucrt","shared","um","winrt")]
+          library=[ordinary(vc/"lib"/"x64","directory"),ordinary(libs/"ucrt"/"x64","directory"),ordinary(libs/"um"/"x64","directory")]
+          pin_paths=[vswhere,default_version,cl,link,fxc,ordinary(vcbin/"c1.dll"),ordinary(vcbin/"c1xx.dll"),
+                     ordinary(vcbin/"c2.dll"),ordinary(inc/"um"/"d3d12.h"),ordinary(inc/"shared"/"dxgi1_4.h"),
+                     ordinary(libs/"um"/"x64"/"d3d12.lib"),ordinary(libs/"um"/"x64"/"dxgi.lib"),
+                     ordinary(libs/"um"/"x64"/"bcrypt.lib")]
+          pinned=[file_digest(x) for x in pin_paths]
+          print("WARP_SDK_METADATA",json.dumps({"windows":platform.version(),
+                "runner_image":os.environ.get("ImageOS",""),"runner_image_version":os.environ.get("ImageVersion",""),
+                "vs_installation_version":record["installationVersion"],"vc":vc_version,
+                "sdk":sdk_version,"files":pinned},sort_keys=True),flush=True)
+          temp=root/"tmp";ordinary(temp,"directory")
+          env=os.environ.copy()
+          for key in ("CL","_CL_","LINK","_LINK_","LIBPATH","INCLUDE","LIB","PATH","TEMP","TMP"):
+              env.pop(key,None)
+          win=ordinary(pathlib.Path(os.environ["SystemRoot"]),"directory")
+          env.update({"PATH":os.pathsep.join(str(x) for x in (vcbin,sdkbin,win/"System32",win)),
+                     "INCLUDE":os.pathsep.join(str(x) for x in includes),
+                     "LIB":os.pathsep.join(str(x) for x in library),
+                     "TEMP":str(temp),"TMP":str(temp),"VSLANG":"1033","CWANG":"0"})
+          src=repo/"crates"/"wang-aot"/"src";tests=repo/"crates"/"wang-aot"/"tests"
+          shader=ordinary(src/"GraphicsD3d12FixedPositionV1.hlsl")
+          for label,profile,entry,symbol,headerName in [
+              ("VS","vs_5_0","FixedVertex","wg3_warp_vs","GraphicsD3d12FixedPositionV1Vs.h"),
+              ("PS","ps_5_0","FixedPixel","wg3_warp_ps","GraphicsD3d12FixedPositionV1Ps.h")]:
+              header=root/headerName;dxbc=root/(label+".dxbc")
+              native("FXC_"+label,[fxc,"/nologo","/Ges","/Gis","/O2","/WX","/T",profile,"/E",entry,
+                                   "/Fh",header,"/Vn",symbol,"/Fo",dxbc,shader],40,env)
+              data=binary(dxbc,256*1024,b"DXBC")
+              header=ordinary(header);assert 0<header.stat().st_size<=512*1024
+              text=header.read_text(encoding="utf-8-sig")
+              matches=re.findall(r"\b"+re.escape(symbol)+r"\s*\[\s*\]\s*=\s*\{([^}]*)\}\s*;",text,re.S)
+              assert len(matches)==1
+              values=[x.strip() for x in matches[0].split(",") if x.strip()]
+              assert values and all(re.fullmatch(r"(?:[0-9]+|0[xX][0-9a-fA-F]+)",x) for x in values)
+              decoded=bytes(int(x,16) if x.lower().startswith("0x") else int(x,10) for x in values)
+              assert decoded==data
+              print("WARP_SHADER_HEADER",header.name,header.stat().st_size,file_digest(header)["sha256"],flush=True)
+          common=[cl,"/nologo","/c","/O2","/W4","/WX","/MD","/fp:precise","/D","WG3_WARP_MAINTAINER_WITNESS"]
+          objects=[]
+          for label,path,flags in [
+              ("PACKET",src/"GraphicsPacketV1.c",["/TC","/std:c11"]),
+              ("PROVIDER",src/"GraphicsD3d12ProviderV1.cpp",["/TP","/std:c++17","/EHsc","/permissive-"]),
+              ("FIXTURE",tests/"GraphicsD3d12ProviderV1.test.cpp",["/TP","/std:c++17","/EHsc","/permissive-"])]:
+              obj=root/(label+".obj");objects.append(obj)
+              native("CL_"+label,common+flags+["/I"+str(root),"/Fo"+str(obj),ordinary(path)],60,env)
+              # COFF AMD64 machine; no emitted Wang product.
+              binary(obj,16*1024*1024,b"\x64\x86")
+          exe=root/"warp-witness.exe"
+          native("LINK",[link,"/NOLOGO","/INCREMENTAL:NO","/SUBSYSTEM:CONSOLE","/MACHINE:X64",
+                         "/OUT:"+str(exe),*objects,"d3d12.lib","dxgi.lib","bcrypt.lib"],60,env)
+          pe=binary(exe,16*1024*1024,b"MZ")
+          assert len(pe)>=64
+          offset=struct.unpack_from("<I",pe,60)[0]
+          assert 64<=offset<=len(pe)-26 and pe[offset:offset+4]==b"PE\0\0"
+          assert struct.unpack_from("<H",pe,offset+4)[0]==0x8664 and struct.unpack_from("<H",pe,offset+24)[0]==0x20b
+          assert pinned==[file_digest(x) for x in pin_paths]
+          out,err=native("EXACT_WARP_OFFSCREEN",[exe],60,env)
+          assert not err,"fixture stderr"
+          lines=out.decode("ascii").splitlines()
+          assert len(lines)==3 and lines[2]=="WARP explicit software=1 LUID-match=1 completed frames=2 extent=33x17 pitch=256 active=2244 uploads=2 reset/stale/refusal OK"
+          frames=[]
+          for number,prefix in enumerate(("FRAME1=","FRAME2="),1):
+              line=lines[number-1];assert line.startswith(prefix)
+              assert re.fullmatch(r"[0-9a-f]{4488}",line[len(prefix):])
+              frame=bytes.fromhex(line[len(prefix):]);assert len(frame)==2244
+              frames.append(frame)
+              print("WARP_FRAME",number,"bytes",len(frame),"sha256",sha(frame),flush=True)
+          def pixel(frame,x,y):
+              at=4*(33*y+x);return tuple(frame[at:at+4])
+          clear=(1,2,3,255);red=(255,0,0,255);blue=(0,0,255,255)
+          for f,left,right in [(frames[0],red,blue),(frames[1],blue,red)]:
+              assert pixel(f,2,3)==clear and pixel(f,32,16)==clear
+              for y in (3,10):assert pixel(f,3,y)==left and pixel(f,7,y)==right
+          assert frames[0]!=frames[1]
+          assert pinned==[file_digest(x) for x in pin_paths]
+          print("EXACT_WARP_OFFSCREEN_PASS software=1 LUID-match=1 frames=2 actual packed independent interior oracle",flush=True)
+          '@ | & $python -I -B - $env:WITNESS_ROOT $env:GITHUB_WORKSPACE
+          if ($LASTEXITCODE -ne 0 -or @(git status --porcelain).Count -ne 0) { throw 'Exact WARP witness failed or checkout changed' }
+      - name: Remove only exact owned witness scratch
+        if: always()
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (!$env:RUNNER_TEMP -or $env:GITHUB_RUN_ID -cnotmatch '^[0-9]+$' -or $env:GITHUB_RUN_ATTEMPT -cnotmatch '^[0-9]+$') { throw 'Cleanup identity unavailable' }
+          $root = Join-Path $env:RUNNER_TEMP "wang-graphics-d3d12-warp-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if (!(Test-Path -LiteralPath $root)) { Write-Host 'Owned witness scratch absent'; return }
+          if (!$env:WITNESS_ROOT -or ![string]::Equals([IO.Path]::GetFullPath($env:WITNESS_ROOT),[IO.Path]::GetFullPath($root),[StringComparison]::OrdinalIgnoreCase)) { throw 'Cleanup ownership mismatch' }
+          $item = Get-Item -LiteralPath $root -Force
+          if (!$item.PSIsContainer -or $item.LinkType -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+              @(Get-ChildItem -LiteralPath $root -Recurse -Force -Attributes ReparsePoint).Count) { throw 'Refuse reparse scratch cleanup' }
+          Remove-Item -LiteralPath $root -Recurse -Force
+          if (Test-Path -LiteralPath $root) { throw 'Owned scratch not removed' }
+          Write-Host 'Owned witness scratch removed'
