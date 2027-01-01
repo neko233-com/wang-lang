@@ -218,3 +218,168 @@ same-byte checks and trusted immutable-input assumption. Bounds constrain
 metadata and extracted bytes, not measured total process RSS. No actual
 1.1.1 package artifact was downloaded, extracted, installed or qualified in
 these controls.
+
+## Matching native POSIX qualification entry
+
+After an actual detached target custody receipt is produced, the reviewed
+maintainer can run the separate `QualifyPosix.py` on a matching actual
+Linux x64/ARM64 guest or Mac ARM64 host. It is not a packaging job, does not
+install the compiler or run on a mismatched ISA, and does not rebuild the
+compiler. Use Python 3 standard-library only and invoke the externally
+verified qualifier file with `python3 -I -B`. The trusted orchestrator must
+retain the actual Kiri/host/run evidence separately; the script records its
+real native process environment, not a self-certified virtualization claim.
+A guest without Python, nonreaping `waitid`/`WNOWAIT` with default
+SIGCHLD, or executable owned scratch is unsupported by this entry until
+the real target orchestration supplies those prerequisites. macOS needs a
+Python version with native waitid support (3.13 or later).
+No toolchain or runtime acquisition occurs here.
+
+The required arguments are target, exact detached custody JSON and its
+externally trusted custody key, the exact raw target tar.gz, the final
+reviewed qualification plan JSON and SHA-256, and a caller-owned directory
+containing exactly the plan's self-contained fixture files. The plan format
+is `wang-111-posix-qualification-plan/1`: exact 1.1.1 source commit/tree,
+target and custody key; exact reviewed qualifier SHA-256; approved stock
+target configuration name; and a nonempty ordered list of up to six
+reviewed cases. Each case has an opaque ID, single safe .test.wang leaf,
+exact Git blob/SHA-256/bytes, positive expected test count, and ordered
+source/WBC/native subset. The plan must declare `native_test_boundary` as
+`disposable_orchestrator_required` if any native test mode is selected, or
+`not_selected` otherwise. Native test mode also requires the reviewed
+maintainer's `--disposable-boundary` acknowledgment; this flag is not proof.
+Do not use nested native test jobs on a persistent personal Mac without a
+real disposable execution boundary and independently retained actual
+retirement evidence. Plan and qualifier hash must be independently
+bound to the final frozen source before execution; the script's post-load
+self-file check is a consistency check, not pre-execution authentication.
+No final fixture plan is invented or shipped while the package and source
+approval remain pending. Unsupported backend cases must be resolved before
+admission or explicitly excluded by the reviewed final qualification scope,
+never silently counted as passed. Negative development witnesses are separate.
+
+The qualifier verifies custody/source/target and raw tar digest, manually
+extracts only the exact expected ordinary payload into owned scratch and
+verifies raw hashes, and invokes the actual compiler with CWANG=0, empty
+PATH and owned home/temp/cache. Required common commands are version, stock
+configuration-only target query, strict check of the exact previously
+observed 158-byte Hello, native no-plugin build for the real target, actual
+matching ELF64/Mach-O executable identity and execution with exact Hello
+stdout. Then each reviewed fixture must report the expected nonzero test
+count with zero skips/failures/unsupported for its admitted backend. POSIX
+owned process-group deadlines/output caps apply. Linux retains the exact
+nonreaped original process-group leader and signals its group before reap,
+even on normal exit. macOS uses a canonical root-owned, nonwritable
+`/bin/cat` live anchor with a never-written stdin pipe in a new owned group;
+the supervised child joins that exact group before exec. The verified live
+anchor group receives one strict SIGKILL before bounded anchor/child reap.
+A signal failure never proves retirement; direct-child best effort after
+failure remains a failed result. The Mac path avoids the Darwin zombie-only
+group ambiguity without accepting EPERM as success. This scope does not establish cleanup of nested
+independent process groups (including native test subprocesses), arbitrary
+escaped descendants, or immunity to external interference. The trusted
+orchestrator must provide independent disposable boundary cleanup evidence
+when nested native test mode is selected. This is not an arbitrary program
+or network sandbox. Keep the inputs immutable. A target success
+receipt binds source/run/attempt/archive, actual matching native host,
+qualifier/fixture plan and command arguments/counts/exit/elapsed/output
+hashes; install status remains not-run and actual Kiri/runner verification
+is still separately required. No release or global Latest action is taken.
+Windows uses separately reviewed read-only MSI File/Media and selected CAB
+payload extraction, not this POSIX entry and not a normal install claim.
+
+Actual development controls: four tiny synthetic plan/positive-count,
+tar-byte and owned local process deadline controls passed. After adding
+qualifier hash authority and command receipt fields, only the two affected
+cases were rerun successfully; the affected exact STATIC/policy case also
+passed. The R2 nonreaping supervision update had a partial local managed
+Mac run: plan boundary admission and a normal leader with a real synthetic
+same-group descendant that closed its pipes passed (no late marker). The
+other process case failed closed at the first normal group signal with
+PermissionError (operation not permitted), before its timeout subcase; the
+signal was not retried. A pure mocked denial control then passed with only
+the already-exited exact leader reaped and group retirement still unproven;
+a live leader on denial is not claimed retired. A later real standard Mac
+watchdog preflight for a separate repository operation also refused the
+zombie-only group signal path; the platform source review confirmed that
+this can be EPERM. R3 uses the shared live-anchor pattern instead. Its
+exact order and denial/owned direct-child cleanup pure mock passed; no
+local signal retry was performed. Actual final native live-anchor witness
+remains required on the real target/orchestrator. The tiny
+tar bytes are not executables or actual product/provider assets and were
+never executed. No actual 1.1.1 Wang binary, tar, Kiri guest, Mac/Windows
+package, final fixture set or qualification/release was run.
+
+A separate actual standard hosted Mac ARM64 development witness of the
+same live-anchor mechanism passed normal completion, timeout and output
+cap preflight after this qualifier was drafted. This is corroborating
+supervision evidence, not execution of these qualifier files or a package.
+Before real Mac package qualification, the trusted matching orchestrator
+must execute the qualifier's own two synthetic native supervisor tests
+(`test_owned_local_process_deadline` and
+`test_normal_leader_closed_pipes_retires_same_group`) as its compact
+preflight, retaining their actual receipt. No separate runner is required
+when this preflight is part of the real disposable qualification job.
+
+## Matching native Windows qualification entry
+
+The separate `QualifyWindows.ps1` is a maintainer entry for the two real
+matching standard disposable Windows runners (x64 and ARM64). It is not a
+normal MSI install, updater operation, compiler rebuild, external download
+or release workflow. Do not run it on a user's persistent Windows machine.
+It checks current actual hosted qualification runner authority, not invented
+original package workflow variables. The trusted orchestration must still
+retain the real qualification run and exact final source/receipt evidence.
+
+The maintainer supplies the exact detached custody JSON, its externally
+trusted raw SHA-256 and custody key, the exact target MSI, a separately
+reviewed final plan JSON and raw SHA-256, and a directory containing exactly
+the bounded self-contained fixture leaves. Plan format is
+`wang-111-windows-qualification-plan/1`: exact 1.1.1 source/tree, target,
+custody key/raw receipt SHA, reviewed qualifier SHA, reviewed stock target
+configuration and up to six nonempty ordered cases with safe leaf, exact
+Git blob/raw SHA/bytes, positive expected counts and admitted source/WBC/native
+modes. The trusted caller must independently pin the qualifier before
+execution. The Windows physical qualifier script SHA must reflect the exact
+reviewed checkout materialization (PowerShell CRLF is intentional), not
+silently equate working CRLF with the committed LF object hash. SourceProof
+and Freeze preserve both identities. The script's own post-load comparison
+is a consistency check. No final fixture plan is fabricated before final
+source and actual package custody exist.
+
+The versioned script contains the previously reviewed Windows read-only
+MSI File/Media/embedded CAB and exact owned suspended-child Job supervisor
+mechanics, with x64/ARM64-specific native process machine checking. No
+historical script is imported. The MSI is held with read sharing, its raw
+hash verified, and only the selected two CAB payloads are extracted, hashed
+and PE32+ target/role checked; this is not proof of all unreferenced CAB
+members, normal installation, registry or PATH behavior. The current
+qualifier uses stock PowerShell interop only on the disposable maintainer
+runner; the actual Wang commands run CWANG=0, empty PATH and private
+home/temp/cache. It verifies native version and configuration-only targets,
+strictly checks the exact previously observed 158-byte Hello, builds a
+no-plugin native executable, checks the native pack and machine, and
+executes it for exact stdout. Each reviewed positive fixture must have
+its exact nonzero count and no failures/skips/unsupported modes. The owned
+Job is assigned before resuming the actual child and its process machine
+must match target. This is bounded owned-process supervision, not a claim
+about arbitrary unrelated processes. The x64 desktop SDK package custody
+is required; a separate changed SDK runtime qualification, where required,
+is not performed or claimed by this common entry.
+
+The receipt retains actual qualification run/attempt, target, detached
+custody key/raw SHA, plan and MSI/CAB payload identities, matching native
+process/machine, command args/exit/timeout/output hashes and owned scratch
+cleanup. The external operator must retain its exact raw receipt SHA and
+actual runner metadata for final release decisions. Installed validation
+remains not-run. All-five same-source actual qualification and publication
+are separate, and this entry cannot set global Latest.
+
+Actual development evidence: the two exact private files were staged in
+one owned scratch and the existing Mac PowerShell parsed the full source
+and ran only isolated pure custody/plan/count/duplicate/schema/fixture
+controls, including x64 SDK custody and the historical exact Hello bytes;
+exit 0 and owned scratch absent. The affected STATIC/policy control also
+passed. No Add-Type execution, Windows OS API, package, CAB extraction,
+Wang compiler, actual Windows runner, installation or release was executed
+in these tests. Native Windows actual is still required.

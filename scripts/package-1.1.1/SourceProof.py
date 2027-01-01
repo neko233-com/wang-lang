@@ -36,7 +36,7 @@ SIGNED_INPUTS = (
 )
 STATIC = (
     POLICY, SCRIPT, BASE + "/SourceGate.py", BASE + "/Freeze.py", BASE + "/Collect.py",
-    BASE + "/TargetHandoff.py", BASE + "/AcceptanceController.py", ".github/workflows/package-1.1.1.yml",
+    BASE + "/TargetHandoff.py", BASE + "/AcceptanceController.py", BASE + "/QualifyPosix.py", BASE + "/QualifyWindows.ps1", ".github/workflows/package-1.1.1.yml",
     "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml",
     ".gitattributes", "scripts/stage-release-wasm-input.ps1",
     "scripts/build-msi.ps1", "deploy/wang.msi.wxs",
