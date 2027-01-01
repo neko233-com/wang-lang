@@ -1,0 +1,512 @@
+#!/usr/bin/env python3
+"""Maintainer-only authenticated Windows ARM64 Rust archive custody. Never executes PE."""
+import hashlib, importlib.util, io, json, os, re, shutil, ssl, subprocess, sys, tarfile, tomllib, urllib.request, lzma, unicodedata
+from pathlib import Path as P
+sys.dont_write_bytecode=True
+BASE="scripts/maintainer-arm64-authenticated-base214.py"
+BASE_GIT="75d234f9ca1185c58a25525fbd571d18d3a59596"
+TARGET="aarch64-pc-windows-gnullvm"
+HOST="x86_64-unknown-linux-gnu"
+VERSION="1.97.0"
+COMMIT="2d8144b7880597b6e6d3dfd63a9a9efae3f533d3"
+SOURCE={
+  "crates/wang-h2-runtime/Cargo.lock": [
+    "eed748a4f84edde28188b5d81ce481bd563132ca",
+    "dcf58e7e65b2d69c8791b7cb1208e5f9605fed04dbaa8e24a50b3c2f3b3b99ee"
+  ],
+  "crates/wang-h2-runtime/Cargo.toml": [
+    "737b7aa32ee332cc46402cd39c3788eb6ff28313",
+    "236fe9e1f457e549ed263ac275e44087007b2194b34caf7864213383854d1b56"
+  ],
+  "crates/wang-h2-runtime/src/lib.rs": [
+    "c2689cd6de248e7fae271913279c7f9d382a7bc5",
+    "2d88ff0e515f1938bdceb18992897183822f06b2fe7cbcbc956b84aaf823267b"
+  ],
+  "crates/wang-h3-runtime/Cargo.lock": [
+    "6c29a79999d4a484917e5ff6e372dda7924b4da4",
+    "345ab5951a5ca6e58f76c88567671eb5b52c0d4e35aabae393e9acef33d90bbb"
+  ],
+  "crates/wang-h3-runtime/Cargo.toml": [
+    "13b604a64f0d12d6a35700f3f20ba350cc907844",
+    "c443cbb8eddace58957dc938490dcf72f3891aac92d9c2cbdce232fac7935e89"
+  ],
+  "crates/wang-h3-runtime/src/lib.rs": [
+    "a85130d2f89d1ebdca767dc3c5d992e43dbf32e6",
+    "398846b01307ac6a03b2ab133701d7c29becd5967d68597d4cfcd58bdd928179"
+  ],
+  "crates/wang-h3-runtime/src/main.rs": [
+    "cff366247f4da00c748084e370a61922a887558a",
+    "55be1d258422f3af8b898bcef264309e0c6ea807f1d12ceae7b8214bec905fd6"
+  ],
+  "crates/wang-h3-runtime/src/metadata.rs": [
+    "67a2d5eb2bccba3b2302998ab4cee4c6f3bcc0cb",
+    "17e8de68fc87327cb5d90743b546dfef86a7434261f344dc3cbb1713eda1859a"
+  ],
+  "crates/wang-h3-runtime/src/transport.rs": [
+    "57411ae60c41b24006daba6c1a60c1562a365495",
+    "d0d67cfbde32a0f23198a23129e1b25d048dc15102b29690ea445cdef3c6492e"
+  ],
+  "crates/wang-secure-stock-runtime/Cargo.lock": [
+    "571abab2d91b560955c2e75e390efe932c1d3ac8",
+    "c800053b8d19792e9845116cf5d80ca94c8f040924ec750b3a6d868a7d980b67"
+  ],
+  "crates/wang-secure-stock-runtime/Cargo.toml": [
+    "465d384ff80e34f1f9e55bb5cb62986275fffd76",
+    "997bd103533e63e04bea61ce98d949428b01ccd4fc6c84d0f66c786c1263acf3"
+  ],
+  "crates/wang-secure-stock-runtime/src/lib.rs": [
+    "003cc4bdfa1ecd01d7c6af37c7016a38c971baca",
+    "4ec221e5e931694a8d8627448156aa1e29f530413e2b93eb5c8633c6a3f34096"
+  ],
+  "crates/wang-tls-runtime/Cargo.lock": [
+    "6e5530503e30c7789825994769568b959ec2a101",
+    "77241896085d6c5267079833e7448aa824d5fc27b45f08db316a5ac1ce4002cf"
+  ],
+  "crates/wang-tls-runtime/Cargo.toml": [
+    "679d458c7d007fd794dfe0b1c0eb256b192cc61f",
+    "372c28d47d5cb81a055520dcb082865c40a5a3109432c4ed0f6d742444160f49"
+  ],
+  "crates/wang-tls-runtime/src/lib.rs": [
+    "21568e8058805f99cf58e22b63c2484c3c391e8b",
+    "1cb965446d9f7fee5cb9dc4781081e5a04ad103b5877831920b0de5bf5514b88"
+  ]
+}
+SHIMS={"crates/wang-aot/src/tls_runtime.inc":"87ab2e1b0f91c8858a1c156a277accb3871fbf37",
+"crates/wang-aot/src/h2_runtime.inc":"7b6bec2c693b9074bc18a6c3431e4ba22ebedc0d",
+"crates/wang-aot/src/h3_runtime.inc":"740b77c9ea7ce7b917461a54a75939796cf480ad",
+"crates/wang-aot/src/crypto_runtime.inc":"7690028f5a904505006d89093083a529fee93025"}
+CAP=256<<20
+EXPANDED=1536<<20
+NOTICE_CAP=4<<20
+def need(x,m):
+    if not x: raise ValueError(m)
+def sha(b): return hashlib.sha256(b).hexdigest()
+def git(b): return hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()
+def canonical(v): return json.dumps(v,sort_keys=True,ensure_ascii=True,separators=(",",":")).encode()+b"\n"
+def write(p,v):
+    with p.open("xb") as f: f.write(canonical(v))
+def raw(p,cap=CAP):
+    need(p.is_file() and not p.is_symlink() and 0<p.stat().st_size<=cap,"bounded regular: "+str(p))
+    return p.read_bytes()
+def info(p,cap=CAP):
+    b=raw(p,cap);return {"bytes":len(b),"sha256":sha(b)}
+def module(repo,rel,g):
+    p=repo/rel;need(git(raw(p,512<<10))==g,"module raw Git guard")
+    spec=importlib.util.spec_from_file_location("secure_upstream",p);need(spec and spec.loader,"module")
+    m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m
+def fetch_component(base,url,digest,path):
+    need(re.fullmatch(r"https://static\.rust-lang\.org/dist/2026-07-09/(?:rustc|cargo|rust-std)-1\.97\.0-(?:x86_64-unknown-linux-gnu|aarch64-pc-windows-gnullvm)\.tar\.xz",url)
+         and re.fullmatch("[0-9a-f]{64}",digest),"signed component exact URL/hash")
+    # No credentials/proxy/redirect; only signed manifest's exact component.
+    opener=urllib.request.build_opener(base.NoRedirect(),urllib.request.ProxyHandler({}),urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+    import time
+    total=0;h=hashlib.sha256();end=time.monotonic()+180
+    with opener.open(urllib.request.Request(url,headers={"User-Agent":"Wang-secure-archive-custody/1"}),timeout=45) as r,path.open("xb") as f:
+        need(r.status==200 and r.geturl()==url,"component HTTP authority")
+        declared=r.headers.get("Content-Length")
+        need(declared is None or declared.isdigit() and 0<int(declared)<=CAP,"declared component cap")
+        while True:
+            need(time.monotonic()<end,"component acquisition deadline")
+            b=r.read(1<<20)
+            if not b:break
+            total+=len(b);need(total<=CAP,"component cap");h.update(b);f.write(b)
+    need(total>0 and (declared is None or total==int(declared)) and h.hexdigest()==digest,"component digest/extent")
+    return {"bytes":total,"sha256":digest}
+def component(base,archive,stem,comp,prefix):
+    # Signed Rust installer package payload only. Do not execute install.sh.
+    seen=set();rows={};aliases={};total=0;manifest=None
+    with lzma.open(archive,"rb") as x:
+        stream=base.Bound(x,EXPANDED+32*(1<<20))
+        with tarfile.open(fileobj=stream,mode="r|") as f:
+            for member in f:
+                name=base.clean_name(member.name)
+                need(name not in seen and len(seen)<30000 and (name==stem or name.startswith(stem+"/")),"component tree path/count")
+                seen.add(name)
+                if member.isdir():continue
+                rel=name[len(stem)+1:]
+                selected=rel.startswith(comp+"/")
+                dest=rel[len(comp)+1:] if selected else ""
+                if member.issym():
+                    need(selected and P(dest).parent==P("lib") and base.LLVM_NAME.fullmatch(P(dest).name) and base.LLVM_NAME.fullmatch(member.linkname) and member.linkname!=P(dest).name,"only signed sibling LLVM alias")
+                    aliases[dest]=member.linkname;continue
+                need(member.isfile(),"unexpected component special member")
+                total+=member.size;need(total<=EXPANDED,"expanded component cap")
+                if dest=="manifest.in":
+                    need(member.size<=512<<10,"installer manifest cap")
+                    manifest=f.extractfile(member).read();need(len(manifest)==member.size,"installer manifest bytes")
+                    continue
+                out=prefix/dest if selected else None
+                if not selected and "/" not in rel and re.match(r"(?i)^(license|copyright|notice)",rel):
+                    dest="share/wang-authenticated-dist-licenses/"+stem+"/"+rel
+                    out=prefix/dest
+                if out is not None:
+                    need(dest and dest.split("/")[0] in ("bin","lib","libexec","share","etc"),"component payload root")
+                item=base.consume(f,member,out,CAP)
+                if out is not None:
+                    need(dest not in rows,"component payload collision")
+                    out.chmod(0o700 if member.mode&0o111 else 0o600);rows[dest]=item
+        base.trailing(stream)
+    need(manifest is not None and rows,"signed component manifest/payload")
+    declared_files=set();declared_dirs=set()
+    for line in manifest.decode("utf-8").splitlines():
+        kind,sep,name=line.partition(":")
+        need(sep and kind in ("file","dir") and base.clean_name(name)==name,"component manifest row")
+        (declared_files if kind=="file" else declared_dirs).add(name)
+    actual={p for p in rows if not p.startswith("share/wang-authenticated-dist-licenses/")}|set(aliases)
+    need(declared_files<=actual and all(any(p==d or p.startswith(d+"/") for p in actual) for d in declared_dirs)
+         and all(p in declared_files or any(p.startswith(d+"/") for d in declared_dirs) for p in actual),"component manifest coverage")
+    for rel,link in aliases.items():
+        dst=prefix/rel;target=dst.parent/link
+        need(target.is_file() and not target.is_symlink() and target.relative_to(prefix).as_posix() in rows,"signed LLVM alias target")
+        dst.symlink_to(link)
+    return {"archive":info(archive),"expanded_bytes":total,"manifest_sha256":sha(manifest),"selected_files":len(actual),"selected_map_sha256":sha(canonical({"files":rows,"aliases":aliases}))}
+def source(repo):
+    rows={}
+    for rel,(g,h) in SOURCE.items():
+        b=raw(repo/rel,1<<20);need(git(b)==g and sha(b)==h,"frozen secure Rust source "+rel)
+        rows[rel]=b
+    for crate in ("wang-secure-stock-runtime","wang-h2-runtime","wang-h3-runtime","wang-tls-runtime"):
+        d=repo/"crates"/crate
+        need(not d.is_symlink(),"source dir")
+        got={p.relative_to(repo).as_posix() for p in (d/"src").rglob("*") if p.is_file() or p.is_symlink()}
+        need(got=={p for p in rows if p.startswith("crates/"+crate+"/src/")},"exact source inventory "+crate)
+    return rows
+def exact_regular_under(p,root):
+    need(root.is_dir() and not root.is_symlink() and p.is_absolute() and p.is_relative_to(root),"custody path root")
+    cur=root
+    for q in p.relative_to(root).parts:
+        need(q not in (".",".."),"custody path segment")
+        cur=cur/q
+        need(not cur.is_symlink(),"custody symlink")
+    need(p.resolve(strict=True)==p and p.is_file(),"exact regular custody file")
+    return p
+def registry(lock,home,graph):
+    locked={(r["name"],r["version"]):r["checksum"] for r in lock["package"] if "source" in r and r["source"]=="registry+https://github.com/rust-lang/crates.io-index"}
+    need(len(locked)==sum("source" in r for r in lock["package"]),"registry-only locked sources")
+    files={};cache=home/"registry/cache"
+    for p in cache.rglob("*.crate"):
+        key=[k for k in locked if p.name==k[0]+"-"+k[1]+".crate"]
+        need(len(key)==1 and key[0] not in files,"duplicate/unlocked registry archive")
+        exact_regular_under(p,cache)
+        it=info(p,32<<20);need(it["sha256"]==locked[key[0]],"crate archive locked checksum "+p.name);files[key[0]]=it
+    need(len(files)<=256 and sum(x["bytes"] for x in files.values())<=256<<20,"registry bounded acquisition")
+    if graph:
+        for x in graph:
+            need((x["name"],x["version"]) in files,"resolved registry archive absent")
+    return {a+"-"+b:it for (a,b),it in sorted(files.items())}
+def notice_text(b):
+    t=b.decode("utf-8","strict")
+    need(t and all(ch in "\t\n\r" or ord(ch)>=32 and ord(ch)!=127 and unicodedata.category(ch) not in ("Cc","Cf","Cs") for ch in t),"notice text controls/encoding")
+    return b
+def graph_and_notices(md,home,lock,repo,prefix,packages,c):
+    ids={x["id"] for x in md["resolve"]["nodes"]}
+    pkgs={x["id"]:x for x in md["packages"]};need(len(ids)==69 and ids<=set(pkgs),"exact historical target graph69")
+    reg=[pkgs[i] for i in ids if pkgs[i]["source"] is not None]
+    need(len(reg)==65 and all(x["source"]=="registry+https://github.com/rust-lang/crates.io-index" for x in reg),"exact registry node65")
+    files=registry(lock,home,reg);notices=[];ident=[]
+    for p in sorted(reg,key=lambda x:(x["name"],x["version"])):
+        d=P(p["manifest_path"]).parent
+        source_root=home/"registry/src";identity_name=p["name"]+"-"+p["version"]
+        need(d.parent.parent==source_root and d.name==identity_name and p["license"],"exact registry source identity/license")
+        exact_regular_under(P(p["manifest_path"]),source_root)
+        archive=exact_regular_under(home/"registry/cache"/d.parent.name/(identity_name+".crate"),home/"registry/cache")
+        ab=raw(archive,32<<20);need(sha(ab)==files[identity_name]["sha256"],"exact registry notice archive checksum")
+        named_license=p.get("license_file")
+        if named_license is not None:
+            q=P(named_license)
+            if q.is_absolute():need(q.is_relative_to(d),"registry explicit license path");q=q.relative_to(d)
+            named_license=q.as_posix()
+            need(not q.is_absolute() and all(x not in (".","..") for x in q.parts),"registry explicit license path")
+        gathered=[];seen=set();expanded=0
+        # Re-read selected notices directly from checksum-verified crate archive, never trust extracted metadata alone.
+        with tarfile.open(fileobj=io.BytesIO(ab),mode="r:gz") as tar:
+            for member in tar:
+                path=P(member.name)
+                need(not path.is_absolute() and len(member.name)<=1024 and all(x not in (".","..") for x in path.parts) and path.parts[0]==identity_name and member.name not in seen and len(seen)<20000,"crate path/member bounds")
+                seen.add(member.name);expanded+=member.size;need(0<=expanded<=128<<20,"crate expanded extent")
+                rel=P(*path.parts[1:]).as_posix()
+                selected=rel==named_license or bool(re.match(r"(?i)^(license|licence|copying|copyright|notice|unlicense)",path.name))
+                if member.isdir() or not selected:continue
+                need(member.isfile() and 0<member.size<=512<<10,"selected crate notice type/extent")
+                f=tar.extractfile(member);need(f is not None,"crate notice data");b=f.read(member.size+1);need(len(b)==member.size,"crate notice size")
+                need(b==raw(exact_regular_under(d/rel,source_root),512<<10),"cargo extracted notice differs from archive")
+                b.decode("utf-8","strict");gathered.append([rel,sha(b)]);notices.append((identity_name+"/"+rel,b))
+        need(gathered and (named_license is None or any(x[0]==named_license for x in gathered)),"package explicit copyright notice "+p["name"])
+        gathered.sort()
+        ident.append({"name":p["name"],"version":p["version"],"source":p["source"],"license":p["license"],"notices":gathered})
+    need(any(n.startswith("ring-") and n.endswith("LICENSE-BoringSSL") for n,_ in notices),"ring BoringSSL notice")
+    for p in sorted((prefix/"share/doc/rust/html").glob("licenses/*.txt")):
+        notices.append(("Rust toolchain/"+p.name,raw(p,512<<10)))
+    # Actual Rust distribution notice files are under lib/rustlib or share/doc; require at least one signed license leaf.
+    for p in sorted(prefix.rglob("LICENSE*")):
+        if p.is_file() and not p.is_symlink():notices.append(("Rust distribution/"+p.relative_to(prefix).as_posix(),raw(p,512<<10)))
+    need(any(n.startswith("Rust distribution/") or n.startswith("Rust toolchain/") for n,_ in notices),"Rust component license custody")
+    notices.append(("Wang MIT",raw(repo/"LICENSE",64<<10)))
+    # Preserve original signed vendor notice text, not vendor binaries or headers.
+    for role,rows in c.NOTICE_EXPECTED.items():
+        for rel,h in sorted(rows.items()):
+            b=raw(packages/rel,512<<10);need(sha(b)==h,"exact signed MSYS2 notice")
+            notices.append(("MSYS2 "+role+"/"+rel,b))
+    # No vendor header, import library or compiler/tool redistribution in this artifact.
+    out=notice_text(b"".join(b"\n===== "+n.encode()+b" =====\n"+notice_text(v)+b"\n" for n,v in notices))
+    need(len(out)<=NOTICE_CAP,"notice bytes cap")
+    # Canonicalize only metadata graph locations, never compiler/archive output bytes.
+    def identity(p):return [p["name"],p["version"],p["source"]]
+    resolved=[]
+    for n in md["resolve"]["nodes"]:
+        deps=sorted([{"name":x["name"],"id":identity(pkgs[x["pkg"]]),"kinds":x["dep_kinds"]} for x in n["deps"]],key=canonical)
+        resolved.append([identity(pkgs[n["id"]]),sorted(n["features"]),sorted([identity(pkgs[i]) for i in n["dependencies"]]),deps])
+    return {"nodes":69,"registry":65,"graph_sha256":sha(canonical(sorted(resolved,key=canonical))),"registry_archives":files,"licenses":ident},out
+CURRENT_STAGE="initial"
+def stage(name):
+    global CURRENT_STAGE
+    CURRENT_STAGE=name
+def redact(value,root,repo):
+    value=value.replace(str(root),"<owned-root>").replace(str(repo),"<repo>").replace("/home/runner","<runner-home>")
+    value=re.sub(r"https?://[^\s\"'<>]+","<redacted-url>",value)
+    value=re.sub(r"(?i)\b(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|bearer\s+[A-Za-z0-9._~+/=-]+)","<redacted-token>",value)
+    value=re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}","<redacted-email>",value)
+    clean=[]
+    for line in value.splitlines():
+        if re.search(r"(?i)\b(?:token|password|secret|credential|authorization|api[_-]?key)\s*[:=]",line):
+            clean.append("<redacted diagnostic line>");continue
+        clean.append("".join(x if x=="\t" or 32<=ord(x)<127 else "?" for x in line))
+    return "\n".join(clean)
+def failure_logs(root,repo):
+    logmap={
+        "signed-msys":[],
+        "signed-rust":["tools/rust-key.log","tools/rust-sign.log"],
+        "tool-identity":["tools/rustc-version.log","tools/cargo-version.log","tools/zig-version.log","tools/rustc-loader.log","tools/cargo-loader.log","tools/zig-loader.log"],
+        "registry-fetch":["tools/registry-fetch.log"],
+    }
+    for i in (1,2):
+        logmap["cargo-build-"+str(i)]=["rebuild/cargo-build.log"]
+        logmap["cargo-metadata-"+str(i)]=["rebuild/cargo-build.log","rebuild/metadata.json"]
+        logmap["license-custody-"+str(i)]=["rebuild/metadata.json"]
+        logmap["archive-scan-"+str(i)]=["rebuild/cargo-build.log"]
+    records=[]
+    for rel in logmap.get(CURRENT_STAGE,[]):
+        p=root/rel
+        if not p.exists():continue
+        try:
+            exact_regular_under(p,root);n=p.stat().st_size;need(n<=4<<20,"failure log bound")
+            b=p.read_bytes();need(len(b)==n,"failure log extent")
+        except (ValueError,OSError):
+            records.append({"log":rel,"status":"unadmitted log extent/path"});continue
+        # Hash raw owned transcript, retain only bounded sanitized head/tail; never upload arbitrary logs.
+        head=b[:1024];tail=b[-3072:] if n>4096 else b[1024:]
+        records.append({"log":rel,"raw_bytes":n,"raw_sha256":sha(b),"truncated":n>4096,
+                        "excerpt":redact((head+(b"\n<... truncated ...>\n" if n>4096 else b"")+tail).decode("utf-8","replace"),root,repo)[:4096]})
+    return records
+def inspect_coff_member(blob,m):
+    offset=m["offset"];size=m["bytes"]
+    need(type(offset) is int and type(size) is int and offset>=68 and size>=20 and offset+size<=len(blob),"archive member body extent")
+    need(blob[offset-60:offset].hex()==m["raw_header_hex"],"archive member header identity")
+    obj=blob[offset:offset+size]
+    need(sha(obj)==m["sha256"] and obj[:2]==b"\x64\xaa","archive member body identity")
+    nsec=int.from_bytes(obj[2:4],"little");optional=int.from_bytes(obj[16:18],"little")
+    need(0<nsec<=32767 and optional==0 and 20+40*nsec<=len(obj),"native COFF section inventory")
+    symoff,count=int.from_bytes(obj[8:12],"little"),int.from_bytes(obj[12:16],"little")
+    stroff=symoff+18*count
+    need(count==0 or 0<count<100000 and 20+40*nsec<=symoff<=len(obj)-18*count-4 and 4<=int.from_bytes(obj[stroff:stroff+4],"little")<=len(obj)-stroff,"COFF symbol table bounds")
+    # An executable definition must own actual nonwritable code bytes, not alias any other raw section or the symbol/string table.
+    intervals=[]
+    for sec_id in range(1,nsec+1):
+        q=20+40*(sec_id-1)
+        length=int.from_bytes(obj[q+16:q+20],"little");rawoff=int.from_bytes(obj[q+20:q+24],"little")
+        if rawoff and length:
+            need(20+40*nsec<=rawoff and rawoff+length<=len(obj),"COFF raw section extent")
+            intervals.append((rawoff,rawoff+length,sec_id))
+    intervals.sort();isolated=set();previous_end=0
+    symend=stroff+int.from_bytes(obj[stroff:stroff+4],"little") if count else 0
+    for j,(start,end,sec_id) in enumerate(intervals):
+        next_start=intervals[j+1][0] if j+1<len(intervals) else len(obj)
+        if previous_end<=start and end<=next_start and (not count or end<=symoff or start>=symend):
+            isolated.add(sec_id)
+        previous_end=max(previous_end,end)
+    undefined=set();code={};defined_counts={};i=0
+    while i<count:
+        off=symoff+18*i;row=obj[off:off+18];need(len(row)==18 and i+row[17]<count,"COFF auxiliary bounds")
+        sec=int.from_bytes(row[12:14],"little",signed=True);value=int.from_bytes(row[8:12],"little")
+        if row[16]==2 and (sec>0 or sec==0 and value==0):
+            name=row[:8]
+            if name[:4]==b"\0"*4:
+                k=int.from_bytes(name[4:8],"little");extent=int.from_bytes(obj[stroff:stroff+4],"little")
+                need(4<=k<extent,"COFF external symbol offset")
+                end=obj.find(b"\0",stroff+k,stroff+extent);need(end>=0,"COFF external symbol terminator");name=obj[stroff+k:end]
+            else:name=name.split(b"\0",1)[0]
+            need(name,"COFF external symbol empty")
+            name=name.decode("utf-8","strict")
+            if sec==0:undefined.add(name)
+            else:
+                need(1<=sec<=nsec,"COFF external definition section range");defined_counts[name]=defined_counts.get(name,0)+1
+                q=20+40*(sec-1);length=int.from_bytes(obj[q+16:q+20],"little")
+                rawoff=int.from_bytes(obj[q+20:q+24],"little");flags=int.from_bytes(obj[q+36:q+40],"little")
+                if sec in isolated and flags&0x20 and flags&0x20000000 and not flags&0x80000000 and length>=4 and value%4==0 and value<=length-4:
+                    need(name not in code,"duplicate executable definition in member")
+                    code[name]={"section":sec,"value":value,"raw_offset":rawoff+value,"section_flags":flags}
+        i+=1+row[17]
+    return {"undefined":sorted(undefined),"code_definitions":code,"defined_counts":defined_counts}
+def main(repo,root):
+    need(sys.version_info>=(3,12),"Python version")
+    base=module(repo,BASE,BASE_GIT);c=base.module(repo,"signed_inputs",base.CUSTODY);r4=base.module(repo,"historical_zig_provenance",base.R4)
+    evidence=root/"evidence";c.owned_root(root,evidence)
+    src=source(repo);lock=tomllib.loads(src["crates/wang-secure-stock-runtime/Cargo.lock"].decode())
+    required={"wang_h2_tls_archive_version"}
+    for rel,g in SHIMS.items():
+        b=raw(repo/rel,1<<20);need(git(b)==g,"shim source guard")
+        required.update(re.findall(r"(?m)^extern (?:int(?:32|64)_t|unsigned int)\s+((?:proof_|wang_h[23]_|wang_secure_)[a-z0-9_]+)\(",b.decode()))
+    excluded={"wang_h2_event_v2","wang_h2_op","wang_h2_op_https","wang_h3_drain_op","wang_h3_op"}
+    need(not required&excluded and len(required)==49,"exact required Rust definition family")
+    stage("signed-msys");c.main(root,evidence)
+    need(all(info(evidence/n,base.MAX_JSON)["sha256"]==h for n,h in base.CUSTODY_FILES.items()),"prior exact signed custody receipt")
+    need(sha(raw(repo/"LICENSE",64<<10))=="87beca26fe32aab3f58a3bac3aa1c8e44bc2c04d216f7632039297a5a8f6a67c","Wang license pin")
+    packages=root/"signed-packages";packages.mkdir(mode=0o700)
+    for role,name,ver,expected,*_ in c.PKGS:
+        f=root/"scratch"/(name+"-"+ver+"-any.pkg.tar.zst")
+        need(info(f,20_000_000)["sha256"]==expected,"signed MSYS2 input raw")
+        observed=json.loads(raw(evidence/(role+"-observed.json"),512<<10))
+        base.package_unpack(c,role,f,packages,observed,base.child_env(root/"scratch"))
+    t=root/"tools";base.fresh(t)
+    stage("signed-rust");auth=base.rust_authority(t);write(evidence/"SecureRustAuthority.json",auth)
+    signed=tomllib.loads(raw(t/"Manifest.toml",1<<20).decode())
+    prefix=t/"prefix";prefix.mkdir(mode=0o700)
+    stage("signed-components");components={}
+    for pkg,triple,comp in (("rustc",HOST,"rustc"),("cargo",HOST,"cargo"),("rust-std",HOST,"rust-std-"+HOST),("rust-std",TARGET,"rust-std-"+TARGET)):
+        row=signed["pkg"][pkg]["target"][triple]
+        stem=pkg+"-"+VERSION+"-"+triple
+        need(row["available"] is True and row["xz_url"]=="https://static.rust-lang.org/dist/2026-07-09/"+stem+".tar.xz","signed target component row")
+        archive=t/(stem+".tar.xz")
+        fetch_component(base,row["xz_url"],row["xz_hash"],archive)
+        components[stem]=component(base,archive,stem,comp,prefix)
+        archive.unlink()
+    stage("zig");zigarch=t/(base.ZIG_STEM+".tar.xz");base.fetch(base.ZIG_URL,zigarch,base.ZIG_BYTES,base.ZIG_SHA,base.ZIG_BYTES)
+    zigroot=t/"zig";zi=base.tool_unpack(zigarch,zigroot,base.ZIG_STEM,"zig",r4,base.MAX_TOOL_EXPANDED);base.tool_tree_identity(zigroot,zi)
+    zig=zigroot/"zig";rustc=prefix/"bin/rustc";cargo=prefix/"bin/cargo"
+    env=base.child_env(t);env["LD_LIBRARY_PATH"]=str(prefix/"lib")
+    # Exact signed compiler processes; actual host dependencies recorded (not target libraries).
+    stage("tool-identity");tools={}
+    loader=P("/lib64/ld-linux-x86-64.so.2").resolve(strict=True)
+    for n,p in (("rustc",rustc),("cargo",cargo),("zig",zig)):
+        elf=base.run([P("/usr/bin/readelf"),"-l","-d",p],t,env,t/(n+"-elf.log"),15).decode("ascii")
+        mapped={}
+        if "Requesting program interpreter" in elf:
+            need("/lib64/ld-linux-x86-64.so.2" in elf,"exact host loader")
+            listing=base.run([loader,"--list",p],t,env,t/(n+"-loader.log"),15).decode("ascii")
+            for line in listing.splitlines():
+                line=line.strip()
+                if re.fullmatch(r"linux-vdso\.so\.1 \(0x[0-9a-f]+\)",line):continue
+                match=re.fullmatch(r"(?:\S+ => )?(/\S+) \(0x[0-9a-f]+\)",line)
+                need(match is not None,"tool loader mapping")
+                real=P(match[1]).resolve(strict=True)
+                need(real.is_relative_to(prefix) or real.parent==P("/usr/lib/x86_64-linux-gnu"),"tool loader path outside scope")
+                mapped[str(real)]=info(real)
+            need(mapped,"dynamic tool loader receipt")
+        tools[n]={"file":info(p),"loader":info(loader),"mapped":mapped,"elf_sha256":sha(elf.encode())}
+    tools["host_linker"]={"cc":info(P("/usr/bin/cc").resolve(strict=True)),"ld":info(P("/usr/bin/ld").resolve(strict=True))}
+    rv=base.run([rustc,"-Vv"],t,env,t/"rustc-version.log",30).decode()
+    cv=base.run([cargo,"-Vv"],t,env,t/"cargo-version.log",30).decode()
+    zv=base.run([zig,"version"],t,env,t/"zig-version.log",30).decode().strip()
+    need("release: "+VERSION in rv.splitlines() and "commit-hash: "+COMMIT in rv.splitlines() and "host: "+HOST in rv.splitlines() and cv.startswith("cargo "+VERSION+" ") and zv=="0.14.1","exact tool versions")
+    targetdir=prefix/"lib/rustlib"/TARGET/"lib"
+    need(targetdir.is_dir() and not targetdir.is_symlink(),"signed target std")
+    tools["target_std_map_sha256"]=sha(canonical({p.name:info(p) for p in sorted(targetdir.iterdir()) if p.is_file() and not p.is_symlink()}))
+    write(evidence/"SecureToolInputs.json",{"components":components,"zig":zi,"versions":[rv,cv,zv],"tools":tools})
+    source_dir=root/"frozen-source";source_dir.mkdir(mode=0o700)
+    for rel,b in src.items():
+        p=source_dir/rel;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b)
+    pkg=source_dir/"crates/wang-secure-stock-runtime"
+    for d in (pkg,*pkg.parents):
+        need(not (d/".cargo/config").exists() and not (d/".cargo/config").is_symlink() and not (d/".cargo/config.toml").exists() and not (d/".cargo/config.toml").is_symlink(),"unreviewed ancestor Cargo configuration")
+    seed=root/"registry-seed";seed.mkdir(mode=0o700)
+    acq=env|{"CARGO_HOME":str(seed),"RUSTC":str(rustc),"CARGO_NET_RETRY":"0","CARGO_HTTP_TIMEOUT":"30","CARGO_REGISTRIES_CRATES_IO_PROTOCOL":"sparse"}
+    stage("registry-fetch");base.run([cargo,"fetch","--locked","--target",TARGET],pkg,acq,t/"registry-fetch.log",360)
+    need(not (seed/"config").exists() and not (seed/"config.toml").exists(),"no external Cargo config")
+    locked=registry(lock,seed,None)
+    write(evidence/"SecureRegistryAcquisition.json",locked)
+    # Cargo resolver offline only; no claim of OS network sandbox for signed dependency build scripts.
+    # Two isolated same-path passes; only index/cache copied, no extracted sources or build files reused.
+    archives=[];proofs=[];notice_rows=[]
+    for ordinal in (1,2):
+        active=root/"rebuild";base.fresh(active);home=active/"cargo";home.mkdir(mode=0o700)
+        for name in ("index","cache"):
+            shutil.copytree(seed/"registry"/name,home/"registry"/name,symlinks=True)
+        need(not any(p.is_symlink() for p in home.rglob("*")),"registry cache symlink")
+        target=active/"target";cc=active/"cc";ar=active/"ar"
+        # Signed MSYS2 header search and authenticated Zig resource; target C only.
+        import shlex
+        def wrapper(p,args):
+            p.write_text("#!/bin/sh\nexec "+shlex.join(map(str,args))+" \"$@\"\n");p.chmod(0o700)
+        wrapper(cc,[zig,"cc","-target","aarch64-windows-gnu","-nostdinc","-nostdlib","-D__MSVCRT_VERSION__=0xE00","-D_WIN32_WINNT=0x0a00","-isystem",zigroot/"lib/include","-isystem",packages/"clangarm64/include"])
+        wrapper(ar,[zig,"ar"])
+        maps=[(source_dir,"/wang/source"),(active,"/wang/build"),(home,"/wang/registry"),(prefix,"/wang/rust-toolchain")]
+        renv=base.child_env(active)|{"LD_LIBRARY_PATH":str(prefix/"lib"),"CARGO_HOME":str(home),"CARGO_NET_OFFLINE":"true","CARGO_TARGET_DIR":str(target),"RUSTC":str(rustc),
+            "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER":"/usr/bin/cc",
+            "CC_aarch64_pc_windows_gnullvm":str(cc),"AR_aarch64_pc_windows_gnullvm":str(ar),
+            "RUSTFLAGS":" ".join("--remap-path-prefix="+str(p)+"="+v for p,v in maps),
+            "CFLAGS_aarch64_pc_windows_gnullvm":" ".join("-ffile-prefix-map="+str(p)+"="+v for p,v in maps)}
+        argv=[cargo,"build","--offline","--locked","--release","--lib","--target",TARGET,"-j2"]
+        stage("cargo-build-"+str(ordinal));base.run(argv,pkg,renv,active/"cargo-build.log",900)
+        stage("cargo-metadata-"+str(ordinal));mdbytes=base.run([cargo,"metadata","--offline","--locked","--format-version","1","--filter-platform",TARGET,"--quiet"],pkg,renv,active/"metadata.json",60)
+        stage("license-custody-"+str(ordinal));graph,notice=graph_and_notices(json.loads(mdbytes),home,lock,repo,prefix,packages,c)
+        stage("archive-scan-"+str(ordinal));archive=target/TARGET/"release/libwang_secure_stock_runtime.a";blob=raw(archive)
+        # Before existing strict parser, preserve actual compact member-kind diagnosis.
+        need(blob.startswith(b"!<arch>\n"),"native archive container")
+        pos=8;index=0;kinds={};odd=[];ident=hashlib.sha256()
+        while pos<len(blob):
+            need(index<20000 and pos+60<=len(blob),"archive member count/header")
+            hdr=blob[pos:pos+60];name=hdr[:16].rstrip(b" ");size=hdr[48:58].strip()
+            need(hdr[58:60]==b"\x60\n" and size.isdigit(),"archive member header")
+            size=int(size);start=pos+60;end=start+size;need(end<=len(blob),"archive member extent")
+            if name not in (b"/",b"//"):
+                body=blob[start:end];kind=c.object_role(body);kinds[kind]=kinds.get(kind,0)+1
+                row={"index":index,"header_hex":hdr.hex(),"bytes":size,"sha256":sha(body),"kind":kind}
+                ident.update(canonical(row))
+                if kind!="AA64-coff" and len(odd)<16:odd.append(row)
+            pos=end+(size&1);index+=1
+        need(pos==len(blob) and kinds,"archive extent")
+        write(evidence/("ArchiveKindPass"+str(ordinal)+".json"),{"counts":kinds,"identity_sha256":ident.hexdigest(),"first_unadmitted":odd})
+        need(set(kinds)=={"AA64-coff"},"unadmitted native archive member kind; inspect compact diagnosis")
+        members=base.members(c,blob)
+        need(0<len(members)<=10000 and all(x["kind"]=="AA64-coff" for x in members),"native AA64 COFF archive only")
+        member_rows=[]
+        for x in members:
+            actual=inspect_coff_member(blob,x)
+            member_rows.append({**x,"symbols":sorted(x["symbols"]),"external_symbols":sorted(x["external_symbols"]),**actual})
+        found={}
+        for name in sorted(required):
+            hit=[x for x in member_rows if name in x["external_symbols"]]
+            need(len(hit)==1 and hit[0]["defined_counts"].get(name)==1 and name in hit[0]["code_definitions"],"missing/ambiguous/non-executable exact Rust definition "+name)
+            found[name]={"member":hit[0]["name"],"index":hit[0]["index"],"sha256":hit[0]["sha256"],**hit[0]["code_definitions"][name]}
+        proofs.append({"archive":info(archive),"graph":graph,"native_AA64_members":len(members),"member_map_sha256":sha(canonical(member_rows)),"required_definitions":found,"build_argv":[str(x) for x in argv],"build_log_sha256":sha(raw(active/"cargo-build.log",4<<20)),"metadata_raw_sha256":sha(mdbytes)})
+        notice_rows.append(notice)
+        out=root/("archive-"+str(ordinal)+".a");shutil.copyfile(archive,out)
+        archives.append(out)
+        need(source(repo)==src and all(raw(source_dir/p,1<<20)==b for p,b in src.items()),"source drift")
+        # Retain only exact archive/receipt; remove own full build/cache before second pass.
+        shutil.rmtree(active)
+    stage("repeat-compare");a,b=proofs
+    need(raw(archives[0])==raw(archives[1]) and notice_rows[0]==notice_rows[1],"independent raw archive/notice mismatch")
+    need(all(a[k]==b[k] for k in ("archive","graph","native_AA64_members","member_map_sha256","required_definitions","build_argv")),"independent structural/graph mismatch")
+    out=root/"validated-archive";out.mkdir(mode=0o700)
+    shutil.copyfile(archives[0],out/"libwang_secure_stock_runtime.a")
+    (out/"SecureArchiveNotices.txt").write_bytes(notice_rows[0])
+    write(out/"SecureArchiveReceipt.json",{"tool_authority":auth,"tool_inputs":json.loads(raw(evidence/"SecureToolInputs.json",4<<20)),"msys2_custody_sha256":{p.name:info(p,4<<20)["sha256"] for p in sorted(evidence.glob("*.json")) if p.name in ("CustodyInspection.json","Keyring.json","crt-auth.json","crt-observed.json","headers-auth.json","headers-observed.json","compiler-rt-auth.json","compiler-rt-observed.json")},"format":"wang-win-arm64-secure-archive-custody/1","source_commit":os.environ["CANDIDATE"],"source_tree":os.environ["EXPECTED_TREE"],"workflow_commit":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"attempt":os.environ["GITHUB_RUN_ATTEMPT"],"target":TARGET,"source_hashes":{p:sha(b) for p,b in src.items()},"lock_sha256":sha(src["crates/wang-secure-stock-runtime/Cargo.lock"]),"archive_sha256":a["archive"]["sha256"],"archive_bytes":a["archive"]["bytes"],"native_AA64_members":a["native_AA64_members"],"notices_sha256":sha(notice_rows[0]),"tool_receipt_sha256":info(evidence/"SecureToolInputs.json",4<<20)["sha256"],"passes":proofs,"repeat_raw_equal":True,"provider_release":False,"redistributionAuthorized":False,"executed_PE":False})
+    print("Authenticated secure Rust archive custody only; no PE execution or provider release")
+if __name__=="__main__":
+    if len(sys.argv)!=3:raise SystemExit("secure archive custody failed; see bounded diagnostic")
+    root=P(sys.argv[2])
+    try:
+        main(P(sys.argv[1]),root)
+    except Exception as e:
+        try:
+            # Only owned fixed failure receipt, no archive or external data.
+            owner=root/"OWNER"
+            expected=os.environ.get("GITHUB_RUN_ID","")+":"+os.environ.get("GITHUB_RUN_ATTEMPT","")+":"+os.environ.get("CANDIDATE","")
+            expected_path=P(os.environ.get("RUNNER_TEMP","/nonexistent"))/("wang-arm64-msys2-custody-"+os.environ.get("GITHUB_RUN_ID","")+"-"+os.environ.get("GITHUB_RUN_ATTEMPT",""))
+            if root==expected_path and root.is_dir() and not root.is_symlink() and root.resolve()==root and owner.is_file() and not owner.is_symlink() and owner.read_text()==expected+"\n" and (root/"evidence").is_dir() and not (root/"evidence").is_symlink():
+                p=root/"evidence"/"SecureArchiveFailure.json"
+                if not p.exists():write(p,{"scope":"incomplete archive custody only; no PE execution or release","error_type":type(e).__name__,"stage":CURRENT_STAGE,"message":redact(str(e),root,P(sys.argv[1]))[:1800],"actual_logs":failure_logs(root,P(sys.argv[1])),"member_diagnostics":[json.loads(raw(x,64<<10)) for x in sorted((root/"evidence").glob("ArchiveKindPass[12].json"))]})
+        except Exception:
+            pass  # Receipt failure must not print raw exception or traceback.
+        raise SystemExit("secure archive custody failed; see bounded diagnostic") from None

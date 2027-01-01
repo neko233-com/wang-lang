@@ -1,0 +1,185 @@
+name: Windows ARM64 authenticated secure Rust archive custody
+on:
+  workflow_dispatch:
+    inputs:
+      candidate: {description: Exact reviewed tooling main commit, required: true, type: string}
+      tree: {description: Exact reviewed tooling main tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+      script_sha256: {description: Exact reviewed secure archive script SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: win-arm64-authenticated-secure-archive-custody
+  cancel-in-progress: false
+jobs:
+  custody:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 48
+    defaults:
+      run:
+        shell: bash
+    env:
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+      SCRIPT_SHA: ${{ inputs.script_sha256 }}
+    steps:
+      - name: Verify canonical manual public runner authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REPOSITORY_ID" = 1485867597
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$CANDIDATE"
+          test "$GITHUB_WORKFLOW_SHA" = "$CANDIDATE"
+          test "$RUNNER_OS" = Linux && test "$RUNNER_ARCH" = X64 && test "$(uname -m)" = x86_64
+          [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ && "$SCRIPT_SHA" =~ ^[0-9a-f]{64}$ ]]
+          python3 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1],encoding="utf-8"))["repository"]
+          assert r["full_name"]=="neko233-com/wang-lang" and r["id"]==1485867597 and r["private"] is False and r["default_branch"]=="main"
+          PY
+          test "$(git ls-remote --heads https://github.com/neko233-com/wang-lang.git refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$CANDIDATE")"
+      - name: Checkout exact frozen source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.candidate }}
+          persist-credentials: false
+          submodules: false
+          lfs: false
+          fetch-depth: 1
+      - name: Freeze source and own scratch
+        id: prepare
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test -z "$(git status --porcelain)"
+          test "$(sha256sum .github/workflows/arm64-maintainer-authenticated-secure-archive.yml | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          test "$(sha256sum scripts/maintainer-arm64-authenticated-secure-archive.py | cut -d' ' -f1)" = "$SCRIPT_SHA"
+          test "$(git rev-parse HEAD:scripts/maintainer-arm64-authenticated-base214.py)" = 75d234f9ca1185c58a25525fbd571d18d3a59596
+          test "$(git rev-parse HEAD:scripts/maintainer-arm64-msys2-input-custody.py)" = faa7142c20f8c83441c177cb17fee1180af9bcb6
+          test "$(git rev-parse HEAD:scripts/maintainer-arm64-provenance-probe.py)" = a96769326a475aef887ba858c75a4f7e10e0a814
+          test "$(git rev-parse HEAD:.gitattributes)" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+          test -x /usr/bin/gpg && test -x /usr/bin/zstd && test -x /usr/bin/readelf && test -x /usr/bin/cc
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 8388608
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$owned" && test ! -L "$owned"
+          mkdir -m 700 "$owned"
+          printf '%s\n' "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$CANDIDATE" > "$owned/OWNER"
+          mkdir -m 700 "$owned/evidence" "$owned/home" "$owned/tmp"
+      - name: Authenticate and independently repeat locked target archive build
+        timeout-minutes: 43
+        run: |
+          set -euo pipefail
+          umask 077
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test "$(sha256sum scripts/maintainer-arm64-authenticated-secure-archive.py | cut -d' ' -f1)" = "$SCRIPT_SHA"
+          env -i PATH=/usr/bin:/bin HOME="$owned/home" TMPDIR="$owned/tmp" LANG=C LC_ALL=C TZ=UTC RUNNER_TEMP="$RUNNER_TEMP" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_SHA="$GITHUB_SHA" CANDIDATE="$CANDIDATE" EXPECTED_TREE="$EXPECTED_TREE" python3 -I -B scripts/maintainer-arm64-authenticated-secure-archive.py "$(pwd -P)" "$owned"
+          test -z "$(git status --porcelain)"
+      - name: Validate bounded exact archive artifact before upload
+        run: |
+          set -euo pipefail
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python3 -I -B - "$owned/validated-archive" <<'PY'
+          import hashlib,json,os,stat,sys,unicodedata
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          assert p.is_dir() and not p.is_symlink()
+          assert {x.name for x in p.iterdir()}=={"libwang_secure_stock_runtime.a","SecureArchiveNotices.txt","SecureArchiveReceipt.json"}
+          def data(n,cap):
+              x=p/n
+              assert stat.S_ISREG(x.lstat().st_mode) and 0<x.stat().st_size<=cap
+              return x.read_bytes()
+          r=json.loads(data("SecureArchiveReceipt.json",4<<20))
+          a=data("libwang_secure_stock_runtime.a",256<<20)
+          n=data("SecureArchiveNotices.txt",4<<20)
+          t=n.decode("utf-8","strict");assert t and all(ch in "\t\n\r" or ord(ch)>=32 and ord(ch)!=127 and unicodedata.category(ch) not in ("Cc","Cf","Cs") for ch in t)
+          assert r["format"]=="wang-win-arm64-secure-archive-custody/1" and r["source_commit"]==os.environ["CANDIDATE"] and r["source_tree"]==os.environ["EXPECTED_TREE"] and r["target"]=="aarch64-pc-windows-gnullvm"
+          assert r["repeat_raw_equal"] is True and r["provider_release"] is False and r["redistributionAuthorized"] is False and r["executed_PE"] is False
+          assert a.startswith(b"!<arch>\n") and r["archive_bytes"]==len(a) and r["archive_sha256"]==hashlib.sha256(a).hexdigest() and r["notices_sha256"]==hashlib.sha256(n).hexdigest()
+          assert len(r["passes"])==2 and r["passes"][0]["archive"]==r["passes"][1]["archive"] and r["native_AA64_members"]>0
+          PY
+      - name: Retain compact structured receipt and selected notice text
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: win-arm64-authenticated-secure-archive-metadata-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/wang-arm64-msys2-custody-${{ github.run_id }}-${{ github.run_attempt }}/validated-archive/SecureArchiveReceipt.json
+            ${{ runner.temp }}/wang-arm64-msys2-custody-${{ github.run_id }}-${{ github.run_attempt }}/validated-archive/SecureArchiveNotices.txt
+          if-no-files-found: error
+          retention-days: 3
+      - name: Independently admit only bounded sanitized failure receipt
+        id: failure-check
+        if: failure() && steps.prepare.outcome == 'success'
+        run: |
+          set -euo pipefail
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if python3 -I -B - "$owned/evidence/SecureArchiveFailure.json" <<'PY'
+          import json,os,re,stat,sys
+          from pathlib import Path
+          def validate():
+              p=Path(sys.argv[1]);r=p.parent.parent
+              assert r.is_dir() and not r.is_symlink() and r.resolve()==r and not p.parent.is_symlink()
+              assert (r/"OWNER").is_file() and not (r/"OWNER").is_symlink() and (r/"OWNER").read_text()==os.environ["GITHUB_RUN_ID"]+":"+os.environ["GITHUB_RUN_ATTEMPT"]+":"+os.environ["CANDIDATE"]+"\n"
+              assert stat.S_ISREG(p.lstat().st_mode) and 0<p.stat().st_size<=65536
+              def pairs(items):
+                  v=dict(items);assert len(v)==len(items);return v
+              x=json.loads(p.read_bytes(),object_pairs_hook=pairs)
+              assert set(x)=={"scope","error_type","stage","message","actual_logs","member_diagnostics"}
+              assert x["scope"]=="incomplete archive custody only; no PE execution or release" and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}",x["error_type"])
+              logs={"initial":[],"signed-msys":[],"signed-rust":["tools/rust-key.log","tools/rust-sign.log"],"signed-components":[],"zig":[],"tool-identity":["tools/rustc-version.log","tools/cargo-version.log","tools/zig-version.log","tools/rustc-loader.log","tools/cargo-loader.log","tools/zig-loader.log"],"registry-fetch":["tools/registry-fetch.log"],"repeat-compare":[]}
+              for i in (1,2):
+                  logs["cargo-build-"+str(i)]=["rebuild/cargo-build.log"]
+                  logs["cargo-metadata-"+str(i)]=["rebuild/cargo-build.log","rebuild/metadata.json"]
+                  logs["license-custody-"+str(i)]=["rebuild/metadata.json"]
+                  logs["archive-scan-"+str(i)]=["rebuild/cargo-build.log"]
+              def safe(t,cap):
+                  return isinstance(t,str) and len(t)<=cap and all(ch in "\t\n" or 32<=ord(ch)<127 for ch in t) and not re.search(r"(?i)https?://|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|\b(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|bearer\s+[A-Za-z0-9._~+/=-]+)|\b(?:token|password|secret|credential|authorization|api[_-]?key)\s*[:=]",t)
+              def integer(n,cap):return type(n) is int and 0<=n<=cap
+              def hx(v,n):return isinstance(v,str) and len(v)==n and re.fullmatch("[0-9a-f]+",v)
+              assert x["stage"] in logs and safe(x["message"],1800)
+              assert isinstance(x["actual_logs"],list) and len(x["actual_logs"])<=len(logs[x["stage"]])
+              used=set()
+              for row in x["actual_logs"]:
+                  assert row["log"] in logs[x["stage"]] and row["log"] not in used;used.add(row["log"])
+                  if set(row)=={"log","status"}:
+                      assert row["status"]=="unadmitted log extent/path"
+                  else:
+                      assert set(row)=={"log","raw_bytes","raw_sha256","truncated","excerpt"} and integer(row["raw_bytes"],4<<20) and hx(row["raw_sha256"],64) and type(row["truncated"]) is bool and row["truncated"]==(row["raw_bytes"]>4096) and safe(row["excerpt"],4096)
+              assert isinstance(x["member_diagnostics"],list) and len(x["member_diagnostics"])<=2
+              kinds={"AA64-coff","AA64-short-import","AA64-bigobj","unsupported"}
+              for row in x["member_diagnostics"]:
+                  assert set(row)=={"counts","identity_sha256","first_unadmitted"} and hx(row["identity_sha256"],64)
+                  assert isinstance(row["counts"],dict) and set(row["counts"])<=kinds and row["counts"] and all(integer(v,20000) and v>0 for v in row["counts"].values()) and sum(row["counts"].values())<=20000
+                  assert isinstance(row["first_unadmitted"],list) and len(row["first_unadmitted"])<=16
+                  for m in row["first_unadmitted"]:
+                      assert set(m)=={"index","header_hex","bytes","sha256","kind"} and integer(m["index"],20000) and hx(m["header_hex"],120) and integer(m["bytes"],256<<20) and hx(m["sha256"],64) and m["kind"] in kinds-{"AA64-coff"}
+          try:validate()
+          except Exception:sys.exit(1)
+          PY
+          then printf '%s\n' 'ok=true' >> "$GITHUB_OUTPUT"
+          else printf '%s\n' 'ok=false' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Retain compact failure information if independently admitted
+        if: failure() && steps.failure-check.outputs.ok == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: win-arm64-secure-archive-failure-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wang-arm64-msys2-custody-${{ github.run_id }}-${{ github.run_attempt }}/evidence/SecureArchiveFailure.json
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Clean only owned run scratch
+        if: always() && steps.prepare.outcome == 'success'
+        run: |
+          set -euo pipefail
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -L "$owned" && test "$(realpath -m "$owned")" = "$(realpath "$RUNNER_TEMP")/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test "$(cat "$owned/OWNER")" = "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$CANDIDATE"
+          rm -rf -- "$owned"
