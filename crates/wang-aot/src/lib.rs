@@ -54,6 +54,8 @@ mod any_integer;
 pub mod wbc_backend;
 mod linker;
 mod elf_stock;
+mod http_stock_local_selection;
+pub use http_stock_local_selection::stock_http_local_refusal;
 mod elf_stock_aarch64;
 mod elf_stock_aarch64_profile;
 mod win_ed_stock;

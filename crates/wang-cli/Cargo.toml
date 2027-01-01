@@ -12,6 +12,8 @@ name = "wang"
 path = "src/main.rs"
 
 [features]
+# Default-off optional HTTP-only stock admission; no provider activation.
+linux-x64-stock-http-local = ["wang-aot/linux-x64-stock-http-local"]
 # Source-only promotion remains nondefault. The AOT feature requires the
 # independently qualified fresh production role, never the old W146 pair.
 win64-stock-deadline-native = ["wang-aot/win64-stock-deadline-native"]
