@@ -1,0 +1,434 @@
+name: Wang private ABI2 receiver List hosted link and lifecycle witness
+on:
+  workflow_dispatch:
+    inputs:
+      base: {description: Exact reviewed tooling main commit, required: true, type: string}
+      base_tree: {description: Exact reviewed tooling main tree, required: true, type: string}
+      candidate: {description: Exact reviewed four-path linked diagnostic ABI2 candidate, required: true, type: string}
+      tree: {description: Exact reviewed transient source tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: wang-native-receiver-list-v2-linked-proof
+  cancel-in-progress: false
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 48
+    defaults:
+      run:
+        shell: bash
+    env:
+      CWANG: '0'
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+      CARGO_PROFILE_DEV_OPT_LEVEL: '0'
+      CARGO_PROFILE_TEST_OPT_LEVEL: '0'
+      BASE: ${{ inputs.base }}
+      BASE_TREE: ${{ inputs.base_tree }}
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+    steps:
+      - name: Verify exact public main and transient diagnostic reference
+        id: authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$BASE"
+          test "$GITHUB_WORKFLOW_SHA" = "$BASE"
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          python3 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1],encoding="utf-8"))["repository"]
+          assert r["id"]==1485867597 and r["full_name"]=="neko233-com/wang-lang" and r["private"] is False and r["default_branch"]=="main"
+          PY
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE_TREE" =~ ^[0-9a-f]{40}$ && "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          test "$BASE" != "$CANDIDATE"
+          remote=https://github.com/neko233-com/wang-lang.git
+          ref="refs/tags/validation-native-receiver-list-v2-linked-proof-${CANDIDATE:0:8}"
+          test "$(git ls-remote --heads "$remote" refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$BASE")"
+          test "$(git ls-remote --tags --refs "$remote" "$ref")" = "$(printf '%s\t%s' "$CANDIDATE" "$ref")"
+          printf 'validation_ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+          test -n "$RUNNER_TEMP"
+          root="$RUNNER_TEMP/wang-native-receiver-list-v2-linked-proof-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$root" && test ! -L "$root"
+          mkdir -m 700 "$root"
+          mkdir -m 700 "$root/tmp"
+          printf 'WITNESS_ROOT=%s\nCARGO_TARGET_DIR=%s\nCARGO_HOME=%s\nTMPDIR=%s\nTEMP=%s\nTMP=%s\n' "$root" "$root/target" "$root/cargo" "$root/tmp" "$root/tmp" "$root/tmp" >> "$GITHUB_ENV"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 8388608
+      - name: Checkout exact advertised validation reference
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.authority.outputs.validation_ref }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Verify exact sealed checker, compiler and runtime paths
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test "$(git rev-parse "$BASE^{tree}")" = "$BASE_TREE"
+          test "$(git rev-list --parents -n1 HEAD)" = "$CANDIDATE $BASE"
+          test -z "$(git status --porcelain)"
+          expected=$(printf 'M\tcrates/wang-core/src/ir/shared_class_owner.rs\nM\tcrates/wang-core/src/ir.rs\nM\tcrates/wang-aot/src/lib.rs\nM\tcrates/wang-aot/src/ownership_runtime.inc\n' | LC_ALL=C sort)
+          test "$(git diff --no-renames --name-status "$BASE" HEAD | LC_ALL=C sort)" = "$expected"
+          workflow=.github/workflows/native-receiver-list-v2-linked-proof-witness.yml
+          test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          test "$(git rev-parse "$BASE:$workflow")" = "$(git rev-parse "HEAD:$workflow")"
+          test "$(git rev-parse "$BASE:crates/wang-core/src/ir/shared_class_owner.rs")" = 5cd7dcdfa987e92388d4115a9c2ab450c0c75fc2
+          test "$(git rev-parse "HEAD:crates/wang-core/src/ir/shared_class_owner.rs")" = 96605db3e630533b6c29825f634e4de5d32ff511
+          test "$(sha256sum "crates/wang-core/src/ir/shared_class_owner.rs" | cut -d' ' -f1)" = b700d0e86305a12c1174bc99e97e228f65a53e083c14acdc8cbeb71976debc12
+          test "$(wc -c < "crates/wang-core/src/ir/shared_class_owner.rs" | tr -d '[:space:]')" = 45552
+          test "$(git rev-parse "$BASE:crates/wang-core/src/checker.rs")" = b58748c1d6fc0488865f102c358f170e3a5b3380
+          test "$(git rev-parse "HEAD:crates/wang-core/src/checker.rs")" = b58748c1d6fc0488865f102c358f170e3a5b3380
+          test "$(git rev-parse "$BASE:crates/wang-core/src/ast.rs")" = b4ec21b6400647b5f86e797d7062fd9b512ce34b
+          test "$(git rev-parse "HEAD:crates/wang-core/src/ast.rs")" = b4ec21b6400647b5f86e797d7062fd9b512ce34b
+          test "$(git rev-parse "$BASE:crates/wang-core/src/types.rs")" = 27439d2ec606d349ede3c9f306f0f8d506d1c976
+          test "$(git rev-parse "HEAD:crates/wang-core/src/types.rs")" = 27439d2ec606d349ede3c9f306f0f8d506d1c976
+          test "$(git rev-parse "$BASE:crates/wang-core/src/ir.rs")" = 28072dda0e64db1e3d3df8a5381940958cafddc0
+          test "$(git rev-parse "HEAD:crates/wang-core/src/ir.rs")" = 803733b6026779859fe53b0dd8346d53bc3bdec9
+          test "$(sha256sum "crates/wang-core/src/ir.rs" | cut -d' ' -f1)" = 793fe830c8daaa1bcd28ce0b8c149038311be97facbccc928a6506cc76d568d4
+          test "$(wc -c < "crates/wang-core/src/ir.rs" | tr -d '[:space:]')" = 38469
+          test "$(git rev-parse "$BASE:crates/wang-core/src/ir/register/lower.rs")" = 94b9db50f63258630e1eac234541327a876b2f18
+          test "$(git rev-parse "HEAD:crates/wang-core/src/ir/register/lower.rs")" = 94b9db50f63258630e1eac234541327a876b2f18
+          test "$(git rev-parse "$BASE:crates/wang-core/src/hybrid/vm/shared_class.rs")" = 3a3fdf21f1053f20429c8d34a3d0a6badc615d71
+          test "$(git rev-parse "HEAD:crates/wang-core/src/hybrid/vm/shared_class.rs")" = 3a3fdf21f1053f20429c8d34a3d0a6badc615d71
+          test "$(git rev-parse "$BASE:crates/wang-core/src/hybrid/vm.rs")" = 99c8585e73aeb3bea8832c0dc65dc5aa473bfb6a
+          test "$(git rev-parse "HEAD:crates/wang-core/src/hybrid/vm.rs")" = 99c8585e73aeb3bea8832c0dc65dc5aa473bfb6a
+          test "$(git rev-parse "$BASE:crates/wang-core/src/hybrid/bytecode.rs")" = 4ac4d696ce8e3bef91303b9f0a3c99b62d84be4f
+          test "$(git rev-parse "HEAD:crates/wang-core/src/hybrid/bytecode.rs")" = 4ac4d696ce8e3bef91303b9f0a3c99b62d84be4f
+          test "$(git rev-parse "$BASE:crates/wang-core/src/value.rs")" = 6c88189db7b2aca1b7d963b1f5eaf0a3a5529e7d
+          test "$(git rev-parse "HEAD:crates/wang-core/src/value.rs")" = 6c88189db7b2aca1b7d963b1f5eaf0a3a5529e7d
+          test "$(git rev-parse "$BASE:crates/wang-core/src/interp.rs")" = 13a8df5f24c5d34d8f3cfda858612823cb9fe9a2
+          test "$(git rev-parse "HEAD:crates/wang-core/src/interp.rs")" = 13a8df5f24c5d34d8f3cfda858612823cb9fe9a2
+          test "$(git rev-parse "$BASE:crates/wang-core/src/builtins.rs")" = d0c58c2e2fc36920a253bbaafe32ccb214d8afd4
+          test "$(git rev-parse "HEAD:crates/wang-core/src/builtins.rs")" = d0c58c2e2fc36920a253bbaafe32ccb214d8afd4
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/lib.rs")" = cc21d0ef5fb59f9cb5feb54dc5c735eab850a187
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/lib.rs")" = 8a5458a2954ae28bdc200dac982d24c825f8a418
+          test "$(sha256sum "crates/wang-aot/src/lib.rs" | cut -d' ' -f1)" = 97d4dbed5dd7ce6c3fa02a4688e5f002053107cfcfc082fc19b47e5a90bacfc0
+          test "$(wc -c < "crates/wang-aot/src/lib.rs" | tr -d '[:space:]')" = 731142
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/runtime_types.c")" = 7a303697b2d2c3e258c9a43342fc355ea20ff39a
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/runtime_types.c")" = 7a303697b2d2c3e258c9a43342fc355ea20ff39a
+          test "$(sha256sum "crates/wang-aot/src/runtime_types.c" | cut -d' ' -f1)" = 50feddd748b0d88c07099f6e5138d0e320ee12b59cd3394f3b770249f8a61686
+          test "$(wc -c < "crates/wang-aot/src/runtime_types.c" | tr -d '[:space:]')" = 366790
+          test "$(git rev-parse "$BASE:crates/wang-core/Cargo.toml")" = fa83020771a77cd239f9e066e134bf1ed1018bc2
+          test "$(git rev-parse "HEAD:crates/wang-core/Cargo.toml")" = fa83020771a77cd239f9e066e134bf1ed1018bc2
+          test "$(git rev-parse "$BASE:crates/wang-aot/Cargo.toml")" = 6de65c9336e5fdc52f711b81c36836953b4ae7e0
+          test "$(git rev-parse "HEAD:crates/wang-aot/Cargo.toml")" = 6de65c9336e5fdc52f711b81c36836953b4ae7e0
+          test "$(git rev-parse "$BASE:Cargo.toml")" = 27d0a1727ff3905327580135983b32732d64259a
+          test "$(git rev-parse "HEAD:Cargo.toml")" = 27d0a1727ff3905327580135983b32732d64259a
+          test "$(git rev-parse "$BASE:Cargo.lock")" = f24c1c4650929f8521541e3dc273a9550eb8da67
+          test "$(git rev-parse "HEAD:Cargo.lock")" = f24c1c4650929f8521541e3dc273a9550eb8da67
+          test "$(git rev-parse "$BASE:.cargo/config.toml")" = 91e7e944e65d2afa6e797bdcc514f8725d49fdab
+          test "$(git rev-parse "HEAD:.cargo/config.toml")" = 91e7e944e65d2afa6e797bdcc514f8725d49fdab
+          test "$(git rev-parse "$BASE:.gitattributes")" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+          test "$(git rev-parse "HEAD:.gitattributes")" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+          test "$(git rev-parse "$BASE:AGENTS.md")" = 53822ad41d5bc8e5abc17e6274db2648872bed6a
+          test "$(git rev-parse "HEAD:AGENTS.md")" = 53822ad41d5bc8e5abc17e6274db2648872bed6a
+          test "$(git rev-parse "$BASE:tests/CanvasNestedScalarRcListSet.test.wang")" = 139636f64584d01cdb579320c594c65601528846
+          test "$(git rev-parse "HEAD:tests/CanvasNestedScalarRcListSet.test.wang")" = 139636f64584d01cdb579320c594c65601528846
+          test "$(git rev-parse "$BASE:tests/CanvasNestedScalarRcRetainedAlias.test.wang")" = 0419410b6d153ad0c00c8d5fe8ecfd8aff24d937
+          test "$(git rev-parse "HEAD:tests/CanvasNestedScalarRcRetainedAlias.test.wang")" = 0419410b6d153ad0c00c8d5fe8ecfd8aff24d937
+          test "$(git rev-parse "$BASE:tests/fixtures/ManagedClassContainers.test.wang.txt")" = ffacd497768e75c88aee062b849fc4691e9ca4ec
+          test "$(git rev-parse "HEAD:tests/fixtures/ManagedClassContainers.test.wang.txt")" = ffacd497768e75c88aee062b849fc4691e9ca4ec
+          test "$(git rev-parse "$BASE:tests/fixtures/ClassStrongOwnershipV2.test.wang.txt")" = 20ae67ec87bbf8cd8bdafb5c2b5dbf4193f85121
+          test "$(git rev-parse "HEAD:tests/fixtures/ClassStrongOwnershipV2.test.wang.txt")" = 20ae67ec87bbf8cd8bdafb5c2b5dbf4193f85121
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/dense_list_runtime.inc")" = e6b6de5e40320085a2d2773aa70753b619b65144
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/dense_list_runtime.inc")" = e6b6de5e40320085a2d2773aa70753b619b65144
+          test "$(sha256sum "crates/wang-aot/src/dense_list_runtime.inc" | cut -d' ' -f1)" = 41a59b40502ebec31dcc2acc4d31c5c89b671b225aea73de5306a2029536dd20
+          test "$(wc -c < "crates/wang-aot/src/dense_list_runtime.inc" | tr -d '[:space:]')" = 4096
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/json_parse.inc")" = 17ddc03c11110d445ba559335fe558bb5877c6b3
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/json_parse.inc")" = 17ddc03c11110d445ba559335fe558bb5877c6b3
+          test "$(sha256sum "crates/wang-aot/src/json_parse.inc" | cut -d' ' -f1)" = 2ec44775204ec8bb2a89a09b5e5d35f6823ed2a43e429bd4f5ba7c855f9578c9
+          test "$(wc -c < "crates/wang-aot/src/json_parse.inc" | tr -d '[:space:]')" = 6750
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/sha_stream.inc")" = 3e2251bbea9db3177237aac288b6759b6ee78d75
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/sha_stream.inc")" = 3e2251bbea9db3177237aac288b6759b6ee78d75
+          test "$(sha256sum "crates/wang-aot/src/sha_stream.inc" | cut -d' ' -f1)" = 37dfd2817b822d71a92f7968780fad2eff4a8b92ee6d69bfee87e1b42f536147
+          test "$(wc -c < "crates/wang-aot/src/sha_stream.inc" | tr -d '[:space:]')" = 4270
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/server_runtime.inc")" = 7edc54dc9e335786c14e2834afc081f0ee374b3a
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/server_runtime.inc")" = 7edc54dc9e335786c14e2834afc081f0ee374b3a
+          test "$(sha256sum "crates/wang-aot/src/server_runtime.inc" | cut -d' ' -f1)" = 7a82b24ce23f1563d0da9a3a5008c80af1f61a43d2929677bac72fb4028650fb
+          test "$(wc -c < "crates/wang-aot/src/server_runtime.inc" | tr -d '[:space:]')" = 7973
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/ownership_runtime.inc")" = a1841be52ae982d7929f2bf7747d977b8b0dd013
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/ownership_runtime.inc")" = 8368eac60255283b3563334f615ca83b2aa388d7
+          test "$(sha256sum "crates/wang-aot/src/ownership_runtime.inc" | cut -d' ' -f1)" = 212246a45fb4b3c4e8094d829b47309168a43123d507681775037824275b3231
+          test "$(wc -c < "crates/wang-aot/src/ownership_runtime.inc" | tr -d '[:space:]')" = 22469
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/bytes_runtime.inc")" = 305bf298a537ce396a83706dc201257e91178ea2
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/bytes_runtime.inc")" = 305bf298a537ce396a83706dc201257e91178ea2
+          test "$(sha256sum "crates/wang-aot/src/bytes_runtime.inc" | cut -d' ' -f1)" = 41a23341a88cb6427d21a2e32ad91a15ff9cf5f1a5997ce070bb607bcf049182
+          test "$(wc -c < "crates/wang-aot/src/bytes_runtime.inc" | tr -d '[:space:]')" = 12881
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/compress_runtime.inc")" = ab9f004007dca4186b1e03fd873e2e46850de165
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/compress_runtime.inc")" = ab9f004007dca4186b1e03fd873e2e46850de165
+          test "$(sha256sum "crates/wang-aot/src/compress_runtime.inc" | cut -d' ' -f1)" = d5e5d4a7e563c1fd0d2840316dd4f53dede8d61a5c42474dc0daa2c01a670c4a
+          test "$(wc -c < "crates/wang-aot/src/compress_runtime.inc" | tr -d '[:space:]')" = 4888
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_sync.inc")" = 74f59a2ff02d14b334c9bfb096fed06dac57172a
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_sync.inc")" = 74f59a2ff02d14b334c9bfb096fed06dac57172a
+          test "$(sha256sum "crates/wang-aot/src/posix_sync.inc" | cut -d' ' -f1)" = d0fc02e2f98185d7fb8e7cedec9c83aeffe49b78aa858a1190f204bc4836295c
+          test "$(wc -c < "crates/wang-aot/src/posix_sync.inc" | tr -d '[:space:]')" = 11064
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_os.inc")" = 3516862fa853760f6dee2c46ff9a9d94cb6f97d7
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_os.inc")" = 3516862fa853760f6dee2c46ff9a9d94cb6f97d7
+          test "$(sha256sum "crates/wang-aot/src/posix_os.inc" | cut -d' ' -f1)" = 90f9890e4da64f58dc61622cdae8ac7173ceb3845188a8813b483fd2418aa22a
+          test "$(wc -c < "crates/wang-aot/src/posix_os.inc" | tr -d '[:space:]')" = 13592
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_fs.inc")" = fbe922f3ce30561e1a7bfac0e96b68e33df445a5
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_fs.inc")" = fbe922f3ce30561e1a7bfac0e96b68e33df445a5
+          test "$(sha256sum "crates/wang-aot/src/posix_fs.inc" | cut -d' ' -f1)" = 04a0d35594db5aa17106ccb6b346e5ddf2d4f93d9a3ea5cfd9d570ee13753eba
+          test "$(wc -c < "crates/wang-aot/src/posix_fs.inc" | tr -d '[:space:]')" = 45369
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_net.inc")" = 9321cce7084ca93adfa89cfc868bce8ee3c3e0fe
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_net.inc")" = 9321cce7084ca93adfa89cfc868bce8ee3c3e0fe
+          test "$(sha256sum "crates/wang-aot/src/posix_net.inc" | cut -d' ' -f1)" = 8696018bf38dec2d7ded051b1709b40f2b8ef36b4748dc5e53617590c5476e54
+          test "$(wc -c < "crates/wang-aot/src/posix_net.inc" | tr -d '[:space:]')" = 31643
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_server.inc")" = 7794d8689a8b8a19f3301216c9a0e3e4a131724e
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_server.inc")" = 7794d8689a8b8a19f3301216c9a0e3e4a131724e
+          test "$(sha256sum "crates/wang-aot/src/posix_server.inc" | cut -d' ' -f1)" = cdd803bb82c8f49f934a30fc7dca4731b5d763d71288ec7fbbdc198925bccf8b
+          test "$(wc -c < "crates/wang-aot/src/posix_server.inc" | tr -d '[:space:]')" = 6895
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_exec.inc")" = 356d314cf5100e7dc18315ee90fd0521651a7666
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_exec.inc")" = 356d314cf5100e7dc18315ee90fd0521651a7666
+          test "$(sha256sum "crates/wang-aot/src/posix_exec.inc" | cut -d' ' -f1)" = 32c5aa96816f67141e6a824fec022a94828eed0ebafd8553e629ff5afc8c4cb1
+          test "$(wc -c < "crates/wang-aot/src/posix_exec.inc" | tr -d '[:space:]')" = 4459
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/held_byte_writer.inc")" = a1374fff092432c00bc988f9eb1fb5cb927f5fb2
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/held_byte_writer.inc")" = a1374fff092432c00bc988f9eb1fb5cb927f5fb2
+          test "$(sha256sum "crates/wang-aot/src/held_byte_writer.inc" | cut -d' ' -f1)" = dc956ceae1ad26c99bbab49066fc8f9084642dd7a89ad3f03b31c1afc911941c
+          test "$(wc -c < "crates/wang-aot/src/held_byte_writer.inc" | tr -d '[:space:]')" = 10372
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_net_registry.inc")" = 7373f38aec29028f0bcb98a7056a9ef3766406ce
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_net_registry.inc")" = 7373f38aec29028f0bcb98a7056a9ef3766406ce
+          test "$(sha256sum "crates/wang-aot/src/posix_net_registry.inc" | cut -d' ' -f1)" = 996ab11877046fa6bc6aee61213bd8497f5b86b7b967bbc94715d7167e3d041f
+          test "$(wc -c < "crates/wang-aot/src/posix_net_registry.inc" | tr -d '[:space:]')" = 7880
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/mac_cooperating_writer.inc")" = 3ef825a33da20110836f1cf8ba9823f98b655670
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/mac_cooperating_writer.inc")" = 3ef825a33da20110836f1cf8ba9823f98b655670
+          test "$(sha256sum "crates/wang-aot/src/mac_cooperating_writer.inc" | cut -d' ' -f1)" = d91484130e57209ff97503867eb26cfe7328faa1349f40000f680cb4212d914a
+          test "$(wc -c < "crates/wang-aot/src/mac_cooperating_writer.inc" | tr -d '[:space:]')" = 9545
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_ready_owner.inc")" = f7de9d9bbf3c9c7636e3f123a9d773b8d7126f64
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_ready_owner.inc")" = f7de9d9bbf3c9c7636e3f123a9d773b8d7126f64
+          test "$(sha256sum "crates/wang-aot/src/posix_ready_owner.inc" | cut -d' ' -f1)" = ba4936b56b36ef71e4e321b1d16d3547278c0dfd4629194e727857383034b74b
+          test "$(wc -c < "crates/wang-aot/src/posix_ready_owner.inc" | tr -d '[:space:]')" = 16255
+          ! git cat-file -e "$BASE:crates/wang-aot/tests/fixtures/receiver_list_v2_runtime_probe.c" 2>/dev/null
+          ! git cat-file -e "HEAD:crates/wang-aot/tests/fixtures/receiver_list_v2_runtime_probe.c" 2>/dev/null
+          test ! -e "crates/wang-aot/tests/fixtures/receiver_list_v2_runtime_probe.c" && test ! -L "crates/wang-aot/tests/fixtures/receiver_list_v2_runtime_probe.c"
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/ordered.rs")" = 41c6eae0105c4a07a3c8d322a309f4f7738711da
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/ordered.rs")" = 41c6eae0105c4a07a3c8d322a309f4f7738711da
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/checked_root.rs")" = 93d0279710231b22ed67d64957564139f1d9e863
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/checked_root.rs")" = 93d0279710231b22ed67d64957564139f1d9e863
+          test "$(git rev-parse "$BASE:crates/wang-aot/build.rs")" = f104b942a85aaa615e2cefa3bd3e8dd12304f481
+          test "$(git rev-parse "HEAD:crates/wang-aot/build.rs")" = f104b942a85aaa615e2cefa3bd3e8dd12304f481
+          test "$(git rev-parse "$BASE:.github/workflows/native-receiver-list-v2-object-proof-witness.yml")" = 6613a1177f603c75e4f096b7fe0814e98a3cd66f
+          test "$(git rev-parse "HEAD:.github/workflows/native-receiver-list-v2-object-proof-witness.yml")" = 6613a1177f603c75e4f096b7fe0814e98a3cd66f
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/runtime.c")" = 6fd6666e3dad2bdf929788f809b712001f3ef37c
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/runtime.c")" = 6fd6666e3dad2bdf929788f809b712001f3ef37c
+          test "$(sha256sum "crates/wang-aot/src/runtime.c" | cut -d' ' -f1)" = 108b688d4e6849b64dc0b8d8f609ae3e9a828154ab9996e578a8f204c325956f
+          test "$(wc -c < "crates/wang-aot/src/runtime.c" | tr -d '[:space:]')" = 194688
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/log_runtime.c")" = 4a09daf151b0290de2f16f8100a89def2cf1fb33
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/log_runtime.c")" = 4a09daf151b0290de2f16f8100a89def2cf1fb33
+          test "$(sha256sum "crates/wang-aot/src/log_runtime.c" | cut -d' ' -f1)" = 6b8d8ff52d7212f63228db06ec3761d659b489f7d5f560723d300dd9b419ad87
+          test "$(wc -c < "crates/wang-aot/src/log_runtime.c" | tr -d '[:space:]')" = 24217
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/ordinary_worker_retire_fs.inc")" = e35df847e0eb765ea5ea0b5ae7f6ad5d1ffc237f
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/ordinary_worker_retire_fs.inc")" = e35df847e0eb765ea5ea0b5ae7f6ad5d1ffc237f
+          test "$(sha256sum "crates/wang-aot/src/ordinary_worker_retire_fs.inc" | cut -d' ' -f1)" = f2fe404a656b764b0b45b8bcdce5c8019e9da8e480a2f6fce8215fe7e8309fd2
+          test "$(wc -c < "crates/wang-aot/src/ordinary_worker_retire_fs.inc" | tr -d '[:space:]')" = 7942
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/resume_worker_retire_fs.inc")" = 883051051738be4b4470b10dec6870bd49e34d3e
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/resume_worker_retire_fs.inc")" = 883051051738be4b4470b10dec6870bd49e34d3e
+          test "$(sha256sum "crates/wang-aot/src/resume_worker_retire_fs.inc" | cut -d' ' -f1)" = b396831dfb395f3ec6e1a2caad064a03cc205aa2ec6eccc122cb8eb864454cc5
+          test "$(wc -c < "crates/wang-aot/src/resume_worker_retire_fs.inc" | tr -d '[:space:]')" = 6751
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/deadline_runtime_fs.inc")" = 552de1eb427890611a3101cc53f74b7acc120008
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/deadline_runtime_fs.inc")" = 552de1eb427890611a3101cc53f74b7acc120008
+          test "$(sha256sum "crates/wang-aot/src/deadline_runtime_fs.inc" | cut -d' ' -f1)" = 57d2d507ef22c733a2d705db595d89a3ef0da9b21fac419abbca0565701d5f15
+          test "$(wc -c < "crates/wang-aot/src/deadline_runtime_fs.inc" | tr -d '[:space:]')" = 15393
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/typed_deadline_custody_probe.inc")" = 1a876acdcced7540e50d520cf2f92775730a319c
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/typed_deadline_custody_probe.inc")" = 1a876acdcced7540e50d520cf2f92775730a319c
+          test "$(sha256sum "crates/wang-aot/src/typed_deadline_custody_probe.inc" | cut -d' ' -f1)" = 40ddf02a35d65bd779f3a6d7153ea26ed509332ac87876cc10c0e32432877fdb
+          test "$(wc -c < "crates/wang-aot/src/typed_deadline_custody_probe.inc" | tr -d '[:space:]')" = 12174
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/local_io_fs.inc")" = 49a6fb00a151be63dc70bb965522ce50e5d7c012
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/local_io_fs.inc")" = 49a6fb00a151be63dc70bb965522ce50e5d7c012
+          test "$(sha256sum "crates/wang-aot/src/local_io_fs.inc" | cut -d' ' -f1)" = 8e3bfed6035f98ac6c7f3b265372fa6b9e5ff944c3505675f9c4ca58ea657af9
+          test "$(wc -c < "crates/wang-aot/src/local_io_fs.inc" | tr -d '[:space:]')" = 17992
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/clock_us.h")" = 79ea54a7b958294ceb439e058574fd6ab9b3046e
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/clock_us.h")" = 79ea54a7b958294ceb439e058574fd6ab9b3046e
+          test "$(sha256sum "crates/wang-aot/src/clock_us.h" | cut -d' ' -f1)" = 54210eb737672b5c302f0217e482feed8855a15c161a6baf1c2ec20fa1feca5e
+          test "$(wc -c < "crates/wang-aot/src/clock_us.h" | tr -d '[:space:]')" = 1595
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/plugin_windows.inc")" = 68e8d9f78891625baf28e8a941ba71a040d965a3
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/plugin_windows.inc")" = 68e8d9f78891625baf28e8a941ba71a040d965a3
+          test "$(sha256sum "crates/wang-aot/src/plugin_windows.inc" | cut -d' ' -f1)" = d6e0dbe3340f444e234bc79d38bee7839da3da8d965c9a9ba39041665fd56f85
+          test "$(wc -c < "crates/wang-aot/src/plugin_windows.inc" | tr -d '[:space:]')" = 7311
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/deadline_queue.inc")" = 2e6680fd57155a75392d3e8f99ad0a39b827a8a0
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/deadline_queue.inc")" = 2e6680fd57155a75392d3e8f99ad0a39b827a8a0
+          test "$(sha256sum "crates/wang-aot/src/deadline_queue.inc" | cut -d' ' -f1)" = d9e68faff2bde64f7744b1487f56d555e6ad2e58198f8bad4921251635f6d17e
+          test "$(wc -c < "crates/wang-aot/src/deadline_queue.inc" | tr -d '[:space:]')" = 976
+      - name: Prepare exact locked Rust dependencies
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          rustc +1.97.0 -vV | tee "$WITNESS_ROOT/rustc.txt"
+          grep -Fx 'host: x86_64-unknown-linux-gnu' "$WITNESS_ROOT/rustc.txt"
+          grep -Fx 'commit-hash: 2d8144b7880597b6e6d3dfd63a9a9efae3f533d3' "$WITNESS_ROOT/rustc.txt"
+          cargo +1.97.0 fetch --locked --target x86_64-unknown-linux-gnu
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 6291456
+      - name: Emit exact checked object and observe owned hosted link and lifecycle
+        timeout-minutes: 42
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+          python3 -I -B - "$WITNESS_ROOT" <<'PY'
+          import hashlib,json,os,pathlib,re,selectors,shutil,subprocess,sys
+          root=pathlib.Path(sys.argv[1]);repo=pathlib.Path.cwd()
+          cap=16*1024*1024
+          def sha(data):return hashlib.sha256(data).hexdigest()
+          def run(label,argv,cwd,env,limit,allow_diagnostic=False):
+              paths={1:root/(label+".out"),2:root/(label+".err")}
+              counts={1:0,2:0};overflow=False
+              with paths[1].open("xb") as out,paths[2].open("xb") as err:
+                  p=subprocess.Popen(["/usr/bin/timeout","--kill-after=5s",limit,*map(str,argv)],cwd=cwd,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+                  with selectors.DefaultSelector() as sel:
+                      sel.register(p.stdout,selectors.EVENT_READ,(1,out))
+                      sel.register(p.stderr,selectors.EVENT_READ,(2,err))
+                      while sel.get_map():
+                          for key,_ in sel.select():
+                              data=os.read(key.fileobj.fileno(),65536)
+                              if not data:sel.unregister(key.fileobj);continue
+                              number,sink=key.data;kept=data[:cap-counts[number]]
+                              sink.write(kept);counts[number]+=len(kept)
+                              if len(kept)!=len(data):overflow=True
+                  status=p.wait()
+              stdout=paths[1].read_bytes();stderr=paths[2].read_bytes()
+              print(label,"exit",status,"stdout",len(stdout),sha(stdout),"stderr",len(stderr),sha(stderr),flush=True)
+              if status!=0 or overflow:
+                  sys.stdout.buffer.write(stdout[-8192:]);sys.stdout.buffer.write(stderr[-16384:]);sys.stdout.flush()
+                  if overflow or not (allow_diagnostic and 0<status<124):
+                      raise RuntimeError(label+" failed or exceeded retained-output bound")
+              return status,stdout,stderr
+          # Earlier exact host C/checker and object-only tests passed separately.
+          # The new selected unit regenerates the exact fixture object into
+          # owned scratch for this hosted diagnostic. No compiler CLI or provider
+          # selector is invoked. No old provider file or signed asset is modified.
+          unit=["cargo","+1.97.0","test","--offline","--locked","--target","x86_64-unknown-linux-gnu","-p","wang-aot","--lib","tests::receiver_list_v2_private_link_input","--","--test-threads=1","--exact"]
+          unit_status,out,err=run("linked-input-unit",unit,repo,dict(os.environ),"30m",True)
+          def unit_passed(status,output):
+              if status!=0:return False
+              try: lines=output.decode("utf8").splitlines()
+              except UnicodeError:return False
+              running=[line for line in lines if line.startswith("running ")]
+              summaries=[line for line in lines if line.startswith("test result:")]
+              cases=[line for line in lines if line.startswith("test ") and not line.startswith("test result:")]
+              return running==["running 1 test"] and cases==["test tests::receiver_list_v2_private_link_input ... ok"] and len(summaries)==1 and re.fullmatch(r"test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured; \d+ filtered out; finished in [0-9.]+s",summaries[0]) is not None
+          good=b"running 1 test\ntest tests::receiver_list_v2_private_link_input ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 729 filtered out; finished in 0.00s\n"
+          assert unit_passed(0,good)
+          assert all(not unit_passed(status,data) for status,data in [(101,good),(-9,good),(0,good+b"running 2 tests\n"),(0,good+b"running 1 test\n"),(0,good+b"test foreign ... FAILED\n"),(0,good+b"test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 729 filtered out; finished in 0.00s\n"),(0,good.replace(b" ... ok",b" ... FAILED")),(0,good+b"\xff")])
+          unit_ok=unit_passed(unit_status,out)
+          print("ABI2_LINKED_INPUT_UNIT",unit_status,"pass" if unit_ok else "not-passed",flush=True)
+          assert unit_ok
+          def held(path,limit):
+              assert path.is_file() and not path.is_symlink() and 0<path.stat().st_size<=limit,path.name
+              with path.open("rb") as f:
+                  first=os.fstat(f.fileno());data=f.read(limit+1);last=os.fstat(f.fileno())
+              assert len(data)==first.st_size==last.st_size and len(data)<=limit and first.st_ino==last.st_ino and first.st_dev==last.st_dev
+              assert first.st_mtime_ns==last.st_mtime_ns
+              return data
+          def new(path,raw):
+              assert not path.exists() and not path.is_symlink()
+              with path.open("xb") as f:f.write(raw)
+              assert held(path,len(raw))==raw
+          def elf(path,kind,limit):
+              raw=held(path,limit)
+              assert len(raw)>=64 and raw[:6]==b"\x7fELF\x02\x01" and raw[16:18]==kind.to_bytes(2,"little") and raw[18:20]==b"\x3e\x00"
+              print("ABI2 ELF",path.name,len(raw),sha(raw),flush=True)
+              return raw
+          source=repo/"crates/wang-aot/src"
+          obj=root/"ABI2_LINK_INPUT.o"
+          original=elf(obj,1,16*1024*1024)
+          imports={"wang_ownership_class_new_v2","wang_ownership_list_field_v2"}
+          clean_env={"PATH":"/usr/bin:/bin","HOME":str(root),"TMPDIR":str(root/"tmp"),"LANG":"C","LC_ALL":"C"}
+          cc="/usr/bin/cc";nm="/usr/bin/nm"
+          _,out,err=run("host-cc-version",[cc,"--version"],root,clean_env,"15s")
+          assert out and not err
+          print("ABI2 hosted compiler",out.decode("utf8").splitlines()[0],flush=True)
+          _,out,err=run("input-undefined",[nm,"--undefined-only",obj],root,clean_env,"15s")
+          assert not err
+          undefined={line.split()[-1] for line in out.decode("utf8").splitlines() if line.strip()}
+          assert {name for name in undefined if name.endswith("_v2")}==imports and "wang_ownership" in undefined
+          print("ABI2 exact object imports",len(undefined),sha(out),flush=True)
+          # Runtime.c plus log_runtime.c is the existing hosted translation
+          # unit assembly. All original source/includes are raw hash pinned.
+          runtime_source=root/"runtime_hosted.c"
+          new(runtime_source,held(source/"runtime.c",1048576)+b"\n"+held(source/"log_runtime.c",1048576))
+          old_dir=root/"legacy";old_dir.mkdir(mode=0o700)
+          old_types=old_dir/"runtime_types.c"
+          new(old_types,held(source/"runtime_types.c",1048576))
+          old_pin={"bytes":17827,"git":"a1841be52ae982d7929f2bf7747d977b8b0dd013","sha256":"8fb32fc65066ed792cf23a7a800f08e5fe377fb7860ab31d613f0102a0b0bae6"}
+          status,old_inc,err=run("legacy-ownership-source",["/usr/bin/git","show",os.environ["BASE"]+":crates/wang-aot/src/ownership_runtime.inc"],repo,dict(os.environ),"15s")
+          assert status==0 and not err and len(old_inc)==old_pin["bytes"] and sha(old_inc)==old_pin["sha256"]
+          new(old_dir/"ownership_runtime.inc",old_inc)
+          assert sha(held(source/"ownership_runtime.inc",1048576))=="212246a45fb4b3c4e8094d829b47309168a43123d507681775037824275b3231"
+          # Explicit host-only sanitized C build; not CWANG=0 stock provider
+          # packaging, no plugin/FFI/model/network input. No system install.
+          flags=["-std=gnu11","-O1","-g0","-DWANG_RUNTIME_SCALAR_ONLY=1","-ffunction-sections","-fdata-sections","-fno-omit-frame-pointer","-fno-pie","-fsanitize=address,undefined","-fno-sanitize-recover=all","-I",source]
+          common=root/"runtime_hosted.o";legacy=root/"legacy_types.o";v2=root/"v2_types.o"
+          for label,src,outpath in [("host-runtime-compile",runtime_source,common),("legacy-types-compile",old_types,legacy),("v2-types-compile",source/"runtime_types.c",v2)]:
+              assert not outpath.exists() and not outpath.is_symlink()
+              run(label,[cc,*flags,"-c",src,"-o",outpath],root,clean_env,"3m")
+              elf(outpath,1,64*1024*1024)
+          for label,path,expect in [("legacy-definitions",legacy,set()),("v2-definitions",v2,imports)]:
+              _,out,err=run(label,[nm,"--defined-only","--extern-only",path],root,clean_env,"15s")
+              assert not err
+              symbols={line.split()[-1] for line in out.decode("utf8").splitlines() if line.strip()}
+              assert "wang_ownership" in symbols and {name for name in symbols if name.endswith("_v2")}==expect
+              print("ABI2 definition cohort",label,len(symbols),sha(out),flush=True)
+          # Link against the legacy runtime and prove exactly the two new
+          # imports are unresolved. Never execute an old/failed link.
+          linkflags=["-no-pie","-fsanitize=address,undefined","-fno-sanitize-recover=all","-Wl,--gc-sections","-pthread","-lm","-ldl"]
+          old_exe=root/"ABI2_LEGACY_REFUSAL"
+          assert not old_exe.exists() and not old_exe.is_symlink()
+          old_status,out,err=run("legacy-link",[cc,obj,common,legacy,*linkflags,"-o",old_exe],root,clean_env,"3m",True)
+          def legacy_passed(status,out,err,absent):
+              if status!=1 or out or not absent:return False
+              try: lines=err.decode("utf8").splitlines()
+              except UnicodeError:return False
+              unresolved=[line for line in lines if "undefined reference" in line]
+              names=[]
+              for line in unresolved:
+                  m=re.search(r"undefined reference to [`']([A-Za-z0-9_]+)['`]$",line)
+                  if not m:return False
+                  names.append(m.group(1))
+              return set(names)==imports and "collect2: error: ld returned 1 exit status" in lines and not any(term in err for term in (b"cannot find",b"file format not recognized",b"relocation truncated",b"internal compiler error"))
+          sample=b"ld: undefined reference to `wang_ownership_class_new_v2'\nld: undefined reference to `wang_ownership_list_field_v2'\ncollect2: error: ld returned 1 exit status\n"
+          assert legacy_passed(1,b"",sample,True)
+          assert all(not legacy_passed(*args) for args in [(0,b"",sample,True),(-9,b"",sample,True),(1,b"x",sample,True),(1,b"",sample,False),(1,b"",sample+b"ld: undefined reference to `foreign'\n",True),(1,b"",sample.replace(b"wang_ownership_list_field_v2",b"foreign"),True),(1,b"",sample+b"cannot find x\n",True),(1,b"",sample+b"\xff",True)])
+          legacy_ok=legacy_passed(old_status,out,err,not old_exe.exists() and not old_exe.is_symlink())
+          print("ABI2_LEGACY_LINK_REFUSAL",old_status,"pass" if legacy_ok else "not-passed",flush=True)
+          assert held(obj,16*1024*1024)==original
+          exe=root/"ABI2_HOSTED_LINKED_FIXTURE"
+          assert not exe.exists() and not exe.is_symlink()
+          run("v2-hosted-link",[cc,obj,common,v2,*linkflags,"-o",exe],root,clean_env,"3m")
+          executable=elf(exe,2,64*1024*1024)
+          run_env=dict(clean_env,ASAN_OPTIONS="detect_leaks=1:halt_on_error=1",UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=0")
+          run_status,out,err=run("v2-hosted-lifecycle",[exe],root,run_env,"20s",True)
+          expected=b"\x1ewang-test/1\ntest ReceiverOwnedScalarListRetiresAndPreservesAlias ... ok\n"
+          actual_ok=run_status==0 and out==expected and err==b""
+          print("ABI2_HOSTED_LINKED_LIFECYCLE",run_status,"pass" if actual_ok else "not-passed",flush=True)
+          assert held(exe,64*1024*1024)==executable and held(obj,16*1024*1024)==original
+          assert legacy_ok and actual_ok
+          PY
+          test -z "$(git status --porcelain)"
+      - name: Remove only owned diagnostic scratch
+        if: always()
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/wang-native-receiver-list-v2-linked-proof-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if [ -d "$root" ] && [ ! -L "$root" ] && [ "${WITNESS_ROOT:-}" = "$root" ]; then
+            rm -rf -- "$root"
+            test ! -e "$root"
+          fi
