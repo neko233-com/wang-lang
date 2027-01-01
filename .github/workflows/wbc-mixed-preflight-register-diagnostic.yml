@@ -148,7 +148,7 @@ jobs:
           argv=["timeout","--kill-after=5s","20m","cargo","+1.97.0","test","--offline","--locked","--target","x86_64-unknown-linux-gnu","-p","wang-core","--lib","ir::register::preflight_probe::exact_mixed_admission_graph_diagnostic","--","--exact","--nocapture","--test-threads=1"]
           overflow=False
           with (root/"test.out").open("xb") as out,(root/"test.err").open("xb") as err:
-              p=subprocess.Popen(argv,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+              p=subprocess.Popen(argv,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env={**os.environ,"RUST_MIN_STACK":"33554432"})
               counts={1:0,2:0}
               with selectors.DefaultSelector() as sel:
                   sel.register(p.stdout,selectors.EVENT_READ,(1,out))
