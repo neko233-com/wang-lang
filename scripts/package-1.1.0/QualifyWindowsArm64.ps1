@@ -469,7 +469,7 @@ public sealed class WangOwnedChild : IDisposable {
  $receipt.stage='native-start'
  ExpectText (Run 'version' $wang @('--version') 15) @('wang 1.1.0')
  $targetResult=Run 'targets' $wang @('targets','--json') 15;Need ($targetResult.stderr.Length -eq 0) 'targets stderr';$t=Json (Decode $targetResult.stdout);$w=@($t.native|Where-Object {$_.triple -ceq $Target})
- Need ($t.format -ceq 'wang-targets/1' -and $t.host -ceq 'aarch64-windows' -and $t.inspection -ceq 'configuration-only' -and $w.Count -eq 1 -and $w[0].name -ceq 'windows-arm64' -and $w[0].toolchain -ceq 'in-tree-pe' -and $w[0].cwang -ceq '0' -and $null -eq $w[0].compiler_setting) 'stock native ARM64 target'
+ Need ($t.format -ceq 'wang-targets/1' -and $t.host -ceq 'aarch64-windows' -and $t.inspection -ceq 'configuration-only' -and $w.Count -eq 1 -and $w[0].name -ceq 'windows-arm64' -and $w[0].toolchain -ceq 'in-tree-pe-experimental' -and $w[0].cwang -ceq '0' -and $null -eq $w[0].compiler_setting) 'stock native ARM64 target'
  $probe=Join-Path $root 'NativeProbe.wang';$probeText=@'
 fn main(){
     const platform=Runtime.Platform();
@@ -518,9 +518,20 @@ fn main(){
  Need ($negativeText.Contains($row.diagnostic,[StringComparison]::Ordinal) -and $negativeText.Contains('owned helper arguments or result lack a checked temporary cleanup edge',[StringComparison]::Ordinal) -and (!(Test-Path -LiteralPath $dest) -or @((Get-ChildItem -LiteralPath $dest -Recurse -Force -File -Filter '*.exe')).Count -eq 0)) 'approved checked Arc negative refusal before executable'
  $receipt.stage='secure'
  $p='tests/Ed25519Verify.test.wang';$ed=SourceFile $p 'Ed25519Verify.test.wang' $m.fixtures[$p]
- $edResult=Run 'ed25519-native' $wang @('test',$ed,'--native','--strict','-v','-j1','--native-timeout-ms','10000') 45
- $edText=Logical $edResult.stdout
- Need ($edResult.stderr.Length -eq 0 -and @($edText.Split([char]10)|Where-Object {$_ -ceq 'native: 2 passed, 0 failed, 0 unsupported, 1 file(s)'}).Count -eq 1) 'Ed25519 exact two native cases'
+ # Frozen Wang ARM64 native test process supervision is unavailable; use
+ # the existing outer owned Win32 Job to run the exact two assertion
+ # functions through a separately pinned native main, not wang test.
+ [byte[]]$edRaw=[IO.File]::ReadAllBytes($ed)
+ $edOriginal=Decode $edRaw;Need (!$edOriginal.Contains([char]13) -and !$edOriginal.Contains('fn main(')) 'exact Ed25519 fixture has no main and canonical LF'
+ $edAppend=@('','fn main(){','    Ed25519ExactRfc8032Vector();','    Io.Println("Ed25519ExactRfc8032Vector PASS");','    Ed25519ExactRecoverableLengthBounds();','    Io.Println("Ed25519ExactRecoverableLengthBounds PASS");','}','') -join [char]10
+ $edMain=$edOriginal+$edAppend
+ [byte[]]$edDerived=[Text.UTF8Encoding]::new($false,$true).GetBytes($edMain)
+ Need ($edDerived.Length -eq 2536 -and (Sha $edDerived) -ceq '3cf079d4ba8cba57617c0bf11cc62b1ead3c3a0840cb94c708a24e00db16b738' -and (GitBlob $edDerived) -ceq 'd13b5ffce28470e27fef196f6e918930d872aa8d') 'exact Ed25519 main derived bytes'
+ $edMainPath=Join-Path $root 'Ed25519NativeProbe.wang';Need (!(Test-Path -LiteralPath $edMainPath)) 'fresh derived Ed25519 main'
+ [IO.File]::WriteAllBytes($edMainPath,$edDerived)
+ $receipt.derived_ed25519=[ordered]@{origin=$p;origin_git=$m.fixtures[$p].git;file=(Info $edMainPath);git=(GitBlob $edDerived);scope='two exact assertion bodies unchanged; native test supervision/--native-timeout-ms unsupported on ARM64; outer owned Job runs explicit main'}
+ $edExe=Build 'ed25519-native' $edMainPath $wang
+ ExpectText (Run 'ed25519-native' $edExe @() 45) @('Ed25519ExactRfc8032Vector PASS','Ed25519ExactRecoverableLengthBounds PASS')
  $tlsP='tests/fixtures/TlsRawFacadeGate.wang';$tls=SourceFile $tlsP 'TlsRawFacadeGate.wang' $m.fixtures[$tlsP];$tlsExe=Build 'tls-raw' $tls $wang
  $tlsPeerP='tests/fixtures/TlsRawFacadePeer.py';$tlsPeer=SourceFile $tlsPeerP 'TlsRawFacadePeer.py' $m.fixtures[$tlsPeerP]
  $h2P='crates/wang-aot/tests/fixtures/H2TlsNativeProbe.wang';$h2=SourceFile $h2P 'H2TlsNativeProbe.wang' $m.fixtures[$h2P];$h2Exe=Build 'h2-tls' $h2 $wang
@@ -602,7 +613,7 @@ for mode in ("good","name","ca","truncated","deadline","preflight"):
   if(Test-Path -LiteralPath $certDir){Remove-Item -LiteralPath $certDir -Recurse -Force}
  }
  $receipt.secure_semantic_fixture_coverage=@('wang_crypto_verify_ed25519','wang_tls_raw_config','wang_tls_op','wang_tls_h2_config','wang_h2_op_https','wang_h2_op','wang_h2_event_v2','wang_h3_op','wang_h3_drain_op')
- $receipt.secure_dispatches=[ordered]@{ed25519='2 native tests';tls_raw='6 independent loopback modes';h2_tls='independent Go both roles and four negatives';h2_event_v2='versioned header end/legacy END';h3='same-stack actual loopback pair, no independent-stack/trust-negative claim';h3_drain='actual 32KiB GOAWAY/admission gate'}
+ $receipt.secure_dispatches=[ordered]@{ed25519='2 exact assertion functions in native derived main, externally supervised; no wang test --native claim';tls_raw='6 independent loopback modes';h2_tls='independent Go both roles and four negatives';h2_event_v2='versioned header end/legacy END';h3='same-stack actual loopback pair, no independent-stack/trust-negative claim';h3_drain='actual 32KiB GOAWAY/admission gate'}
  $receipt.scope_detail='actual source/ISA/ordinary and exact approved fallible plus nine source/lowering-backed secure semantic fixture witnesses; no direct call instrumentation, whole suite, public network, normal MSI install, complete CAB inventory, Kiri/Wine claim'
  foreach($n in $m.payload.Keys){Need (Same (Info (Join-Path $bin $n)) $m.payload[$n]) 'payload immutable after actual'}
  $receipt.stage='completed';$receipt.status='passed'
