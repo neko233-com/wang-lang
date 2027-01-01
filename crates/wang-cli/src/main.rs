@@ -398,6 +398,9 @@ enum Command {
         /// Select native (default, no fallback) or vm (interpreter bundle).
         #[arg(long)]
         backend: Option<String>,
+        /// Explicit optional HTTP-local stock profile (currently unavailable; no fallback).
+        #[arg(long)]
+        stock_http_local: bool,
         /// Disable Cranelift optimizations for faster compilation (slower runtime).
         #[arg(long)]
         fast_compile: bool,
@@ -914,6 +917,19 @@ fn main() {
         Command::Refactor { command } => exit(refactor::run(command)),
         Command::Format { path, check } => cmd_format(&path, check),
         Command::Bytemsg233 { schema } => bytemsg233::run(&schema),
+        // Explicit optional route refuses before source, cache, output or
+        // network. Default BuildBin paths remain below without this flag.
+        Command::BuildBin {
+            stock_http_local: true, mode, backend, vm, plugins, target, runtime,
+            private_symbols, fast_compile, incremental, session, publish_new,
+            prune, profile, derive_selector, derive_selector_sha256, policy, ..
+        } => {
+            let native=!vm&&backend.as_deref().is_none_or(|b|b.eq_ignore_ascii_case("native"));
+            let ordinary=mode.eq_ignore_ascii_case("server")&&!policy.requested()&&runtime.is_none()
+                &&!private_symbols&&!fast_compile&&!incremental&&!session&&!publish_new
+                &&prune.is_empty()&&profile.is_none()&&derive_selector.is_none()&&derive_selector_sha256.is_none();
+            Err(wang_aot::stock_http_local_refusal(target.as_deref(),native,plugins,ordinary))
+        }
         Command::BuildBin { path, out, mode, backend, profile, policy, private_symbols: true, .. } =>
             policy.run(&path, out.as_deref(), true, ||
                 private_symbol_build::run(&path, out.as_deref(), &mode, backend.as_deref(), profile.as_deref())),
@@ -927,6 +943,7 @@ fn main() {
             plugins,
             no_plugins: _,
             private_symbols: false,
+            stock_http_local: false,
             target,
             backend,
             fast_compile,
