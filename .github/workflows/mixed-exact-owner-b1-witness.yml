@@ -91,9 +91,9 @@ jobs:
           test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
           test "$(git rev-parse "$BASE:$workflow")" = "$(git rev-parse "HEAD:$workflow")"
           test "$(git rev-parse "$BASE:crates/wang-core/src/manifest/graph.rs")" = 25b271c540b567eadab30959117a3d35333a092d
-          test "$(git rev-parse "HEAD:crates/wang-core/src/manifest/graph.rs")" = 48677b9f4e3def7109deec16c05254e23efa88c8
-          test "$(sha256sum "crates/wang-core/src/manifest/graph.rs" | cut -d' ' -f1)" = 7aa40d7ae39efa9bad5258df3dc22bcdf92695058ac5394e832011ed7ee58297
-          test "$(wc -c < "crates/wang-core/src/manifest/graph.rs" | tr -d '[:space:]')" = 65924
+          test "$(git rev-parse "HEAD:crates/wang-core/src/manifest/graph.rs")" = ce0ffdbde1e58b2f031fde44762cf904399ef3cc
+          test "$(sha256sum "crates/wang-core/src/manifest/graph.rs" | cut -d' ' -f1)" = 3cc9c3d4b8ac8255ac165b7b122106acdfb5e64b87e7c31f3242b934ca72bd51
+          test "$(wc -c < "crates/wang-core/src/manifest/graph.rs" | tr -d '[:space:]')" = 66466
           test "$(git rev-parse "$BASE:crates/wang-core/src/manifest.rs")" = 9480b0cc9fb7f35fd92d4c3f9b37e9d6549be515
           test "$(git rev-parse "HEAD:crates/wang-core/src/manifest.rs")" = 05b6b432bdefea99ea34543fd04b4366625bceb8
           test "$(sha256sum "crates/wang-core/src/manifest.rs" | cut -d' ' -f1)" = e56fd0982ad5038bc34e917721b71a7fc443ef582b5d93150d6c93ebf77be0ca
@@ -111,9 +111,9 @@ jobs:
           test "$(sha256sum "crates/wang-core/src/loader/mixed_exact.rs" | cut -d' ' -f1)" = f3fe0242e6a3ba18350535862a4053c11829373a383642f8551f1e93b312df13
           test "$(wc -c < "crates/wang-core/src/loader/mixed_exact.rs" | tr -d '[:space:]')" = 9498
           if git cat-file -e "$BASE:crates/wang-cli/tests/git_mixed_owner.rs" 2>/dev/null; then exit 1; fi
-          test "$(git rev-parse "HEAD:crates/wang-cli/tests/git_mixed_owner.rs")" = d348486c8a28e6eb6ac632b515c28ec8694dd2ba
-          test "$(sha256sum "crates/wang-cli/tests/git_mixed_owner.rs" | cut -d' ' -f1)" = 3ab31391fa98a90ad36accf38edfdfbd2139ab82e4c89f76d3f0898b1bee62f3
-          test "$(wc -c < "crates/wang-cli/tests/git_mixed_owner.rs" | tr -d '[:space:]')" = 10161
+          test "$(git rev-parse "HEAD:crates/wang-cli/tests/git_mixed_owner.rs")" = a461a6da8a380d4d4a2540358d64362cdeefc272
+          test "$(sha256sum "crates/wang-cli/tests/git_mixed_owner.rs" | cut -d' ' -f1)" = a7b5cbd32fe926233dd4753544fc4e0fcf6b7fbf5ab9867d675f6eefb7a6865e
+          test "$(wc -c < "crates/wang-cli/tests/git_mixed_owner.rs" | tr -d '[:space:]')" = 12441
           test "$(git rev-parse "$BASE:crates/wang-core/src/manifest/install.rs")" = c20ad32bcb68de7c7ff79f739900b5b981f4968a
           test "$(git rev-parse "HEAD:crates/wang-core/src/manifest/install.rs")" = c20ad32bcb68de7c7ff79f739900b5b981f4968a
           test "$(git rev-parse "$BASE:crates/wang-core/src/manifest/identity_lock.rs")" = 53baf3d0af86b819640774e60c9911e985dbea8b
@@ -132,8 +132,8 @@ jobs:
           test "$(git rev-parse "HEAD:crates/wang-cli/tests/support/mod.rs")" = 018afdf5ea8115e26ae06f916a2df9159ab050a4
           test "$(git rev-parse "$BASE:Cargo.toml")" = 27d0a1727ff3905327580135983b32732d64259a
           test "$(git rev-parse "HEAD:Cargo.toml")" = 27d0a1727ff3905327580135983b32732d64259a
-          test "$(git rev-parse "$BASE:Cargo.lock")" = f24c1c4650929f8521541e3dc273a9550eb8da67
-          test "$(git rev-parse "HEAD:Cargo.lock")" = f24c1c4650929f8521541e3dc273a9550eb8da67
+          test "$(git rev-parse "$BASE:Cargo.lock")" = e253935f8aff56347cef2077873027569d8833c6
+          test "$(git rev-parse "HEAD:Cargo.lock")" = e253935f8aff56347cef2077873027569d8833c6
           test "$(git rev-parse "$BASE:crates/wang-core/Cargo.toml")" = fa83020771a77cd239f9e066e134bf1ed1018bc2
           test "$(git rev-parse "HEAD:crates/wang-core/Cargo.toml")" = fa83020771a77cd239f9e066e134bf1ed1018bc2
           test "$(git rev-parse "$BASE:crates/wang-cli/Cargo.toml")" = 6c0611e6cd42755a12540e63e32ce0e44490b29c
@@ -155,7 +155,7 @@ jobs:
         run: |
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
-          unset WANG_B1_RECEIPT_APP WANG_B1_ORIGIN WANG_B1_COMMIT WANG_B1_LOCK
+          unset WANG_B1_RECEIPT_APP WANG_B1_ORIGIN WANG_B1_COMMIT WANG_B1_LOCK WANG_B1_RELAY_ORIGIN WANG_B1_RELAY_COMMIT
           set +e
           timeout --kill-after=5s 20m cargo +1.97.0 test --offline --locked --target x86_64-unknown-linux-gnu -p wang-cli --test git_mixed_owner --no-run > "$WITNESS_ROOT/build.out" 2> "$WITNESS_ROOT/build.err"
           compile=$?
