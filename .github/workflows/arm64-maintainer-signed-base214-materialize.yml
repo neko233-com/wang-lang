@@ -1,0 +1,202 @@
+name: Windows ARM64 signed base214 compact materialization
+on:
+  workflow_dispatch:
+    inputs:
+      candidate: {description: Exact reviewed tooling main commit, required: true, type: string}
+      tree: {description: Exact reviewed tooling main tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+      compact_custody: {description: Reviewed compact-only custody authorized, required: true, type: boolean, default: false}
+permissions:
+  contents: read
+concurrency:
+  group: win-arm64-signed-base214-materialization
+  cancel-in-progress: false
+jobs:
+  diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    defaults:
+      run:
+        shell: bash
+    env:
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+      COMPACT_CUSTODY: ${{ inputs.compact_custody }}
+      SCRIPT_SHA: 4b20b5e6fa0f906ac804ac712d95206867a11744c793ac68ca05068660a11349
+    steps:
+      - name: Verify exact manual public runner authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REPOSITORY_ID" = 1485867597
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$CANDIDATE"
+          test "$GITHUB_WORKFLOW_SHA" = "$CANDIDATE"
+          [[ "$COMPACT_CUSTODY" = true || "$COMPACT_CUSTODY" = false ]]
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          python3 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1],encoding="utf-8"))["repository"]
+          assert r["full_name"]=="neko233-com/wang-lang" and r["id"]==1485867597 and r["private"] is False and r["default_branch"]=="main"
+          PY
+          test "$(git ls-remote --heads https://github.com/neko233-com/wang-lang.git refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$CANDIDATE")"
+      - name: Checkout exact frozen tooling and source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.candidate }}
+          persist-credentials: false
+          submodules: false
+          lfs: false
+          fetch-depth: 1
+      - name: Freeze exact script and preserve historical producer and signed custody guards
+        id: prepare
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test -z "$(git status --porcelain)"
+          workflow=.github/workflows/arm64-maintainer-signed-base214-materialize.yml
+          script=scripts/maintainer-arm64-signed-base214-materialize.py
+          test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          test "$(sha256sum "$script" | cut -d' ' -f1)" = "$SCRIPT_SHA"
+          test "$(git rev-parse "HEAD:$script")" = 48b1fd077fd790b8b1eb70b9e42fa1711c61c452
+          test "$(git rev-parse HEAD:scripts/maintainer-arm64-signed-provider.py)" = 09a61012ce36621d31bb239496e3e0d84e5e0a90
+          test "$(git rev-parse HEAD:.github/workflows/arm64-maintainer-signed-base214.yml)" = d95ac61979bc7947713aeb6f26759ce0c1220201
+          test "$(git rev-parse HEAD:scripts/package-1.1.0/WindowsArm64SignedBase214Materialization.json)" = 4f0b20e7f566265a4cb4dbb1d50716c1cde6be4a
+          test "$(git rev-parse HEAD:scripts/package-1.1.0/WindowsArm64SignedBase214Imports.txt)" = 9581f0bca0affd06f6ab0f3823b16987dfcb9a6e
+          test "$(git rev-parse HEAD:scripts/package-1.1.0/WindowsArm64SignedBase214NoticeSupplement.txt)" = 3dc3762fc965bf5ccb4b75d1c0338fb7346c5e2d
+          test "$(git rev-parse HEAD:scripts/maintainer-arm64-signed-profile-pe.py)" = 10575231221f9a27032482568c1dc389bac04ad4
+          test "$(sha256sum scripts/maintainer-arm64-signed-profile-pe.py | cut -d' ' -f1)" = cfad4d81f831ff61063386b10ed33b4f44c65ae04803df3ed990d5f5b9b24510
+          test "$(git rev-parse HEAD:scripts/maintainer-arm64-authenticated-base214.py)" = 75d234f9ca1185c58a25525fbd571d18d3a59596
+          test "$(git rev-parse HEAD:.github/workflows/arm64-maintainer-authenticated-base214.yml)" = 8507ad6e695ee1b441b0cf15a109d834be6ab9ee
+          test "$(git rev-parse HEAD:scripts/maintainer-arm64-provenance-probe.py)" = a96769326a475aef887ba858c75a4f7e10e0a814
+          test "$(git rev-parse HEAD:.github/workflows/arm64-maintainer-provenance-probe.yml)" = 032178ee80a2f192fe6306c69f6374264ec2d4b1
+          test "$(git rev-parse HEAD:.gitattributes)" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+          test "$(git rev-parse HEAD:scripts/build-aot-windows-arm64-base-stock.py)" = 50e7c95a294b2ade921d23387b64758db7b1d447
+          test "$(git rev-parse HEAD:scripts/maintainer-arm64-msys2-input-custody.py)" = faa7142c20f8c83441c177cb17fee1180af9bcb6
+          test "$(git rev-parse HEAD:.github/workflows/arm64-maintainer-msys2-input-custody.yml)" = 926ad1b2d5abc0bf9730ca08611d4f98a1c72727
+          test "$(git rev-parse HEAD:crates/wang-aot/src/win_arm64_base_exports.txt)" = 9012d163782b76a3d7a452785bde1ad577c01ebb
+          test "$(git rev-parse HEAD:crates/wang-aot/src/win_arm64_base_map.inc)" = 3d709314662d7c47e824a77e18668a0f4a0c14c5
+          test "$(git rev-parse HEAD:crates/wang-aot/src/win_arm64_base_imports.txt)" = dd667f90f5175c2955fd5a06eca543e09322fb94
+          test -x /usr/bin/gpg && test -x /usr/bin/zstd && test -x /usr/bin/readelf
+          python3 -I -B -c 'import sys; assert sys.version_info >= (3,12)'
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 2097152
+          test -n "$RUNNER_TEMP"
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$owned" && test ! -L "$owned"
+          mkdir -m 700 "$owned"
+          printf '%s\n' "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$CANDIDATE" > "$owned/OWNER"
+          mkdir -m 700 "$owned/evidence"
+          printf '%s\n' "scope=one exact signed BASE214 compact materialization; no PE execution or release" "commit=$CANDIDATE" "tree=$EXPECTED_TREE" "script_sha256=$SCRIPT_SHA" "workflow_sha256=$EXPECTED_WORKFLOW" "compact_custody=$COMPACT_CUSTODY" > "$owned/evidence/authority.txt"
+      - name: Materialize one exact prior-proven signed BASE214
+        id: materialize
+        timeout-minutes: 22
+        run: |
+          set -euo pipefail
+          umask 077
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test "$(sha256sum scripts/maintainer-arm64-signed-base214-materialize.py | cut -d' ' -f1)" = "$SCRIPT_SHA"
+          python3 -I -B scripts/maintainer-arm64-signed-base214-materialize.py "$(pwd -P)" "$owned" "$owned/evidence" "$COMPACT_CUSTODY"
+          test -f "$owned/evidence/BaseMaterializationReceipt.json"
+          test ! -f "$owned/evidence/Failure.json"
+          test -z "$(git status --porcelain)"
+      - name: Verify allowed materialization metadata only
+        id: metadata
+        if: always() && steps.prepare.outcome == 'success'
+        run: |
+          set -euo pipefail
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python3 -I -B - "$owned/evidence" <<'PY'
+          import pathlib,stat,sys,json,hashlib
+          p=pathlib.Path(sys.argv[1]);roles={'crt','headers','compiler-rt'}
+          allowed={'authority.txt','Keyring.json','CustodyInspection.json','Failure.json','RustAuthority.json','ToolInputs.json','CompilerIncludeProbe.json','RawPeObserved2.json','SecurityRoots2.json','SecurityPeObserved2.json','SelectedTrace2.json','BaseObserved2.json','BasePass2.json','ArchiveAttributionObserved2.json','MemsetRelocationObserved.json','MaterializedNoticeObserved.json','BaseMaterializationReceipt.json'}
+          allowed|={r+s for r in roles for s in ('.json','-auth.json','-observed.json')}
+          allowed|={'Loader-'+x+'.json' for x in ('rust-lld','zig','rust-lld-repeat','zig-repeat')}
+          allowed|={'CompilerUnit-2-'+x+'.json' for x in ('win_arm64_base_runtime.c','win_arm64_base_slots.S','runtime_types.c','sync_runtime.c','log_runtime.c')}
+          assert p.is_dir() and not p.is_symlink()
+          files={}
+          for f in p.iterdir():
+              assert f.name in allowed and not f.is_symlink() and stat.S_ISREG(f.lstat().st_mode)
+              assert 0<f.stat().st_size<=524288
+              if f.suffix=='.json':json.loads(f.read_text(encoding='utf-8'))
+              files[f.name]=f.stat().st_size
+          assert 'authority.txt' in files and sum(files.values())<=2097152
+          if 'BaseMaterializationReceipt.json' in files:
+              assert {'BasePass2.json','SecurityPeObserved2.json','MemsetRelocationObserved.json','MaterializedNoticeObserved.json'}<=set(files)
+              recv=json.loads((p/'BaseMaterializationReceipt.json').read_text())
+              assert recv['actual_normal_builds']==1 and recv['actual_shadow_links']==recv['actual_tests']==recv['actual_executed']==0
+              assert recv['compact']=={'bytes':262144,'sha256':'0bce8cc78119a35052af4f23be7917e581b2fa96e2b4ef8e3ad4a59b8ca7fab6'}
+              assert recv['raw_pe']=={'bytes':17022976,'sha256':'592e72d4991d3f1d7500fc27e63a4007c0fc873c31d5b3a6632a6636883d784d'}
+              assert recv['notice']=={'bytes':96389,'sha256':'dd0b54fb23dd74be83d47f0505ae1d1969eb8fa73ae3c43baa4f63762eeeb33e'}
+              for k,n in (('base_pass','BasePass2.json'),('memset_receipt','MemsetRelocationObserved.json'),('notice_receipt','MaterializedNoticeObserved.json')):
+                  b=(p/n).read_bytes();assert recv[k]=={'bytes':len(b),'sha256':hashlib.sha256(b).hexdigest()}
+              me=json.loads((p/'MemsetRelocationObserved.json').read_text());assert me['verified_direct_branches'] or me['verified_indirect_calls']
+              assert json.loads((p/'SecurityPeObserved2.json').read_text())['complete'] is True
+          print('allowed materialization metadata=',sorted(files),'bytes=',sum(files.values()))
+          PY
+      - name: Retain materialization metadata only
+        if: always() && steps.metadata.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: win-arm64-signed-base214-materialization-metadata-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wang-arm64-msys2-custody-${{ github.run_id }}-${{ github.run_attempt }}/evidence/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 6
+          overwrite: false
+          include-hidden-files: false
+      - name: Verify reviewed compact-only custody bundle
+        id: custody
+        if: steps.materialize.outcome == 'success' && steps.metadata.outcome == 'success' && inputs.compact_custody
+        run: |
+          set -euo pipefail
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python3 -I -B - "$owned" <<'PY'
+          import pathlib,stat,sys,json,hashlib
+          root=pathlib.Path(sys.argv[1]);p=root/'compact-custody'
+          assert p.is_dir() and not p.is_symlink()
+          expected={'runtime-arm64-windows-signed-base214.exe':(262144,'0bce8cc78119a35052af4f23be7917e581b2fa96e2b4ef8e3ad4a59b8ca7fab6'),
+                    'Base214MaterializationManifest.json':(149979,'338b4a6d01e61e3b254b583c0a03b7916c7ec6c383aa5ac8e51d545de42f7501'),
+                    'Base214-NOTICES.txt':(96389,'dd0b54fb23dd74be83d47f0505ae1d1969eb8fa73ae3c43baa4f63762eeeb33e')}
+          assert {f.name for f in p.iterdir()}==set(expected)|{'Base214MaterializationReceipt.json'}
+          for f in p.iterdir():
+              assert not f.is_symlink() and stat.S_ISREG(f.lstat().st_mode) and 0<f.stat().st_size<=524288
+              if f.name in expected:
+                  b=f.read_bytes();assert (len(b),hashlib.sha256(b).hexdigest())==expected[f.name]
+          b=(p/'Base214MaterializationReceipt.json').read_bytes()
+          assert b==(root/'evidence'/'BaseMaterializationReceipt.json').read_bytes()
+          r=json.loads(b);assert r['compact_custody_authorized'] is True and r['actual_executed']==r['actual_tests']==0
+          assert not (root/'evidence'/'Failure.json').exists()
+          PY
+      - name: Retain only technically reviewed compact candidate and exact notices
+        if: steps.custody.outcome == 'success' && inputs.compact_custody
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: win-arm64-signed-base214-compact-custody-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wang-arm64-msys2-custody-${{ github.run_id }}-${{ github.run_attempt }}/compact-custody/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 6
+          overwrite: false
+          include-hidden-files: false
+      - name: Clean exact owned materialization scratch
+        if: always()
+        run: |
+          set -euo pipefail
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test -n "$RUNNER_TEMP"
+          test ! -L "$owned"
+          test "$(realpath -m "$owned")" = "$(realpath -m "$RUNNER_TEMP")/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if test -d "$owned" && test -f "$owned/OWNER" && test ! -L "$owned/OWNER"; then
+            test "$(cat "$owned/OWNER")" = "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$CANDIDATE"
+            rm -rf -- "$owned"
+          fi
