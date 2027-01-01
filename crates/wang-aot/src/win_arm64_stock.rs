@@ -376,6 +376,21 @@ pub struct Profile<'a> {
     pub seed: usize,
     pub scalable: bool,
 }
+// Windows PE section RVAs must be ascending and adjacent at SectionAlignment.
+// Signed producer reserves four full virtual slots; raw data may be shorter
+// and is zero-filled by the image loader. Fixed runtime RVAs/SizeOfImage mean
+// these slots cannot shrink their VirtualSize without creating virtual gaps.
+fn validate_adjacent_virtual_layout(p:&Pe<'_>)->Result<(),String>{
+    let header=u32at(p.b,p.opt+60)?;
+    let image=u32at(p.b,p.opt+56)?;
+    let mut next=align(header,PAGE)?;
+    for s in &p.sections{
+        if s.va!=next{return Err(bad("nonadjacent virtual PE sections"));}
+        next=add(s.va,align(s.virtual_len.max(s.len),PAGE)?)?;
+    }
+    if next!=image{return Err(bad("exact adjacent PE image extent"));}
+    Ok(())
+}
 // Preserve verified runtime RVAs; relocate only file payload offsets. Never
 // materialize the entire virtual reserve or write an unbounded output.
 fn repack(
@@ -383,7 +398,10 @@ fn repack(
     payloads: &[Vec<u8>; 3],
     relocs: &[u8],
     cap: usize,
+    selection: MetadataSelection,
 ) -> Result<Vec<u8>, String> {
+    let signed=matches!(selection,MetadataSelection::SignedBaseV2(_)|MetadataSelection::SignedSecureV2(_));
+    if signed{validate_adjacent_virtual_layout(p)?;}
     let header = u32at(p.b, p.opt + 60)?;
     let mut out = rng(p.b, 0, header)?.to_vec();
     let mut code = 0usize;
@@ -402,7 +420,14 @@ fn repack(
             if virtual_len > cap {
                 return Err(bad("scalable virtual slot capacity"));
             }
-            p32(&mut out, at + 8, virtual_len)?;
+            if signed{
+                if s.virtual_len!=cap||virtual_len>s.virtual_len{return Err(bad("signed virtual slot reserve"));}
+                // Keep the exact original VirtualSize, RVA and protection.
+                // Only SizeOfRawData and file offset change; unwritten reserve
+                // is zero-filled by the loader, not materialized on disk.
+            }else{
+                p32(&mut out, at + 8, virtual_len)?;
+            }
             data
         } else {
             rng(p.b, s.raw, s.len)?
@@ -935,7 +960,7 @@ fn prepare_profile_selected(profile: Profile<'_>, bytes: &[u8], qualification:&Q
         return Err(bad("relocation slot capacity/authority"));
     }
     if profile.scalable {
-        out = repack(&p, &payloads, &table, capacity)?;
+        out = repack(&p, &payloads, &table, capacity, selection)?;
     } else {
         put(&mut out, dest.raw, &table)?;
     }
@@ -945,6 +970,15 @@ fn prepare_profile_selected(profile: Profile<'_>, bytes: &[u8], qualification:&Q
     p32(&mut out, p.opt + 116 + 8 * 5, table.len())?;
     p32(&mut out, p.opt + 64, 0)?;
     let q = Pe::parse_selected(&out,selection)?;
+    if matches!(selection,MetadataSelection::SignedBaseV2(_)|MetadataSelection::SignedSecureV2(_)){
+        validate_adjacent_virtual_layout(&q)?;
+        for name in [".wangrx",".wangro",".wangrw",".wangrel"]{
+            let before=p.sec(name)?;let after=q.sec(name)?;
+            if after.va!=before.va||after.virtual_len!=before.virtual_len||after.ch!=before.ch{
+                return Err(bad("signed virtual slot reserve changed"));
+            }
+        }
+    }
     validate_arm64_pdata(&q,&function_starts)?;
     if q.imports()? != allowed || q.relocs()? != fixes {
         return Err(bad("final PE import/relocation mismatch"));
@@ -1036,6 +1070,31 @@ mod real_stock_tests{
         let mut altered=profile.template.to_vec();altered[p.off(r,8).unwrap()]^=1;
         assert!(signed_metadata::ReviewedSignedSecurePermit::from_exact_embedded(&altered,profile.exports,profile.imports,profile.notices).is_err());
         assert!(signed_metadata::ReviewedSignedSecurePermit::from_exact_embedded(profile.template,profile.exports,profile.imports,b"wrong notice").is_err());
+    }
+    #[test]
+    fn signed_repack_preserves_adjacent_virtual_reserves_with_small_raw_payloads(){
+        let (base,base_authority,base_selection)=checked_base().expect("signed BASE214 custody");
+        let (secure,secure_authority,secure_selection)=checked_secure().expect("signed SECURE223 custody");
+        for (profile,authority,selection) in [(base,base_authority,base_selection),(secure,secure_authority,secure_selection)]{
+            let (before,_)=validate_profile_selected(&profile,&authority.linked_names(),selection).unwrap();
+            let payloads=[vec![0u8;16],vec![0u8;33],vec![0u8;1]];
+            let data=repack(&before,&payloads,&[0u8;8],profile.capacity,selection).unwrap();
+            let after=Pe::parse_selected(&data,selection).unwrap();
+            assert!(validate_adjacent_virtual_layout(&after).is_ok());
+            assert_eq!(u32at(&data,after.opt+56).unwrap(),u32at(profile.template,before.opt+56).unwrap());
+            for name in [".wangrx",".wangro",".wangrw",".wangrel"]{
+                let a=before.sec(name).unwrap();let b=after.sec(name).unwrap();
+                assert_eq!((b.va,b.virtual_len,b.ch),(a.va,a.virtual_len,a.ch));
+                assert_eq!(b.len,512);assert_eq!(b.virtual_len,profile.capacity);
+            }
+            // The prior emitter's exact shrink created a gap with the
+            // original following RVA; ordinary structural parse alone did not reject it.
+            let mut forged=data.clone();
+            let slot=after.sections.iter().position(|s|s.name==".wangrel").unwrap();
+            p32(&mut forged,after.opt+240+slot*40+8,PAGE).unwrap();
+            let gap=Pe::parse_selected(&forged,selection).unwrap();
+            assert!(validate_adjacent_virtual_layout(&gap).is_err());
+        }
     }
     #[test]
     fn arm64_base_provider_genuine_wang_object_and_pe(){

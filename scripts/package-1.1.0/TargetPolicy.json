@@ -66,7 +66,7 @@
         "wang.exe",
         "wang_host.dll"
       ],
-      "asset_pins": "7cee561375c57ac020bb005c39a987ccd03d937284d4d3a2ecdac62420d3cd8e",
+      "asset_pins": "ff3ba556353dbe3292c831016ecd1d14083aa9b071121911c091d7414f8c05c9",
       "musl": null,
       "wix": {
         "version": "5.0.2"
@@ -87,9 +87,9 @@
     }
   },
   "provider_closure": {
-    "tree": "9a03126b4b09912e5809626fd02f1380454e1bf7",
+    "tree": "6bf75feb4a737d9343a40e2fa92e41d0c040dd66",
     "count": 424,
-    "git_map_sha256": "7cee561375c57ac020bb005c39a987ccd03d937284d4d3a2ecdac62420d3cd8e"
+    "git_map_sha256": "ff3ba556353dbe3292c831016ecd1d14083aa9b071121911c091d7414f8c05c9"
   },
   "approved_targets": [
     "aarch64-apple-darwin",
