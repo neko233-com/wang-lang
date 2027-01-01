@@ -1,6 +1,6 @@
 # Private candidate: package-only ARM64 actual qualification, never a compiler rebuild.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$ManifestText,[Parameter(Mandatory)][string]$ExpectedWorkflow,[Parameter(Mandatory)][string]$ApprovedProviderAuthorityText,[Parameter(Mandatory)][string]$ApprovedProviderAuthorityGit)
+param([Parameter(Mandatory)][string]$ManifestText,[Parameter(Mandatory)][string]$ExpectedWorkflow,[Parameter(Mandatory)][string]$ApprovedProviderAuthorityText,[Parameter(Mandatory)][string]$ApprovedProviderAuthorityGit,[switch]$ObserveGeneratedPe)
 $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$true
 Set-StrictMode -Version Latest
 $Repo='neko233-com/wang-lang';$RepoId=1485867597;$Target='aarch64-pc-windows-msvc'
@@ -44,6 +44,58 @@ function Pe([string]$path,[bool]$dll){
   Need (($flags -band 2) -ne 0 -and (($flags -band 0x2000) -ne 0) -eq $dll -and $r.ReadUInt16() -eq 0x20b) 'PE32+ role'
   return [ordered]@{machine='aa64';format='PE32+';dll=$dll;flags=$flags}
  }finally{$r.Dispose()}
+}
+# Bounded metadata-only PE observation; never emit raw code or file payload.
+function ObservePeBytes([byte[]]$b,[string]$label,[byte[]]$notice){
+ Need ($b.Length -ge 256 -and $b.Length -le 16777216) 'observed PE bounds'
+ function Obs16([long]$o){Need ($o -ge 0 -and $o -le $b.Length-2) 'observed u16 extent';return [long][BitConverter]::ToUInt16($b,[int]$o)}
+ function Obs32([long]$o){Need ($o -ge 0 -and $o -le $b.Length-4) 'observed u32 extent';return [long][BitConverter]::ToUInt32($b,[int]$o)}
+ function Obs64([long]$o){Need ($o -ge 0 -and $o -le $b.Length-8) 'observed u64 extent';return [BitConverter]::ToUInt64($b,[int]$o)}
+ function ObsAlign([long]$n,[long]$a){return [long](($n+$a-1) -band (-$a))}
+ Need ((Obs16 0) -eq 0x5a4d) 'observed MZ';$p=Obs32 60
+ Need ($p -ge 64 -and $p -le 4096 -and (Obs32 $p) -eq 0x4550) 'observed PE signature'
+ $n=Obs16 ($p+6);$optLen=Obs16 ($p+20);$opt=$p+24
+ Need ($n -ge 1 -and $n -le 32 -and $optLen -eq 240 -and (Obs16 $opt) -eq 0x20b) 'observed PE32+ extent'
+ $table=$opt+$optLen;Need ($table+$n*40 -le $b.Length) 'observed section table extent'
+ $sa=Obs32 ($opt+32);$fa=Obs32 ($opt+36);$image=Obs32 ($opt+56);$header=Obs32 ($opt+60);$entry=Obs32 ($opt+16)
+ Need ($sa -ge 1 -and $sa -le 65536 -and ($sa -band ($sa-1)) -eq 0 -and $fa -ge 1 -and $fa -le 65536 -and ($fa -band ($fa-1)) -eq 0) 'observed alignments'
+ Need ($header -ge $table+$n*40 -and $header -le $b.Length) 'observed header extent'
+ $sections=@();[long]$rawEnd=$header;[long]$imageEnd=0
+ for($i=0;$i -lt $n;$i++){
+  $at=$table+40*$i;$name=[Text.Encoding]::ASCII.GetString($b,[int]$at,8).TrimEnd([char]0)
+  Need ($name -cmatch '^[.A-Za-z0-9_]{1,8}$') 'observed section name'
+  $v=Obs32 ($at+8);$a=Obs32 ($at+12);$len=Obs32 ($at+16);$raw=Obs32 ($at+20);$end=$a+(ObsAlign ([Math]::Max($v,$len)) $sa)
+  $sections+=,[ordered]@{index=$i;name=$name;rva=$a;virtual_size=$v;raw_size=$len;raw_offset=$raw;characteristics=(Obs32 ($at+36));reloc_pointer=(Obs32 ($at+24));line_pointer=(Obs32 ($at+28));reloc_count=(Obs16 ($at+32));line_count=(Obs16 ($at+34));mapped_end=$end;raw_in_file=($len -eq 0 -or ($raw -ge $header -and $raw+$len -le $b.Length));rva_aligned=($a%$sa -eq 0);raw_aligned=($len -eq 0 -or ($raw%$fa -eq 0 -and $len%$fa -eq 0))}
+  if($len -gt 0){$rawEnd=[Math]::Max($rawEnd,$raw+$len)};$imageEnd=[Math]::Max($imageEnd,$end)
+ }
+ $boundaries=@();for($i=1;$i -lt $sections.Count;$i++){$prev=$sections[$i-1];$next=$sections[$i];$boundaries+=,[ordered]@{previous=$prev.name;next=$next.name;expected_adjacent_rva=$prev.mapped_end;actual_next_rva=$next.rva;gap_bytes=$next.rva-$prev.mapped_end}}
+ $dirs=@();$nd=Obs32 ($opt+108);Need ($nd -le 16) 'bounded observed directories'
+ for($i=0;$i -lt $nd;$i++){
+  $a=Obs32 ($opt+112+8*$i);$size=Obs32 ($opt+116+8*$i);$hits=@()
+  if($a -ne 0 -and $size -ne 0){
+   if($i -eq 4){if($a+$size -le $b.Length){$hits+=,[ordered]@{section='certificate-file-offset';raw_offset=$a}}}
+   else{foreach($sec in $sections){if($a -ge $sec.rva -and $a+$size -le $sec.rva+$sec.raw_size -and $sec.raw_in_file){$hits+=,[ordered]@{section=$sec.name;raw_offset=$sec.raw_offset+$a-$sec.rva}}}}
+  }
+  $dirs+=,[ordered]@{index=$i;rva_or_file_offset=$a;size=$size;file_matches=$hits}
+ }
+ $relocs=@();$relocStatus='absent'
+ if($nd -gt 5 -and $dirs[5].size -gt 0){
+  $d=$dirs[5];$relocStatus='unmapped_or_out_of_bound'
+  if($d.file_matches.Count -eq 1 -and $d.size -le 262144){
+   [long]$at=$d.file_matches[0].raw_offset;[long]$end=$at+$d.size;$relocStatus='parsed'
+   while($at -lt $end){
+    if($end-$at -lt 8 -or $relocs.Count -ge 4096){$relocStatus='truncated_or_excess_blocks';break}
+    $page=Obs32 $at;$len=Obs32 ($at+4)
+    if($len -lt 8 -or $len%4 -ne 0 -or $at+$len -gt $end){$relocStatus='invalid_block_extent';break}
+    $types=[ordered]@{};for($j=$at+8;$j -lt $at+$len;$j+=2){$word=Obs16 $j;$type=([string]($word -shr 12));if(!$types.Contains($type)){$types[$type]=0};$types[$type]++}
+    $relocs+=,[ordered]@{page_rva=$page;block_size=$len;type_counts=$types};$at+=$len
+   }
+  }
+ }
+ $symPtr=Obs32 ($p+12);$symCount=Obs32 ($p+16);$strTable=$null
+ if($symPtr -gt 0 -and $symCount -le 1048576){$strAt=$symPtr+$symCount*18;if($strAt -le $b.Length-4){$strTable=[ordered]@{offset=$strAt;size=(Obs32 $strAt);in_file=($strAt+(Obs32 $strAt) -le $b.Length)}}}
+ $overlay=$null;if($rawEnd -le $b.Length){$ob=[byte[]]::new([int]($b.Length-$rawEnd));[Array]::Copy($b,[int]$rawEnd,$ob,0,$ob.Length);$overlay=[ordered]@{offset=$rawEnd;bytes=$ob.Length;sha256=(Sha $ob);equals_exact_normalized_notice=($ob.Length -eq $notice.Length -and (Sha $ob) -ceq (Sha $notice))}}
+ return [ordered]@{label=$label;bytes=$b.Length;sha256=(Sha $b);header=[ordered]@{pe_offset=$p;machine=(Obs16 ($p+4));section_count=$n;timestamp=(Obs32 ($p+8));symbol_pointer=$symPtr;symbol_count=$symCount;string_table=$strTable;optional_size=$optLen;characteristics=(Obs16 ($p+22));magic=(Obs16 $opt);size_of_code=(Obs32 ($opt+4));size_initialized_data=(Obs32 ($opt+8));size_uninitialized_data=(Obs32 ($opt+12));entry_rva=$entry;base_of_code=(Obs32 ($opt+20));image_base=(Obs64 ($opt+24));section_alignment=$sa;file_alignment=$fa;size_of_image=$image;size_of_headers=$header;checksum=(Obs32 ($opt+64));subsystem=(Obs16 ($opt+68));dll_characteristics=(Obs16 ($opt+70));directory_count=$nd;calculated_mapped_end=$imageEnd;last_raw_end=$rawEnd};sections=$sections;boundaries=$boundaries;directories=$dirs;relocation_status=$relocStatus;relocation_blocks=$relocs;overlay=$overlay}
 }
 function Logical([byte[]]$raw){$s=Decode $raw;Need (!$s.Replace(([string][char]13+[char]10),[string][char]10).Contains([char]13)) 'bare CR output';return $s.Replace(([string][char]13+[char]10),[string][char]10)}
 function Lines([string[]]$rows){return ($rows -join [char]10)+[char]10}
@@ -467,9 +519,11 @@ public sealed class WangOwnedChild : IDisposable {
  $receipt.payload=[ordered]@{};foreach($n in $m.payload.Keys){$p=Join-Path $bin $n;$i=Info $p;Need (Same $i $m.payload[$n]) ('payload hash '+$n);$receipt.payload[$n]=[ordered]@{file=$i;pe=(Pe $p ($n -ceq 'wang_host.dll'))}}
  $wang=Join-Path $bin 'wang.exe';$receipt.native=[ordered]@{}
  $receipt.stage='native-start'
+ if(!$ObserveGeneratedPe){
  ExpectText (Run 'version' $wang @('--version') 15) @('wang 1.1.0')
  $targetResult=Run 'targets' $wang @('targets','--json') 15;Need ($targetResult.stderr.Length -eq 0) 'targets stderr';$t=Json (Decode $targetResult.stdout);$w=@($t.native|Where-Object {$_.triple -ceq $Target})
  Need ($t.format -ceq 'wang-targets/1' -and $t.host -ceq 'aarch64-windows' -and $t.inspection -ceq 'configuration-only' -and $w.Count -eq 1 -and $w[0].name -ceq 'windows-arm64' -and $w[0].toolchain -ceq 'in-tree-pe-experimental' -and $w[0].cwang -ceq '0' -and $null -eq $w[0].compiler_setting) 'stock native ARM64 target'
+ }
  $probe=Join-Path $root 'NativeProbe.wang';$probeText=@'
 fn main(){
     const platform=Runtime.Platform();
@@ -485,6 +539,16 @@ fn main(){
 '@
  [IO.File]::WriteAllText($probe,($probeText.Replace([string][char]13,'').TrimEnd([char]10)+[char]10),[Text.UTF8Encoding]::new($false))
  Need (Same (Info $probe) @{bytes=590;sha256='9f327094eaf2284462b084adf1d4a5ff146bf096da5add0bb527ff7678a1849d'}) 'native ISA fixture'
+ if($ObserveGeneratedPe){
+  $receipt.stage='native-pe-observation'
+  $exe=Build 'native-probe' $probe $wang
+  $generatedInfo=Info $exe 16777216;[byte[]]$generated=[IO.File]::ReadAllBytes($exe)
+  Need ($generated.Length -eq $generatedInfo.bytes -and (Sha $generated) -ceq $generatedInfo.sha256) 'bounded exact generated PE read'
+  [byte[]]$template=ApprovedSourceMap $authority.base.asset
+  [byte[]]$notice=[Text.UTF8Encoding]::new($false,$true).GetBytes((Decode (ApprovedSourceMap $authority.base.notice)).Replace(([string][char]13+[char]10),[string][char]10))
+  $receipt.native_pe_observation=[ordered]@{scope='metadata-only exact emitted NativeProbe, no execution or loader success; prior R7 Win32 193 preserved';prior_run=53107662993;prior_artifact=18389331020;prior_receipt_sha256='78e80b1778e6ba8887819ae87535fecb9550a446c0ad9020fd751d09279bd50e';prior_generated=@{bytes=348805;sha256='956ee594572e63c9ee1dd5fae064601dd9ea827651ee0412916ffaaa791a0928'};same_prior_generated=(Same $generatedInfo @{bytes=348805;sha256='956ee594572e63c9ee1dd5fae064601dd9ea827651ee0412916ffaaa791a0928'});generated=(ObservePeBytes $generated 'generated-native-probe' $notice);signed_base=(ObservePeBytes $template 'signed-base214-template' $notice)}
+  $receipt.stage='native-pe-observed';$receipt.status='diagnostic';return
+ }
  ExpectText (Run 'source-process-ISA' $wang @('run',$probe) 15) @('native-start','native-ok')
  $exe=Build 'native-probe' $probe $wang;ExpectText (Run 'generated-process-ISA' $exe @() 15) @('native-start','native-ok')
  $hello=SourceFile 'examples/Hello.wang' 'Hello.wang' $m.fixtures['examples/Hello.wang'];$exe=Build 'hello' $hello $wang;ExpectText (Run 'hello' $exe @() 15) @('hello wang, total = 10')
