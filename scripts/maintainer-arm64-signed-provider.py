@@ -775,12 +775,103 @@ def loaded_cause(line):
         return ("libucrt.a","libarm64_libucrt_extra_a-__initenv.o","__imp___initenv")
     return None
 
-def attribution(c, paths, log, mapfile, pe_imports, units):
-    catalog={}
+ALIAS_ARCHIVE="libucrt.a"
+ALIAS_MEMBER="api-ms-win-crt-runtime-l1-1-0.dll"
+ALIAS_SYMBOL="_XcptFilter"
+ALIAS_TARGET="_seh_filter_exe"
+ALIAS_IMPORT=ALIAS_MEMBER+"!"+ALIAS_TARGET
+
+def exact_weak_alias_probe(b):
+    """Decode only the actual signed alias candidate class, not general weak defs.
+    Compare member bytes to the exact official generator shape; never synthesize
+    a link input. Return bounded observed roles even when the shape is rejected."""
+    if not (20<=len(b)<=4096 and b[:2]==b"\x64\xaa" and b"_XcptFilter\x00" in b):
+        return None
+    machine,nsec,stamp,symoff,count,optional,flags=struct.unpack_from("<HHIIIHH",b)
+    report={"header":[machine,nsec,stamp,symoff,count,optional,flags],"section":None,
+            "target":None,"alias":None,"aux":None,"exact_generator":False}
+    if nsec!=1 or symoff!=60 or count!=5 or len(b)<154:return report
+    section=struct.unpack_from("<8sIIIIIIHHI",b,20)
+    report["section"]={"name_hex":section[0].hex(),"fields":list(section[1:])}
+    st=symoff+18*count;n=struct.unpack_from("<I",b,st)[0]
+    if n<4 or st+n!=len(b):return report
+    def symbol(i):
+        p=symoff+i*18;name=b[p:p+8]
+        if name[:4]!=bytes(4):return None
+        k=struct.unpack_from("<I",name,4)[0]
+        if not 4<=k<n:return None
+        end=b.find(b"\x00",st+k,st+n)
+        if end<0:return None
+        try:value=b[st+k:end].decode("ascii")
+        except UnicodeError:return None
+        v,sec,typ,storage,aux=struct.unpack_from("<IhHBB",b,p+8)
+        return {"index":i,"name":value,"name_offset":k,"value":v,"section":sec,"type":typ,"storage":storage,"aux_count":aux}
+    target=symbol(2);alias=symbol(3);report["target"]=target;report["alias"]=alias
+    tag,search=struct.unpack_from("<II",b,symoff+4*18)
+    report["aux"]={"tag_index":tag,"search":search,"reserved_hex":b[symoff+4*18+8:symoff+5*18].hex()}
+    if target is None or alias is None:return report
+    # LLVM COFFImportFile.cpp createWeakExternal exactly five records, one
+    # empty LNK_INFO|LNK_REMOVE .drectve section, no code or storage.
+    aliasname=alias["name"];targetname=target["name"]
+    if (aliasname,targetname) not in ((ALIAS_SYMBOL,ALIAS_TARGET),("__imp_"+ALIAS_SYMBOL,"__imp_"+ALIAS_TARGET)):return report
+    targetraw=targetname.encode("ascii")+b"\x00";aliasraw=aliasname.encode("ascii")+b"\x00"
+    def sym(name,v,sec,typ,storage,aux):return struct.pack("<8sIhHBB",name,v,sec,typ,storage,aux)
+    expected=struct.pack("<HHIIIHH",0xaa64,1,0,60,5,0,0)
+    expected+=struct.pack("<8sIIIIIIHHI",b".drectve",0,0,0,0,0,0,0,0,0xA00)
+    expected+=sym(b"@comp.id",0,-1,0,3,0)+sym(b"@feat.00",0,-1,0,3,0)
+    expected+=sym(struct.pack("<II",0,4),0,0,0,2,0)
+    expected+=sym(struct.pack("<II",0,4+len(targetraw)),0,0,0,105,1)
+    expected+=struct.pack("<II10s",2,3,bytes(10))
+    expected+=struct.pack("<I",4+len(targetraw)+len(aliasraw))+targetraw+aliasraw
+    report["exact_generator"]=b==expected
+    return report
+
+def signed_short_import_header(b):
+    syms,external,imp=coff_symbols(b,"AA64-short-import")
+    sig1,sig2,version,machine,stamp,n,hint,flags=struct.unpack_from("<HHHHIIHH",b)
+    text=b[20:].split(b"\x00")
+    return {"signature":[sig1,sig2],"version":version,"machine":machine,"timestamp":stamp,
+            "payload_bytes":n,"hint_or_ordinal":hint,"type":flags&3,"name_type":(flags>>2)&7,
+            "symbol":text[0].decode("ascii"),"dll":text[1].decode("ascii"),
+            "export_as":text[2].decode("ascii") if len(text)==4 else None,"named_import":imp}
+
+def exact_terminal_iat(pe, named):
+    r,n=pe.dir(1);slots=[]
+    for q in range(pe.off(r,n),pe.off(r,n)+n,20):
+        ilt,stamp,fw,d,iat=struct.unpack_from("<IIIII",pe.b,q)
+        if not any((ilt,stamp,fw,d,iat)):break
+        dll=pe.name(d)
+        for k in range(513):
+            v=struct.unpack_from("<Q",pe.b,pe.off(ilt+8*k,8))[0]
+            need(v==struct.unpack_from("<Q",pe.b,pe.off(iat+8*k,8))[0],"alias terminal IAT/ILT mismatch")
+            if not v:break
+            if dll+"!"+pe.name(v+2)==named:slots.append(iat+8*k)
+        else:raise RuntimeError("alias terminal IAT count")
+    dr,dn=pe.dir(12)
+    need(len(slots)==1 and dr<=slots[0] and slots[0]+8<=dr+dn,"alias terminal exact named IAT slot")
+    return slots[0]
+
+def attribution(c, paths, log, mapfile, pe_imports, units, pe, report):
+    catalog={};archive_bytes={}
     for p in paths:
         if p.suffix==".a":
             need(p.name not in catalog,"archive basename collision")
-            catalog[p.name]=members(c,raw(p,32_000_000))
+            data=raw(p,32_000_000);archive_bytes[p.name]=data
+            catalog[p.name]=members(c,data)
+    def member_body(ar,row):
+        b=archive_bytes[ar][row["offset"]:row["offset"]+row["bytes"]]
+        need(len(b)==row["bytes"] and sha(b)==row["sha256"],"selected raw archive member drift")
+        return b
+    def identity(ar,row):
+        return {"archive":ar,**{k:v for k,v in row.items() if k not in ("symbols","external_symbols")}}
+    weak=[]
+    for row in catalog.get(ALIAS_ARCHIVE,[]):
+        if row["name"]==ALIAS_MEMBER and row["kind"]=="AA64-coff":
+            probe=exact_weak_alias_probe(member_body(ALIAS_ARCHIVE,row))
+            if probe is not None:weak.append((row,probe))
+    report["weak_candidate_count"]=len(weak)
+    report["weak_candidates"]=[{"member":identity(ALIAS_ARCHIVE,row),"probe":probe} for row,probe in weak] if len(weak)<=16 else None
+    need(len(weak)<=16,"observed signed weak alias candidate bound")
     read=collections.Counter();direct=collections.Counter();reading_sequence=[];loaded=[];map_rows=[]
     names={p.name for p in paths}|{p.name for p in units}
     for raw_line,line in exact_lld_lines(log):
@@ -804,8 +895,19 @@ def attribution(c, paths, log, mapfile, pe_imports, units):
         elif line.startswith(("Reading ","Loaded ")):
             raise RuntimeError("unsupported linker selection trace")
     need(direct==collections.Counter({n:1 for n in names}),"incomplete or duplicate exact direct linker input reads")
-    stems={P(n).stem:n for n in catalog}
-    for line in raw(mapfile,MAX_OBJ).decode("utf-8").splitlines():
+    report["loaded_count"]=len(loaded)
+    candidates=[];valid=len(loaded)<=128
+    for ar,member,sym in loaded:
+        rows=[r for r in catalog.get(ar,[]) if r["name"]==member and sym in r["external_symbols"]]
+        item={"cause":[ar,member,sym],"count":len(rows),"candidates":[identity(ar,r) for r in rows] if len(rows)<=16 else None}
+        if len(rows)>16:valid=False
+        if valid:
+            candidates.append(item)
+            if len(json.dumps(candidates,separators=(",",":")).encode())>65536:valid=False
+    report["loaded_candidates"]=candidates if valid else None
+    need(valid,"bounded all Loaded member candidate metadata")
+    stems={P(n).stem:n for n in catalog};alias_map=[];map_records=[];map_count=0;map_bytes=0;map_valid=True
+    for lineno,line in enumerate(raw(mapfile,MAX_OBJ).decode("utf-8").splitlines(),1):
         m=re.match(r"^\s+[0-9A-Fa-f]{4}:[0-9A-Fa-f]{8}\s+(\S+)\s+([0-9A-Fa-f]{16})\s+(\S+)",line)
         if m:
             owner=m[3]
@@ -813,34 +915,76 @@ def attribution(c, paths, log, mapfile, pe_imports, units):
                 archive,member=owner.split(":",1)
                 need(archive in stems,"unexpected archive map owner")
                 map_rows.append((stems[archive],member,m[1]))
+                map_count+=1;map_bytes+=len(line.encode("utf-8"))
+                if map_count>1024 or map_bytes>65536 or len(line)>1024 or any(ord(c)!=9 and not 32<=ord(c)<=126 for c in line):map_valid=False
+                if map_valid:map_records.append({"line":lineno,"raw":line})
             else:
                 need(owner in names or owner in ("<absolute>","<linker-defined>","<common>"),"unexpected map object owner")
+            if m[1] in (ALIAS_SYMBOL,ALIAS_TARGET,"__imp_"+ALIAS_TARGET,"__imp_"+ALIAS_SYMBOL):
+                alias_map.append({"symbol":m[1],"va":int(m[2],16),"owner":owner,"line":lineno})
+    report["map_archive_count"]=map_count;report["map_archive_bytes"]=map_bytes
+    report["map_archive_rows"]=map_records if map_valid else None
+    report["alias_map"]=alias_map if len(alias_map)<=8 else None
+    need(map_valid and len(alias_map)<=8,"bounded exact archive map observation")
     selected={}
     def pick(ar,member,sym,kind=None):
         need(ar in catalog,"unknown link archive")
         rows=[r for r in catalog[ar] if r["name"]==member and sym in r["external_symbols" if kind else "symbols"] and (kind is None or r["kind"]==kind)]
+        if len(rows)!=1:
+            report["failed_pick"]={"cause":[ar,member,sym],"kind":kind,"count":len(rows),
+                                   "candidates":[identity(ar,r) for r in rows] if len(rows)<=16 else None}
         need(len(rows)==1,"ambiguous or absent archive member for symbol "+ar+"("+member+") "+sym)
-        row=rows[0]
-        key=(ar,row["index"])
-        selected[key]=row
+        row=rows[0];key=(ar,row["index"]);selected[key]=row
         return row
     need(len(loaded)==len(set(loaded)),"duplicate linker Loaded cause")
-    loaded_members=set()
+    loaded_members=set();alias_row=None
     for ar,member,sym in loaded:
-        row=pick(ar,member,sym,"AA64-coff")
+        if (ar,member,sym)==(ALIAS_ARCHIVE,ALIAS_MEMBER,ALIAS_SYMBOL):
+            matches=[(r,p) for r,p in weak if p["alias"] is not None and p["alias"]["name"]==ALIAS_SYMBOL]
+            strong=[r for r in catalog[ar] if r["name"]==member and sym in r["external_symbols"]]
+            need(not strong and len(matches)==1 and matches[0][1]["exact_generator"] and matches[0][1]["target"]["name"]==ALIAS_TARGET,
+                 "actual signed exact weak alias member proof absent or ambiguous")
+            row=matches[0][0];alias_row=row;selected[(ar,row["index"])]=row
+        else:
+            row=pick(ar,member,sym,"AA64-coff")
         key=(ar,row["index"])
         need(key not in loaded_members,"duplicate linker Loaded native member")
         loaded_members.add(key)
-    # Map rows can include local/static names; require unique prior native selection
-    # or exact imported symbol in the signed short-import record. No basename-only admission.
+    # Map rows carry the resolved target owner for an alias, not independent code.
+    # Only the one source-proven selected exact weak alias may reconcile that map.
     for ar,member,sym in map_rows:
+        if alias_row is not None and (ar,member,sym)==(ALIAS_ARCHIVE,ALIAS_MEMBER,ALIAS_SYMBOL):continue
         pre=[r for (a,i),r in selected.items() if a==ar and r["name"]==member and sym in r["symbols"]]
         if pre:
             need(len(pre)==1,"archive map native ambiguity")
         else:
             row=pick(ar,member,sym,"AA64-short-import")
             need(row["import"] in pe_imports,"map-only signed short import absent from named PE imports")
+    if alias_row is not None:
+        targets=[r for (ar,i),r in selected.items() if ar==ALIAS_ARCHIVE and r["name"]==ALIAS_MEMBER and r["kind"]=="AA64-short-import" and r["import"]==ALIAS_IMPORT]
+        need(len(targets)==1 and ALIAS_IMPORT in pe_imports,"actual unique named short import alias terminal")
+        terminal=targets[0];header=signed_short_import_header(member_body(ALIAS_ARCHIVE,terminal))
+        report["alias_binding"]={"weak_member":identity(ALIAS_ARCHIVE,alias_row),"terminal_member":identity(ALIAS_ARCHIVE,terminal),"terminal_header":header}
+        need(header["type"]==0 and header["name_type"]==1 and header["symbol"]==ALIAS_TARGET and header["dll"]==ALIAS_MEMBER and header["export_as"] is None,
+             "alias terminal exact CODE named short import header")
+        m={x["symbol"]:x for x in alias_map}
+        need(len(m)==len(alias_map) and "__imp_"+ALIAS_SYMBOL not in m and all(x["owner"]=="libucrt:"+ALIAS_MEMBER for x in alias_map),
+             "alias map owner/duplicate or unproved import alias variant")
+        slot=exact_terminal_iat(pe,ALIAS_IMPORT)
+        need("__imp_"+ALIAS_TARGET in m and m["__imp_"+ALIAS_TARGET]["va"]==pe.base+slot,
+             "alias target named IAT map slot")
+        for name in (ALIAS_SYMBOL,ALIAS_TARGET):
+            if name in m:
+                r=m[name]["va"]-pe.base
+                _,vs,va,_,_,ch=pe.sec[".text"]
+                need(r%4==0 and va<=r<va+vs and ch&0xe0000000==0x60000000,"alias mapped thunk RX extent")
+        if ALIAS_SYMBOL in m and ALIAS_TARGET in m:
+            need(m[ALIAS_SYMBOL]["va"]==m[ALIAS_TARGET]["va"],"alias/target thunk VA mismatch")
+        report["alias_binding"]["iat_rva"]=slot
     measured=collections.Counter((ar,r["name"]) for (ar,i),r in selected.items())
+    if measured!=read:
+        report["reading_mismatch"]={"missing":[[ar,m,n] for (ar,m),n in sorted((read-measured).items())],
+                                    "extra":[[ar,m,n] for (ar,m),n in sorted((measured-read).items())]}
     need(read and measured==read,"linker Reading/member identities mismatch")
     imp_rows=[r["import"] for r in selected.values() if r["import"]]
     imp=set(imp_rows)
@@ -849,13 +993,11 @@ def attribution(c, paths, log, mapfile, pe_imports, units):
     # For named PE import rows not represented by a short import, require later
     # exact member/source review; no unproven import authority is admitted.
     missing=sorted(set(pe_imports)-imp)
-    records=[{"archive":ar,**{k:v for k,v in row.items() if k not in ("symbols","external_symbols")}} for (ar,i),row in sorted(selected.items())]
+    records=[identity(ar,row) for (ar,i),row in sorted(selected.items())]
     tls_inputs=[]
-    by_name={p.name:p for p in paths}
     for (ar,i),row in sorted(selected.items()):
         if row["kind"]!="AA64-coff":continue
-        body=raw(by_name[ar],32_000_000)[row["offset"]:row["offset"]+row["bytes"]]
-        need(sha(body)==row["sha256"],"TLS selected member identity drift")
+        body=member_body(ar,row)
         for x in coff_tls_sections(body):tls_inputs.append({"archive":ar,"member":row["name"],"member_index":i,"member_sha256":row["sha256"],"section":x})
     for p in sorted(set(paths)|set(units)):
         if p.suffix==".a":continue
@@ -864,8 +1006,8 @@ def attribution(c, paths, log, mapfile, pe_imports, units):
     need(len(tls_inputs)<=32,"selected TLS input section bound")
     return {"selected_members":records,"tls_inputs":tls_inputs,"direct_reads":dict(direct),"reading_sequence":reading_sequence,
             "reading_count":sum(read.values()),"loaded_reasons":[list(x) for x in loaded],
-            "map_archive_rows":len(map_rows),"short_import_rows":sorted(imp),"unassigned_pe_imports":missing}
-
+            "map_archive_rows":len(map_rows),"short_import_rows":sorted(imp),"unassigned_pe_imports":missing,
+            "weak_alias_binding":report.get("alias_binding")}
 def input_object_cap(path,root):
     if path==root/(SLOT_UNIT+".obj"):
         need(git(raw(root/"src"/SLOT_UNIT,MAX_OBJ))==SOURCE_GIT[SOURCE_DIR+SLOT_UNIT],
@@ -1335,7 +1477,16 @@ def one(c, renderer, signed, source_bytes, names, prior, packages, observed, roo
                   "historical_missing":sorted(set(prior)-set(imports)),"historical_extra":sorted(set(imports)-set(prior))}
     # Preserve observed structural/import evidence before additional member custody gates.
     emit(evidence/("BaseObserved"+str(ordinal)+".json"),evidence_row)
-    evidence_row["member_attribution"]=attribution(c,archives+objects,trace,mp,imports,objects)
+    attr={"scope":"bounded signed archive selection metadata; no archive or PE bytes and no import authority",
+          "ordinal":ordinal,"raw_pe":evidence_row["raw_pe"],"raw_map":evidence_row["raw_map"],
+          "raw_log":evidence_row["raw_link_log"],"failure":None}
+    try:
+        evidence_row["member_attribution"]=attribution(c,archives+objects,trace,mp,imports,objects,pe,attr)
+    except Exception as ex:
+        attr["failure"]=str(ex)[:2000]
+        raise
+    finally:
+        emit(evidence/("ArchiveAttributionObserved"+str(ordinal)+".json"),attr)
     ti=evidence_row["member_attribution"]["tls_inputs"]
     tls_root=security_roots[0];m=tls_root["member"]
     need(ti and max(x["section"]["alignment"] for x in ti)==8 and

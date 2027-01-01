@@ -26,7 +26,7 @@ jobs:
       CANDIDATE: ${{ inputs.candidate }}
       EXPECTED_TREE: ${{ inputs.tree }}
       EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
-      SCRIPT_SHA: 23c6dd8c12ce651b81766c7c8ab8e75bc182a8974240507b476a6d7ce8883156
+      SCRIPT_SHA: ba0d641bfb75d9f2410c37dc241db8eecf09184f8546bb98bcf0675fbc9117a1
     steps:
       - name: Verify exact manual public runner authority
         run: |
@@ -65,7 +65,7 @@ jobs:
           script=scripts/maintainer-arm64-signed-provider.py
           test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
           test "$(sha256sum "$script" | cut -d' ' -f1)" = "$SCRIPT_SHA"
-          test "$(git rev-parse "HEAD:$script")" = a35c8d317f1db4fe479f00c7a32fed9860fd7838
+          test "$(git rev-parse "HEAD:$script")" = 87d53fdc5261491c75fe441de323ef757a1ade59
           test "$(git rev-parse HEAD:scripts/maintainer-arm64-signed-profile-pe.py)" = 10575231221f9a27032482568c1dc389bac04ad4
           test "$(sha256sum scripts/maintainer-arm64-signed-profile-pe.py | cut -d' ' -f1)" = cfad4d81f831ff61063386b10ed33b4f44c65ae04803df3ed990d5f5b9b24510
           test "$(git rev-parse HEAD:scripts/maintainer-arm64-authenticated-base214.py)" = 75d234f9ca1185c58a25525fbd571d18d3a59596
@@ -113,7 +113,7 @@ jobs:
           allowed={'authority.txt','Keyring.json','CustodyInspection.json','Failure.json','RustAuthority.json','ToolInputs.json','CompilerIncludeProbe.json','RawPeObserved1.json','RawPeObserved2.json','BaseObserved1.json','BaseObserved2.json','BasePass1.json','BasePass2.json','BaseRepeatObserved.json','Base214Inspection.json'} | {r+s for r in roles for s in ('.json','-auth.json','-observed.json')}
           loader_labels={'rust-lld','zig','rust-lld-repeat','zig-repeat'}
           allowed |= {'Loader-'+label+'.json' for label in loader_labels}
-          allowed |= {name+str(i)+'.json' for name in ('SecurityRoots','SecurityPeObserved','SelectedTrace') for i in (1,2)}
+          allowed |= {name+str(i)+'.json' for name in ('SecurityRoots','SecurityPeObserved','SelectedTrace','ArchiveAttributionObserved') for i in (1,2)}
           units=('win_arm64_base_runtime.c','win_arm64_base_slots.S','runtime_types.c','sync_runtime.c','log_runtime.c')
           allowed |= {'CompilerUnit-'+str(i)+'-'+u+'.json' for i in (1,2) for u in units}
           assert p.is_dir() and not p.is_symlink()
@@ -369,7 +369,50 @@ jobs:
                   assert records['SecurityPeObserved'+str(i)+'.json']['complete'] is True
                   obs=records['BaseObserved'+str(i)+'.json'];assert obs['compact_security_equal'] is True and hx(obs['compact_security_sha256'],64)
               if 'BasePass'+str(i)+'.json' in sizes:
-                  assert {'CustodyInspection.json','RustAuthority.json','ToolInputs.json','CompilerIncludeProbe.json','RawPeObserved'+str(i)+'.json','BaseObserved'+str(i)+'.json'} | {'CompilerUnit-'+str(i)+'-'+u+'.json' for u in units} <= set(sizes)
+                  assert {'CustodyInspection.json','RustAuthority.json','ToolInputs.json','CompilerIncludeProbe.json','RawPeObserved'+str(i)+'.json','BaseObserved'+str(i)+'.json','ArchiveAttributionObserved'+str(i)+'.json'} | {'CompilerUnit-'+str(i)+'-'+u+'.json' for u in units} <= set(sizes)
+          for i in (1,2):
+              name='ArchiveAttributionObserved'+str(i)+'.json'
+              if name not in records:continue
+              bname='BaseObserved'+str(i)+'.json'
+              assert bname in records and sizes[name]<=262144
+              row=records[name]
+              common={'scope','ordinal','raw_pe','raw_map','raw_log','failure'}
+              optional={'weak_candidate_count','weak_candidates','loaded_count','loaded_candidates','map_archive_count','map_archive_bytes','map_archive_rows','alias_map','failed_pick','alias_binding','reading_mismatch'}
+              assert common<=set(row)<=common|optional and row['ordinal']==i
+              assert row['scope']=='bounded signed archive selection metadata; no archive or PE bytes and no import authority'
+              assert all(row[k]==records[bname][v] for k,v in (('raw_pe','raw_pe'),('raw_map','raw_map'),('raw_log','raw_link_log')))
+              assert row['failure'] is None or isinstance(row['failure'],str) and len(row['failure'])<=2000
+              def member(v):
+                  assert set(v)=={'archive','name','full_name','raw_header_hex','index','offset','bytes','sha256','kind','import'}
+                  assert all(isinstance(v[k],str) and 0<len(v[k])<=4096 for k in ('archive','name','full_name'))
+                  assert v['kind'] in ('AA64-coff','AA64-short-import') and hx(v['raw_header_hex'],120) and hx(v['sha256'],64)
+                  assert all(ui(v[k]) for k in ('index','offset','bytes')) and 0<v['bytes']<=32000000
+                  assert v['import'] is None or isinstance(v['import'],str) and 0<len(v['import'])<=1024
+              if 'weak_candidates' in row and row['weak_candidates'] is not None:
+                  assert len(row['weak_candidates'])==row['weak_candidate_count']<=16
+                  for v in row['weak_candidates']:
+                      assert set(v)=={'member','probe'};member(v['member'])
+                      x=v['probe'];assert set(x)=={'header','section','target','alias','aux','exact_generator'} and type(x['exact_generator']) is bool
+                      assert len(x['header'])==7 and all(ui(v) for v in x['header'])
+              if 'loaded_candidates' in row and row['loaded_candidates'] is not None:
+                  rr=row['loaded_candidates'];assert len(rr)==row['loaded_count']<=128
+                  assert len(json.dumps(rr,separators=(',',':')).encode())<=65536
+                  for v in rr:
+                      assert set(v)=={'cause','count','candidates'} and len(v['cause'])==3 and all(isinstance(x,str) and len(x)<=1024 for x in v['cause'])
+                      assert v['candidates'] is not None and len(v['candidates'])==v['count']<=16
+                      for x in v['candidates']:member(x)
+              if 'map_archive_rows' in row and row['map_archive_rows'] is not None:
+                  rr=row['map_archive_rows'];assert len(rr)==row['map_archive_count']<=1024
+                  assert sum(len(v['raw'].encode('utf-8')) for v in rr)==row['map_archive_bytes']<=65536
+                  assert [v['line'] for v in rr]==sorted({v['line'] for v in rr})
+                  assert all(set(v)=={'line','raw'} and ui(v['line']) and 0<v['line'] and len(v['raw'])<=1024 and all(ord(c)==9 or 32<=ord(c)<=126 for c in v['raw']) for v in rr)
+              if 'alias_binding' in row:
+                  v=row['alias_binding'];assert set(v) in ({'weak_member','terminal_member','terminal_header'},{'weak_member','terminal_member','terminal_header','iat_rva'})
+                  member(v['weak_member']);member(v['terminal_member'])
+                  assert set(v['terminal_header'])=={'signature','version','machine','timestamp','payload_bytes','hint_or_ordinal','type','name_type','symbol','dll','export_as','named_import'}
+              if 'BasePass'+str(i)+'.json' in records:
+                  assert row['failure'] is None and all(row[k] is not None for k in ('weak_candidates','loaded_candidates','map_archive_rows','alias_map'))
+                  assert records['BasePass'+str(i)+'.json']['member_attribution']['weak_alias_binding']==row.get('alias_binding')
           if 'BaseRepeatObserved.json' in records:
               assert {'BasePass1.json','BasePass2.json'}<=set(records)
               repeat=records['BaseRepeatObserved.json']
