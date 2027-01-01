@@ -90,9 +90,9 @@ jobs:
           test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
           test "$(git rev-parse "$BASE:$workflow")" = "$(git rev-parse "HEAD:$workflow")"
           if git cat-file -e "$BASE:scripts/build-aot-linux-http-stock-local.py" 2>/dev/null; then exit 1; fi
-          test "$(git rev-parse "HEAD:scripts/build-aot-linux-http-stock-local.py")" = 368364de923be175e05d8cf6a65c35cc141ad512
-          test "$(sha256sum "scripts/build-aot-linux-http-stock-local.py" | cut -d' ' -f1)" = 6af22222cf78d7eb7f99f1f17ea6445407dbe78d8800cb91483920b3f04659cd
-          test "$(wc -c < "scripts/build-aot-linux-http-stock-local.py" | tr -d '[:space:]')" = 43019
+          test "$(git rev-parse "HEAD:scripts/build-aot-linux-http-stock-local.py")" = e2a38d3154f975391a324f19ae4385061a2ee1db
+          test "$(sha256sum "scripts/build-aot-linux-http-stock-local.py" | cut -d' ' -f1)" = cd73b96fe4c82a6bb9a9175a22a49e30184f5a8ebf2f7b58136a82354daf9979
+          test "$(wc -c < "scripts/build-aot-linux-http-stock-local.py" | tr -d '[:space:]')" = 44158
           if git cat-file -e "$BASE:scripts/http-stock-linux-yasna-notices.json" 2>/dev/null; then exit 1; fi
           test "$(git rev-parse "HEAD:scripts/http-stock-linux-yasna-notices.json")" = ef22aa9f9f4a7dbbdee9ec584256bd6c45d8e6db
           test "$(sha256sum "scripts/http-stock-linux-yasna-notices.json" | cut -d' ' -f1)" = 24ae4788c318412c3256ba53ddddb517961b76f9dad92670e4eea939c1773806
@@ -224,7 +224,7 @@ jobs:
           /usr/bin/python3 -I -B -c 'import sys; assert __debug__ and sys.version_info >= (3,12) and sys.flags.isolated and sys.flags.dont_write_bytecode'
           mkdir -m 700 "$WITNESS_ROOT/launch-home" "$WITNESS_ROOT/launch-tmp"
           set +e
-          timeout --kill-after=30s 40m env -i PATH=/usr/bin:/bin HOME="$WITNESS_ROOT/launch-home" TMPDIR="$WITNESS_ROOT/launch-tmp" LANG=C LC_ALL=C TZ=UTC /usr/bin/python3 -I -B "scripts/maintainer-linux-http-stock-tool-custody.py" "$GITHUB_WORKSPACE" "$WITNESS_ROOT" 368364de923be175e05d8cf6a65c35cc141ad512 3eb04ebb1eb9aa941af632eab121c82783dc263cb37644ed712d05001c9d97dd > "$WITNESS_ROOT/custody.stdout" 2> "$WITNESS_ROOT/custody.stderr"
+          timeout --kill-after=30s 40m env -i PATH=/usr/bin:/bin HOME="$WITNESS_ROOT/launch-home" TMPDIR="$WITNESS_ROOT/launch-tmp" LANG=C LC_ALL=C TZ=UTC /usr/bin/python3 -I -B "scripts/maintainer-linux-http-stock-tool-custody.py" "$GITHUB_WORKSPACE" "$WITNESS_ROOT" e2a38d3154f975391a324f19ae4385061a2ee1db df4f4f18a9904ec6a62700e45fb0e584a838fac2af9f51149ffd85ef600ed251 > "$WITNESS_ROOT/custody.stdout" 2> "$WITNESS_ROOT/custody.stderr"
           code=$?
           set -e
           test "$(wc -c < "$WITNESS_ROOT/custody.stdout")" -le 1048576
@@ -364,7 +364,7 @@ jobs:
            assert x["format"]=="wang-http-linux-provider-build-observation/1" and x["runtime_execution"] is False and x["repeat_link_equal"] is True and x["image_sha256"]==x["repeat_sha256"]
            assert type(x["image_bytes"]) is int and 0<x["image_bytes"]<=16777216 and type(x["raw_archive_bytes"]) is int and 0<x["raw_archive_bytes"]<=536870912
            assert all(hex64(x[k]) for k in ("image_sha256","raw_archive_sha256","derived_lock_sha256","notice_sha256"))
-           assert x["prebuild_source_manifest_sha256"]=="3eb04ebb1eb9aa941af632eab121c82783dc263cb37644ed712d05001c9d97dd"
+           assert x["prebuild_source_manifest_sha256"]=="df4f4f18a9904ec6a62700e45fb0e584a838fac2af9f51149ffd85ef600ed251"
            assert set(x["c_objects"])=={"base","types","start","slots","seal"}
            for row in x["c_objects"].values():digest(row)
            eobs=x["elf_metadata"];assert set(eobs)=={"state","ident","header","program_headers","fixed_slots","relevant_symbols","dynamic_security_tags","dynamic_terminated"}
@@ -401,7 +401,10 @@ jobs:
            assert x["format"]=="wang-stock-linux-http-local-diagnostic/1" and x["target"]=="x86_64-unknown-linux-musl" and x["kind"]=="private-http-only-template-observation" and x["provider_abi"]=="wang-http-local-typed-v1"
            assert x["runtime_execution"] is False and x["source_promoted"] is False and x["redistribution_authorized"] is False and x["repeat_link_equal"] is True
            assert observation is not None and all(observation[k]==x[k] for k in ("image_sha256","image_bytes","raw_archive_sha256","prebuild_source_manifest_sha256","derived_lock_sha256","notice_sha256","repeat_link_equal","runtime_execution"))
-           assert x["prebuild_source_manifest_sha256"]=="3eb04ebb1eb9aa941af632eab121c82783dc263cb37644ed712d05001c9d97dd" and x["provider_signature_sha256"]=="dbc013e52e3730dbc424def7051f53fae4710093f16ecf5dbecc5dd627e103cc" and x["parent_lock_sha256"]=="2e67552dfafc8f2d357ad808226eea91906820a095392fc0b40657242b72262d"
+           loads=[p for p in observation["elf_metadata"]["program_headers"] if p["type"]==1]
+           fence=[p for p in loads if p["vaddr"]==0x7000000]
+           assert len(fence)==1 and all(fence[0][k]==v for k,v in {"flags":4,"vaddr":0x7000000,"paddr":0x7000000,"filesz":1,"memsz":1,"align":4096}.items()) and min(p["vaddr"] for p in loads if p["vaddr"]>0x6000000)==0x7000000
+           assert x["prebuild_source_manifest_sha256"]=="df4f4f18a9904ec6a62700e45fb0e584a838fac2af9f51149ffd85ef600ed251" and x["provider_signature_sha256"]=="dbc013e52e3730dbc424def7051f53fae4710093f16ecf5dbecc5dd627e103cc" and x["parent_lock_sha256"]=="2e67552dfafc8f2d357ad808226eea91906820a095392fc0b40657242b72262d"
            assert x["tool_authority_sha256"]==sha(bounded(root/"ToolAuthority.json",16777216))
            assert x["source_manifest_sha256"]==sha(files[stem+".sources"]) and x["derived_lock_sha256"]==sha(files[stem+".Cargo.lock"]) and x["notice_sha256"]==sha(files["stock-linux-http-local-NOTICES.txt"])
            supplement=bounded(pathlib.Path(os.environ["GITHUB_WORKSPACE"])/"scripts/http-stock-linux-yasna-notices.json",65536)
