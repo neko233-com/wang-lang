@@ -1,0 +1,233 @@
+name: Canonical HTTP client extraction witness
+on:
+  workflow_dispatch:
+    inputs:
+      base: {description: Exact reviewed workflow main commit, required: true, type: string}
+      base_tree: {description: Exact reviewed workflow main tree, required: true, type: string}
+      candidate: {description: Exact six-path transient source commit, required: true, type: string}
+      tree: {description: Exact six-path transient source tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: http-client-shared-extraction-witness
+  cancel-in-progress: false
+jobs:
+  witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      CWANG: '0'
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+      CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+      BASE: ${{ inputs.base }}
+      BASE_TREE: ${{ inputs.base_tree }}
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+    steps:
+      - name: Verify canonical repository and immutable source authority
+        id: authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REPOSITORY_ID" = 1485867597
+          test "$(jq -er '.repository.id' "$GITHUB_EVENT_PATH")" = 1485867597
+          test "$(jq -er '.repository.full_name' "$GITHUB_EVENT_PATH")" = neko233-com/wang-lang
+          jq -e '.repository.private == false and .repository.default_branch == "main"' "$GITHUB_EVENT_PATH" >/dev/null
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$BASE"
+          test "$GITHUB_WORKFLOW_SHA" = "$BASE"
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE_TREE" =~ ^[0-9a-f]{40}$ && "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          test "$BASE" != "$CANDIDATE"
+          remote=https://github.com/neko233-com/wang-lang.git
+          ref="refs/tags/validation-http-client-shared-${CANDIDATE:0:8}"
+          test "$(git ls-remote --heads "$remote" refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$BASE")"
+          test "$(git ls-remote --tags --refs "$remote" "$ref")" = "$(printf '%s\t%s' "$CANDIDATE" "$ref")"
+          printf 'validation_ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+          test -n "$RUNNER_TEMP"
+          root="$RUNNER_TEMP/wang-http-shared-witness"
+          test ! -e "$root" && test ! -L "$root"
+          mkdir -m 700 "$root"
+          mkdir -m 700 "$root/rustup" "$root/cargo" "$root/target" "$root/tmp" "$root/out"
+          printf 'WITNESS_ROOT=%s\nCARGO_HOME=%s\nRUSTUP_HOME=%s\nCARGO_TARGET_DIR=%s\nTMPDIR=%s\n' "$root" "$root/cargo" "$root/rustup" "$root/target" "$root/tmp" >> "$GITHUB_ENV"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 10485760
+      - name: Checkout exact diagnostic source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.authority.outputs.validation_ref }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Freeze exact six-path source, unchanged caller and workflow
+        id: freeze
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test "$(git rev-parse "$BASE^{tree}")" = "$BASE_TREE"
+          test "$(git rev-list --parents -n1 HEAD)" = "$CANDIDATE $BASE"
+          test -z "$(git status --porcelain)"
+          expected=$(printf 'M\tCargo.toml\nM\tCargo.lock\nM\tcrates/wang-core/Cargo.toml\nM\tcrates/wang-core/src/httpc.rs\nA\tcrates/wang-http-client-runtime/Cargo.toml\nA\tcrates/wang-http-client-runtime/src/lib.rs\n' | LC_ALL=C sort)
+          test "$(git diff --no-renames --name-status "$BASE" HEAD | LC_ALL=C sort)" = "$expected"
+          workflow=.github/workflows/http-client-shared-extraction-witness.yml
+          test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          test "$(git rev-parse "$BASE:$workflow")" = "$(git rev-parse "HEAD:$workflow")"
+          test "$(git rev-parse "$BASE:Cargo.toml")" = feba608eb15ff5fa5e7c33b126ab3cef74184901
+          test "$(git rev-parse "HEAD:Cargo.toml")" = 27d0a1727ff3905327580135983b32732d64259a
+          test "$(sha256sum "Cargo.toml" | cut -d' ' -f1)" = 0e3fed97150bed44d9dd5fc7e1e719e2909e2095474871a2c197ca636eb87cb4
+          test "$(wc -c < "Cargo.toml" | tr -d '[:space:]')" = 1393
+          test "$(git rev-parse "$BASE:Cargo.lock")" = ef603288088b02706e7cb44f7869d82c9f7bee05
+          test "$(git rev-parse "HEAD:Cargo.lock")" = f24c1c4650929f8521541e3dc273a9550eb8da67
+          test "$(sha256sum "Cargo.lock" | cut -d' ' -f1)" = 2e67552dfafc8f2d357ad808226eea91906820a095392fc0b40657242b72262d
+          test "$(wc -c < "Cargo.lock" | tr -d '[:space:]')" = 77450
+          test "$(git rev-parse "$BASE:crates/wang-core/Cargo.toml")" = 3875c67fb4f965ee68724dbd468ae7c5e02e930e
+          test "$(git rev-parse "HEAD:crates/wang-core/Cargo.toml")" = fa83020771a77cd239f9e066e134bf1ed1018bc2
+          test "$(sha256sum "crates/wang-core/Cargo.toml" | cut -d' ' -f1)" = 8eb5c743187c3b495caa5da4de574c42f9b8c6486a8d1337d776af24f8f89d92
+          test "$(wc -c < "crates/wang-core/Cargo.toml" | tr -d '[:space:]')" = 2984
+          test "$(git rev-parse "$BASE:crates/wang-core/src/httpc.rs")" = 413020e12c099f935d9d67294364c013497f685b
+          test "$(git rev-parse "HEAD:crates/wang-core/src/httpc.rs")" = ca1d3508a29f9d57764e1fe09b98b6e38ac2f0b7
+          test "$(sha256sum "crates/wang-core/src/httpc.rs" | cut -d' ' -f1)" = abe6410acef944273435fd37142829cb04f56706aa5474eb92f3b96c25063e9f
+          test "$(wc -c < "crates/wang-core/src/httpc.rs" | tr -d '[:space:]')" = 5787
+          if git cat-file -e "$BASE:crates/wang-http-client-runtime/Cargo.toml" 2>/dev/null; then exit 1; fi
+          test "$(git rev-parse "HEAD:crates/wang-http-client-runtime/Cargo.toml")" = bc903a9cd58c1cef9d02318813c149719bd2fd56
+          test "$(sha256sum "crates/wang-http-client-runtime/Cargo.toml" | cut -d' ' -f1)" = 14d8454acba1350c6002e9ca7d7259bd27ed11009e2b3acada63bbd6af6b684f
+          test "$(wc -c < "crates/wang-http-client-runtime/Cargo.toml" | tr -d '[:space:]')" = 670
+          if git cat-file -e "$BASE:crates/wang-http-client-runtime/src/lib.rs" 2>/dev/null; then exit 1; fi
+          test "$(git rev-parse "HEAD:crates/wang-http-client-runtime/src/lib.rs")" = b77f35e2ba20969cdd942fbeee30146e09c5afd4
+          test "$(sha256sum "crates/wang-http-client-runtime/src/lib.rs" | cut -d' ' -f1)" = f0aa3789b659568227d88eea22013d5b56eefe591bc286474f36b34e8272dc16
+          test "$(wc -c < "crates/wang-http-client-runtime/src/lib.rs" | tr -d '[:space:]')" = 18530
+          test "$(git rev-parse "$BASE:crates/wang-core/src/lib.rs")" = 2d66b76e593b5eb057b536b0f3266befc9149394
+          test "$(git rev-parse "HEAD:crates/wang-core/src/lib.rs")" = 2d66b76e593b5eb057b536b0f3266befc9149394
+          test "$(git rev-parse "$BASE:crates/wang-core/src/builtins.rs")" = 423eaaf74f5b3dba02e204294e81868499bf02a7
+          test "$(git rev-parse "HEAD:crates/wang-core/src/builtins.rs")" = 423eaaf74f5b3dba02e204294e81868499bf02a7
+          test "$(git rev-parse "$BASE:.gitattributes")" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+          test "$(git rev-parse "HEAD:.gitattributes")" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+          test "$(git rev-parse "$BASE:rust-toolchain.toml")" = f74a3f3008c00049c757e878f81fa11090364710
+          test "$(git rev-parse "HEAD:rust-toolchain.toml")" = f74a3f3008c00049c757e878f81fa11090364710
+      - name: Acquire pinned Rust and exactly locked dependencies
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          # This is maintainer-only Rust compiler verification, not a Wang user
+          # runtime dependency. No existing home cache or registry configuration.
+          test ! -e .cargo/config && test ! -L .cargo/config
+          test -f .cargo/config.toml && test ! -L .cargo/config.toml
+          test "$(git hash-object --no-filters .cargo/config.toml)" = 91e7e944e65d2afa6e797bdcc514f8725d49fdab
+          test "$(git rev-parse "$BASE:.cargo/config.toml")" = 91e7e944e65d2afa6e797bdcc514f8725d49fdab
+          test "$(git rev-parse "HEAD:.cargo/config.toml")" = 91e7e944e65d2afa6e797bdcc514f8725d49fdab
+          p="$(dirname "$GITHUB_WORKSPACE")"
+          while :; do
+            for file in "$p/.cargo/config" "$p/.cargo/config.toml"; do test ! -e "$file" && test ! -L "$file"; done
+            test "$p" != / || break
+            p="$(dirname "$p")"
+          done
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          rustc +1.97.0 -vV | tee "$WITNESS_ROOT/rustc.txt"
+          grep -Fx 'host: x86_64-unknown-linux-gnu' "$WITNESS_ROOT/rustc.txt"
+          grep -Fx 'commit-hash: 2d8144b7880597b6e6d3dfd63a9a9efae3f533d3' "$WITNESS_ROOT/rustc.txt"
+          cargo +1.97.0 --version | tee "$WITNESS_ROOT/cargo-version.txt"
+          cargo +1.97.0 fetch --locked --target x86_64-unknown-linux-gnu
+          test "$(du -sk "$CARGO_HOME" | cut -f1)" -le 2097152
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 8388608
+          test -z "$(git status --porcelain)"
+      - name: Verify locked graph offline
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          cargo +1.97.0 metadata --locked --offline --format-version 1 --filter-platform x86_64-unknown-linux-gnu > "$WITNESS_ROOT/metadata.json"
+          test "$(wc -c < "$WITNESS_ROOT/metadata.json")" -le 16777216
+          jq -e --arg mf "$GITHUB_WORKSPACE/crates/wang-http-client-runtime/Cargo.toml" '
+            [.packages[] | select(.name=="wang_http_client_runtime" and .version=="0.1.0" and .manifest_path==$mf and .source==null)] as $shared
+            | [$shared[] | .id] as $ids
+            | [.packages[] | select(.name=="wang-core") | .id] as $core
+            | ($shared|length)==1 and ($core|length)==1
+              and ([.resolve.nodes[] | select(.id==$core[0]) | .deps[] | select(.pkg==$ids[0])] | length)==1
+              and ([.resolve.nodes[] | select(.id==$ids[0]) | .deps[]] | length)==13
+              and ($shared[0].dependencies|length)==13
+          ' "$WITNESS_ROOT/metadata.json" >/dev/null
+          sha256sum "$WITNESS_ROOT/metadata.json"
+          test -z "$(git status --porcelain)"
+      - name: Execute four exact existing HTTP unit cases
+        id: tests
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        timeout-minutes: 17
+        run: |
+          set -euo pipefail
+          # Cargo resolver offline after locked fetch. This is not an OS
+          # network sandbox; only the frozen four non-public fixtures run.
+          set +e
+          timeout --kill-after=30s 15m cargo +1.97.0 test --locked --offline --target x86_64-unknown-linux-gnu -p wang-core --lib httpc::tests:: -- --test-threads=1 --skip httpc::tests::public_http2_smoke --skip httpc::tests::public_http3_smoke > "$WITNESS_ROOT/tests.out" 2> "$WITNESS_ROOT/tests.err"
+          code=$?
+          set -e
+          test "$(wc -c < "$WITNESS_ROOT/tests.out")" -le 1048576
+          test "$(wc -c < "$WITNESS_ROOT/tests.err")" -le 4194304
+          printf 'test_exit=%s\n' "$code"
+          sha256sum "$WITNESS_ROOT/tests.out" "$WITNESS_ROOT/tests.err"
+          if [ "$code" -ne 0 ]; then
+            tail -n 40 "$WITNESS_ROOT/tests.out"
+            tail -n 40 "$WITNESS_ROOT/tests.err"
+            exit "$code"
+          fi
+          cat "$WITNESS_ROOT/tests.out"
+          for case in proto_parses_user_aliases reject_invalid_options_and_bound_decompression json_options_map_to_request http11_call_hits_local_server; do
+            test "$(grep -Fxc "test httpc::tests::$case ... ok" "$WITNESS_ROOT/tests.out")" = 1
+          done
+          test "$(grep -c '^test httpc::tests::' "$WITNESS_ROOT/tests.out")" = 4
+          grep -E '^test result: ok\. 4 passed; 0 failed; 0 ignored; 0 measured; [0-9]+ filtered out;' "$WITNESS_ROOT/tests.out"
+          test -z "$(git status --porcelain)"
+          # Post-run disk occupancy check; not a live filesystem quota.
+          test "$(du -sk "$WITNESS_ROOT" | cut -f1)" -le 10485760
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 2097152
+      - name: Create compact actual receipt (no binaries or registry files)
+        run: |
+          set -euo pipefail
+          test -d "$WITNESS_ROOT/out" && test ! -L "$WITNESS_ROOT/out"
+          test -z "$(find "$WITNESS_ROOT/out" -mindepth 1 -print -quit)"
+          jq -n --arg base "$BASE" --arg base_tree "$BASE_TREE" --arg source "$CANDIDATE" --arg tree "$EXPECTED_TREE" --arg workflow "$EXPECTED_WORKFLOW" --arg run_id "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            --arg lock "$(sha256sum Cargo.lock | cut -d' ' -f1)" --arg metadata "$(sha256sum "$WITNESS_ROOT/metadata.json" | cut -d' ' -f1)" --arg output "$(sha256sum "$WITNESS_ROOT/tests.out" | cut -d' ' -f1)" --arg errors "$(sha256sum "$WITNESS_ROOT/tests.err" | cut -d' ' -f1)" \
+            '{format:"wang-http-client-shared-extraction-witness/1",base:$base,base_tree:$base_tree,candidate:$source,tree:$tree,workflow_sha256:$workflow,run_id:$run_id,run_attempt:$attempt,host:"x86_64-unknown-linux-gnu",rust:"1.97.0",locked_cargo_metadata:true,lock_sha256:$lock,metadata_sha256:$metadata,stdout_sha256:$output,stderr_sha256:$errors,actual_tests:4,failed:0,ignored_public_smokes_excluded:2,scope:"canonical Rust library extraction only; no native Net.HttpFetch, secure provider, package or broader runtime qualification"}' > "$WITNESS_ROOT/out/receipt.json"
+          test "$(wc -c < "$WITNESS_ROOT/out/receipt.json")" -le 4096
+          cat "$WITNESS_ROOT/out/receipt.json"
+      - name: Retain one compact receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: http-client-shared-extraction-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wang-http-shared-witness/out/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Clean only owned witness directory
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -z "${WITNESS_ROOT:-}" ]; then exit 0; fi
+          test "$WITNESS_ROOT" = "$RUNNER_TEMP/wang-http-shared-witness"
+          test "$CARGO_HOME" = "$WITNESS_ROOT/cargo"
+          test "$RUSTUP_HOME" = "$WITNESS_ROOT/rustup"
+          test "$CARGO_TARGET_DIR" = "$WITNESS_ROOT/target"
+          test "$TMPDIR" = "$WITNESS_ROOT/tmp"
+          test ! -L "$WITNESS_ROOT"
+          test "$(realpath -m "$WITNESS_ROOT")" = "$(realpath -m "$RUNNER_TEMP")/wang-http-shared-witness"
+          if [ -d "$WITNESS_ROOT" ]; then rm -rf -- "$WITNESS_ROOT"; fi
+          test ! -e "$WITNESS_ROOT" && test ! -L "$WITNESS_ROOT"
