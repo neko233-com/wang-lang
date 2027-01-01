@@ -961,6 +961,86 @@ def ring_roster_pair(trace):
 def stable_ring_roster(pair,ordinal):
     keys=("source","source_sha256","output","argv_sha256","argv_count","g3_index")
     return [{"name":x["name"],**{k:x["trace"][k] for k in keys}} for x in pair["passes"][ordinal]]
+def coff_debug_crc_outside(a,b,sections):
+    # Exact LLVM19 WinCOFFWriter SectionDefinition.CheckSum metadata only.
+    # Every other outside byte (including all relocation arrays and primary symbols) stays raw-equal.
+    import zlib
+    result={"different_count":0,"first_regions":[],"linked_equal":False,"reason":"unclassified"}
+    nsec=int.from_bytes(a[2:4],"little");head=20+40*nsec
+    def u16(x,o):return int.from_bytes(x[o:o+2],"little")
+    def u32(x,o):return int.from_bytes(x[o:o+4],"little")
+    sym=u32(a,8);count=u32(a,12);strings=sym+18*count;extent=u32(a,strings)
+    regions=[{"kind":"header","offset":0,"bytes":head,"section":None,"symbol":None,"debug_crc":False}]
+    debug_sections={z["section"]:z for z in sections if z["raw"] and z["debug"]}
+    def add(kind,off,n,sec=None,symbol=None,debug_crc=False,extra=None):
+        if n:
+            need(0<=off<off+n<=len(a),"bounded COFF difference region")
+            regions.append({"kind":kind,"offset":off,"bytes":n,"section":sec,"symbol":symbol,"debug_crc":debug_crc,**(extra or {})})
+    for z in sections:
+        sec=z["section"];q=20+40*(sec-1)
+        if z["raw"]:add("debug-section" if z["debug"] else "functional-section",z["offset"],z["bytes"],sec)
+        nr=u16(a,q+32);nl=u16(a,q+34)
+        if nr:add("relocations",u32(a,q+24),nr*10,sec)
+        if nl:add("line-numbers",u32(a,q+28),nl*6,sec)
+    need(0<count<100000 and strings+extent<=len(a),"bounded COFF symbol/string layout")
+    def name(row):
+        n=row[:8]
+        if n[:4]==b"\0"*4:
+            k=u32(n,4);need(4<=k<extent,"COFF symbol name extent")
+            end=a.find(b"\0",strings+k,strings+extent);need(end>=0,"COFF symbol name terminator");return a[strings+k:end]
+        return n.split(b"\0",1)[0]
+    symbols={};candidate={};j=0
+    while j<count:
+        p=sym+j*18;row=a[p:p+18];nb=row[17];need(j+nb<count,"COFF auxiliary record extent")
+        sec=int.from_bytes(row[12:14],"little",signed=True);symbols[j]=sec
+        add("symbol-record",p,18,sec if sec>0 else None,j)
+        if nb:
+            aux=p+18
+            z=debug_sections.get(sec)
+            # Section symbol itself must be exact, static/local, non-COMDAT, zero type/value,
+            # exact section name/index and single aux record matching the actual header.
+            valid=False;crc1=crc2=0
+            if z is not None and not z["flags"]&0x1000 and nb==1 and row[16]==3 and u32(row,8)==0 and u16(row,14)==0 and name(row)==z["name"].encode("ascii") and row==b[p:p+18]:
+                q=20+40*(sec-1);aa=a[aux:aux+18];bb=b[aux:aux+18]
+                lo=z["offset"];hi=lo+z["bytes"]
+                crc1=(zlib.crc32(a[lo:hi],0xffffffff)^0xffffffff)&0xffffffff
+                crc2=(zlib.crc32(b[lo:hi],0xffffffff)^0xffffffff)&0xffffffff
+                valid=(u32(aa,0)==z["bytes"] and u16(aa,4)==u16(a,q+32) and u16(aa,6)==u16(a,q+34) and u16(aa,12)==sec and aa[14:18]==b"\0"*4 and aa[:8]==bb[:8] and aa[12:]==bb[12:] and u32(aa,8)==crc1 and u32(bb,8)==crc2)
+            if valid:
+                need(sec not in candidate,"unique debug section checksum owner")
+                candidate[sec]=j
+                add("symbol-auxiliary",aux,8,sec,j);add("debug-section-crc",aux+8,4,sec,j,True,{"crc_pass1":crc1,"crc_pass2":crc2});add("symbol-auxiliary",aux+12,6,sec,j)
+            else:add("symbol-auxiliary",aux,18*nb,sec if sec>0 else None,j)
+        j+=1+nb
+    add("string-table",strings,extent)
+    # No non-debug relocation may reference any symbol defined by an omitted debug section.
+    # All relocation bytes themselves remain outside the admitted fields.
+    functional_reference=False;external_debug=False
+    for j,sec in symbols.items():
+        if sec in debug_sections and a[sym+j*18+16] in (2,5,105):external_debug=True
+    for z in sections:
+        if z["debug"]:continue
+        q=20+40*(z["section"]-1);rel=u32(a,q+24);nr=u16(a,q+32)
+        for j in range(nr):
+            p=rel+10*j;index=u32(a,p+4);typ=u16(a,p+8)
+            if typ and (index not in symbols or symbols[index] in debug_sections):functional_reference=True
+    regions.sort(key=lambda x:x["offset"]);cursor=0;allowed=True
+    def observe(z):
+        nonlocal allowed
+        lo=z["offset"];hi=lo+z["bytes"];u=a[lo:hi];v=b[lo:hi]
+        if u==v or z["kind"]=="debug-section":return
+        result["different_count"]+=1
+        ok=z["kind"]=="debug-section-crc" and not functional_reference and not external_debug
+        if not ok:allowed=False
+        if len(result["first_regions"])<32:result["first_regions"].append({**z,"allowed":ok,"comparison":repeat_byte_identity(u,v)})
+    for z in regions:
+        lo=z["offset"];need(cursor<=lo,"disjoint exact COFF diagnostic regions")
+        if cursor<lo:observe({"kind":"padding","offset":cursor,"bytes":lo-cursor,"section":None,"symbol":None,"debug_crc":False})
+        observe(z);cursor=lo+z["bytes"]
+    if cursor<len(a):observe({"kind":"padding","offset":cursor,"bytes":len(a)-cursor,"section":None,"symbol":None,"debug_crc":False})
+    result["linked_equal"]=allowed and result["different_count"]<=32 and not functional_reference and not external_debug
+    result["reason"]="verified-only-debug-crc" if result["linked_equal"] else "nondebug-relocation-reference" if functional_reference else "external-debug-symbol" if external_debug else "outside-unadmitted"
+    return result
 def ring_debug_pair_gate(a,b,trace):
     x=repeat_ar_layout(a);y=repeat_ar_layout(b);report={"format":"wang-win-arm64-ring-debug-gate/1","qualified":False,"reason":"unclassified","different_rows":0,"rows":[],"locked_source":[v["locked_source"] for v in trace],"actual_trace_counts":[len(v["objects"]) for v in trace],"roster":ring_roster_pair(trace),"allowlist":None,"allowlist_sha256":None}
     if len(a)!=len(b) or len(x)!=len(y):report["reason"]="archive-shape";return report
@@ -976,7 +1056,7 @@ def ring_debug_pair_gate(a,b,trace):
         if len(report["rows"])>=32:qualified=False;continue
         ab=a[off:end];bb=b[off:end]
         tr=[v["objects"].get(p["name"]) for v in trace]
-        row={"index":p["index"],"name":p["name"],"pass1_sha256":p["body_sha256"],"pass2_sha256":q["body_sha256"],"trace":tr,"sections":[],"outside_debug_equal":False,"reason":"unclassified"}
+        row={"index":p["index"],"name":p["name"],"pass1_sha256":p["body_sha256"],"pass2_sha256":q["body_sha256"],"trace":tr,"sections":[],"outside_debug_equal":False,"outside_linked_equal":False,"outside":None,"reason":"unclassified"}
         report["rows"].append(row)
         if p["role"]!="member" or any(v is None or v["object"]!={"bytes":len(ab),"sha256":h} for v,h in zip(tr,(p["body_sha256"],q["body_sha256"]))) or tr[0]["source"]!=tr[1]["source"] or tr[0]["source_sha256"]!=tr[1]["source_sha256"] or tr[0]["argv_sha256"]!=tr[1]["argv_sha256"] or tr[0]["output"]!=tr[1]["output"]:
             row["reason"]="ring-source-object-mismatch";qualified=False;continue
@@ -994,7 +1074,8 @@ def ring_debug_pair_gate(a,b,trace):
                     start=hi
             if ab[start:]!=bb[start:]:outside=False
             row["outside_debug_equal"]=outside
-            row["reason"]="debug-only" if outside and row["sections"] and all(z["debug"] for z in row["sections"]) else "non-debug-difference"
+            row["outside"]=coff_debug_crc_outside(ab,bb,aa);row["outside_linked_equal"]=row["outside"]["linked_equal"]
+            row["reason"]="debug-only" if row["outside_linked_equal"] and row["sections"] and all(z["debug"] for z in row["sections"]) else "non-debug-difference"
             if row["reason"]!="debug-only":qualified=False
         except ValueError:
             row["reason"]="coff-layout-refused";qualified=False

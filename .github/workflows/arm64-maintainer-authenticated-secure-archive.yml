@@ -218,7 +218,7 @@ jobs:
               assert [len(x) for x in orig]==gate["actual_trace_counts"]
               debug_names={".debug$S",".debug$T",".debug$P",".debug_info",".debug_abbrev",".debug_line",".debug_str",".debug_line_str",".debug_loc",".debug_loclists",".debug_ranges",".debug_rnglists",".debug_addr",".debug_str_offsets",".debug_frame",".debug_aranges",".debug_pubnames",".debug_pubtypes",".debug_macro",".debug_macinfo",".debug_names"}
               for row in gate["rows"]:
-                  assert set(row)=={"index","name","pass1_sha256","pass2_sha256","trace","sections","outside_debug_equal","reason"} and num(row["index"],20000) and hx(row["pass1_sha256"]) and hx(row["pass2_sha256"]) and row["pass1_sha256"]!=row["pass2_sha256"] and type(row["outside_debug_equal"]) is bool
+                  assert set(row)=={"index","name","pass1_sha256","pass2_sha256","trace","sections","outside_debug_equal","outside_linked_equal","outside","reason"} and num(row["index"],20000) and hx(row["pass1_sha256"]) and hx(row["pass2_sha256"]) and row["pass1_sha256"]!=row["pass2_sha256"] and type(row["outside_debug_equal"]) is bool and type(row["outside_linked_equal"]) is bool
                   assert row["name"] is None or (isinstance(row["name"],str) and re.fullmatch(r"[A-Za-z0-9_.$@+-]{1,256}",row["name"]) is not None)
                   assert row["reason"] in ("ring-source-object-mismatch","section-layout","debug-only","non-debug-difference","coff-layout-refused")
                   assert len(row["trace"])==2 and isinstance(row["sections"],list) and len(row["sections"])<=128
@@ -228,8 +228,26 @@ jobs:
                       assert set(z)=={"section","name","offset","bytes","flags","raw","debug","comparison"} and num(z["section"],32767) and z["section"]>0 and isinstance(z["name"],str) and re.fullmatch(r"[A-Za-z0-9_.$+-]{1,256}",z["name"]) and num(z["offset"],8<<20) and num(z["bytes"],8<<20) and z["bytes"]>0 and z["offset"]+z["bytes"]<=8<<20 and num(z["flags"],2**32-1) and z["raw"] is True and type(z["debug"]) is bool
                       assert z["debug"]==(z["name"] in debug_names and bool(z["flags"]&0x02000000) and not bool(z["flags"]&(0x20000000|0x80000000|0x20)))
                       f=z["comparison"];assert set(f)=={"equal","pass1","pass2","first_offset","common_differing_64k_blocks"} and f["equal"] is False and obj(f["pass1"]) and obj(f["pass2"]) and f["pass1"]["bytes"]==f["pass2"]["bytes"]==z["bytes"] and f["pass1"]["sha256"]!=f["pass2"]["sha256"] and num(f["first_offset"],z["bytes"]-1) and num(f["common_differing_64k_blocks"],(z["bytes"]+65535)//65536) and f["common_differing_64k_blocks"]>0
+                  outside=row["outside"]
+                  if outside is None:assert not row["outside_linked_equal"]
+                  else:
+                      assert set(outside)=={"different_count","first_regions","linked_equal","reason"} and num(outside["different_count"],100000) and type(outside["linked_equal"]) is bool and outside["linked_equal"]==row["outside_linked_equal"] and row["outside_debug_equal"]==(outside["different_count"]==0)
+                      assert outside["reason"] in ("verified-only-debug-crc","nondebug-relocation-reference","external-debug-symbol","outside-unadmitted") and isinstance(outside["first_regions"],list) and len(outside["first_regions"])==min(outside["different_count"],32)
+                      cursor=0
+                      for v in outside["first_regions"]:
+                          base={"kind","offset","bytes","section","symbol","debug_crc","allowed","comparison"}
+                          assert v["kind"] in ("header","functional-section","relocations","line-numbers","symbol-record","symbol-auxiliary","string-table","padding","debug-section-crc") and set(v)==base|({"crc_pass1","crc_pass2"} if v["kind"]=="debug-section-crc" else set())
+                          assert num(v["offset"],8<<20) and num(v["bytes"],8<<20) and v["bytes"]>0 and cursor<=v["offset"] and v["offset"]+v["bytes"]<=8<<20
+                          cursor=v["offset"]+v["bytes"];assert v["section"] is None or num(v["section"],32767);assert v["symbol"] is None or num(v["symbol"],100000)
+                          assert type(v["debug_crc"]) is bool and v["debug_crc"]==(v["kind"]=="debug-section-crc") and type(v["allowed"]) is bool
+                          f=v["comparison"];assert set(f)=={"equal","pass1","pass2","first_offset","common_differing_64k_blocks"} and f["equal"] is False and obj(f["pass1"]) and obj(f["pass2"]) and f["pass1"]["bytes"]==f["pass2"]["bytes"]==v["bytes"] and f["pass1"]["sha256"]!=f["pass2"]["sha256"] and num(f["first_offset"],v["bytes"]-1) and num(f["common_differing_64k_blocks"],(v["bytes"]+65535)//65536) and f["common_differing_64k_blocks"]>0
+                          if v["debug_crc"]:
+                              assert v["bytes"]==4 and v["section"] is not None and v["symbol"] is not None and any(z["debug"] and z["section"]==v["section"] for z in row["sections"])
+                              for k,p in (("crc_pass1","pass1"),("crc_pass2","pass2")):assert num(v[k],2**32-1) and hashlib.sha256(v[k].to_bytes(4,"little")).hexdigest()==f[p]["sha256"]
+                          if v["allowed"]:assert v["debug_crc"]
+                      if outside["linked_equal"]:assert outside["reason"]=="verified-only-debug-crc" and outside["different_count"]<=32 and all(v["allowed"] for v in outside["first_regions"])
                   if gate["qualified"]:
-                      assert row["reason"]=="debug-only" and row["outside_debug_equal"] and row["sections"] and all(z["debug"] for z in row["sections"]) and all(t is not None for t in row["trace"])
+                      assert row["reason"]=="debug-only" and row["outside_linked_equal"] and row["sections"] and all(z["debug"] for z in row["sections"]) and all(t is not None for t in row["trace"])
                       for t,k in zip(row["trace"],("pass1_sha256","pass2_sha256")):assert t["object"]["sha256"]==row[k] and t["output"].split("/")[-1]==row["name"]
                       assert row["trace"][0]["source"]==row["trace"][1]["source"] and row["trace"][0]["source_sha256"]==row["trace"][1]["source_sha256"] and row["trace"][0]["argv_sha256"]==row["trace"][1]["argv_sha256"] and row["trace"][0]["output"]==row["trace"][1]["output"]
               if gate["qualified"]:
@@ -447,7 +465,7 @@ jobs:
                   assert [len(x) for x in orig]==gate["actual_trace_counts"]
                   debug_names={".debug$S",".debug$T",".debug$P",".debug_info",".debug_abbrev",".debug_line",".debug_str",".debug_line_str",".debug_loc",".debug_loclists",".debug_ranges",".debug_rnglists",".debug_addr",".debug_str_offsets",".debug_frame",".debug_aranges",".debug_pubnames",".debug_pubtypes",".debug_macro",".debug_macinfo",".debug_names"}
                   for row in gate["rows"]:
-                      assert set(row)=={"index","name","pass1_sha256","pass2_sha256","trace","sections","outside_debug_equal","reason"} and num(row["index"],20000) and hx(row["pass1_sha256"]) and hx(row["pass2_sha256"]) and row["pass1_sha256"]!=row["pass2_sha256"] and type(row["outside_debug_equal"]) is bool
+                      assert set(row)=={"index","name","pass1_sha256","pass2_sha256","trace","sections","outside_debug_equal","outside_linked_equal","outside","reason"} and num(row["index"],20000) and hx(row["pass1_sha256"]) and hx(row["pass2_sha256"]) and row["pass1_sha256"]!=row["pass2_sha256"] and type(row["outside_debug_equal"]) is bool and type(row["outside_linked_equal"]) is bool
                       assert row["name"] is None or (isinstance(row["name"],str) and re.fullmatch(r"[A-Za-z0-9_.$@+-]{1,256}",row["name"]) is not None)
                       assert row["reason"] in ("ring-source-object-mismatch","section-layout","debug-only","non-debug-difference","coff-layout-refused")
                       assert len(row["trace"])==2 and isinstance(row["sections"],list) and len(row["sections"])<=128
@@ -457,8 +475,26 @@ jobs:
                           assert set(z)=={"section","name","offset","bytes","flags","raw","debug","comparison"} and num(z["section"],32767) and z["section"]>0 and isinstance(z["name"],str) and re.fullmatch(r"[A-Za-z0-9_.$+-]{1,256}",z["name"]) and num(z["offset"],8<<20) and num(z["bytes"],8<<20) and z["bytes"]>0 and z["offset"]+z["bytes"]<=8<<20 and num(z["flags"],2**32-1) and z["raw"] is True and type(z["debug"]) is bool
                           assert z["debug"]==(z["name"] in debug_names and bool(z["flags"]&0x02000000) and not bool(z["flags"]&(0x20000000|0x80000000|0x20)))
                           f=z["comparison"];assert set(f)=={"equal","pass1","pass2","first_offset","common_differing_64k_blocks"} and f["equal"] is False and obj(f["pass1"]) and obj(f["pass2"]) and f["pass1"]["bytes"]==f["pass2"]["bytes"]==z["bytes"] and f["pass1"]["sha256"]!=f["pass2"]["sha256"] and num(f["first_offset"],z["bytes"]-1) and num(f["common_differing_64k_blocks"],(z["bytes"]+65535)//65536) and f["common_differing_64k_blocks"]>0
+                      outside=row["outside"]
+                      if outside is None:assert not row["outside_linked_equal"]
+                      else:
+                          assert set(outside)=={"different_count","first_regions","linked_equal","reason"} and num(outside["different_count"],100000) and type(outside["linked_equal"]) is bool and outside["linked_equal"]==row["outside_linked_equal"] and row["outside_debug_equal"]==(outside["different_count"]==0)
+                          assert outside["reason"] in ("verified-only-debug-crc","nondebug-relocation-reference","external-debug-symbol","outside-unadmitted") and isinstance(outside["first_regions"],list) and len(outside["first_regions"])==min(outside["different_count"],32)
+                          cursor=0
+                          for v in outside["first_regions"]:
+                              base={"kind","offset","bytes","section","symbol","debug_crc","allowed","comparison"}
+                              assert v["kind"] in ("header","functional-section","relocations","line-numbers","symbol-record","symbol-auxiliary","string-table","padding","debug-section-crc") and set(v)==base|({"crc_pass1","crc_pass2"} if v["kind"]=="debug-section-crc" else set())
+                              assert num(v["offset"],8<<20) and num(v["bytes"],8<<20) and v["bytes"]>0 and cursor<=v["offset"] and v["offset"]+v["bytes"]<=8<<20
+                              cursor=v["offset"]+v["bytes"];assert v["section"] is None or num(v["section"],32767);assert v["symbol"] is None or num(v["symbol"],100000)
+                              assert type(v["debug_crc"]) is bool and v["debug_crc"]==(v["kind"]=="debug-section-crc") and type(v["allowed"]) is bool
+                              f=v["comparison"];assert set(f)=={"equal","pass1","pass2","first_offset","common_differing_64k_blocks"} and f["equal"] is False and obj(f["pass1"]) and obj(f["pass2"]) and f["pass1"]["bytes"]==f["pass2"]["bytes"]==v["bytes"] and f["pass1"]["sha256"]!=f["pass2"]["sha256"] and num(f["first_offset"],v["bytes"]-1) and num(f["common_differing_64k_blocks"],(v["bytes"]+65535)//65536) and f["common_differing_64k_blocks"]>0
+                              if v["debug_crc"]:
+                                  assert v["bytes"]==4 and v["section"] is not None and v["symbol"] is not None and any(z["debug"] and z["section"]==v["section"] for z in row["sections"])
+                                  for k,p in (("crc_pass1","pass1"),("crc_pass2","pass2")):assert num(v[k],2**32-1) and hashlib.sha256(v[k].to_bytes(4,"little")).hexdigest()==f[p]["sha256"]
+                              if v["allowed"]:assert v["debug_crc"]
+                          if outside["linked_equal"]:assert outside["reason"]=="verified-only-debug-crc" and outside["different_count"]<=32 and all(v["allowed"] for v in outside["first_regions"])
                       if gate["qualified"]:
-                          assert row["reason"]=="debug-only" and row["outside_debug_equal"] and row["sections"] and all(z["debug"] for z in row["sections"]) and all(t is not None for t in row["trace"])
+                          assert row["reason"]=="debug-only" and row["outside_linked_equal"] and row["sections"] and all(z["debug"] for z in row["sections"]) and all(t is not None for t in row["trace"])
                           for t,k in zip(row["trace"],("pass1_sha256","pass2_sha256")):assert t["object"]["sha256"]==row[k] and t["output"].split("/")[-1]==row["name"]
                           assert row["trace"][0]["source"]==row["trace"][1]["source"] and row["trace"][0]["source_sha256"]==row["trace"][1]["source_sha256"] and row["trace"][0]["argv_sha256"]==row["trace"][1]["argv_sha256"] and row["trace"][0]["output"]==row["trace"][1]["output"]
                   if gate["qualified"]:
