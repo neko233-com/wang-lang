@@ -88,7 +88,7 @@ jobs:
           set -euo pipefail
           owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           python3 -I -B - "$owned/validated-archive" <<'PY'
-          import hashlib,json,os,stat,sys,unicodedata
+          import hashlib,json,os,re,stat,sys,unicodedata
           from pathlib import Path
           p=Path(sys.argv[1])
           assert p.is_dir() and not p.is_symlink()
@@ -108,13 +108,38 @@ jobs:
           assert len(r["passes"])==2 and r["passes"][0]["archive"]==r["passes"][1]["archive"] and r["native_AA64_members"]>0
           assert r["short_provenance_sha256"]==hashlib.sha256(prov_raw).hexdigest() and r["total_archive_members"]==r["native_AA64_members"]+r["short_import_members"]
           assert prov["format"]=="wang-win-arm64-short-import-provenance/1" and prov["unmatched"]==[] and prov["output_count"]==len(prov["matched"])==r["short_import_members"] and 0<prov["output_count"]<=10000
-          sources=prov["sources"];assert 0<len(sources)<=160 and len({(x["kind"],x.get("package"),x["path"]) for x in sources})==len(sources)
-          assert r["source_preflight_sha256"]==prov["source_inventory_sha256"]==hashlib.sha256((json.dumps(sources,sort_keys=True,ensure_ascii=True,separators=(",",":"))+"\n").encode()).hexdigest()
-          assert all(x["regular_members"]>=x["named_members"]+x["unadmitted_members"] and x["named_members"]>=0 and x["unadmitted_members"]>=0 for x in sources)
+          sources=prov["sources"];assert 0<len(sources)<=256 and len({(x["kind"],x.get("package"),x["path"]) for x in sources})==len(sources)
+          assert r["source_preflight_sha256"]==prov["source_inventory_sha256"]==hashlib.sha256((json.dumps([x for x in sources if x["kind"] in ("signed-target-std","locked-registry")],sort_keys=True,ensure_ascii=True,separators=(",",":"))+"\n").encode()).hexdigest()
+          def hx(x):return isinstance(x,str) and re.fullmatch(r"[0-9a-f]{64}",x) is not None
+          def rel(x):return isinstance(x,str) and 0<len(x)<=4096 and re.fullmatch(r"[A-Za-z0-9_./+@-]+",x) is not None and all(v not in ("",".","..") for v in x.split("/"))
+          def integer(x,cap):return type(x) is int and 0<=x<=cap
+          def words(x,cap):return isinstance(x,list) and len(x)<=cap and len(set(x))==len(x) and all(isinstance(v,str) and re.fullmatch(r"[A-Za-z0-9_.+/-]{1,256}",v) is not None for v in x)
+          def validate_source(x):
+              common={"kind","path","file","regular_members","named_members","unadmitted_members","ordered_member_map_sha256"}
+              assert isinstance(x,dict) and x["kind"] in ("signed-target-std","locked-registry","compiler-generated-rlib") and rel(x["path"])
+              f=x["file"];assert set(f)=={"bytes","sha256"} and integer(f["bytes"],256<<20) and f["bytes"]>=8 and hx(f["sha256"])
+              assert all(integer(x[k],f["bytes"]//60) for k in ("regular_members","named_members","unadmitted_members")) and x["regular_members"]>=x["named_members"]+x["unadmitted_members"] and hx(x["ordered_member_map_sha256"])
+              if x["kind"]=="signed-target-std":
+                  assert set(x)==common and x["path"].startswith("lib/rustlib/aarch64-pc-windows-gnullvm/lib/") and x["path"].endswith((".a",".rlib",".lib"))
+              elif x["kind"]=="locked-registry":
+                  assert set(x)==common|{"package","crate_sha256"} and x["package"]=="windows_aarch64_gnullvm-0.52.6" and x["crate_sha256"]=="32a4622180e7a0ec044bb555404c800bc9fd9ec262ec147edd5989ccd0c02cd3" and x["path"].endswith((".a",".lib"))
+              else:
+                  assert set(x)==common|{"artifact","producer","locked_source"}
+                  a=x["artifact"];p=x["producer"];l=x["locked_source"]
+                  assert set(a)=={"package_id","package_name","package_version","target_name","crate_types","features","source","filename","fresh"}
+                  assert all(isinstance(a[k],str) and re.fullmatch(r"[A-Za-z0-9_.+-]{1,256}",a[k]) is not None for k in ("package_name","package_version","target_name"))
+                  assert a["package_id"]=="registry+https://github.com/rust-lang/crates.io-index#"+a["package_name"]+"@"+a["package_version"] and a["fresh"] is False and words(a["crate_types"],8) and words(a["features"],256) and any(v in ("lib","rlib") for v in a["crate_types"])
+                  assert rel(a["source"]) and a["filename"]==x["path"] and x["path"].endswith(".rlib")
+                  assert set(p)=={"crate","target","manifest_dir","crate_types","out_dir","argv_sha256","rustc_sha256","derived_rlib_path","source_entry"}
+                  assert p["target"]=="aarch64-pc-windows-gnullvm" and p["crate"]==a["target_name"].replace("-","_") and sorted(p["crate_types"])==sorted(a["crate_types"]) and p["derived_rlib_path"]==x["path"] and p["source_entry"]==a["source"]
+                  assert rel(p["manifest_dir"]) and p["manifest_dir"].split("/")[-1]==a["package_name"]+"-"+a["package_version"] and rel(p["out_dir"]) and x["path"].startswith(p["out_dir"]+"/") and all(hx(p[k]) for k in ("argv_sha256","rustc_sha256"))
+                  assert set(l)=={"crate_sha256","source_inventory_sha256","source_files","source_entry","source_entry_sha256"} and l["source_entry"]==a["source"] and integer(l["source_files"],20000) and l["source_files"]>0 and all(hx(l[k]) for k in ("crate_sha256","source_inventory_sha256","source_entry_sha256"))
+          for x in sources:validate_source(x)
           counts={};seen=set();candidate_sets={}
           for row in prov["matched"]:
               o=row["output"];digest=o["sha256"];assert o["index"] not in seen;seen.add(o["index"]);counts[digest]=counts.get(digest,0)+1
               assert row["fields"]["machine"]=="aa64" and 0<len(row["source_candidates"])<=20000
+              f=row["fields"];assert (f["module_class"]=="kernel-executable-metadata-only" and f["dll"]=="ntoskrnl.exe") or (f["module_class"]=="dll" and f["dll"].lower().endswith(".dll"))
               ids=set()
               for c in row["source_candidates"]:
                   assert 0<=c["source_id"]<len(sources) and c["sha256"]==digest and c["bytes"]==o["bytes"] and (c["source_id"],c["index"]) not in ids;ids.add((c["source_id"],c["index"]))
@@ -147,7 +172,7 @@ jobs:
               p=Path(sys.argv[1]);r=p.parent.parent
               assert r.is_dir() and not r.is_symlink() and r.resolve()==r and not p.parent.is_symlink()
               assert (r/"OWNER").is_file() and not (r/"OWNER").is_symlink() and (r/"OWNER").read_text()==os.environ["GITHUB_RUN_ID"]+":"+os.environ["GITHUB_RUN_ATTEMPT"]+":"+os.environ["CANDIDATE"]+"\n"
-              assert stat.S_ISREG(p.lstat().st_mode) and 0<p.stat().st_size<=65536
+              assert stat.S_ISREG(p.lstat().st_mode) and 0<p.stat().st_size<=524288
               def pairs(items):
                   v=dict(items);assert len(v)==len(items);return v
               x=json.loads(p.read_bytes(),object_pairs_hook=pairs)
@@ -187,13 +212,13 @@ jobs:
               def rel(x):
                   return safe(x,4096) and bool(x) and not x.startswith("/") and "\\" not in x and all(a not in ("",".","..") for a in x.split("/"))
               def producer(p):
-                  assert set(p) in ({"crate","target","manifest_dir","crate_types","out_dir","argv_sha256","raw_invocation_sha256","rustc_sha256"},{"crate","target","manifest_dir","crate_types","out_dir","argv_sha256","raw_invocation_sha256","rustc_sha256","derived_rlib_path"})
-                  assert safe(p["crate"],256) and p["target"]=="aarch64-pc-windows-gnullvm" and rel(p["manifest_dir"]) and rel(p["out_dir"]) and all(hx(p[k],64) for k in ("argv_sha256","raw_invocation_sha256","rustc_sha256"))
+                  assert set(p) in ({"crate","target","manifest_dir","crate_types","out_dir","argv_sha256","raw_invocation_sha256","rustc_sha256","source_entry"},{"crate","target","manifest_dir","crate_types","out_dir","argv_sha256","raw_invocation_sha256","rustc_sha256","derived_rlib_path","source_entry"})
+                  assert safe(p["crate"],256) and p["target"]=="aarch64-pc-windows-gnullvm" and rel(p["manifest_dir"]) and rel(p["out_dir"]) and rel(p["source_entry"]) and all(hx(p[k],64) for k in ("argv_sha256","raw_invocation_sha256","rustc_sha256"))
                   assert isinstance(p["crate_types"],list) and len(p["crate_types"])<=8 and all(safe(t,64) for t in p["crate_types"])
                   if "derived_rlib_path" in p:assert rel(p["derived_rlib_path"])
-              assert isinstance(x["short_diagnostics"],list) and len(x["short_diagnostics"])<=2
+              assert isinstance(x["short_diagnostics"],list) and len(x["short_diagnostics"])<=4
               for d in x["short_diagnostics"]:
-                  assert set(d)=={"output_count","matched_count","unmatched_count","source_archive_count","source_distinct_bodies","source_index_sha256","first_unmatched"} and hx(d["source_index_sha256"],64)
+                  assert set(d)=={"phase","output_count","matched_count","unmatched_count","source_archive_count","source_distinct_bodies","source_index_sha256","first_unmatched","cohort","cohort_truncated","cohort_sha256"} and hx(d["source_index_sha256"],64) and d["phase"] in ("authenticated-static","final") and hx(d["cohort_sha256"],64)
                   assert all(integer(d[k],20000) for k in ("output_count","matched_count","unmatched_count","source_archive_count","source_distinct_bodies")) and d["output_count"]==d["matched_count"]+d["unmatched_count"]
                   assert isinstance(d["first_unmatched"],list) and len(d["first_unmatched"])<=16
                   for y in d["first_unmatched"]:
@@ -201,7 +226,16 @@ jobs:
                       member(y["output"]);f=y["fields"]
                       if y["reason"]=="unadmitted-named-format":assert set(f)=={"object_header_hex"} and isinstance(f["object_header_hex"],str) and len(f["object_header_hex"])<=40 and re.fullmatch("[0-9a-f]+",f["object_header_hex"])
                       else:
-                          assert set(f)=={"object_header_hex","machine","timestamp","hint","type","name_type","dll","symbol","import_name"} and hx(f["object_header_hex"],40) and f["machine"]=="aa64" and integer(f["timestamp"],2**32-1) and integer(f["hint"],65535) and f["type"] in (0,1,2) and f["name_type"] in (1,2,3,4) and all(safe(f[k],1024) for k in ("dll","symbol","import_name"))
+                          assert set(f)=={"object_header_hex","machine","timestamp","hint","type","name_type","module_class","dll","symbol","import_name"} and hx(f["object_header_hex"],40) and f["machine"]=="aa64" and integer(f["timestamp"],2**32-1) and integer(f["hint"],65535) and f["type"] in (0,1,2) and f["name_type"] in (1,2,3,4) and f["module_class"] in ("dll","kernel-executable-metadata-only") and (f["module_class"]!="kernel-executable-metadata-only" or f["dll"]=="ntoskrnl.exe") and all(safe(f[k],1024) for k in ("dll","symbol","import_name"))
+                  cohort=d["cohort"];assert isinstance(cohort,list) and len(cohort)==min(d["unmatched_count"],256) and type(d["cohort_truncated"]) is bool and d["cohort_truncated"]==(d["unmatched_count"]>256)
+                  if not d["cohort_truncated"]:
+                      import hashlib
+                      assert hashlib.sha256((json.dumps(cohort,sort_keys=True,ensure_ascii=True,separators=(",",":"))+"\n").encode()).hexdigest()==d["cohort_sha256"]
+                  for y in cohort:
+                      assert set(y)=={"index","sha256","name","reason","module","symbol","type","name_type","module_class","object_header_hex"} and integer(y["index"],20000) and hx(y["sha256"],64) and safe(y["name"],4096) and y["reason"] in ("unknown-authenticated-source","body-fields-mismatch","source-multiplicity-exceeded","unadmitted-named-format")
+                      assert isinstance(y["object_header_hex"],str) and len(y["object_header_hex"])<=40 and re.fullmatch("[0-9a-f]+",y["object_header_hex"])
+                      if y["reason"]=="unadmitted-named-format":assert all(y[k] is None for k in ("module","symbol","type","name_type","module_class"))
+                      else:assert hx(y["object_header_hex"],40) and safe(y["module"],1024) and safe(y["symbol"],1024) and y["type"] in (0,1,2) and y["name_type"] in (1,2,3,4) and y["module_class"] in ("dll","kernel-executable-metadata-only") and (y["module_class"]!="kernel-executable-metadata-only" or y["module"]=="ntoskrnl.exe")
               assert isinstance(x["generated_diagnostics"],list) and len(x["generated_diagnostics"])<=2
               for d in x["generated_diagnostics"]:
                   assert set(d)=={"final_producer","unadmitted_generated"};producer(d["final_producer"])
@@ -213,9 +247,10 @@ jobs:
               err=x["source_scan_error"]
               if err is not None:
                   assert set(err)=={"source","reason","index","offset","remaining","member_limit","header_hex","size"}
-                  q=err["source"];assert q["kind"] in ("signed-target-std","locked-registry") and rel(q["path"]) and set(q["file"])=={"bytes","sha256"} and integer(q["file"]["bytes"],256<<20) and q["file"]["bytes"]>0 and hx(q["file"]["sha256"],64)
+                  q=err["source"];assert q["kind"] in ("signed-target-std","locked-registry","compiler-generated-rlib") and rel(q["path"]) and set(q["file"])=={"bytes","sha256"} and integer(q["file"]["bytes"],256<<20) and q["file"]["bytes"]>0 and hx(q["file"]["sha256"],64)
                   if q["kind"]=="signed-target-std":assert set(q)=={"kind","path","file"}
-                  else:assert set(q)=={"kind","package","crate_sha256","path","file"} and q["package"]=="windows_aarch64_gnullvm-0.52.6" and q["crate_sha256"]=="32a4622180e7a0ec044bb555404c800bc9fd9ec262ec147edd5989ccd0c02cd3"
+                  elif q["kind"]=="locked-registry":assert set(q)=={"kind","package","crate_sha256","path","file"} and q["package"]=="windows_aarch64_gnullvm-0.52.6" and q["crate_sha256"]=="32a4622180e7a0ec044bb555404c800bc9fd9ec262ec147edd5989ccd0c02cd3"
+                  else:assert set(q)=={"kind","package","crate_sha256","path","file"} and safe(q["package"],256) and hx(q["crate_sha256"],64)
                   assert err["reason"] in ("magic","truncated-header","derived-member-bound","header-shape","body-extent","padding-extent","long-table","unadmitted-bsd-name-format","long-name-offset","long-name-boundary","long-name-terminator","name-encoding","name-shape","final-extent")
                   assert integer(err["index"],(256<<20)//60) and integer(err["offset"],256<<20) and integer(err["remaining"],256<<20) and err["member_limit"]==max(0,(q["file"]["bytes"]-8)//60) and err["remaining"]==max(0,q["file"]["bytes"]-err["offset"])
                   assert err["header_hex"] is None or hx(err["header_hex"],120)
