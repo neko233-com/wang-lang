@@ -77,7 +77,7 @@ jobs:
           b=a+b"#[cfg(test)]\nmod process_direct;\n"
           old=p.read_bytes();assert old.count(a)==1
           v=old.replace(a,b,1)
-          assert len(v)==2116 and hashlib.sha256(v).hexdigest()=="305a5ed266c70ae9032429809063d4c9cfa5861447d97aa4922c32dd062d6d93"
+          assert len(v)==2116 and hashlib.sha256(v).hexdigest()=="305a5ed266c70ae7032429809063d4c9cfa5861447d97aa4922c32dd062d6d93"
           assert hashlib.sha1(b"blob "+str(len(v)).encode()+b"\0"+v).hexdigest()=="c34f3629dc986b250d90e069c84a169337e948ce"
           p.write_bytes(v)
           PY
