@@ -164,7 +164,121 @@ jobs:
         timeout-minutes: 5
         run: |
           set -euo pipefail
-          command -v gtimeout >/dev/null
+          # Python is part of this standard runner and already used by the
+          # authority gate; no GNU coreutils or new install is required.
+          python3 -I -B -c 'import os, signal; assert all(hasattr(os,n) for n in ("waitid","P_PID","WEXITED","WNOHANG","WNOWAIT","killpg")) and signal.getsignal(signal.SIGCHLD)==signal.SIG_DFL'
+          cat > "$WITNESS_ROOT/deadline.py" <<'PY'
+          import os, re, selectors, signal, subprocess, sys, time
+          match = re.fullmatch(r"([1-9][0-9]*)([sm])", sys.argv[1])
+          if match is None or len(sys.argv) < 3:
+              raise SystemExit(125)
+          seconds = int(match[1]) * (60 if match[2] == "m" else 1)
+          if (seconds > 900 or signal.getsignal(signal.SIGCHLD) != signal.SIG_DFL
+                  or not all(hasattr(os, name) for name in ("waitid", "P_PID", "WEXITED",
+                                                           "WNOHANG", "WNOWAIT", "killpg"))):
+              raise SystemExit(125)
+          cap = 16 * 1024 * 1024  # Each owned stdout/stderr file, hard retained cap.
+          deadline = time.monotonic() + seconds
+          child = subprocess.Popen(sys.argv[2:], start_new_session=True,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+          reason = None
+          try:
+              with selectors.DefaultSelector() as ready:
+                  ready.register(child.stdout, selectors.EVENT_READ, 1)
+                  ready.register(child.stderr, selectors.EVENT_READ, 2)
+                  counts = {1: 0, 2: 0}
+                  while ready.get_map():
+                      remaining = deadline - time.monotonic()
+                      if remaining <= 0:
+                          reason = 124
+                          break
+                      for key, _ in ready.select(remaining):
+                          part = os.read(key.fileobj.fileno(), 65536)
+                          if not part:
+                              ready.unregister(key.fileobj)
+                              continue
+                          fd = key.data
+                          available = cap - counts[fd]
+                          retained = part[:available]
+                          if retained:
+                              sink = sys.stdout.buffer if fd == 1 else sys.stderr.buffer
+                              sink.write(retained)
+                              sink.flush()
+                              counts[fd] += len(retained)
+                          if len(part) > available:
+                              reason = 123
+                              break
+                      if reason is not None:
+                          break
+          except Exception:
+              reason = 125
+          # Single owner, default SIGCHLD, no other waits: nonreaping observation
+          # retains the child PID while retiring its original process group.
+          def observe():
+              info = os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+              if info is not None and info.si_pid != child.pid:
+                  raise RuntimeError("unexpected child identity")
+              return info
+          
+          if reason is None:
+              while True:
+                  try:
+                      info = observe()
+                  except (ChildProcessError, OSError, RuntimeError):
+                      # Lost ownership: never signal an unproven PID.
+                      raise SystemExit(125)
+                  if info is not None:
+                      break
+                  remaining = deadline - time.monotonic()
+                  if remaining <= 0:
+                      reason = 124
+                      break
+                  time.sleep(min(0.05, remaining))
+          try:
+              observe()
+          except (ChildProcessError, OSError, RuntimeError):
+              raise SystemExit(125)
+          # Timeout/cap path: bounded TERM grace, then hard group KILL before reap.
+          # Success path: retire any same-group descendants before reaping the
+          # already-exited leader. Nested independent groups are not claimed.
+          signals = (signal.SIGTERM, signal.SIGKILL) if reason is not None else (signal.SIGKILL,)
+          for sig in signals:
+              try:
+                  os.killpg(child.pid, sig)
+              except ProcessLookupError:
+                  pass
+              except OSError:
+                  raise SystemExit(125)
+              if sig == signal.SIGTERM:
+                  time.sleep(5)
+          try:
+              status = child.wait(timeout=5)
+          except subprocess.TimeoutExpired:
+              raise SystemExit(125)
+          if reason is not None:
+              raise SystemExit(reason)
+          raise SystemExit(status if status >= 0 else 128 - status)
+          PY
+          # Native qualification of the exact owned watchdog before rustup.
+          watchdog="$WITNESS_ROOT/deadline.py"
+          python3 -I -B "$watchdog" 3s python3 -I -B -c 'import sys; print("out"); print("err",file=sys.stderr)' > "$WITNESS_ROOT/watchdog-normal.out" 2> "$WITNESS_ROOT/watchdog-normal.err"
+          test "$(cat "$WITNESS_ROOT/watchdog-normal.out")" = out
+          test "$(cat "$WITNESS_ROOT/watchdog-normal.err")" = err
+          set +e
+          python3 -I -B "$watchdog" 1s python3 -I -B -c 'import time; time.sleep(30)' > "$WITNESS_ROOT/watchdog-timeout.out" 2> "$WITNESS_ROOT/watchdog-timeout.err"
+          timeout_status=$?
+          set -e
+          test "$timeout_status" = 124
+          test ! -s "$WITNESS_ROOT/watchdog-timeout.out" && test ! -s "$WITNESS_ROOT/watchdog-timeout.err"
+          set +e
+          python3 -I -B "$watchdog" 10s python3 -I -B -c 'import sys; x=b"x"*65536; [sys.stdout.buffer.write(x) for _ in range(257)]; sys.stdout.buffer.flush()' > "$WITNESS_ROOT/watchdog-cap.out" 2> "$WITNESS_ROOT/watchdog-cap.err"
+          cap_status=$?
+          set -e
+          test "$cap_status" = 123
+          test "$(wc -c < "$WITNESS_ROOT/watchdog-cap.out" | tr -d ' ')" = 16777216
+          test ! -s "$WITNESS_ROOT/watchdog-cap.err"
+          rm -- "$WITNESS_ROOT/watchdog-normal.out" "$WITNESS_ROOT/watchdog-normal.err" "$WITNESS_ROOT/watchdog-timeout.out" "$WITNESS_ROOT/watchdog-timeout.err" "$WITNESS_ROOT/watchdog-cap.out" "$WITNESS_ROOT/watchdog-cap.err"
+          printf '%s\n' 'owned watchdog native success, deadline and output cap controls passed'
           rustup toolchain install 1.97.0 --profile minimal --no-self-update
           rustc +1.97.0 -vV | tee "$WITNESS_ROOT/rustc.txt"
           grep -Fx 'host: aarch64-apple-darwin' "$WITNESS_ROOT/rustc.txt"
@@ -182,7 +296,7 @@ jobs:
           run_logged(){
             label=$1; limit=$2; shift 2
             set +e
-            gtimeout --kill-after=5s "$limit" "$@" > "$WITNESS_ROOT/$label.out" 2> "$WITNESS_ROOT/$label.err"
+            python3 -I -B "$WITNESS_ROOT/deadline.py" "$limit" "$@" > "$WITNESS_ROOT/$label.out" 2> "$WITNESS_ROOT/$label.err"
             status=$?
             set -e
             printf '%s exit=%s\n' "$label" "$status"
