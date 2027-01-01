@@ -26,7 +26,7 @@ jobs:
       CANDIDATE: ${{ inputs.candidate }}
       EXPECTED_TREE: ${{ inputs.tree }}
       EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
-      SCRIPT_SHA: aa3e710d0822469df022b9c8af7c9659edc68fb32027bcdbd064660589e2e360
+      SCRIPT_SHA: e8881505727ebabea8303aaa639a8bea67ad97cb87c74c3f521650bddb08bfc8
       ARCHIVE_SCRIPT_SHA: 0ae03cc28481e52bc4f67ea9e037cf8456664d12c91823720cfa5851055a172d
     steps:
       - name: Verify exact manual public runner authority
@@ -68,13 +68,14 @@ jobs:
           test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
           test "$(sha256sum "$script" | cut -d' ' -f1)" = "$SCRIPT_SHA"
           test "$(sha256sum "$archive_script" | cut -d' ' -f1)" = "$ARCHIVE_SCRIPT_SHA"
-          test "$(git rev-parse "HEAD:$script")" = b8a7a36f30057c5647e9ee6e9c94bf70df986c9e
+          test "$(git rev-parse "HEAD:$script")" = a4c4c040c6e93f50f0180d131602982535538d5d
           test "$(git rev-parse "HEAD:$archive_script")" = 30a523026f660743eca174aeecd8fd362b3c43d1
           test "$(git rev-parse HEAD:scripts/maintainer-arm64-authenticated-secure-archive.py)" = 841433f96d2d1b11f75e1fe4c43046e94d4a8a9d
           test "$(git rev-parse HEAD:.github/workflows/arm64-maintainer-authenticated-secure-archive.yml)" = ba83089b86744e810a467444fca16ef40ba9bb2c
           test "$(git rev-parse HEAD:scripts/maintainer-arm64-signed-provider.py)" = 09a61012ce36621d31bb239496e3e0d84e5e0a90
           test "$(git rev-parse HEAD:scripts/maintainer-arm64-signed-profile-pe.py)" = 10575231221f9a27032482568c1dc389bac04ad4
           test "$(git rev-parse HEAD:scripts/build-aot-windows-arm64-base-stock.py)" = 50e7c95a294b2ade921d23387b64758db7b1d447
+          test "$(git rev-parse HEAD:scripts/package-1.1.0/WindowsArm64SignedBase214NoticeSupplement.txt)" = 3dc3762fc965bf5ccb4b75d1c0338fb7346c5e2d
           test -x /usr/bin/gpg && test -x /usr/bin/zstd && test -x /usr/bin/readelf
           python3 -I -B -c 'import sys; assert sys.version_info >= (3,12)'
           test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 3145728
@@ -86,8 +87,8 @@ jobs:
           mkdir -m 700 "$owned"
           printf '%s\n' "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$CANDIDATE" > "$owned/OWNER"
           mkdir -m 700 "$owned/evidence" "$owned/home" "$owned/tmp"
-          printf '%s\n' "scope=one exact R16 archive re-materialization and two same-path secure223 structural links; no PE execution, raw archive/PE upload or release" "commit=$CANDIDATE" "tree=$EXPECTED_TREE" "script_sha256=$SCRIPT_SHA" "workflow_sha256=$EXPECTED_WORKFLOW" > "$owned/evidence/authority.txt"
-      - name: Materialize exact R16 archive once and observe independent signed SECURE223 links
+          printf '%s\n' "scope=one exact R16 archive and one secure223 link matching prior actual R4 repeats; bounded semantic-custody; no PE execution, raw archive/PE upload or release" "commit=$CANDIDATE" "tree=$EXPECTED_TREE" "script_sha256=$SCRIPT_SHA" "workflow_sha256=$EXPECTED_WORKFLOW" > "$owned/evidence/authority.txt"
+      - name: Materialize exact R16 once and reproduce prior actual SECURE223 link with bounded semantic evidence
         id: link
         timeout-minutes: 40
         run: |
@@ -95,7 +96,7 @@ jobs:
           umask 077
           owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           env -i PATH=/usr/bin:/bin HOME="$owned/home" TMPDIR="$owned/tmp" LANG=C LC_ALL=C TZ=UTC RUNNER_TEMP="$RUNNER_TEMP" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_SHA="$GITHUB_SHA" CANDIDATE="$CANDIDATE" EXPECTED_TREE="$EXPECTED_TREE" python3 -I -B scripts/maintainer-arm64-signed-secure223-link-observation.py "$(pwd -P)" "$owned"
-          test -f "$owned/evidence/SecureLinkRepeat.json"
+          test -f "$owned/evidence/SecureLinkR4Match.json"
           test -f "$owned/evidence/SecureLinkCleanup.json"
           test ! -f "$owned/evidence/SecureLinkRefusal.json"
           test -z "$(git status --porcelain)"
@@ -111,12 +112,12 @@ jobs:
           roles={'crt','headers','compiler-rt'}
           allowed={'authority.txt','Keyring.json','CustodyInspection.json','SecureMaterializationFailure.json','Loader-zig.json','Loader-rust-lld.json'}
           allowed|={r+s for r in roles for s in ('.json','-auth.json','-observed.json')}
-          single={'SecureLinkSource.json','SecureLinkArchiveMaterialization.json','SecureLinkTools.json','SecureLinkRepeat.json','SecureLinkCleanup.json','SecureLinkRefusal.json','SecureLinkUnwindAuth.json','SecureLinkUnwindInventory.json','SecureLinkUnwindDefinitions.json','SecureLinkExtraCrt.json'}
+          single={'SecureLinkSource.json','SecureLinkArchiveMaterialization.json','SecureLinkTools.json','SecureLinkR4Match.json','SecureLinkExceptionalImports.json','SecureLinkContributionHeader.json','SecureLinkContributionObserved.json','SecureLinkEhObserved.json','SecureLinkEhCoffObserved.json','SecureLinkEhProof.json','SecureLinkUnwindExecutable.json','SecureLinkNoticeAggregate.json','SecureLinkCleanup.json','SecureLinkRefusal.json','SecureLinkUnwindAuth.json','SecureLinkUnwindInventory.json','SecureLinkUnwindDefinitions.json','SecureLinkExtraCrt.json'}
           single|={'SecureLink'+x+'.json' for x in ('SecureMaterializationToolObserved','SecureMaterializationRingObserved','SecureMaterializationProvenanceObserved','SecureMaterializationObserved')}
-          single|={'SecureLink'+x+str(i)+'.json' for x in ('Raw','CompactRaw','Early','SecurityRaw','Security','Pass','Failure') for i in (1,2)}
+          single|={'SecureLink'+x+str(i)+'.json' for x in ('Raw','CompactRaw','Early','SecurityRaw','Security','Pass','Failure') for i in (1,)}
           units=('win_arm64_base_runtime-c','runtime_types-c','sync_runtime-c','log_runtime-c','tls-c','h2-c','h3-c','crypto-c','win_arm64_secure_slots-S')
-          single|={'SecureLinkCompilerUnit'+str(i)+'-'+x+'.json' for x in units for i in (1,2)}
-          chunk=re.compile(r'SecureLink(?:Relocs|Selection|Maprows|Loads|Unparsedloads|Members|Reading|Mapowners|Iat)[12]-[1-9][0-9]{0,2}[.]json')
+          single|={'SecureLinkCompilerUnit'+str(i)+'-'+x+'.json' for x in units for i in (1,)}
+          chunk=re.compile(r'SecureLink(?:Relocs|Selection|Maprows|Loads|Unparsedloads|Members|Reading|Mapowners|Iat)1-[1-9][0-9]{0,2}[.]json')
           files={}
           for f in p.iterdir():
               assert (f.name in allowed|single or chunk.fullmatch(f.name)) and not f.is_symlink() and stat.S_ISREG(f.lstat().st_mode)
@@ -153,7 +154,7 @@ jobs:
                   assert {k:x[k] for k in ('bytes','sha256')}==files[x['leaf']]
                   part=row(x['leaf']);assert isinstance(part,list) and 0<len(part)<=128;allrows.extend(part)
               assert len(allrows)==v['count'] and hashlib.sha256(json.dumps(allrows,sort_keys=True,separators=(',',':'),ensure_ascii=True).encode()).hexdigest()==v['rows_sha256']
-          for i in (1,2):
+          for i in (1,):
               name='SecureLinkEarly'+str(i)+'.json'
               if name in files:
                   for v in row(name).values():refs(v)
@@ -163,12 +164,18 @@ jobs:
               if name in files:
                   x=row(name);assert x['ordinal']==i and len(x['typed_map'])==223 and len(x['imports'])==len(set(x['imports'])) and len(x['objects'])==9
                   for v in x['attribute_parts'].values():refs(v)
-          if 'SecureLinkRepeat.json' in files:
-              assert 'SecureLinkExtraCrt.json' in files and 'SecureLinkUnwindDefinitions.json' in files
-              r=row('SecureLinkRepeat.json');assert r['actual_archive_builds']==1 and r['actual_c_link_passes']==2 and r['actual_executed']==0
-              a,b=(row('SecureLinkPass'+str(i)+'.json') for i in (1,2))
-              assert r['raw_pe']==a['raw_pe'] and r['compact']==a['compact'] and r['observed_imports']==a['imports']
-              if r['raw_equal']:assert all(a[k]==b[k] for k in ('raw_pe','raw_map','compact'))
+          if 'SecureLinkR4Match.json' in files:
+              expected={'SecureLinkExtraCrt.json','SecureLinkUnwindDefinitions.json','SecureLinkNoticeAggregate.json','SecureLinkExceptionalImports.json','SecureLinkContributionObserved.json','SecureLinkEhObserved.json','SecureLinkEhCoffObserved.json','SecureLinkEhProof.json','SecureLinkUnwindExecutable.json'}
+              assert expected<=set(files)
+              r=row('SecureLinkR4Match.json');a=row('SecureLinkPass1.json')
+              assert r['prior_run']==53094072105 and r['prior_receipt_sha256']=='e8509ff93522b952d9dd346f90c4d5148e56b5f9a902bd428719595785949716' and r['actual_archive_builds']==1 and r['actual_c_link_passes']==1 and r['actual_executed']==0
+              assert r['raw_pe']==a['raw_pe']=={'bytes':19900928,'sha256':'aff33c2de916e86ba413da3196f7b1a1e3981406ba3886048ec0ae7179348893'}
+              assert r['raw_map']==a['raw_map']=={'bytes':5982773,'sha256':'1107068c61120a281c0835600b14b70a5910d2767c6b394b85a8c55280d17086'}
+              assert r['compact']==a['compact']=={'bytes':3140096,'sha256':'7439fa421ba5d5dc50c7d47f760c7043ba260fa5cca9e517229c81f49cd6c19a'}
+              assert r['import_count']==len(a['imports'])==209 and r['exact_exceptional_import_count']==a['exact_r4_exceptional_import_count']==50 and r['exact_eh_field_proven'] is True and a['exact_r4_eh_field_proven'] is True
+              eh=row('SecureLinkEhProof.json');assert eh['fixup']['rva']==3252252 and eh['fixup']['entry_rva']==20064888 and eh['fixup']['word']==40988 and eh['fixup']['target_value']==5370513216 and eh['coff_relocation']['type']==14 and eh['record']['kind']=='FDE'
+              im=row('SecureLinkExceptionalImports.json');assert len(im['rows'])==50 and len({x['named'] for x in im['rows']})==50 and im['previously_unassigned']==a['unassigned_or_ambiguous_imports']
+              un=row('SecureLinkUnwindExecutable.json');assert len(un['definitions'])==9 and {x['symbol'] for x in un['definitions']}=={x['required_symbol'] for x in row('SecureLinkUnwindDefinitions.json')['required']}
           if 'SecureLinkCleanup.json' in files:assert row('SecureLinkCleanup.json')['prior_anchor_removed'] is True
           print('secure metadata-only leaves',len(files),'bytes',sum(x['bytes'] for x in files.values()))
           PY
