@@ -139,7 +139,7 @@ jobs:
           for row in prov["matched"]:
               o=row["output"];digest=o["sha256"];assert o["index"] not in seen;seen.add(o["index"]);counts[digest]=counts.get(digest,0)+1
               assert row["fields"]["machine"]=="aa64" and 0<len(row["source_candidates"])<=20000
-              f=row["fields"];assert (f["module_class"]=="kernel-executable-metadata-only" and f["dll"]=="ntoskrnl.exe") or (f["module_class"]=="dll" and f["dll"].lower().endswith(".dll"))
+              f=row["fields"];assert (f["module_class"]=="kernel-executable-metadata-only" and f["dll"]=="ntoskrnl.exe") or (f["module_class"]=="kernel-driver-metadata-only" and f["dll"]=="ksecdd.sys") or (f["module_class"]=="dll" and f["dll"].lower().endswith(".dll"))
               ids=set()
               for c in row["source_candidates"]:
                   assert 0<=c["source_id"]<len(sources) and c["sha256"]==digest and c["bytes"]==o["bytes"] and (c["source_id"],c["index"]) not in ids;ids.add((c["source_id"],c["index"]))
@@ -226,7 +226,7 @@ jobs:
                       member(y["output"]);f=y["fields"]
                       if y["reason"]=="unadmitted-named-format":assert set(f)=={"object_header_hex"} and isinstance(f["object_header_hex"],str) and len(f["object_header_hex"])<=40 and re.fullmatch("[0-9a-f]+",f["object_header_hex"])
                       else:
-                          assert set(f)=={"object_header_hex","machine","timestamp","hint","type","name_type","module_class","dll","symbol","import_name"} and hx(f["object_header_hex"],40) and f["machine"]=="aa64" and integer(f["timestamp"],2**32-1) and integer(f["hint"],65535) and f["type"] in (0,1,2) and f["name_type"] in (1,2,3,4) and f["module_class"] in ("dll","kernel-executable-metadata-only") and (f["module_class"]!="kernel-executable-metadata-only" or f["dll"]=="ntoskrnl.exe") and all(safe(f[k],1024) for k in ("dll","symbol","import_name"))
+                          assert set(f)=={"object_header_hex","machine","timestamp","hint","type","name_type","module_class","dll","symbol","import_name"} and hx(f["object_header_hex"],40) and f["machine"]=="aa64" and integer(f["timestamp"],2**32-1) and integer(f["hint"],65535) and f["type"] in (0,1,2) and f["name_type"] in (1,2,3,4) and f["module_class"] in ("dll","kernel-executable-metadata-only","kernel-driver-metadata-only") and (f["module_class"]!="kernel-executable-metadata-only" or f["dll"]=="ntoskrnl.exe") and (f["module_class"]!="kernel-driver-metadata-only" or f["dll"]=="ksecdd.sys") and all(safe(f[k],1024) for k in ("dll","symbol","import_name"))
                   cohort=d["cohort"];assert isinstance(cohort,list) and len(cohort)==min(d["unmatched_count"],256) and type(d["cohort_truncated"]) is bool and d["cohort_truncated"]==(d["unmatched_count"]>256)
                   if not d["cohort_truncated"]:
                       import hashlib
@@ -235,7 +235,7 @@ jobs:
                       assert set(y)=={"index","sha256","name","reason","module","symbol","type","name_type","module_class","object_header_hex"} and integer(y["index"],20000) and hx(y["sha256"],64) and safe(y["name"],4096) and y["reason"] in ("unknown-authenticated-source","body-fields-mismatch","source-multiplicity-exceeded","unadmitted-named-format")
                       assert isinstance(y["object_header_hex"],str) and len(y["object_header_hex"])<=40 and re.fullmatch("[0-9a-f]+",y["object_header_hex"])
                       if y["reason"]=="unadmitted-named-format":assert all(y[k] is None for k in ("module","symbol","type","name_type","module_class"))
-                      else:assert hx(y["object_header_hex"],40) and safe(y["module"],1024) and safe(y["symbol"],1024) and y["type"] in (0,1,2) and y["name_type"] in (1,2,3,4) and y["module_class"] in ("dll","kernel-executable-metadata-only") and (y["module_class"]!="kernel-executable-metadata-only" or y["module"]=="ntoskrnl.exe")
+                      else:assert hx(y["object_header_hex"],40) and safe(y["module"],1024) and safe(y["symbol"],1024) and y["type"] in (0,1,2) and y["name_type"] in (1,2,3,4) and y["module_class"] in ("dll","kernel-executable-metadata-only","kernel-driver-metadata-only") and (y["module_class"]!="kernel-executable-metadata-only" or y["module"]=="ntoskrnl.exe") and (y["module_class"]!="kernel-driver-metadata-only" or y["module"]=="ksecdd.sys")
               assert isinstance(x["generated_diagnostics"],list) and len(x["generated_diagnostics"])<=2
               for d in x["generated_diagnostics"]:
                   assert set(d)=={"final_producer","unadmitted_generated"};producer(d["final_producer"])

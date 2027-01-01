@@ -350,8 +350,8 @@ def short_import(body):
     fields=body[20:].split(b"\0")
     need(len(fields)==(4 if name_type==4 else 3) and fields[-1]==b"" and all(fields[:-1]),"short import string extent")
     symbol,dll=fields[:2]
-    module_class="kernel-executable-metadata-only" if dll==b"ntoskrnl.exe" else "dll"
-    need(module_class=="kernel-executable-metadata-only" or re.fullmatch(rb"[A-Za-z0-9_.-]+\.[Dd][Ll][Ll]",dll) is not None,"short import module name")
+    module_class="kernel-executable-metadata-only" if dll==b"ntoskrnl.exe" else "kernel-driver-metadata-only" if dll==b"ksecdd.sys" else "dll"
+    need(module_class in ("kernel-executable-metadata-only","kernel-driver-metadata-only") or re.fullmatch(rb"[A-Za-z0-9_.-]+\.[Dd][Ll][Ll]",dll) is not None,"short import module name")
     def named(x):
         need(0<len(x)<=1024 and all(33<=ch<=126 for ch in x) and b"/" not in x and b"\\" not in x,"short import named symbol")
         return x.decode("ascii")
@@ -498,7 +498,7 @@ def short_provenance(prefix,targetdir,signed_pins,lock,home,locked,output,prefli
     write(evidence/("ShortImportStaticPass"+str(ordinal)+".json"),static)
     generated=[]
     if unmatched:
-        artifacts=actual_registry_rlibs(log,compiler,md,target,home)
+        artifacts=actual_registry_rlibs(log,compiler,md,target,home,locked,{x["output"]["sha256"] for x in unmatched})
         generated=verified_generated_sources(index,sources,{x["output"]["sha256"] for x in unmatched},artifacts,home,locked,target)
         matched,unmatched=match_short_output(rows,index)
     source_map=map_now()
@@ -546,10 +546,10 @@ def actual_rustc_invocations(log,rustc,target,pkg):
             final.append(row)
     need(len(final)==1,"exact actual final staticlib rustc invocation")
     return {"final":final[0],"target_invocations":invocations}
-def actual_registry_rlibs(log,compiler,md,target,home):
+def actual_registry_rlibs(log,compiler,md,target,home,locked,wanted):
     owned=target.parent.parent;root=home/"registry/src"
     packages={p["id"]:p for p in md["packages"]};nodes={n["id"]:n for n in md["resolve"]["nodes"]}
-    artifacts={}
+    artifacts={};scanned={};total=0
     for line in log.decode("utf-8","strict").splitlines():
         if not line.startswith("{"):continue
         try:x=json.loads(line)
@@ -557,18 +557,40 @@ def actual_registry_rlibs(log,compiler,md,target,home):
         if not isinstance(x,dict) or x.get("reason")!="compiler-artifact":continue
         pid=x["package_id"];p=packages.get(pid)
         if p is None or pid not in nodes or p["source"]!="registry+https://github.com/rust-lang/crates.io-index":continue
-        manifest=P(x["manifest_path"]);need(manifest==P(p["manifest_path"]) and manifest.is_relative_to(root),"artifact exact registry manifest")
-        target_meta=x["target"];src=P(target_meta["src_path"])
-        need(src.is_relative_to(manifest.parent),"artifact registry source path")
+        package_name=p["name"]+"-"+p["version"]
+        need(re.fullmatch(r"[A-Za-z0-9_.+-]{1,256}",package_name) is not None and package_name in locked,"exact registry matching candidate lock identity")
         for name in x["filenames"]:
             f=P(name)
             if f.suffix!=".rlib" or not f.is_relative_to(target/TARGET/"release"/"deps"):continue
             exact_regular_under(f,target);relative=f.relative_to(owned).as_posix()
-            hits=[v for v in compiler["target_invocations"] if v.get("derived_rlib_path")==relative and v["crate"]==target_meta["name"].replace("-","_") and v["manifest_dir"]==manifest.parent.relative_to(owned).as_posix()]
-            need(len(hits)==1 and x["fresh"] is False and sorted(hits[0]["crate_types"])==sorted(target_meta["crate_types"]) and set(x["features"])<=set(nodes[pid]["features"]) and hits[0]["source_entry"]==src.relative_to(manifest.parent).as_posix(),"actual Cargo target rlib producer identity")
-            need(relative not in artifacts,"duplicate compiler artifact rlib identity")
-            artifacts[relative]={"path":f,"package":p,"artifact":{"package_id":pid,"package_name":p["name"],"package_version":p["version"],"target_name":target_meta["name"],"crate_types":target_meta["crate_types"],"features":sorted(x["features"]),"source":src.relative_to(manifest.parent).as_posix(),"filename":relative,"fresh":False},"invocation":hits[0],"artifact_raw_sha256":sha(line.encode())}
-    need(0<len(artifacts)<=128,"actual registry rlib artifact inventory")
+            need(re.fullmatch(r"[A-Za-z0-9_./+@-]{1,4096}",relative) is not None,"exact candidate relative path")
+            if relative not in scanned:
+                b=raw(f);total+=len(b);need(total<=768<<20 and len(scanned)<128,"generated rlib candidate scan bound")
+                diagnostic_source={"kind":"compiler-generated-rlib","path":relative,"file":{"bytes":len(b),"sha256":sha(b)},"package":package_name,"crate_sha256":locked[package_name]["sha256"]}
+                has=any(row["sha256"] in wanted and body[:6]==b"\0\0\xff\xff\0\0" for row,body in source_archive_members(b,diagnostic_source))
+                scanned[relative]={"has":has,"file":diagnostic_source["file"]}
+            if not scanned[relative]["has"]:continue
+            # Only matching raw body candidates require strict producer proof. Never silently admit a
+            # bad relevant candidate; identify the exact failed field without dumping raw argv/logs.
+            def check(ok,field,detail=""):
+                need(ok,"actual matching rlib producer "+package_name+" "+relative+" mismatch="+field+(" "+detail if detail else ""))
+            def names(values):
+                rows=sorted({v for v in values if isinstance(v,str) and re.fullmatch(r"[A-Za-z0-9_.+/-]{1,128}",v) is not None})
+                return ",".join(rows[:12])[:512]
+            manifest=P(x["manifest_path"]);check(manifest==P(p["manifest_path"]) and manifest.is_relative_to(root),"manifest")
+            target_meta=x["target"];src=P(target_meta["src_path"]);check(src.is_relative_to(manifest.parent),"source-path")
+            hits=[v for v in compiler["target_invocations"] if v.get("derived_rlib_path")==relative]
+            check(len(hits)==1,"invocation-count-"+str(len(hits)))
+            hit=hits[0]
+            check(hit["crate"]==target_meta["name"].replace("-","_"),"crate-name")
+            check(hit["manifest_dir"]==manifest.parent.relative_to(owned).as_posix(),"manifest-directory")
+            check(x["fresh"] is False,"fresh")
+            check(sorted(hit["crate_types"])==sorted(target_meta["crate_types"]),"crate-types","rustc="+names(hit["crate_types"])+" cargo="+names(target_meta["crate_types"]))
+            check(set(x["features"])<=set(nodes[pid]["features"]),"features","missing="+names(set(x["features"])-set(nodes[pid]["features"])))
+            check(hit["source_entry"]==src.relative_to(manifest.parent).as_posix(),"source-entry")
+            check(relative not in artifacts,"duplicate-artifact")
+            artifacts[relative]={"path":f,"file":scanned[relative]["file"],"package":p,"artifact":{"package_id":pid,"package_name":p["name"],"package_version":p["version"],"target_name":target_meta["name"],"crate_types":target_meta["crate_types"],"features":sorted(x["features"]),"source":src.relative_to(manifest.parent).as_posix(),"filename":relative,"fresh":False},"invocation":hit,"artifact_raw_sha256":sha(line.encode())}
+    need(0<len(scanned)<=128 and len(artifacts)<=128,"actual registry rlib candidate inventory")
     return artifacts
 def verify_registry_crate(home,locked,p,source_rel):
     # Exact archive checksum and complete extracted file tree, no guessed source origin.
@@ -597,7 +619,7 @@ def verify_registry_crate(home,locked,p,source_rel):
 def verified_generated_sources(index,sources,wanted,artifacts,home,locked,target):
     added=[];total=0;found=0
     for rel,x in sorted(artifacts.items()):
-        p=x["path"];b=raw(p);total+=len(b);need(total<=768<<20,"generated rlib scan budget")
+        p=x["path"];b=raw(p);total+=len(b);need(total<=768<<20 and x["file"]=={"bytes":len(b),"sha256":sha(b)},"generated rlib scan budget and exact matching snapshot")
         # Only actual known output hashes; use source-only streaming for large bundled rlibs.
         package_name=x["package"]["name"]+"-"+x["package"]["version"]
         diagnostic_source={"kind":"compiler-generated-rlib","path":rel,"file":{"bytes":len(b),"sha256":sha(b)},"package":package_name,"crate_sha256":locked[package_name]["sha256"]}
