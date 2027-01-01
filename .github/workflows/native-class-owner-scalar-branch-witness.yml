@@ -1,0 +1,274 @@
+name: Wang native nested class owner scalar branch diagnostic
+on:
+  workflow_dispatch:
+    inputs:
+      base: {description: Exact reviewed tooling main commit, required: true, type: string}
+      base_tree: {description: Exact reviewed tooling main tree, required: true, type: string}
+      candidate: {description: Exact reviewed two-fixture transient diagnostic commit, required: true, type: string}
+      tree: {description: Exact reviewed transient source tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: wang-native-class-owner-scalar-branch
+  cancel-in-progress: false
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 38
+    defaults:
+      run:
+        shell: bash
+    env:
+      CWANG: '0'
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+      CARGO_PROFILE_DEV_OPT_LEVEL: '0'
+      CARGO_PROFILE_TEST_OPT_LEVEL: '0'
+      BASE: ${{ inputs.base }}
+      BASE_TREE: ${{ inputs.base_tree }}
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+    steps:
+      - name: Verify exact public main and transient diagnostic reference
+        id: authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$BASE"
+          test "$GITHUB_WORKFLOW_SHA" = "$BASE"
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          python3 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1],encoding="utf-8"))["repository"]
+          assert r["id"]==1485867597 and r["full_name"]=="neko233-com/wang-lang" and r["private"] is False and r["default_branch"]=="main"
+          PY
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE_TREE" =~ ^[0-9a-f]{40}$ && "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          test "$BASE" != "$CANDIDATE"
+          remote=https://github.com/neko233-com/wang-lang.git
+          ref="refs/tags/validation-native-class-owner-scalar-branch-${CANDIDATE:0:8}"
+          test "$(git ls-remote --heads "$remote" refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$BASE")"
+          test "$(git ls-remote --tags --refs "$remote" "$ref")" = "$(printf '%s\t%s' "$CANDIDATE" "$ref")"
+          printf 'validation_ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+          test -n "$RUNNER_TEMP"
+          root="$RUNNER_TEMP/wang-native-class-owner-scalar-branch-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$root" && test ! -L "$root"
+          mkdir -m 700 "$root"
+          mkdir -m 700 "$root/tmp"
+          printf 'WITNESS_ROOT=%s\nCARGO_TARGET_DIR=%s\nCARGO_HOME=%s\nTMPDIR=%s\nTEMP=%s\nTMP=%s\n' "$root" "$root/target" "$root/cargo" "$root/tmp" "$root/tmp" "$root/tmp" >> "$GITHUB_ENV"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 8388608
+      - name: Checkout exact advertised validation reference
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.authority.outputs.validation_ref }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Verify exact two diagnostic fixture paths and unchanged ownership readset
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test "$(git rev-parse "$BASE^{tree}")" = "$BASE_TREE"
+          test "$(git rev-list --parents -n1 HEAD)" = "$CANDIDATE $BASE"
+          test -z "$(git status --porcelain)"
+          expected=$(printf 'A\ttests/RcOwnerScalarBranchBase.test.wang\nA\ttests/RcOwnerScalarBranchAnd.test.wang\n' | LC_ALL=C sort)
+          test "$(git diff --no-renames --name-status "$BASE" HEAD | LC_ALL=C sort)" = "$expected"
+          workflow=.github/workflows/native-class-owner-scalar-branch-witness.yml
+          test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          test "$(git rev-parse "$BASE:$workflow")" = "$(git rev-parse "HEAD:$workflow")"
+          test "$(git rev-parse "$BASE:crates/wang-core/src/ir/shared_class_owner.rs")" = f6b31318c38ec564390a22f1eefe93a5353a2649
+          test "$(git rev-parse "HEAD:crates/wang-core/src/ir/shared_class_owner.rs")" = f6b31318c38ec564390a22f1eefe93a5353a2649
+          test "$(git rev-parse "$BASE:crates/wang-core/src/checker.rs")" = b58748c1d6fc0488865f102c358f170e3a5b3380
+          test "$(git rev-parse "HEAD:crates/wang-core/src/checker.rs")" = b58748c1d6fc0488865f102c358f170e3a5b3380
+          test "$(git rev-parse "$BASE:crates/wang-core/src/ir/register/lower.rs")" = 94b9db50f63258630e1eac234541327a876b2f18
+          test "$(git rev-parse "HEAD:crates/wang-core/src/ir/register/lower.rs")" = 94b9db50f63258630e1eac234541327a876b2f18
+          test "$(git rev-parse "$BASE:crates/wang-core/src/hybrid/vm/shared_class.rs")" = 3a3fdf21f1053f20429c8d34a3d0a6badc615d71
+          test "$(git rev-parse "HEAD:crates/wang-core/src/hybrid/vm/shared_class.rs")" = 3a3fdf21f1053f20429c8d34a3d0a6badc615d71
+          test "$(git rev-parse "$BASE:crates/wang-core/tests/wbc_shared_class.rs")" = 5ed47a513d0fda123245e0249f9ccf50b1b6258d
+          test "$(git rev-parse "HEAD:crates/wang-core/tests/wbc_shared_class.rs")" = 5ed47a513d0fda123245e0249f9ccf50b1b6258d
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/lib.rs")" = 300376e5cb5bf9dd7ce235c6fb52bfbbbcd85866
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/lib.rs")" = 300376e5cb5bf9dd7ce235c6fb52bfbbbcd85866
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/owned_record.rs")" = 878aa2b5fadec0c0c5b22b27f67caf042e701cb2
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/owned_record.rs")" = 878aa2b5fadec0c0c5b22b27f67caf042e701cb2
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/ownership_runtime.inc")" = a1841be52ae982d7929f2bf7747d977b8b0dd013
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/ownership_runtime.inc")" = a1841be52ae982d7929f2bf7747d977b8b0dd013
+          test "$(git rev-parse "$BASE:tests/fixtures/ClassStrongOwnershipV2.test.wang.txt")" = 20ae67ec87bbf8cd8bdafb5c2b5dbf4193f85121
+          test "$(git rev-parse "HEAD:tests/fixtures/ClassStrongOwnershipV2.test.wang.txt")" = 20ae67ec87bbf8cd8bdafb5c2b5dbf4193f85121
+          test "$(git rev-parse "$BASE:tests/fixtures/ManagedClassContainers.test.wang.txt")" = ffacd497768e75c88aee062b849fc4691e9ca4ec
+          test "$(git rev-parse "HEAD:tests/fixtures/ManagedClassContainers.test.wang.txt")" = ffacd497768e75c88aee062b849fc4691e9ca4ec
+          test "$(git rev-parse "$BASE:Cargo.toml")" = 27d0a1727ff3905327580135983b32732d64259a
+          test "$(git rev-parse "HEAD:Cargo.toml")" = 27d0a1727ff3905327580135983b32732d64259a
+          test "$(git rev-parse "$BASE:Cargo.lock")" = f24c1c4650929f8521541e3dc273a9550eb8da67
+          test "$(git rev-parse "HEAD:Cargo.lock")" = f24c1c4650929f8521541e3dc273a9550eb8da67
+          test "$(git rev-parse "$BASE:crates/wang-cli/src/main.rs")" = ff4704c9d33c558be75d9673144ba8d441d651d9
+          test "$(git rev-parse "HEAD:crates/wang-cli/src/main.rs")" = ff4704c9d33c558be75d9673144ba8d441d651d9
+          test "$(git rev-parse "$BASE:crates/wang-cli/src/native_test.rs")" = 59f5054d9c83503936cd25f978cca0c01c558623
+          test "$(git rev-parse "HEAD:crates/wang-cli/src/native_test.rs")" = 59f5054d9c83503936cd25f978cca0c01c558623
+          test "$(git rev-parse "$BASE:crates/wang-cli/src/test_result.rs")" = bcc2488ba308177db5ffbd081449b385b534e9e3
+          test "$(git rev-parse "HEAD:crates/wang-cli/src/test_result.rs")" = bcc2488ba308177db5ffbd081449b385b534e9e3
+          test "$(git rev-parse "$BASE:.cargo/config.toml")" = 91e7e944e65d2afa6e797bdcc514f8725d49fdab
+          test "$(git rev-parse "HEAD:.cargo/config.toml")" = 91e7e944e65d2afa6e797bdcc514f8725d49fdab
+          test "$(git rev-parse "$BASE:.gitattributes")" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+          test "$(git rev-parse "HEAD:.gitattributes")" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+          test "$(git rev-parse "$BASE:AGENTS.md")" = 53822ad41d5bc8e5abc17e6274db2648872bed6a
+          test "$(git rev-parse "HEAD:AGENTS.md")" = 53822ad41d5bc8e5abc17e6274db2648872bed6a
+          if git cat-file -e "$BASE:tests/RcOwnerScalarBranchBase.test.wang" 2>/dev/null; then exit 1; fi
+          test "$(git rev-parse "HEAD:tests/RcOwnerScalarBranchBase.test.wang")" = f9067f6cfa2ca66c7595c47b6c0ce5087ec4ea93
+          test "$(sha256sum "tests/RcOwnerScalarBranchBase.test.wang" | cut -d' ' -f1)" = be7f8583c5022c1d80be6e5e4507ffb0909c2c1f63c1d84aa9cee0c8133eeabb
+          test "$(wc -c < "tests/RcOwnerScalarBranchBase.test.wang" | tr -d '[:space:]')" = 812
+          if git cat-file -e "$BASE:tests/RcOwnerScalarBranchAnd.test.wang" 2>/dev/null; then exit 1; fi
+          test "$(git rev-parse "HEAD:tests/RcOwnerScalarBranchAnd.test.wang")" = 4e6469ffea792204049bab554a33af487e37e20a
+          test "$(sha256sum "tests/RcOwnerScalarBranchAnd.test.wang" | cut -d' ' -f1)" = 42500eafb747027d885b9fcaefd506051825241be4dcd046208e9cf566caa661
+          test "$(wc -c < "tests/RcOwnerScalarBranchAnd.test.wang" | tr -d '[:space:]')" = 806
+          test "$(git rev-parse "$BASE:crates/wang-core/src/ir/register/mod.rs")" = 3dcfd04c8ce23cbf92148a3d11405dc86ae4dba9
+          test "$(git rev-parse "HEAD:crates/wang-core/src/ir/register/mod.rs")" = 3dcfd04c8ce23cbf92148a3d11405dc86ae4dba9
+          test "$(git rev-parse "$BASE:crates/wang-core/src/ir/register/verify.rs")" = 20150af528901950ca9a5ae764c66b057f129bb2
+          test "$(git rev-parse "HEAD:crates/wang-core/src/ir/register/verify.rs")" = 20150af528901950ca9a5ae764c66b057f129bb2
+          test "$(git rev-parse "$BASE:crates/wang-core/src/ir/register/spill.rs")" = 5f10a293236715d449f74cc154114f1a593e85e6
+          test "$(git rev-parse "HEAD:crates/wang-core/src/ir/register/spill.rs")" = 5f10a293236715d449f74cc154114f1a593e85e6
+          test "$(git rev-parse "$BASE:crates/wang-core/src/hybrid/lower.rs")" = 0d4894349ad19b997ed012e40f6e2d8dca457b10
+          test "$(git rev-parse "HEAD:crates/wang-core/src/hybrid/lower.rs")" = 0d4894349ad19b997ed012e40f6e2d8dca457b10
+          test "$(git rev-parse "$BASE:crates/wang-core/src/hybrid/bytecode.rs")" = 4ac4d696ce8e3bef91303b9f0a3c99b62d84be4f
+          test "$(git rev-parse "HEAD:crates/wang-core/src/hybrid/bytecode.rs")" = 4ac4d696ce8e3bef91303b9f0a3c99b62d84be4f
+          test "$(git rev-parse "$BASE:crates/wang-core/src/hybrid/vm.rs")" = ffcfa556ebeb9d51a809dde609c52ba2d3ccfb76
+          test "$(git rev-parse "HEAD:crates/wang-core/src/hybrid/vm.rs")" = ffcfa556ebeb9d51a809dde609c52ba2d3ccfb76
+          test "$(git rev-parse "$BASE:crates/wang-core/src/hybrid/build.rs")" = acdfdc3109d45b1b076ac18051f2f31f509e04cb
+          test "$(git rev-parse "HEAD:crates/wang-core/src/hybrid/build.rs")" = acdfdc3109d45b1b076ac18051f2f31f509e04cb
+          test "$(git rev-parse "$BASE:crates/wang-core/Cargo.toml")" = fa83020771a77cd239f9e066e134bf1ed1018bc2
+          test "$(git rev-parse "HEAD:crates/wang-core/Cargo.toml")" = fa83020771a77cd239f9e066e134bf1ed1018bc2
+          test "$(git rev-parse "$BASE:crates/wang-cli/src/wbc_test.rs")" = 88d920788f54e6d20c2602c9bbb7467351f2d701
+          test "$(git rev-parse "HEAD:crates/wang-cli/src/wbc_test.rs")" = 88d920788f54e6d20c2602c9bbb7467351f2d701
+          test "$(git rev-parse "$BASE:crates/wang-cli/Cargo.toml")" = 6c0611e6cd42755a12540e63e32ce0e44490b29c
+          test "$(git rev-parse "HEAD:crates/wang-cli/Cargo.toml")" = 6c0611e6cd42755a12540e63e32ce0e44490b29c
+          test "$(git rev-parse "$BASE:crates/wang-aot/Cargo.toml")" = 7cabfeb7921a66821a51c1b5a0286628e1a7af92
+          test "$(git rev-parse "HEAD:crates/wang-aot/Cargo.toml")" = 7cabfeb7921a66821a51c1b5a0286628e1a7af92
+      - name: Prepare exact locked Rust dependencies
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          rustc +1.97.0 -vV | tee "$WITNESS_ROOT/rustc.txt"
+          grep -Fx 'host: x86_64-unknown-linux-gnu' "$WITNESS_ROOT/rustc.txt"
+          grep -Fx 'commit-hash: 2d8144b7880597b6e6d3dfd63a9a9efae3f533d3' "$WITNESS_ROOT/rustc.txt"
+          cargo +1.97.0 fetch --locked --target x86_64-unknown-linux-gnu
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 6291456
+      - name: Compile exact current CLI and run two isolated class ownership cases per backend
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+          python3 -I -B - "$WITNESS_ROOT" <<'PY'
+          import hashlib,json,os,pathlib,re,selectors,shutil,subprocess,sys
+          root=pathlib.Path(sys.argv[1]);repo=pathlib.Path.cwd()
+          cap=16*1024*1024
+          def sha(data):return hashlib.sha256(data).hexdigest()
+          def run(label,argv,cwd,env,limit,allow_diagnostic=False):
+              paths={1:root/(label+".out"),2:root/(label+".err")}
+              counts={1:0,2:0};overflow=False
+              with paths[1].open("xb") as out,paths[2].open("xb") as err:
+                  p=subprocess.Popen(["/usr/bin/timeout","--kill-after=5s",limit,*map(str,argv)],cwd=cwd,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+                  with selectors.DefaultSelector() as sel:
+                      sel.register(p.stdout,selectors.EVENT_READ,(1,out))
+                      sel.register(p.stderr,selectors.EVENT_READ,(2,err))
+                      while sel.get_map():
+                          for key,_ in sel.select():
+                              data=os.read(key.fileobj.fileno(),65536)
+                              if not data:sel.unregister(key.fileobj);continue
+                              number,sink=key.data;kept=data[:cap-counts[number]]
+                              sink.write(kept);counts[number]+=len(kept)
+                              if len(kept)!=len(data):overflow=True
+                  status=p.wait()
+              stdout=paths[1].read_bytes();stderr=paths[2].read_bytes()
+              print(label,"exit",status,"stdout",len(stdout),sha(stdout),"stderr",len(stderr),sha(stderr),flush=True)
+              if status!=0 or overflow:
+                  sys.stdout.buffer.write(stdout[-8192:]);sys.stdout.buffer.write(stderr[-16384:]);sys.stdout.flush()
+                  if overflow or not (allow_diagnostic and 0<status<124):
+                      raise RuntimeError(label+" failed or exceeded retained-output bound")
+              return status,stdout,stderr
+          cmd=["cargo","+1.97.0","build","--offline","--locked","--target","x86_64-unknown-linux-gnu","-p","wang-cli","--bin","wang"]
+          run("compile",cmd,repo,dict(os.environ),"20m")
+          cli=root/"target/x86_64-unknown-linux-gnu/debug/wang"
+          assert cli.is_file() and not cli.is_symlink()
+          h=hashlib.sha256()
+          with cli.open("rb") as f:
+              for block in iter(lambda:f.read(1048576),b""):h.update(block)
+          print("exact compiled CLI bytes",cli.stat().st_size,"sha256",h.hexdigest(),flush=True)
+          selected=[
+              ("tests/RcOwnerScalarBranchBase.test.wang","f9067f6cfa2ca66c7595c47b6c0ce5087ec4ea93","be7f8583c5022c1d80be6e5e4507ffb0909c2c1f63c1d84aa9cee0c8133eeabb",812),
+              ("tests/RcOwnerScalarBranchAnd.test.wang","4e6469ffea792204049bab554a33af487e37e20a","42500eafb747027d885b9fcaefd506051825241be4dcd046208e9cf566caa661",806),
+          ]
+          name="ScalarBranchKeepsNestedClassOwner"
+          def classify(mode,leaf,status,out,err):
+              try:
+                  if mode=="native":
+                      text=out.decode("utf-8").splitlines()
+                      summaries=[re.fullmatch(r"native: (\d+) passed, (\d+) failed, (\d+) unsupported, (\d+) file\(s\)(?:, (\d+) file error\(s\))?",line) for line in text]
+                      summaries=[m for m in summaries if m]
+                      if len(summaries)!=1:return "unclassified"
+                      p,f,u,n,fe=[int(x or 0) for x in summaries[0].groups()]
+                      if n!=1:return "unclassified"
+                      exact=[(m.group(1),m.group(2)) for line in text if (m:=re.fullmatch(r"test ([A-Za-z0-9_]+) \.\.\. (ok|FAILED)",line))]
+                      if (p,f,u,fe,status)==(1,0,0,0,0) and exact==[(name,"ok")] and not err:return "pass"
+                      if (p,f,u,fe)==(0,1,0,0) and status==1 and exact==[(name,"FAILED")]:return "executed-fail"
+                      if (p,f,u,fe)==(0,0,1,0) and status==1 and not exact and len([x for x in text if x.startswith("native: "+leaf+" unsupported: ")])==1:return "unsupported"
+                      if (p,f,u,fe)==(0,0,0,1) and status==1 and not exact and b"native AOT build failed:" in err:return "build-refusal"
+                      return "unclassified"
+                  doc=json.loads(out)
+                  if doc["format"]!="wang-tests-result/1" or doc["scope"]!=("executed-wbc-tests" if mode=="wbc" else "executed-vm-tests") or len(doc["files"])!=1:return "unclassified"
+                  file=doc["files"][0]
+                  cases=file["cases"]
+                  if file["status"]=="build-error" and not cases and status==1 and doc["ok"] is False and file["diagnostics"] and doc["counts"]=={"files":1,"passed":0,"failed":0,"skipped":0,"unsupported":0,"total":0} and file["counts"]=={"passed":0,"failed":0,"skipped":0,"unsupported":0,"total":0}:return "build-refusal"
+                  if len(cases)!=1 or cases[0]["name"]!=name:return "unclassified"
+                  for label,key,expected in (("pass","passed","pass"),("executed-fail","failed","fail"),("unsupported","unsupported","unsupported")):
+                      counts={"files":1,"passed":0,"failed":0,"skipped":0,"unsupported":0,"total":1}
+                      counts[key]=1
+                      if doc["counts"]!=counts or file["counts"]!={k:v for k,v in counts.items() if k!="files"} or file["status"]!=expected or cases[0]["status"]!=expected:continue
+                      if label=="pass" and status==0 and doc["ok"] is True and not err:return label
+                      if label!="pass" and status==1 and doc["ok"] is False and cases[0]["diagnostics"]:return label
+                  return "unclassified"
+              except (UnicodeError,json.JSONDecodeError,KeyError,TypeError,ValueError):return "unclassified"
+          actual=[]
+          for index,(rel,git,digest,size) in enumerate(selected):
+              raw=(repo/rel).read_bytes()
+              assert len(raw)==size and sha(raw)==digest and hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()==git
+              assert re.findall(rb"@Test\s+fn\s+([A-Za-z0-9_]+)",raw)==[name.encode()]
+              for mode,flags in (("source",["--result-json"]),("wbc",["--wbc","--wbc-timeout-ms","10000","--result-json"]),("native",["--native","--native-timeout-ms","10000","--verbose"])):
+                  work=root/("case-"+str(index)+"-"+mode);work.mkdir(mode=0o700)
+                  for directory in ("home","wang-home","tmp"):(work/directory).mkdir(mode=0o700)
+                  leaf=pathlib.Path(rel).name;(work/leaf).write_bytes(raw)
+                  env={"PATH":"","HOME":str(work/"home"),"WANG_HOME":str(work/"wang-home"),"TMPDIR":str(work/"tmp"),"TEMP":str(work/"tmp"),"TMP":str(work/"tmp"),"LANG":"C","LC_ALL":"C","TZ":"UTC","CWANG":"0"}
+                  if index==0 and mode=="source":
+                      status,out,err=run("version",[cli,"--version"],work,env,"15s");assert status==0 and not err and out.startswith(b"wang ")
+                      print("actual CLI",out.decode("ascii").strip(),flush=True)
+                  status,out,err=run(str(index)+"-"+mode,[cli,"test",leaf,"--strict","-j","1",*flags],work,env,"90s",True)
+                  kind=classify(mode,leaf,status,out,err)
+                  actual.append({"fixture":leaf,"mode":mode,"exit":status,"classification":kind,"stdout_bytes":len(out),"stdout_sha256":sha(out),"stderr_bytes":len(err),"stderr_sha256":sha(err)})
+                  print("RC_CLASS_OWNER_SCALAR_BRANCH",leaf,mode,status,kind,flush=True)
+          print("RC_CLASS_OWNER_SCALAR_BRANCH_ACTUAL",json.dumps(actual,sort_keys=True),flush=True)
+          assert len(actual)==6 and all(r["classification"]!="unclassified" for r in actual)
+          PY
+          test -z "$(git status --porcelain)"
+      - name: Remove only owned diagnostic scratch
+        if: always()
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/wang-native-class-owner-scalar-branch-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if [ -d "$root" ] && [ ! -L "$root" ] && [ "${WITNESS_ROOT:-}" = "$root" ]; then
+            rm -rf -- "$root"
+            test ! -e "$root"
+          fi
