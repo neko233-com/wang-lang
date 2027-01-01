@@ -2,7 +2,7 @@
 """Signed SECURE223 link observation only, no PE execution or asset release.
 Private draft callable after independently verified one-pass R16 archive custody.
 """
-import collections,hashlib,importlib.util,json,os,pathlib,re,selectors,shutil,signal,struct,subprocess,sys,time
+import collections,hashlib,importlib.util,json,os,pathlib,re,selectors,shutil,signal,struct,subprocess,sys,tarfile,time
 P=pathlib.Path
 SOURCE_DIR="crates/wang-aot/src/"
 PINS=json.loads(r'''{"crates/wang-aot/src/bytes_runtime.inc":"305bf298a537ce396a83706dc201257e91178ea2","crates/wang-aot/src/clock_us.h":"79ea54a7b958294ceb439e058574fd6ab9b3046e","crates/wang-aot/src/compress_runtime.inc":"ab9f004007dca4186b1e03fd873e2e46850de165","crates/wang-aot/src/deadline_queue.inc":"2e6680fd57155a75392d3e8f99ad0a39b827a8a0","crates/wang-aot/src/deadline_runtime_fs.inc":"552de1eb427890611a3101cc53f74b7acc120008","crates/wang-aot/src/dense_list_runtime.inc":"e6b6de5e40320085a2d2773aa70753b619b65144","crates/wang-aot/src/held_byte_writer.inc":"a1374fff092432c00bc988f9eb1fb5cb927f5fb2","crates/wang-aot/src/json_parse.inc":"17ddc03c11110d445ba559335fe558bb5877c6b3","crates/wang-aot/src/local_io_fs.inc":"49a6fb00a151be63dc70bb965522ce50e5d7c012","crates/wang-aot/src/log_runtime.c":"4a09daf151b0290de2f16f8100a89def2cf1fb33","crates/wang-aot/src/mac_cooperating_writer.inc":"3ef825a33da20110836f1cf8ba9823f98b655670","crates/wang-aot/src/ordinary_worker_retire_fs.inc":"e35df847e0eb765ea5ea0b5ae7f6ad5d1ffc237f","crates/wang-aot/src/ownership_runtime.inc":"a1841be52ae982d7929f2bf7747d977b8b0dd013","crates/wang-aot/src/plugin_windows.inc":"68e8d9f78891625baf28e8a941ba71a040d965a3","crates/wang-aot/src/posix_exec.inc":"356d314cf5100e7dc18315ee90fd0521651a7666","crates/wang-aot/src/posix_fs.inc":"fbe922f3ce30561e1a7bfac0e96b68e33df445a5","crates/wang-aot/src/posix_net.inc":"9321cce7084ca93adfa89cfc868bce8ee3c3e0fe","crates/wang-aot/src/posix_net_registry.inc":"7373f38aec29028f0bcb98a7056a9ef3766406ce","crates/wang-aot/src/posix_os.inc":"3516862fa853760f6dee2c46ff9a9d94cb6f97d7","crates/wang-aot/src/posix_ready_owner.inc":"f7de9d9bbf3c9c7636e3f123a9d773b8d7126f64","crates/wang-aot/src/posix_server.inc":"7794d8689a8b8a19f3301216c9a0e3e4a131724e","crates/wang-aot/src/posix_sync.inc":"74f59a2ff02d14b334c9bfb096fed06dac57172a","crates/wang-aot/src/resume_worker_retire_fs.inc":"883051051738be4b4470b10dec6870bd49e34d3e","crates/wang-aot/src/runtime.c":"6fd6666e3dad2bdf929788f809b712001f3ef37c","crates/wang-aot/src/runtime_types.c":"7a303697b2d2c3e258c9a43342fc355ea20ff39a","crates/wang-aot/src/server_runtime.inc":"7edc54dc9e335786c14e2834afc081f0ee374b3a","crates/wang-aot/src/sha_stream.inc":"3e2251bbea9db3177237aac288b6759b6ee78d75","crates/wang-aot/src/sync_runtime.c":"fb1f0ed829e800e0cea43fb3d0d8f37ecd6dd3c8","crates/wang-aot/src/typed_deadline_custody_probe.inc":"1a876acdcced7540e50d520cf2f92775730a319c","crates/wang-aot/src/win_arm64_base_runtime.c":"36326a8b48ecbeaca3f1b6035aae9c63e646b47e","crates/wang-aot/src/tls_runtime.inc":"87ab2e1b0f91c8858a1c156a277accb3871fbf37","crates/wang-aot/src/h2_runtime.inc":"7b6bec2c693b9074bc18a6c3431e4ba22ebedc0d","crates/wang-aot/src/h3_runtime.inc":"740b77c9ea7ce7b917461a54a75939796cf480ad","crates/wang-aot/src/crypto_runtime.inc":"7690028f5a904505006d89093083a529fee93025","crates/wang-aot/src/win_arm64_secure_slots.S":"54a96635e86e56599ceb52d73a3950c08948faef","crates/wang-aot/src/win_arm64_secure_exports.txt":"749a5c8e2cbb7c10d48aace2a43d670fd6528787","crates/wang-aot/src/win_arm64_secure_map.inc":"a5afb5d351155ec8242beda9f86e02444af9ad13","crates/wang-aot/src/win_arm64_secure_imports.txt":"1ded081c07f918122d1666a00930fff5dec9b138","crates/wang-aot/src/secure_stock_abi.txt":"71998e6109e6cacf7e7fa009f46dbe4ebe74e108","crates/wang-aot/src/win_arm64_base_exports.txt":"9012d163782b76a3d7a452785bde1ad577c01ebb","LICENSE":"c48c8fd54fdf20d1a7fc203ea587300e6e0301f1"}''')
@@ -339,7 +339,112 @@ def bounded_run(args,cwd,env,log,seconds):
     finally:
         if proc.poll() is None:os.killpg(proc.pid,signal.SIGKILL);proc.wait(timeout=5)
         proc.stdout.close()
-def link_once(p,c,signed,renderer,source_bytes,names,past,archive,packages_root,resource,ziglaunch,rustlaunch,work,evidence,ordinal,provenance):
+UNWIND_PACKAGE={"name":"mingw-w64-clang-aarch64-libunwind","version":"23.1.8-1","filename":"mingw-w64-clang-aarch64-libunwind-23.1.8-1-any.pkg.tar.zst","raw":{"bytes":78906,"sha256":"7ba9990ba962d3541c612bb9bbadabe6a50b6cdb127a3b6a25d632ec62e3d806"},"sig":{"bytes":566,"sha256":"cd488d81e13841aab3e972e1430cf0b92decde8e9dde7470bb02bf6540565300"},"signer":"5F944B027F7FE2091985AA2EFA11531AA0AA7F57","recipe":{"commit":"03af4d729acb4e230be82888b4b7aa0047d596a1","path":"mingw-w64-libc++/PKGBUILD","git":"178aa4b504248a3b5d933c957e06ad44f33158fd","sha256":"1fa4505f9121a2b3df8d6ceff185e044d79e3a3e9774f04142d325a547940bfb"},"build":"49877381947/job/153703519535","raw_license":"spdx:Apache-2.0 WITH LLVM-exception","source_commit":"8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3","source_tar_sha256":"3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433","notice":{"bytes":16706,"sha256":"b5efebcaca80879234098e52d1725e6d9eb8fb96a19fce625d39184b705f7b6d","git":"1e3120621caeb62648745a42f7a9a25d1e2731ab"}}
+UNWIND_REL="clangarm64/lib/libunwind.a"
+UNWIND_NOTICE="clangarm64/share/licenses/libunwind/LICENSE"
+UNWIND_SYMBOLS=("_Unwind_Resume","_Unwind_GetTextRelBase","_Unwind_GetDataRelBase","_Unwind_GetLanguageSpecificData","_Unwind_GetIPInfo","_Unwind_GetRegionStart","_Unwind_SetGR","_Unwind_SetIP","_GCC_specific_handler")
+CRT_EXTRA={
+"clangarm64/lib/libuserenv.a":("GetUserProfileDirectoryW","USERENV.dll"),
+"clangarm64/lib/libntdll.a":("NtCreateNamedPipeFile","ntdll.dll"),
+"clangarm64/lib/libbcrypt.a":("BCryptGenRandom","bcrypt.dll"),
+"clangarm64/lib/libadvapi32.a":("SystemFunction036","ADVAPI32.dll"),
+}
+def extract_native_package(p,c,archive,dest,selected,env):
+    # Fresh exact selected files; hash every regular tar member, never extract
+    # any path outside the explicit selected leaf set.
+    need(dest.is_dir() and not dest.is_symlink() and dest.resolve(strict=True)==dest,"owned supplemental native destination")
+    z=subprocess.Popen(["/usr/bin/zstd","-q","-dc",str(archive)],stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env,start_new_session=True)
+    seen,tree,nbytes,saved=set(),[],0,{}
+    try:
+        stream=p.Bound(z.stdout,p.MAX_MSY_STREAM)
+        with tarfile.open(fileobj=stream,mode="r|") as f:
+            for m in f:
+                name=p.clean_name(m.name)
+                need(name not in seen and len(seen)<5000,"supplemental package duplicate/count")
+                seen.add(name)
+                if m.isdir():
+                    tree.append([name,"dir"]);continue
+                need(m.isfile(),"supplemental package nonregular member")
+                nbytes+=m.size;need(nbytes<=p.MAX_MSY_BYTES,"supplemental package expanded cap")
+                wanted=name in selected
+                item=p.consume(f,m,dest/name if wanted else None,32_000_000)
+                tree.append([name,"file",item["bytes"],item["sha256"]])
+                if wanted:saved[name]=item
+        p.trailing(stream);z.stdout.close()
+        z.stderr.read(4096);need(z.wait(timeout=15)==0,"supplemental package decompression failed")
+    finally:
+        if z.poll() is None:os.killpg(z.pid,signal.SIGKILL);z.wait(timeout=5)
+        z.stdout.close();z.stderr.close()
+    need(set(saved)==set(selected) and all(ident(read(dest/n,32_000_000))==v for n,v in saved.items()),"supplemental selected file identity")
+    return {"sorted_all_entry_map_sha256":sha(json.dumps(sorted(tree),separators=(",",":"),ensure_ascii=True).encode()),"member_count":len(seen),"regular_expanded_bytes":nbytes,"selected":saved}
+
+def exact_native_definitions(p,c,archive,expected):
+    data=read(archive,32_000_000);rows=p.members(c,data)
+    need(rows and all(x["kind"] in ("AA64-coff","AA64-short-import") for x in rows),"supplemental native AA64 member inventory")
+    proof=[]
+    for sym,dll in expected:
+        hit=[x for x in rows if sym in x["external_symbols"]]
+        need(len(hit)==1,"supplemental required AA64 symbol uniqueness "+sym)
+        row=hit[0];body=data[row["offset"]:row["offset"]+row["bytes"]]
+        need(len(body)==row["bytes"] and sha(body)==row["sha256"],"supplemental signed native member identity")
+        result={k:row[k] for k in ("name","full_name","raw_header_hex","index","offset","bytes","sha256","kind")}
+        if dll is None:
+            need(row["kind"]=="AA64-coff" and row["import"] is None,"supplemental native required strong definition")
+        else:
+            need(row["kind"]=="AA64-short-import","supplemental required named import member")
+            h=p.signed_short_import_header(body)
+            need(h["type"]==0 and h["name_type"]==1 and h["symbol"]==sym and h["dll"].lower()==dll.lower() and h["named_import"]==h["dll"]+"!"+sym,"supplemental exact named native import")
+            result["short_import_header"]=h
+        proof.append({"required_symbol":sym,"expected_dll":dll,"member":result})
+    return {"archive":ident(data),"member_count":len(rows),"required":proof}
+def prepare_unwind(repo,root,evidence):
+    p=module(repo,"scripts/maintainer-arm64-signed-provider.py");c=module(repo,"scripts/maintainer-arm64-msys2-input-custody.py")
+    work=root/"secure-unwind-input";p.fresh(work);env=p.child_env(work)
+    budget=[0];key=work/"msys2.gpg"
+    k=c.fetch(c.KEY_URL,key,65536,budget);kb=read(key,65536)
+    need(k=={"bytes":c.KEY_BYTES,"sha256":c.KEY_SHA} and git(kb)==c.KEY_GIT,"exact reviewed supplemental keyring")
+    gpg,keys=c.gpg_authority(work,key)
+    fn=UNWIND_PACKAGE["filename"];a=work/fn;sig=work/(fn+".sig")
+    need(c.fetch(c.SERVER+fn,a,UNWIND_PACKAGE["raw"]["bytes"],budget)==UNWIND_PACKAGE["raw"],"exact official libunwind package raw")
+    need(c.fetch(c.SERVER+sig.name,sig,UNWIND_PACKAGE["sig"]["bytes"],budget)==UNWIND_PACKAGE["sig"],"exact official libunwind signature raw")
+    signature=c.verify_package(gpg,a,sig)
+    need(signature["signing_fingerprint"]==signature["primary_fingerprint"]==UNWIND_PACKAGE["signer"],"exact independently certified libunwind signer")
+    emit(evidence,"SecureLinkUnwindAuth.json",{"package":UNWIND_PACKAGE,"keyring":k,"certifications":keys,"signature":signature,"downloaded_bytes":budget[0],"scope":"signed official raw package authority, no selected native admission yet"})
+    dest=work/"selected";dest.mkdir(mode=0o700)
+    inventory=extract_native_package(p,c,a,dest,(".PKGINFO",".BUILDINFO",UNWIND_REL,UNWIND_NOTICE),env)
+    desc=c.prepare_metadata(read(dest/".PKGINFO",c.MAX_METADATA));build=c.prepare_metadata(read(dest/".BUILDINFO",c.MAX_METADATA))
+    nb=read(dest/UNWIND_NOTICE,65536)
+    emit(evidence,"SecureLinkUnwindInventory.json",{"inventory":inventory,"descriptor":desc,"buildinfo":build,"notice_git":git(nb),"scope":"exact signed raw package metadata and selected archive/notice identities"})
+    need(desc.get("pkgname")==[UNWIND_PACKAGE["name"]] and desc.get("pkgver")==[UNWIND_PACKAGE["version"]] and desc.get("arch")==["any"] and desc.get("license")==[UNWIND_PACKAGE["raw_license"]] and build.get("pkgbuild_sha256sum")==[UNWIND_PACKAGE["recipe"]["sha256"]],"exact signed libunwind recipe/descriptor/license")
+    need(ident(nb)=={k:UNWIND_PACKAGE["notice"][k] for k in ("bytes","sha256")} and git(nb)==UNWIND_PACKAGE["notice"]["git"],"exact LLVM libunwind license source bytes")
+    unwind=dest/UNWIND_REL
+    proof=exact_native_definitions(p,c,unwind,[(x,None) for x in UNWIND_SYMBOLS])
+    need(proof["archive"]==inventory["selected"][UNWIND_REL],"exact signed libunwind static archive")
+    emit(evidence,"SecureLinkUnwindDefinitions.json",proof)
+    return unwind,proof["archive"]
+
+def prepare_extra_crt(repo,root,evidence,ctx):
+    p=module(repo,"scripts/maintainer-arm64-signed-provider.py");c=module(repo,"scripts/maintainer-arm64-msys2-input-custody.py")
+    role,name,ver,h,bound,*_=c.PKGS[0];need(role=="crt","exact signed CRT package role")
+    f=root/"scratch"/(name+"-"+ver+"-any.pkg.tar.zst")
+    need(ident(read(f,bound))["sha256"]==h,"exact authenticated existing signed CRT raw package")
+    observed=json.loads(read(evidence/"crt-observed.json",512<<10))
+    auth=json.loads(read(evidence/"crt-auth.json",64<<10))
+    need(auth["package_raw"]["sha256"]==observed["package_raw"]["sha256"]==h and auth["valid_signature"]==observed["valid_signature"],"exact signed CRT custody receipt")
+    inv=extract_native_package(p,c,f,ctx["packages_root"],CRT_EXTRA,p.child_env(root/"scratch"))
+    for k in ("sorted_all_entry_map_sha256","member_count","regular_expanded_bytes"):need(inv[k]==observed[k],"exact authenticated CRT full tree")
+    proofs={};out=[]
+    for rel,pair in CRT_EXTRA.items():
+        path=ctx["packages_root"]/rel
+        proof=exact_native_definitions(p,c,path,[pair])
+        need(proof["archive"]==inv["selected"][rel],"exact selected signed CRT archive")
+        old=observed["candidate_entries_not_linked"].get(rel)
+        if old is not None:need(proof["archive"]=={k:old[k] for k in ("bytes","sha256")},"exact prior selected CRT archive raw identity")
+        proofs[rel]=proof;out.append((path,proof["archive"]))
+    emit(evidence,"SecureLinkExtraCrt.json",{"package_raw":auth["package_raw"],"signature":auth["valid_signature"],"inventory":inv,"definitions":proofs,"scope":"only four exact named imports from existing signed CRT package; no broader PE import authority"})
+    return out
+
+def link_once(p,c,signed,renderer,source_bytes,names,past,archive,packages_root,resource,ziglaunch,rustlaunch,work,evidence,ordinal,provenance,extra_native):
     p.fresh(work);env=p.child_env(work);sr=work/"src";sr.mkdir(mode=0o700)
     for n,b in source_bytes.items():(sr/n).write_bytes(b)
     hdr=packages_root/"clangarm64/include";search=[str(sr),str(resource),str(hdr)]
@@ -361,19 +466,20 @@ def link_once(p,c,signed,renderer,source_bytes,names,past,archive,packages_root,
         d=p.dependency_graph(dep,obj,work,sr,resource,hdr);need(any(v["class"]=="source" and v["path"]==unit for v in d["rows"]),"secure own source dependency")
         d["search"]=p.verify_search(trace,search,not unit.endswith(".S"));deps[unit]=d;commands[unit]=args;objects.append(obj)
     native=[packages_root/x for x in p.LINK if not x.startswith("OBJ:")]
-    inputs=native[:2]+objects+[archive]+native[2:]
+    inputs=native[:2]+objects+[archive]+[x for x,_ in extra_native]+native[2:]
     def cap(x):return ARCHIVE["bytes"] if x==archive else p.MAX_SLOT_OBJ if x.name=="win_arm64_secure_slots.S.obj" else p.MAX_OBJ
     before={str(x):ident(read(x,cap(x))) for x in inputs}
     for x in native:
         q=x.relative_to(packages_root).as_posix();need({k:p.NATIVE_PIN[q][k] for k in ("bytes","sha256")}==before[str(x)],"exact signed native input")
     need(before[str(archive)]==ARCHIVE,"exact R16 materialized archive")
+    need(len(extra_native)==5 and all(before[str(x)]==v for x,v in extra_native),"exact supplemental authenticated native closure")
     exe=work/"raw.exe";mp=work/"raw.map";log=work/"link.log"
     argv=rustlaunch+["-flavor","link",*p.LINK_FLAGS,*map(str,inputs),"/out:"+str(exe),"/map:"+str(mp),"/verbose"]
     try:trace=bounded_run(argv,work,env,log,180)
     except Exception:
         if log.is_file() and not log.is_symlink():
-            b=read(log,MAX_LOG);lines=[z.decode("utf-8","replace")[:512] for z in b.splitlines() if b"undefined symbol" in z or b"error:" in z][-64:]
-            emit(evidence,"SecureLinkFailure"+str(ordinal)+".json",{"scope":"bounded actual linker first-red diagnostics only","log":ident(b),"error_lines":lines})
+            b=read(log,MAX_LOG);lines=[z.decode("utf-8","replace")[:512] for z in b.splitlines() if z.startswith(b"rust-lld: error:")];count=len(lines);lines=lines[:64]
+            emit(evidence,"SecureLinkFailure"+str(ordinal)+".json",{"scope":"bounded actual linker first-red diagnostics only","log":ident(b),"error_line_count":count,"error_lines":lines,"partial":count>64})
         raise
     need(all(ident(read(P(x),cap(P(x))))==v for x,v in before.items()),"immutable actual secure link input raw identity")
     rawpe=read(exe,MAX_PE);mapbytes=read(mp,MAX_MAP)
@@ -415,7 +521,7 @@ def link_once(p,c,signed,renderer,source_bytes,names,past,archive,packages_root,
              "attribute_parts":arefs,"structural_checks":checks,"unassigned_or_ambiguous_imports":attr["unassigned_or_ambiguous_imports"]}
     emit(evidence,"SecureLinkPass"+str(ordinal)+".json",summary)
     return summary,rawpe,mapbytes,compact
-def link(repo,root,evidence,archive,notices,provenance_path,packages_root,resource,ziglaunch,rustlaunch):
+def link(repo,root,evidence,archive,notices,provenance_path,packages_root,resource,ziglaunch,rustlaunch,extra_native):
     """Called only after the new actual one-pass archive hash and provenance gate."""
     p=module(repo,"scripts/maintainer-arm64-signed-provider.py")
     c=module(repo,"scripts/maintainer-arm64-msys2-input-custody.py")
@@ -429,7 +535,7 @@ def link(repo,root,evidence,archive,notices,provenance_path,packages_root,resour
     emit(evidence,"SecureLinkSource.json",{"source_git":PINS,"original":{k:ident(v) for k,v in originals.items()},"generated":{k:ident(v) for k,v in src.items()},"archive":ARCHIVE,"archive_notice":NOTICES,"archive_provenance":PROVENANCE,"exports":names})
     passes=[]
     for ordinal in (1,2):
-        v=link_once(p,c,signed,renderer,src,names,past,archive,packages_root,resource,ziglaunch,rustlaunch,work,evidence,ordinal,provenance)
+        v=link_once(p,c,signed,renderer,src,names,past,archive,packages_root,resource,ziglaunch,rustlaunch,work,evidence,ordinal,provenance,extra_native)
         passes.append(v)
         need(source(repo)==(originals,src,names,past),"frozen secure source drift")
         shutil.rmtree(work)
@@ -452,12 +558,14 @@ def main(repo,root):
     eco.owner_bytes(root)
     source(repo) # cheap exact C/map/ABI preflight before sole archive build
     try:
+        unwind=prepare_unwind(repo,root,evidence)
         ctx=eco.materialize(repo,root)
         actual=json.loads(read(ctx["receipt"],128<<10))
         need(actual["format"]=="wang-win-arm64-secure-archive-materialization/1" and actual["current_run"]==os.environ["GITHUB_RUN_ID"] and actual["current_attempt"]==os.environ["GITHUB_RUN_ATTEMPT"] and actual["current_candidate"]==os.environ["CANDIDATE"] and actual["exact_prior_raw_archive"] is True and actual["build_passes"]==1 and actual["archive"]==ARCHIVE and actual["notices"]==NOTICES and actual["provenance"]==PROVENANCE and actual["executed_PE"] is False and actual["provider_release"] is False and actual["redistributionAuthorized"] is False,"exact one-pass R16 archive materialization receipt")
         emit(evidence,"SecureLinkArchiveMaterialization.json",actual)
         for leaf in ("SecureMaterializationToolObserved.json","SecureMaterializationRingObserved.json","SecureMaterializationProvenanceObserved.json","SecureMaterializationObserved.json"):
             value=json.loads(read(ctx["evidence"]/leaf,64<<10));emit(evidence,"SecureLink"+leaf,value)
+        extra_native=[unwind,*prepare_extra_crt(repo,root,evidence,ctx)]
         p=module(repo,"scripts/maintainer-arm64-signed-provider.py")
         tools=root/"secure-link-tools";p.fresh(tools)
         prefix=ctx["rust_prefix"];rustlld=prefix/"lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld"
@@ -467,7 +575,7 @@ def main(repo,root):
         lv=p.run(rustlaunch+["-flavor","link","--version"],tools,p.child_env(tools),tools/"secure-lld-version.log",30).decode("utf-8").strip()
         need(zv=="0.14.1" and re.search(r"\bLLD 22\.1\.6\b",lv,re.I) is not None,"exact authenticated secure linker/compiler versions")
         emit(evidence,"SecureLinkTools.json",{"zig":zl,"rust_lld":rl,"zig_version":zv,"lld_version":lv})
-        link(repo,root,evidence,ctx["archive"],ctx["notices"],ctx["provenance"],ctx["packages_root"],ctx["zigroot"]/"lib/include",ziglaunch,rustlaunch)
+        link(repo,root,evidence,ctx["archive"],ctx["notices"],ctx["provenance"],ctx["packages_root"],ctx["zigroot"]/"lib/include",ziglaunch,rustlaunch,extra_native)
     finally:
         eco.cleanup_materialization(root)
         emit(evidence,"SecureLinkCleanup.json",{"scope":"fresh prior-anchor owned cleanup only","prior_anchor_removed":not eco.ANCHOR.exists() and not eco.ANCHOR.is_symlink()})
