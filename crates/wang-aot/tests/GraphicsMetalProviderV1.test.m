@@ -50,7 +50,47 @@ static void *foreign(void *raw){
     ForeignCall *call=(ForeignCall *)raw;
     call->result=wg_graphics_upload(call->session,call->raw,320,&call->word);return NULL;
 }
-int main(void) {
+typedef struct ExitCall {int64_t session;int32_t status;int render;} ExitCall;
+static void *exit_owner(void *raw) {
+    ExitCall *call=(ExitCall *)raw;
+    call->status=wg_graphics_open(33,17,1,1,&call->session);
+    if(call->status!=WG3_OK||!call->render)return NULL;
+    uint8_t ga[320],gb[320],f[368],pixels[2244];int64_t a=0,b=0;size_t got=0;
+    geometry(ga,3.0f);geometry(gb,10.0f);
+    if((call->status=wg_graphics_upload(call->session,ga,sizeof(ga),&a))!=WG3_OK)return NULL;
+    if((call->status=wg_graphics_upload(call->session,gb,sizeof(gb),&b))!=WG3_OK)return NULL;
+    frame(f,call->session,1,33,17,a,b,0);
+    if((call->status=wg_graphics_submit(call->session,f,sizeof(f)))!=WG3_OK)return NULL;
+    if((call->status=wg_graphics_readback(call->session,1,pixels,sizeof(pixels),&got))!=WG3_OK)return NULL;
+    if(got!=sizeof(pixels)||pixel(pixels,3,3)!=RGBA_RED||pixel(pixels,7,3)!=RGBA_BLUE)call->status=WG3_DEVICE;
+    /* Deliberately omit Close: normal pthread exit retires owner authority. */
+    return NULL;
+}
+static int owner_exit_witness(void) {
+    @autoreleasepool {
+        int rc=1;int64_t other=0;pthread_t worker;
+        int64_t abandoned[6]={0};
+        for(unsigned i=0;i<6;++i){
+            ExitCall exit_call={0,WG3_DEVICE,i==5};
+            CHECK(pthread_create(&worker,NULL,exit_owner,&exit_call)==0);
+            CHECK(pthread_join(worker,NULL)==0&&exit_call.status==WG3_OK&&exit_call.session>0);
+            for(unsigned j=0;j<i;++j)CHECK(abandoned[j]!=exit_call.session);
+            abandoned[i]=exit_call.session;
+            CHECK(wg_graphics_close(exit_call.session)==WG3_STALE);
+        }
+        CHECK(wg_graphics_open(7,5,1,1,&other)==WG3_OK);
+        for(unsigned i=0;i<6;++i)CHECK(other!=abandoned[i]&&wg_graphics_close(abandoned[i])==WG3_STALE);
+        CHECK(wg_graphics_close(other)==WG3_OK);other=0;
+        printf("Normal joined owner exit: six unique abandoned sessions, one completed frame, terminal slot reuse and stale refusal OK\n");
+        rc=0;
+done:
+        if(other>0){if(wg_graphics_close(other)!=WG3_OK)rc=1;}
+        return rc;
+    }
+}
+int main(int argc,char **argv) {
+    if(argc==2&&strcmp(argv[1],"--owner-exit")==0)return owner_exit_witness();
+    if(argc!=1)return 2;
     @autoreleasepool {
         int rc=1;int64_t session=0,other=0,a=0,b=0,c=0,out=0;
         uint8_t ga[320],gb[320],f[368],pixels[2244];size_t n=0,written=0;

@@ -49,14 +49,24 @@
 /* Global registry and identities only. The owner thread serializes each
  * session, and the global mutex is never held during Metal/fence calls. */
 static WG3Session *sessions[WG3_SESSIONS];
-static bool reserved[WG3_SESSIONS];
+static bool reserved[WG3_SESSIONS],orphaned[WG3_SESSIONS];
+static uint64_t slotOwner[WG3_SESSIONS];
 static pthread_mutex_t registry=PTHREAD_MUTEX_INITIALIZER;
 static uint32_t nonce,sessionSerial;
 static uint64_t resourceSerial,ownerSerial;
 static pthread_key_t ownerKey;
 static pthread_once_t ownerOnce=PTHREAD_ONCE_INIT;
 static int ownerKeyStatus=-1;
-static void owner_key_init(void){ownerKeyStatus=pthread_key_create(&ownerKey,free);}
+static void owner_exit(void *raw) {
+    if(!raw)return;
+    const uint64_t owner=*(const uint64_t *)raw;
+    /* Only fixed native bookkeeping, no Objective-C/driver work or wait. */
+    pthread_mutex_lock(&registry);
+    for(unsigned i=0;i<WG3_SESSIONS;++i)if(slotOwner[i]==owner)orphaned[i]=true;
+    pthread_mutex_unlock(&registry);
+    free(raw);
+}
+static void owner_key_init(void){ownerKeyStatus=pthread_key_create(&ownerKey,owner_exit);}
 static uint64_t owner_locked(bool create) {
     if(pthread_once(&ownerOnce,owner_key_init)!=0||ownerKeyStatus!=0)return 0;
     uint64_t *token=pthread_getspecific(ownerKey);
@@ -75,13 +85,40 @@ static WG3Session *lookup(int64_t handle,int32_t *status) {
         WG3Session *s=sessions[i];
         if(s&&s.handle==(uint64_t)handle){
             uint64_t owner=owner_locked(false);
-            if(!owner||s.owner!=owner)*status=WG3_OWNER;
+            if(orphaned[i])*status=WG3_STALE;
+            else if(!owner||s.owner!=owner)*status=WG3_OWNER;
             else {found=s;*status=WG3_OK;}
             break;
         }
     }
     pthread_mutex_unlock(&registry);
     return found;
+}
+static bool terminal(id<MTLCommandBuffer> command);
+/* The exact owner token has retired, so its sessions cannot be accessed again.
+ * Take a strong snapshot, check terminal state outside the registry, then
+ * remove only the exact still-orphaned slot. An abandoned reservation is
+ * not a published session and is deliberately not guessed safe to reclaim. */
+static void reap_orphans(void) {
+    @autoreleasepool {
+        for(unsigned i=0;i<WG3_SESSIONS;++i){
+            __attribute__((objc_precise_lifetime)) WG3Session *candidate=nil;
+            pthread_mutex_lock(&registry);
+            if(orphaned[i]&&!reserved[i])candidate=sessions[i];
+            pthread_mutex_unlock(&registry);
+            if(!candidate)continue;
+            bool ready=false;
+            @try{ready=!candidate.pending||terminal(candidate.pending.command);}
+            @catch(NSException *e){(void)e;}
+            if(!ready)continue;
+            pthread_mutex_lock(&registry);
+            if(orphaned[i]&&!reserved[i]&&sessions[i]==candidate){
+                sessions[i]=nil;slotOwner[i]=0;orphaned[i]=false;
+            }
+            pthread_mutex_unlock(&registry);
+            /* candidate stays strongly held until after unlock. */
+        }
+    }
 }
 static int reserve_session(int *slot,uint64_t *owner,uint64_t *handle) {
     *slot=-1;*owner=0;*handle=0;
@@ -90,7 +127,8 @@ static int reserve_session(int *slot,uint64_t *owner,uint64_t *handle) {
     const uint64_t id=(*slot>=0&&sessionSerial<UINT32_MAX)?owner_locked(true):0;
     if(*slot>=0&&id&&sessionSerial<UINT32_MAX){
         if(!nonce){arc4random_buf(&nonce,sizeof(nonce));nonce&=0x7fffffffU;if(!nonce)nonce=1;}
-        reserved[*slot]=true;*owner=id;*handle=((uint64_t)nonce<<32)|++sessionSerial;
+        reserved[*slot]=true;orphaned[*slot]=false;slotOwner[*slot]=id;
+        *owner=id;*handle=((uint64_t)nonce<<32)|++sessionSerial;
     }
     pthread_mutex_unlock(&registry);
     return *handle!=0;
@@ -98,6 +136,7 @@ static int reserve_session(int *slot,uint64_t *owner,uint64_t *handle) {
 static void publish_session(int slot,WG3Session *s) {
     pthread_mutex_lock(&registry);
     sessions[slot]=s;reserved[slot]=false;
+    if(!s){slotOwner[slot]=0;orphaned[slot]=false;}
     pthread_mutex_unlock(&registry);
 }
 static uint64_t new_resource(int slot) {
@@ -152,6 +191,7 @@ int32_t wg_graphics_open(int32_t width,int32_t height,int32_t backend,int32_t pr
     if(backend!=WG3_BACKEND_METAL||profile!=WG3_PROFILE_FIXED_POSITION)return WG3_UNSUPPORTED;
     if(@available(macOS 15.0,*)){}else return WG3_UNSUPPORTED;
     if(!dimensions(width,height))return WG3_LIMIT;
+    reap_orphans();
     int slot=-1;uint64_t owner=0,handle=0;
     if(!reserve_session(&slot,&owner,&handle))return WG3_LIMIT;
     int32_t status=WG3_DEVICE;
@@ -371,14 +411,14 @@ int32_t wg_graphics_retire(int64_t session,int64_t resource) {
 int32_t wg_graphics_close(int64_t session) {
     int32_t status=WG3_DEVICE;
     @autoreleasepool {
-        WG3Session *s=lookup(session,&status);if(!s)return status;
+        __attribute__((objc_precise_lifetime)) WG3Session *s=lookup(session,&status);if(!s)return status;
         @try {
             if(s.pending&&!terminal(s.pending.command))return WG3_BUSY;
             s.pending=nil;
             // Only the exact owner can reach removal; keep strong local s
             // until unlock and method return, so ARC retirement is outside lock.
             status=WG3_STALE;pthread_mutex_lock(&registry);
-            for(unsigned i=0;i<WG3_SESSIONS;++i)if(sessions[i]==s){sessions[i]=nil;status=WG3_OK;break;}
+            for(unsigned i=0;i<WG3_SESSIONS;++i)if(sessions[i]==s){sessions[i]=nil;slotOwner[i]=0;orphaned[i]=false;status=WG3_OK;break;}
             pthread_mutex_unlock(&registry);
         } @catch(NSException *e){(void)e;status=WG3_DEVICE;}
     }return status;
