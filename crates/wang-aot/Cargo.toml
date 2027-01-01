@@ -7,6 +7,8 @@ repository.workspace = true
 authors.workspace = true
 
 [features]
+# Optional compiler-owned HTTP-only Linux x64 asset metadata; no selector yet.
+linux-x64-stock-http-local = []
 # Internal libtest bridge only. No normal compiler or CLI route uses it.
 private-win64-deadline-fixture = ["wang-core/private-win64-deadline-fixture"]
 # Internal qualification only. This never selects a CLI or default executor.

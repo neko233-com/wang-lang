@@ -67,6 +67,9 @@ mod msi_stock_abi;
 #[cfg(test)]
 #[path="../build_support/secure_stock_asset.rs"]
 mod secure_stock_asset_test;
+#[cfg(all(test,feature="linux-x64-stock-http-local"))]
+#[path="../build_support/http_stock_local_asset.rs"]
+mod http_stock_local_asset_test;
 mod macho_stock;
 mod runtime_cache;
 mod tls_link;

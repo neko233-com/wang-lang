@@ -26,6 +26,9 @@ mod apple_font_stock_asset;
 mod apple_font_secure_stock_asset;
 #[path = "build_support/secure_stock_asset.rs"]
 mod secure_stock_asset;
+#[cfg(feature = "linux-x64-stock-http-local")]
+#[path = "build_support/http_stock_local_asset.rs"]
+mod http_stock_local_asset;
 #[path = "build_support/win_arm64_base_asset.rs"]
 mod win_arm64_base_asset;
 #[path = "build_support/win_arm64_signed_base214_asset.rs"]
@@ -193,6 +196,20 @@ fn main() {
     generated.push_str(&format!("pub const APPLE_FONT_SECURE_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",apple_font_secure_error.as_deref()));
     let apple_gui_font_secure_error=apple_font_secure_stock_asset::validate(&package,true).err();
     generated.push_str(&format!("pub const APPLE_GUI_FONT_SECURE_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",apple_gui_font_secure_error.as_deref()));
+    // Optional HTTP-only profile metadata; no compiler/runtime selector uses
+    // these declarations in this source stage. Absent or disabled stays None.
+    #[cfg(feature = "linux-x64-stock-http-local")]
+    let http_local_error=http_stock_local_asset::validate(&package).err();
+    #[cfg(not(feature = "linux-x64-stock-http-local"))]
+    let http_local_error=Some("stock Linux HTTP local asset: build feature disabled".to_owned());
+    generated.push_str(&format!("pub const HTTP_LOCAL_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",http_local_error.as_deref()));
+    for (symbol,path) in [
+        ("TEMPLATE","runtime-x64-linux-http-local-musl.elf"),
+        ("NOTICES","stock-linux-http-local-NOTICES.txt"),
+    ] {
+        let value=if http_local_error.is_none(){format!("Some(include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/assets/{path}\")))")}else{"None".into()};
+        generated.push_str(&format!("pub const HTTP_LOCAL_STOCK_{symbol}: Option<&[u8]> = {value};\n"));
+    }
     fs::write(out.join("wang_aot_assets.rs"), generated)
         .expect("cannot write AOT asset manifest");
 
