@@ -784,6 +784,7 @@ struct Runtime {
     fs_mkdir: RuntimeId,
     bytes_op: RuntimeId,
     own_call: RuntimeId,
+    receiver_list_v2: Option<(RuntimeId, RuntimeId)>,
     os_cwd: RuntimeId,
     http_response: RuntimeId,
     os_args: RuntimeId,
@@ -906,6 +907,20 @@ struct Runtime {
 }
 
 impl Runtime {
+    #[cfg(test)]
+    fn receiver_list_v2_object_witness(&mut self, call_conv: CallConv) -> Result<(), String> {
+        if self.receiver_list_v2.is_some(){return Err("duplicate private V2 catalog".into());}
+        let mut add=|name:&str|->Result<RuntimeId,String>{
+            if self.imports.iter().any(|import|import.name==name){return Err("V2 catalog symbol already exists".into());}
+            let mut signature=Signature::new(call_conv);
+            signature.params.extend([AbiParam::new(types::I64),AbiParam::new(types::I64)]);
+            signature.returns.push(AbiParam::new(types::I64));
+            let index=self.imports.len();self.imports.push(Import{name:name.into(),signature,bound:None});Ok(RuntimeId::Slot(index))
+        };
+        let constructor=add("wang_ownership_class_new_v2")?;
+        let setter=add("wang_ownership_list_field_v2")?;
+        self.receiver_list_v2=Some((constructor,setter));Ok(())
+    }
     fn catalog(
         ptr: ClType, call_conv: CallConv, plugins: bool, default_win64: bool,
     ) -> Result<Self, String> {
@@ -1108,6 +1123,7 @@ impl Runtime {
             fs_mkdir: declare("wang_fs_mkdir", &[ptr], &[types::I64])?,
             bytes_op: declare("wang_bytes_op", &[types::I64; 5], &[types::I64])?,
             own_call: declare("wang_ownership", &[types::I64; 3], &[types::I64])?,
+            receiver_list_v2: None,
 
             os_cwd: declare("wang_os_cwd", &[], &[types::I64])?,
             http_response: declare(
@@ -1553,10 +1569,18 @@ impl NativeBuild {
     }
 }
 
+#[derive(Clone,Copy)]
+enum ReceiverListV2Route {
+    Disabled,
+    #[cfg(test)]
+    ObjectWitness,
+}
+
 struct AotCompiler<'a> {
     retained_by: BTreeMap<String, RetainedBy>,
     program: &'a CheckedProject,
     native_heap_classes: HashSet<String>,
+    receiver_list_v2: Option<wang_core::ir::NativeReceiverListV2ScalarProof<'a>>,
     trap_labels: Vec<String>,
     checked_leaf_workers: HashSet<&'a str>,
     checked_leaf_frames: HashSet<&'a str>,
@@ -1647,7 +1671,7 @@ impl<'a> AotCompiler<'a> {
         build:&'a Build,plugins:bool,target:Option<&str>,test_entries:Vec<(String,String)>,fast_compile:bool,
         packages:&BTreeSet<String>,origin:Option<&wang_core::driver::FreestandingWin64Source>,symbols:private_symbols::Policy,stock_arm64:bool,
     )->Result<Self,String>{
-        let mut compiler=Self::with_undeclared_source_symbols_mode(build,plugins,target,test_entries,fast_compile,packages,origin,symbols,stock_arm64)?;
+        let mut compiler=Self::with_undeclared_source_symbols_mode(build,plugins,target,test_entries,fast_compile,packages,origin,symbols,stock_arm64,ReceiverListV2Route::Disabled)?;
         compiler.declare_functions()?;Ok(compiler)
     }
 
@@ -1661,7 +1685,7 @@ impl<'a> AotCompiler<'a> {
         origin: Option<&wang_core::driver::FreestandingWin64Source>,
         symbols: private_symbols::Policy,
     ) -> Result<Self, String> {
-        Self::with_undeclared_source_symbols_mode(build,plugins,target,test_entries,fast_compile,packages,origin,symbols,false)
+        Self::with_undeclared_source_symbols_mode(build,plugins,target,test_entries,fast_compile,packages,origin,symbols,false,ReceiverListV2Route::Disabled)
     }
 
     fn with_undeclared_source_symbols_mode(
@@ -1674,6 +1698,7 @@ impl<'a> AotCompiler<'a> {
         origin: Option<&wang_core::driver::FreestandingWin64Source>,
         symbols: private_symbols::Policy,
         stock_arm64:bool,
+        receiver_list_route:ReceiverListV2Route,
     ) -> Result<Self, String> {
         if let Some(allowed)=&build.allowed_modules {
             for name in allowed {wang_core::manifest::validate_authority_key(name)?;}
@@ -1820,9 +1845,23 @@ impl<'a> AotCompiler<'a> {
             ObjectBuilder::new(isa, "wang_aot", default_libcall_names())
                 .map_err(|e| format!("cannot create object module: {}", e))?,
         );
-        let runtime = Runtime::catalog_mode(
+        #[allow(unused_mut)]
+        let mut runtime = Runtime::catalog_mode(
             module.target_config().pointer_type(), call_conv, plugins, in_tree_win64,false,
         )?;
+        let receiver_list_v2=match receiver_list_route{
+            ReceiverListV2Route::Disabled=>None,
+            #[cfg(test)]
+            ReceiverListV2Route::ObjectWitness=>{
+                if !cfg!(all(target_os="linux",target_arch="x86_64",target_env="gnu"))||plugins||target!=host||stock_arm64||fast_compile||origin.is_some()||symbols.enabled()||!packages.is_empty()||!build.pruned_modules.is_empty()||program.uses_typed_tasks()||!test_mode||module.target_config().pointer_type()!=types::I64{
+                    return Err("private V2 witness requires exact host object test route".into());
+                }
+                let proof=wang_core::ir::NativeReceiverListV2ScalarProof::checked(program)?;
+                if !proof.matches_project(program){return Err("V2 checker project mismatch".into());}
+                runtime.receiver_list_v2_object_witness(call_conv)?;
+                Some(proof)
+            }
+        };
         let native_heap_classes=if !plugins&&module.target_config().pointer_type()==types::I64 {
             wang_core::ir::native_heap_class_admission(program)?
         }else{HashSet::new()};
@@ -1830,7 +1869,7 @@ impl<'a> AotCompiler<'a> {
             any_integer::certify_signed_globals(program)
         }else{HashSet::new()};
         let mut compiler = Self {
-            program,native_heap_classes,
+            program,native_heap_classes,receiver_list_v2,
             trap_labels: program.modules.iter().map(|module| {
                 diagnostic_label::native_source_label(
                     &module.source.path, &module.package_root, module.id, module.is_dep,
@@ -2688,7 +2727,7 @@ impl<'a> AotCompiler<'a> {
         Ok(())
     }
 
-    fn heap_class(&self,ty:&Type)->bool { matches!(ty,Type::Struct(key) if self.native_heap_classes.contains(key)) }
+    fn heap_class(&self,ty:&Type)->bool { matches!(ty,Type::Struct(key) if self.native_heap_classes.contains(key)||self.receiver_list_v2.as_ref().is_some_and(|proof|proof.owner(key)||proof.element(key))) }
     fn heap_collection_kind(&self,ty:&Type)->Option<i64>{match ty{
         Type::List(inner) if self.heap_class(inner)=>Some(1),
         Type::Map(key,inner) if self.heap_class(inner)&&matches!(key.as_ref(),Type::Str|Type::Bool|Type::Int(_)|Type::UInt(_))=>Some(2),
@@ -2712,6 +2751,20 @@ impl<'a> AotCompiler<'a> {
         let version=builder.ins().iconst(types::I64,1);let mode=builder.ins().iconst(types::I64,mode);
         for (offset,word) in [(0,version),(8,key),(16,value),(24,mode)]{builder.ins().stack_store(types::I64,word,storage,offset);}
         let descriptor=builder.ins().stack_addr(types::I64,storage,0);self.own(builder,op,handle,Some(descriptor))
+    }
+    fn receiver_list_v2_write(&mut self,builder:&mut FunctionBuilder,state:&FnState,owner:Value,value:Value)->Result<(),String>{
+        use cranelift_codegen::ir::{StackSlotData,StackSlotKind};
+        let (_,setter)=self.runtime.receiver_list_v2.ok_or("missing private V2 runtime setter authority")?;
+        let storage=builder.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot,24,3));
+        let version=builder.ins().iconst(types::I64,2);let index=builder.ins().iconst(types::I64,0);
+        for(offset,word) in [(0,version),(8,index),(16,value)]{builder.ins().stack_store(types::I64,word,storage,offset);}
+        let descriptor=builder.ins().stack_addr(types::I64,storage,0);
+        let ok=self.call_runtime(builder,setter,&[owner,descriptor]).ok_or("missing V2 setter result")?;
+        self.emit_test_failure_check(builder,state)?;
+        let success=builder.ins().icmp_imm_s(IntCC::Equal,ok,1);
+        let done=builder.create_block();let fail=builder.create_block();builder.ins().brif(success,done,&[],fail,&[]);
+        builder.switch_to_block(fail);self.emit_fail(builder,"E_NATIVE_RECEIVER_LIST_V2: field write failed")?;builder.ins().jump(done,&[]);builder.switch_to_block(done);
+        self.emit_test_failure_check(builder,state)?;Ok(())
     }
     fn own(&mut self, builder: &mut FunctionBuilder, op: i64, handle: Value, arg: Option<Value>) -> Value {
         let zero = builder.ins().iconst(types::I64, 0);
@@ -3676,6 +3729,16 @@ impl<'a> AotCompiler<'a> {
                 }
             }
             Place::Field { base, name } => {
+                if let Type::Struct(key)=self.expr_type(base.id)?{
+                    if let Some(proof)=self.receiver_list_v2.as_ref().filter(|proof|proof.owner(&key)){
+                        let field=self.struct_field_index(&key,name)?;
+                        let StoreValue::Set(rhs)=store.value_plan() else{return Err("V2 field requires exact Set".into());};
+                        let same=matches!(&rhs.kind,ExprKind::Field{base:b,name:n} if n==name&&matches!(&b.kind,ExprKind::Ident(n) if n=="self")&&proof.local_receiver(b,&key))&&self.expr_type(rhs.id)?==store.ty;
+                        if !proof.local_receiver(base,&key)||!matches!(&base.kind,ExprKind::Ident(n) if n=="self")||!proof.field(&key,field,name,&store.ty)||!(proof.empty_list(rhs)||same){return Err("unproved V2 field store".into());}
+                        let value=self.assignment_value(builder,state,store)?;let object=self.expr(builder,state,base)?;
+                        return self.receiver_list_v2_write(builder,state,object,value);
+                    }
+                }
                 let raw = self.assignment_value(builder, state, store)?;
                 let value = match owned_store {
                     Some(drop) => self.own_result(builder, &store.rhs, raw, drop)?,
@@ -5007,7 +5070,7 @@ impl<'a> AotCompiler<'a> {
             ExprKind::StructLit { .. } => {
                 let program = self.program;
                 let plan = ConstructorPlan::lower(program, expr)?;
-                let value = if self.native_heap_classes.contains(&plan.definition.key){
+                let value = if self.heap_class(&Type::Struct(plan.definition.key.clone())){
                     self.heap_class_literal(builder,state,plan)?
                 }else if state.scoped_classes.constructors.contains_key(&expr.id) {
                     self.scoped_class_literal(builder,state,expr.id,plan)?
@@ -5127,6 +5190,19 @@ impl<'a> AotCompiler<'a> {
     fn heap_class_literal(&mut self,builder:&mut FunctionBuilder,state:&mut FnState,plan:ConstructorPlan<'_>)->Result<Value,String>{
         let def=plan.definition;
         if def.is_value||def.fields.is_empty()||def.fields.len()>16||self.pruned_modules.contains_key(&def.module){return Err("invalid checked native heap class descriptor".into());}
+        if self.receiver_list_v2.as_ref().is_some_and(|proof|proof.owner(&def.key)){
+            let proof=self.receiver_list_v2.as_ref().ok_or("missing V2 checker proof")?;
+            let fields=plan.initializers().collect::<Result<Vec<_>,_>>()?;
+            if fields.len()!=1||def.fields.len()!=1||fields[0].index!=0||!proof.field(&def.key,0,&def.fields[0].0,fields[0].ty)||!proof.empty_list(fields[0].expression){return Err("unproved V2 constructor field initializer".into());}
+            let (constructor,_)=self.runtime.receiver_list_v2.ok_or("missing private V2 runtime constructor authority")?;
+            let nominal=builder.ins().iconst(types::I64,type_id_of(&def.key) as i64);
+            let descriptor=builder.ins().iconst(types::I64,0x0200000000000301);
+            let object=self.call_runtime(builder,constructor,&[nominal,descriptor]).ok_or("missing V2 constructor result")?;
+            state.drops.push(Cleanup::HeapManagedTemp(object,238));self.emit_test_failure_check(builder,state)?;
+            let child=self.expr(builder,state,fields[0].expression)?;
+            self.receiver_list_v2_write(builder,state,object,child)?;
+            state.class_origins.insert(object,def.key.clone());return Ok(object);
+        }
         // Private heap-class descriptor ABI 1, exact runtime counterpart.
         let mut packed=(1u64<<56)|def.fields.len() as u64;
         for (index,(_,ty,_)) in def.fields.iter().enumerate(){let kind=match ty{
@@ -5272,6 +5348,9 @@ impl<'a> AotCompiler<'a> {
         let field = member.slot().ok_or_else(|| {
             format!("AOT struct `{}` has no field `{}`", member.definition.name, member.name)
         })?;
+        if let Some(proof)=self.receiver_list_v2.as_ref().filter(|proof|proof.owner(&member.definition.key)){
+            if !proof.local_receiver(member.receiver,&member.definition.key)||!proof.field(&member.definition.key,field.index,member.name,field.ty){return Err("unproved V2 field access".into());}
+        }
         Self::check_class_slot(field.ty, None)?;
         let idx = builder.ins().iconst(types::I64, field.index as i64);
         let slot = self
@@ -12523,6 +12602,65 @@ mod tests {
             &[("main.wang".into(), source.into())],
         ).unwrap();
         Build::from_checked(program, PathBuf::new(), "registers", "0.1.0")
+    }
+
+    #[cfg(all(target_os="linux",target_arch="x86_64",target_env="gnu"))]
+    #[test]
+    fn receiver_list_v2_private_object_witness_has_distinct_imports() {
+        use cranelift_object::object::{Architecture,BinaryFormat,Object,ObjectKind,ObjectSymbol};
+        let source=r#"// Private ABI2 receiver-owner scalar cohort. No WBC claim.
+class ScalarPin { owner:Rc<int64>; }
+class PinTable {
+    rows:List<ScalarPin>;
+    fn Add(value:int64) { self.rows.Push(new ScalarPin{owner:Rc.New(value)}); }
+    fn Replace(index:int32,value:int64) { self.rows.Set(index,new ScalarPin{owner:Rc.New(value)}); }
+    fn Reset() { self.rows=List.New(); }
+    fn SelfAssign() { self.rows=self.rows; }
+}
+fn NewTable()->PinTable {return new PinTable{rows:List.New()};}
+@Test fn ReceiverOwnedScalarListRetiresAndPreservesAlias(){
+    const table=NewTable();const first:int64=4000000001;const second:int64=4000000002;const zero:int32=0;table.Add(first);
+    const old=table.rows.Get(0).owner.Downgrade();AssertEq(old.StrongCount(),1);
+    {
+        const kept=table.rows.Get(0);
+        table.Replace(zero,second);AssertEq(old.StrongCount(),1);
+        AssertEq(kept.owner.Get(),4000000001);
+    }
+    AssertEq(old.StrongCount(),0);
+    const now=table.rows.Get(0).owner.Downgrade();AssertEq(now.StrongCount(),1);
+    table.SelfAssign();AssertEq(now.StrongCount(),1);
+    AssertEq(table.rows.Get(0).owner.Get(),4000000002);
+    table.Reset();AssertEq(now.StrongCount(),0);AssertEq(table.rows.Len(),0);
+}
+"#;
+        let build=in_memory_build(source);
+        let selected:Vec<_>=build.program.functions.keys().filter(|key|key.ends_with("::ReceiverOwnedScalarListRetiresAndPreservesAlias")).cloned().collect();
+        assert_eq!(selected.len(),1);
+        let entries=vec![(selected[0].clone(),"ReceiverOwnedScalarListRetiresAndPreservesAlias".into())];
+        let mut compiler=AotCompiler::with_undeclared_source_symbols_mode(&build,false,None,entries.clone(),false,&BTreeSet::new(),None,private_symbols::Policy::Preserve,false,ReceiverListV2Route::ObjectWitness).unwrap();
+        assert!(compiler.receiver_list_v2.as_ref().is_some_and(|proof|proof.matches_project(build.program.as_ref())));
+        assert!(compiler.runtime.receiver_list_v2.is_some());
+        compiler.declare_functions().unwrap();
+        let (bytes,_,_)=compiler.compile().unwrap();
+        let file=object::File::parse(bytes.as_slice()).unwrap();
+        assert_eq!(file.kind(),ObjectKind::Relocatable);
+        assert_eq!(file.format(),BinaryFormat::Elf);
+        assert_eq!(file.architecture(),Architecture::X86_64);
+        let undefined:BTreeSet<_>=file.symbols().filter(|symbol|symbol.is_undefined()).filter_map(|symbol|symbol.name().ok()).collect();
+        let v2:BTreeSet<_>=undefined.iter().copied().filter(|name|name.ends_with("_v2")).collect();
+        assert_eq!(v2,BTreeSet::from(["wang_ownership_class_new_v2","wang_ownership_list_field_v2"]));
+        assert!(undefined.contains("wang_ownership"));
+        // No production provider selection or link. A distinct ordinary
+        // compiler must not bind either new import or receive the proof.
+        let ordinary=in_memory_build("fn main() {}");
+        let compiler=AotCompiler::new(&ordinary,false,None,Vec::new(),false).unwrap();
+        assert!(compiler.receiver_list_v2.is_none()&&compiler.runtime.receiver_list_v2.is_none());
+        let (bytes,_,_)=compiler.compile().unwrap();
+        let old=object::File::parse(bytes.as_slice()).unwrap();
+        assert!(!old.symbols().any(|symbol|symbol.is_undefined()&&symbol.name().is_ok_and(|name|name.starts_with("wang_ownership_")&&name.ends_with("_v2"))));
+        // A distinct checked project without the exact singleton cannot
+        // mint the proof, even in this private object-only test entry.
+        assert!(wang_core::ir::NativeReceiverListV2ScalarProof::checked(ordinary.program.as_ref()).is_err());
     }
 
     #[test]

@@ -31,6 +31,8 @@ mod local_class_owner;
 mod scoped_class_owner;
 pub(crate) mod shared_class_owner;
 pub use shared_class_owner::{native_heap_class_candidates,native_heap_class_admission};
+#[doc(hidden)]
+pub use shared_class_owner::NativeReceiverListV2ScalarProof;
 pub use scoped_class_owner::{ClassLayout as ScopedClassLayout,ClassMoveLayout, ScopedClassPlan};
 pub(crate) use scoped_class_owner::{SourceClassMoves,wbc_class_mut_formals,wbc_class_take_formals};
 mod field;
