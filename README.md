@@ -12,7 +12,7 @@ Wang is a game-first programming language for **clients, backends, and game engi
 - [Editor plugins and TypeScript API](editors/README.md): Rider / IntelliJ IDEA, VS Code, OpenIDEA and a browser library. Use `git submodule update --init --recursive` to fetch the pinned sources. Single-file navigation and local rename are partial; this is not a project-wide LSP.
 - [Change log](CHANGELOG.md), [change & audit records](docs/change-records.md), and [OpenIDEA marketplace guide](docs/openidea-marketplace.md): released changes, compatibility notes, verification evidence, and clean-room plugin distribution. Agent-oriented CLI queries are indexed in [docs/agent-cli.md](docs/agent-cli.md).
 
-> Language and toolchain source: **1.1.0**. Verified scoped **1.1.0** packages are available for Linux x64/ARM64 and macOS ARM64 (separate frozen sources); the global Latest remains **1.0.10**. See [Install](#install) for direct downloads. An available target is not a claim of a complete five-platform release. Remaining stability gaps are tracked in [PLAN.md](PLAN.md). The interpreter, native AOT, `.wanglib`, Git packages, annotations/reflection, interfaces, logging, TCP/UDP/WebSocket, JSON/YAML, containers, parallel tests, workspace projects, embedded C ABI, tasks, Docker scaffolding, `pprof`, and `analysis` are real and exercised. The Wasm bundle is an optional experimental target (`[experimental]`), not maintained as a primary path this cycle. Anything marked `[planned]`, `[partial]`, or `[blocked]` is not production-ready. Do not treat this README as a promise that every target is complete.
+> Language and toolchain source: **1.1.0**. Verified scoped **1.1.0** packages are available for all five desktop targets: Linux x64/ARM64, macOS ARM64, and Windows x64/ARM64 (four separate frozen sources); the global Latest remains **1.0.10**. See [Install](#install) for direct downloads. Five scoped packages are not a single same-source managed release. Remaining stability gaps are tracked in [PLAN.md](PLAN.md). The interpreter, native AOT, `.wanglib`, Git packages, annotations/reflection, interfaces, logging, TCP/UDP/WebSocket, JSON/YAML, containers, parallel tests, workspace projects, embedded C ABI, tasks, Docker scaffolding, `pprof`, and `analysis` are real and exercised. The Wasm bundle is an optional experimental target (`[experimental]`), not maintained as a primary path this cycle. Anything marked `[planned]`, `[partial]`, or `[blocked]` is not production-ready. Do not treat this README as a promise that every target is complete.
 
 ## Migrate to Wang 1.0.10
 
@@ -518,17 +518,34 @@ Platform compliance is a hard design constraint:
 
 ### First run with Wang 1.1.0
 
-Download a verified, **target-scoped** desktop build. Choose the target matching your operating system and `uname -m`.
+Download a verified, **target-scoped** desktop build. On Linux/macOS, check `uname -m`. On Windows, open Settings → System → About and check **System type**: use x64 for an x64-based PC and ARM64 for an ARM-based PC, regardless of shell emulation.
 
-| Target | Direct archive | Target checksums | Release notes / receipts |
+| Target | Direct package | Target checksums | Release notes / receipts |
 |---|---|---|---|
 | Linux x64 (`x86_64`) | [Download](https://github.com/neko233-com/wang-mig/releases/download/v1.1.0/wang-1.1.0-x86_64-unknown-linux-musl.tar.gz) | [SHA256SUMS](https://github.com/neko233-com/wang-mig/releases/download/v1.1.0/wang-1.1.0-x86_64-unknown-linux-musl.SHA256SUMS) | [Scope and evidence](https://github.com/neko233-com/wang-mig/releases/tag/v1.1.0) |
 | Linux ARM64 (`aarch64`) | [Download](https://github.com/neko233-com/wang-mig/releases/download/v1.1.0/wang-1.1.0-aarch64-unknown-linux-musl.tar.gz) | [SHA256SUMS](https://github.com/neko233-com/wang-mig/releases/download/v1.1.0/wang-1.1.0-aarch64-unknown-linux-musl.SHA256SUMS) | [Scope and evidence](https://github.com/neko233-com/wang-mig/releases/tag/v1.1.0) |
 | macOS Apple Silicon (`arm64`) | [Download](https://github.com/neko233-com/wang-mig/releases/download/v1.1.0-macos-arm64/wang-1.1.0-aarch64-apple-darwin.tar.gz) | [SHA256SUMS](https://github.com/neko233-com/wang-mig/releases/download/v1.1.0-macos-arm64/wang-1.1.0-aarch64-apple-darwin.SHA256SUMS) | [Scope and evidence](https://github.com/neko233-com/wang-mig/releases/tag/v1.1.0-macos-arm64) |
+| Windows x64 | [MSI](https://github.com/neko233-com/wang-lang/releases/download/v1.1.0-windows-x64/wang-1.1.0-x86_64-pc-windows-msvc.msi) | [SHA256SUMS](https://github.com/neko233-com/wang-lang/releases/download/v1.1.0-windows-x64/wang-1.1.0-x86_64-pc-windows-msvc.SHA256SUMS) | [Scope and evidence](https://github.com/neko233-com/wang-lang/releases/tag/v1.1.0-windows-x64) |
+| Windows ARM64 | [MSI](https://github.com/neko233-com/wang-lang/releases/download/v1.1.0-windows-arm64/wang-1.1.0-aarch64-pc-windows-msvc.msi) | [SHA256SUMS](https://github.com/neko233-com/wang-lang/releases/download/v1.1.0-windows-arm64/wang-1.1.0-aarch64-pc-windows-msvc.SHA256SUMS) | [Scope and evidence](https://github.com/neko233-com/wang-lang/releases/tag/v1.1.0-windows-arm64) |
 
-The Linux and macOS releases have different frozen source commits. Their release notes identify the exact source, build receipt and qualification; neither release claims all five desktop targets or a completed install/upgrade/rollback test. For other targets, check the [release index](https://github.com/neko233-com/wang-mig/releases) for individually published packages. The global GitHub Latest remains [1.0.10](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.10); the ordinary installer/updater needs a complete canonical checksum manifest and is not the 1.1.0 scoped-install path.
+The Linux pair, macOS ARM64, Windows x64 and Windows ARM64 releases use four different frozen source commits. Their release notes identify the exact source, build receipt and qualification. Both Windows releases verified selected MSI-extracted CLI/host payloads and actual native execution on their target architecture; neither claims a normal MSI installation or full install/upgrade/rollback validation. The global GitHub Latest remains [1.0.10](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.10); the ordinary installer/updater needs a complete canonical checksum manifest and is not the 1.1.0 scoped-install path. These target-scoped downloads do not imply a public website deployment.
 
-1. In a new download directory, put the archive, its target-specific checksum file and **every file listed in that checksum file** from the same release. The release page supplies the matching receipt and shared files. Do not execute the bundled installer scripts for a scoped release.
+In a new download directory, get your package, its target-specific checksum file and **every file listed in that checksum file** from the same release. The release page supplies the matching receipt and shared files. Do not execute bundled installer scripts for a scoped release.
+
+**Windows MSI:** In PowerShell, compare the hash of your exact MSI with the entry for the same filename in its target-specific checksum file. Use the x64 or ARM64 command as appropriate; do not install if the hash differs.
+
+```powershell
+# Windows x64
+Get-FileHash -Algorithm SHA256 .\wang-1.1.0-x86_64-pc-windows-msvc.msi
+# Windows ARM64
+Get-FileHash -Algorithm SHA256 .\wang-1.1.0-aarch64-pc-windows-msvc.msi
+```
+
+After verifying the downloaded files against the target sums, open the verified MSI manually. In a new terminal, run `wang --version` (expected `wang 1.1.0`). This is a first-use instruction, not evidence that the normal MSI installation was qualified.
+
+**Linux/macOS archive:**
+
+1. Keep the matching archive and target sums in your download directory.
 2. Verify the hashes before extracting. Linux x64 is shown; substitute the exact archive and checksums for your target. On macOS use `shasum -a 256 -c "$sums"` instead of `sha256sum -c "$sums"`.
 
 ```sh
@@ -550,7 +567,7 @@ fn main() {
 }
 ```
 
-Run it with `./wang-1.1.0/wang run Hello.wang`. Continue with the [beginner tutorial](https://wang.neko233.com/tutorial/) or [language reference](docs/language-reference.md). These first-run instructions are not additional platform-qualification receipts.
+Run it with `./wang-1.1.0/wang run Hello.wang` on Linux/macOS or `wang run Hello.wang` on Windows. Continue with the [beginner tutorial](https://wang.neko233.com/tutorial/) or [language reference](docs/language-reference.md). These first-run instructions are not additional platform-qualification receipts.
 
 To build this checkout instead, see [Build from source](#build-from-source). For a local Windows MSI, see [the packaging guide](docs/install.md#3-msi-本地出包).
 
