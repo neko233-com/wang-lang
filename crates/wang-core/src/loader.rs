@@ -1384,6 +1384,7 @@ impl<'a> Loader<'a> {
         }
         let declaring=prepared.state.declaring_path().to_owned();
         self.native_locks.insert(declaring,Some((prepared.lock,prepared.lock_digest)));
+        for (root,lock,digest) in prepared.additional_locks{self.native_locks.insert(root,Some((lock,digest)));}
         for leaf in prepared.state.leaf_paths(){self.native_locks.insert(leaf.to_owned(),None);}
         self.ordinary_pins=pins;
         self.manifests.extend(prepared.manifests);

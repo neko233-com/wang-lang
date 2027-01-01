@@ -13,6 +13,11 @@ struct LeafState{
     root:LocalWorkspaceRoot,
     manifest:Digest32,
 }
+struct ExactState{
+    root:LocalWorkspaceRoot,
+    manifest:Digest32,
+    lock:Digest32,
+}
 struct LeafCandidate{
     alias:String,
     root:LocalWorkspaceRoot,
@@ -28,6 +33,7 @@ struct ProbedOwner{
 pub(super) struct State{
     app:LocalWorkspaceRoot,
     declaring:LocalWorkspaceRoot,
+    additional_exact:Vec<ExactState>,
     leaves:Vec<LeafState>,
     app_manifest:Digest32,
     declaring_manifest:Digest32,
@@ -41,21 +47,25 @@ pub(super) struct Prepared{
     pub(super) edges:HashMap<PathBuf,HashMap<String,PathBuf>>,
     pub(super) lock:LockFile,
     pub(super) lock_digest:Digest32,
+    pub(super) additional_locks:Vec<(PathBuf,LockFile,Digest32)>,
 }
 impl State{
     pub(super) fn boundary(&self,root:&Path)->Option<&LocalWorkspaceRoot>{
         if root==self.app.path(){Some(&self.app)}
         else if root==self.declaring.path(){Some(&self.declaring)}
-        else{self.leaves.iter().find(|leaf|leaf.root.path()==root).map(|leaf|&leaf.root)}
+        else{self.additional_exact.iter().find(|owner|owner.root.path()==root).map(|owner|&owner.root)
+            .or_else(||self.leaves.iter().find(|leaf|leaf.root.path()==root).map(|leaf|&leaf.root))}
     }
     pub(super) fn declaring_path(&self)->&Path{self.declaring.path()}
     pub(super) fn leaf_paths(&self)->impl Iterator<Item=&Path> + '_{
         self.leaves.iter().map(|leaf|leaf.root.path())
     }
     pub(super) fn roots(&self)->impl Iterator<Item=&Path> + '_{
-        std::iter::once(self.app.path()).chain(std::iter::once(self.declaring.path())).chain(self.leaf_paths())
+        std::iter::once(self.app.path()).chain(std::iter::once(self.declaring.path()))
+            .chain(self.additional_exact.iter().map(|owner|owner.root.path())).chain(self.leaf_paths())
     }
     pub(super) fn verify_inputs(&self)->Result<(),String>{
+        if !self.additional_exact.is_empty(){return self.verify_multi_inputs();}
         if bounded(&self.app,"wang.toml",false)?.as_ref().map(|b|digest(b))!=Some(self.app_manifest)||
            bounded(&self.app,"wang.lock",true)?.is_some()||
            bounded(&self.declaring,"wang.toml",false)?.as_ref().map(|b|digest(b))!=Some(self.declaring_manifest)||
@@ -70,25 +80,50 @@ impl State{
         }
         Ok(())
     }
+    fn verify_multi_inputs(&self)->Result<(),String>{
+        let mut remaining=32usize*1024*1024;
+        let mut check=|root:&LocalWorkspaceRoot,leaf:&str,expected:Option<Digest32>|->Result<(),String>{
+            let bytes=bounded_limited(root,leaf,expected.is_none(),remaining)?;
+            if bytes.as_ref().map(|b|digest(b))!=expected{
+                return Err("E_GIT_PACKAGE_LOCK: mixed exact local owner inputs changed".into());
+            }
+            remaining=remaining.checked_sub(bytes.as_ref().map_or(0,Vec::len))
+                .ok_or("E_GIT_PACKAGE_SCOPE: mixed exact aggregate metadata limit")?;
+            Ok(())
+        };
+        check(&self.app,"wang.toml",Some(self.app_manifest))?;check(&self.app,"wang.lock",None)?;
+        check(&self.declaring,"wang.toml",Some(self.declaring_manifest))?;check(&self.declaring,"wang.lock",Some(self.declaring_lock))?;
+        for owner in &self.additional_exact{
+            check(&owner.root,"wang.toml",Some(owner.manifest))?;check(&owner.root,"wang.lock",Some(owner.lock))?;
+        }
+        for leaf in &self.leaves{
+            check(&leaf.root,"wang.toml",Some(leaf.manifest))?;check(&leaf.root,"wang.lock",None)?;
+        }
+        Ok(())
+    }
 }
 fn digest(bytes:&[u8])->Digest32{Sha256::digest(bytes).into()}
 fn bounded(boundary:&LocalWorkspaceRoot,leaf:&str,optional:bool)->Result<Option<Vec<u8>>,String>{
+    bounded_limited(boundary,leaf,optional,METADATA_CAP)
+}
+fn bounded_limited(boundary:&LocalWorkspaceRoot,leaf:&str,optional:bool,remaining:usize)->Result<Option<Vec<u8>>,String>{
+    let cap=METADATA_CAP.min(remaining);
     let p=boundary.path().join(leaf);
     if boundary.admit_file(&p).ok().as_deref()!=Some(p.as_path()){
         return Err("E_GIT_PACKAGE_PATH: mixed owner input redirected".into());
     }
     match std::fs::symlink_metadata(&p){
         Err(e) if optional&&e.kind()==ErrorKind::NotFound=>return Ok(None),
-        Ok(m) if m.is_file()&&m.len()<=METADATA_CAP as u64=>{},
+        Ok(m) if m.is_file()&&m.len()<=cap as u64=>{},
         _=>return Err("E_GIT_PACKAGE_PATH: mixed owner input not an ordinary bounded file".into()),
     }
     if p.canonicalize().ok().as_deref()!=Some(p.as_path()){
         return Err("E_GIT_PACKAGE_PATH: mixed owner input not exact".into());
     }
     let mut bytes=Vec::new();
-    std::fs::File::open(&p).and_then(|f|f.take((METADATA_CAP+1) as u64).read_to_end(&mut bytes))
+    std::fs::File::open(&p).and_then(|f|f.take((cap+1) as u64).read_to_end(&mut bytes))
         .map_err(|_|"E_GIT_PACKAGE_PATH: cannot read bounded mixed owner input")?;
-    if bytes.len()>METADATA_CAP||p.canonicalize().ok().as_deref()!=Some(p.as_path())||
+    if bytes.len()>cap||p.canonicalize().ok().as_deref()!=Some(p.as_path())||
         boundary.admit_file(&p).ok().as_deref()!=Some(p.as_path()){
         return Err("E_GIT_PACKAGE_PATH: mixed owner input changed or exceeded the metadata bound".into());
     }
@@ -171,7 +206,6 @@ fn prepare_with_leaves(root:&Path,project:&Project,loaded_entry:&Path)->Result<O
     let selected_count=probes.iter().filter(|probe|probe.as_ref().is_ok_and(|p|
         p.lock.as_ref().is_some_and(|(lock,_)|lock.uses_exact_snapshots()))).count();
     if selected_count==0{return Ok(None);}
-    if selected_count!=1{return Err("E_GIT_PACKAGE_SCOPE: mixed ordinary leaves require exactly one v3 declaring owner".into());}
     let probes=probes.into_iter().collect::<Result<Vec<_>,_>>()?;
     // Before reading any leaf manifest, all explicit local paths are
     // physically disjoint from app, cache and one another.
@@ -186,6 +220,7 @@ fn prepare_with_leaves(root:&Path,project:&Project,loaded_entry:&Path)->Result<O
         roots.push(owner.root.path());
     }
     drop(roots);
+    if selected_count>1{return finish_prepare_multi(project,loaded_entry,app,probes).map(Some);}
     let mut declaring=None;let mut leaves=Vec::new();
     for probe in probes{
         let ProbedOwner{alias,root,lock}=probe;
@@ -277,8 +312,98 @@ fn finish_prepare(project:&Project,loaded_entry:&Path,app:LocalWorkspaceRoot,dec
         leaf_states.push(LeafState{root:leaf.root,manifest:leaf.digest});
     }
     edges.insert(app_path,app_edges);
-    let state=State{app,declaring,leaves:leaf_states,app_manifest:digest(&app_bytes),declaring_manifest:digest(&child_bytes),declaring_lock:lock_digest,receipt};
+    let state=State{app,declaring,additional_exact:Vec::new(),leaves:leaf_states,app_manifest:digest(&app_bytes),declaring_manifest:digest(&child_bytes),declaring_lock:lock_digest,receipt};
     state.verify_inputs()?;
-    Ok(Prepared{state,manifests,pins:graph.pins,edges,lock,lock_digest})
+    Ok(Prepared{state,manifests,pins:graph.pins,edges,lock,lock_digest,additional_locks:Vec::new()})
 }
+fn finish_prepare_multi(project:&Project,loaded_entry:&Path,app:LocalWorkspaceRoot,
+    probes:Vec<ProbedOwner>)->Result<Prepared,String>{
+    // This scope is selected only after two or more genuine v3 owners, and
+    // all original declared local roots were checked disjoint before entry.
+    let mut budget=manifest::ExactOwnerBudget::new(probes.len()+1,probes.len())?;
+    for probe in &probes{
+        if let Some((_,bytes))=&probe.lock{budget.charge_metadata(bytes.len())?;}
+    }
+    let selected=std::path::absolute(&project.entry).map_err(|_|"E_GIT_PACKAGE_PATH: invalid selected mixed entry")?;
+    let project_root=std::path::absolute(&project.root).map_err(|_|"E_GIT_PACKAGE_PATH: invalid selected mixed root")?;
+    let relative=selected.strip_prefix(&project_root).ok()
+        .filter(|p|!p.as_os_str().is_empty()&&p.components().all(|c|matches!(c,Component::Normal(_))))
+        .ok_or("E_GIT_PACKAGE_PATH: mixed entry leaves its application owner")?;
+    let entry=app.path().join(relative);
+    exact_entry(&app,&entry)?;
+    if entry!=loaded_entry{return Err("E_GIT_PACKAGE_PATH: root entry redirected before mixed owner admission".into());}
+    let app_bytes=bounded_limited(&app,"wang.toml",false,budget.remaining_metadata())?
+        .ok_or("missing mixed application manifest")?;
+    budget.charge_metadata(app_bytes.len())?;
+    if bounded_limited(&app,"wang.lock",true,budget.remaining_metadata())?.is_some(){
+        return Err("E_GIT_PACKAGE_SCOPE: mixed path-only application requires no root lock".into());
+    }
+    let observed=parse_manifest(&app,&app_bytes)?;
+    let encode=|m:&Manifest|serde_json::to_value(m).map_err(|_|"E_GIT_PACKAGE_SCOPE: cannot compare mixed application manifest");
+    if encode(&observed)?!=encode(&project.manifest)?{
+        return Err("E_GIT_PACKAGE_LOCK: mixed application manifest changed".into());
+    }
+    let mut merged=manifest::ExactOwnerMerge::new(std::iter::once(app.path())
+        .chain(probes.iter().map(|probe|probe.root.path())))?;
+    let mut local_manifests=HashMap::new();let mut app_edges=HashMap::new();
+    let mut exact_receipts=Vec::new();let mut leaf_receipts=Vec::new();
+    let mut first=None;let mut additional_exact=Vec::new();let mut additional_locks=Vec::new();
+    let mut leaf_states=Vec::new();
+    for probe in probes{
+        let ProbedOwner{alias,root,lock}=probe;
+        let bytes=bounded_limited(&root,"wang.toml",false,budget.remaining_metadata())?
+            .ok_or("missing mixed local owner manifest")?;
+        budget.charge_metadata(bytes.len())?;
+        let manifest=parse_manifest(&root,&bytes)?;
+        exact_entry(&root,&manifest.entry_path(root.path()))?;
+        let path=root.path().to_owned();let manifest_digest=digest(&bytes);
+        if app_edges.insert(alias.clone(),path.clone()).is_some(){
+            return Err("E_GIT_PACKAGE_SCOPE: duplicate mixed local alias".into());
+        }
+        match lock{
+            Some((lock,lock_bytes)) if lock.uses_exact_snapshots()=>{
+                let graph=manifest::installed_source_graph_exact_owner_bounded(root.path(),&manifest,&lock,&mut budget)?;
+                let git_edges=merged.add(graph)?;
+                let lock_digest=digest(&lock_bytes);
+                exact_receipts.push(serde_json::json!({
+                    "local_alias":alias,"local_owner":&path,"manifest_sha256":hex::encode(manifest_digest),
+                    "declaring_lock_sha256":hex::encode(lock_digest),"git_edges":git_edges,
+                }));
+                if first.is_none(){first=Some((root,manifest_digest,lock,lock_digest));}
+                else{
+                    additional_exact.push(ExactState{root,manifest:manifest_digest,lock:lock_digest});
+                    additional_locks.push((path.clone(),lock,lock_digest));
+                }
+            },
+            Some(_)=>return Err("E_GIT_PACKAGE_SCOPE: mixed ordinary leaf requires no lock".into()),
+            None=>{
+                crate::loader::check_manifest_source_names(&manifest,false)?;
+                if !manifest.dependencies.is_empty(){return Err("E_GIT_PACKAGE_SCOPE: mixed ordinary leaf must have no declared dependencies".into());}
+                leaf_receipts.push(serde_json::json!({
+                    "local_alias":alias,"local_owner":&path,"manifest_sha256":hex::encode(manifest_digest),"lock_present":false,
+                }));
+                leaf_states.push(LeafState{root,manifest:manifest_digest});
+            }
+        }
+        if local_manifests.insert(path,manifest).is_some(){return Err("E_GIT_PACKAGE_SCOPE: duplicate mixed local owner".into());}
+    }
+    let (declaring,declaring_manifest,lock,lock_digest)=first.ok_or("E_GIT_PACKAGE_SCOPE: missing mixed exact owner")?;
+    if additional_exact.is_empty(){return Err("E_GIT_PACKAGE_SCOPE: missing second mixed exact owner".into());}
+    let graph=merged.finish()?;
+    let mut manifests=graph.manifests;
+    for (path,manifest) in local_manifests{
+        if manifests.insert(path,manifest).is_some(){return Err("E_GIT_PACKAGE_SCOPE: mixed local/Git owner alias".into());}
+    }
+    let mut edges=graph.edges;
+    if edges.insert(app.path().to_owned(),app_edges).is_some(){return Err("E_GIT_PACKAGE_SCOPE: mixed application edge collision".into());}
+    let receipt=serde_json::json!({
+        "scope":"mixed-exact-local-owners/1","application":app.path(),
+        "exact_local_owners":exact_receipts,"local_leaf_owners":leaf_receipts,"network":false,
+    });
+    let state=State{app,declaring,additional_exact,leaves:leaf_states,
+        app_manifest:digest(&app_bytes),declaring_manifest,declaring_lock:lock_digest,receipt};
+    state.verify_inputs()?;
+    Ok(Prepared{state,manifests,pins:graph.pins,edges,lock,lock_digest,additional_locks})
+}
+
 fn overlaps(a:&Path,b:&Path)->bool{a.starts_with(b)||b.starts_with(a)}

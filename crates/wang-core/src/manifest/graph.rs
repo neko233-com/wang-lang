@@ -576,12 +576,63 @@ pub(crate) fn installed_source_graph(
 pub(crate) fn installed_source_graph_exact_owner(
     root:&Path, manifest:&Manifest, lock:&LockFile,
 )->Result<InstalledSourceGraph,String>{
+    let walk=exact_owner_walk(root,manifest,lock,None)?;
+    Ok(InstalledSourceGraph{
+        pins:walk.owners.into_iter().filter_map(|(path,pin)|pin.map(|pin|(path,pin))).collect(),
+        manifests:walk.manifests,edges:walk.edges,exact_edges:walk.exact_edges,
+    })
+}
+
+/// Shared budget charges actual per-owner traversal, including repeated
+/// validations of a shared pin, rather than multiplying old per-graph caps.
+pub(crate) struct ExactOwnerBudget{metadata:usize,owners:usize,edges:usize}
+impl ExactOwnerBudget{
+    pub(crate) fn new(local_owners:usize,local_edges:usize)->Result<Self,String>{
+        if local_owners==0||local_owners>4096||local_edges>16_384{
+            return Err("E_GIT_PACKAGE_SCOPE: mixed exact aggregate local owner/edge limit".into());
+        }
+        Ok(Self{metadata:0,owners:local_owners,edges:local_edges})
+    }
+    pub(crate) fn remaining_metadata(&self)->usize{32*1024*1024-self.metadata}
+    pub(crate) fn charge_metadata(&mut self,bytes:usize)->Result<(),String>{
+        self.metadata=self.metadata.checked_add(bytes)
+            .filter(|n|*n<=32*1024*1024)
+            .ok_or("E_GIT_PACKAGE_SCOPE: mixed exact aggregate metadata limit")?;
+        Ok(())
+    }
+}
+pub(crate) struct BoundedExactOwnerGraph{graph:InstalledSourceGraph,entries:BTreeMap<PathBuf,PathBuf>}
+pub(crate) fn installed_source_graph_exact_owner_bounded(
+    root:&Path,manifest:&Manifest,lock:&LockFile,budget:&mut ExactOwnerBudget,
+)->Result<BoundedExactOwnerGraph,String>{
+    let walk=exact_owner_walk(root,manifest,lock,Some(budget))?;
+    // The declaring local root was already counted before any Git walk.
+    budget.owners=budget.owners.checked_add(walk.owners.len().checked_sub(1)
+        .ok_or("E_GIT_PACKAGE_SCOPE: missing exact declaring owner")?)
+        .filter(|n|*n<=4096).ok_or("E_GIT_PACKAGE_SCOPE: mixed exact aggregate owner limit")?;
+    budget.edges=walk.installed_edges;
+    budget.metadata=walk.exact_metadata_bytes;
+    Ok(BoundedExactOwnerGraph{
+        graph:InstalledSourceGraph{
+            pins:walk.owners.into_iter().filter_map(|(path,pin)|pin.map(|pin|(path,pin))).collect(),
+            manifests:walk.manifests,edges:walk.edges,exact_edges:walk.exact_edges,
+        },
+        entries:walk.entries,
+    })
+}
+fn exact_owner_walk<'a>(
+    root:&Path,manifest:&Manifest,lock:&'a LockFile,budget:Option<&ExactOwnerBudget>,
+)->Result<Walk<'a>,String>{
     if !lock.uses_exact_snapshots(){return Err("E_GIT_PACKAGE_SCOPE: exact local owner requires its own v3 lock".into());}
     let boundary=installed_application_root(root)?;
     if boundary.path()!=root{return Err("E_GIT_PACKAGE_PATH: exact local owner root changed".into());}
     let mut selections=Selections::for_application(manifest,Some(lock));
     selections.strict_snapshot_only=true;
     let mut walk=Walk::new(root,selections,Mode::Load,Some(lock))?;
+    if let Some(budget)=budget{
+        walk.owner_budget_offset=budget.owners.checked_sub(1).ok_or("E_GIT_PACKAGE_SCOPE: missing mixed exact local owner")?;
+        walk.installed_edges=budget.edges;walk.exact_metadata_bytes=budget.metadata;
+    }
     walk.visit(root,manifest,None,false)?;
     walk.verify_installed_entries()?;
     // A real complete flat v3 owner lock must account for the same rows,
@@ -595,10 +646,88 @@ pub(crate) fn installed_source_graph_exact_owner(
     if canonical_rows(lock)?!=canonical_rows(&actual)?{
         return Err("E_GIT_PACKAGE_LOCK: local v3 lock does not match its complete exact Git graph".into());
     }
-    Ok(InstalledSourceGraph{
-        pins:walk.owners.into_iter().filter_map(|(path,pin)|pin.map(|pin|(path,pin))).collect(),
-        manifests:walk.manifests,edges:walk.edges,exact_edges:walk.exact_edges,
-    })
+    Ok(walk)
+}
+
+/// Merge only independently checked exact owner graphs. Local owners are
+/// registered first, and shared Git roots retain one exact nominal identity.
+pub(crate) struct ExactOwnerMerge{
+    graph:InstalledSourceGraph,
+    owners:HashMap<PathBuf,Option<SelectedPin>>,
+    prefix:OwnerPrefixIndex,
+    entries:BTreeMap<PathBuf,PathBuf>,
+    origins:HashMap<String,(&'static str,String,String)>,
+}
+impl ExactOwnerMerge{
+    pub(crate) fn new<'a>(local_roots:impl Iterator<Item=&'a Path>)->Result<Self,String>{
+        let mut merged=Self{
+            graph:InstalledSourceGraph{pins:HashMap::new(),manifests:HashMap::new(),edges:HashMap::new(),exact_edges:Vec::new()},
+            owners:HashMap::new(),prefix:OwnerPrefixIndex::default(),entries:BTreeMap::new(),origins:HashMap::new(),
+        };
+        for root in local_roots{
+            if merged.owners.contains_key(root)||merged.prefix.conflicts(root,None){
+                return Err("E_GIT_PACKAGE_SCOPE: mixed exact owner overlap".into());
+            }
+            // Only local roots are registered at construction. Equal None
+            // pins do not distinguish local owners in the trie; require
+            // the separately checked disjoint relative local roots.
+            if merged.owners.keys().any(|prior|prior.starts_with(root)||root.starts_with(prior)){
+                return Err("E_GIT_PACKAGE_SCOPE: mixed exact local owner overlap".into());
+            }
+            merged.prefix.record(root,None)?;merged.owners.insert(root.to_owned(),None);
+        }
+        Ok(merged)
+    }
+    pub(crate) fn add(&mut self,incoming:BoundedExactOwnerGraph)->Result<Vec<ExactOwnerEdge>,String>{
+        let BoundedExactOwnerGraph{graph,entries}=incoming;
+        if graph.pins.is_empty()||graph.exact_edges.is_empty(){
+            return Err("E_GIT_PACKAGE_SCOPE: mixed exact owner graph lacks Git edges".into());
+        }
+        for edge in &graph.exact_edges{
+            let tuple=(edge.selector,edge.reference.clone(),edge.commit.clone());
+            if let Some(prior)=self.origins.get(&edge.origin){
+                if prior!=&tuple{return Err("E_GIT_PACKAGE_PIN: mixed exact owners select conflicting source snapshots".into());}
+            }else{self.origins.insert(edge.origin.clone(),tuple);}
+        }
+        for (path,pin) in graph.pins{
+            if !pin.strict||self.prefix.conflicts(&path,Some(&pin)){
+                return Err("E_GIT_PACKAGE_SCOPE: conflicting mixed exact Git owner".into());
+            }
+            if let Some(prior)=self.owners.get(&path){
+                if prior.as_ref()!=Some(&pin){return Err("E_GIT_PACKAGE_SCOPE: conflicting mixed exact Git pin".into());}
+            }else{
+                if self.owners.len()>=4096{return Err("E_GIT_PACKAGE_SCOPE: mixed exact owner count".into());}
+                self.prefix.record(&path,Some(&pin))?;
+                self.owners.insert(path.clone(),Some(pin.clone()));
+                self.graph.pins.insert(path,pin);
+            }
+        }
+        for (path,manifest) in graph.manifests{
+            if let Some(prior)=self.graph.manifests.get(&path){
+                let encode=|m:&Manifest|serde_json::to_value(m).map_err(|_|"E_GIT_PACKAGE_SCOPE: cannot compare shared manifest");
+                if encode(prior)?!=encode(&manifest)?{return Err("E_GIT_PACKAGE_SCOPE: shared exact owner manifest differs".into());}
+            }else{self.graph.manifests.insert(path,manifest);}
+        }
+        for (path,edges) in graph.edges{
+            if let Some(prior)=self.graph.edges.get(&path){
+                if prior!=&edges{return Err("E_GIT_PACKAGE_SCOPE: shared exact owner edge map differs".into());}
+            }else{self.graph.edges.insert(path,edges);}
+        }
+        for (path,entry) in entries{
+            if let Some(prior)=self.entries.get(&path){
+                if prior!=&entry{return Err("E_GIT_PACKAGE_SCOPE: shared exact owner entry differs".into());}
+            }else{self.entries.insert(path,entry);}
+        }
+        Ok(graph.exact_edges)
+    }
+    pub(crate) fn finish(self)->Result<InstalledSourceGraph,String>{
+        // Final global ownership, not just each separately admitted walk:
+        // no newly merged child can shadow a prior exact owner's entry.
+        if self.entries.iter().any(|(path,entry)|entry_is_owned_by_child(&self.owners,path,entry)){
+            return Err("E_GIT_PACKAGE_SCOPE: merged exact owner entry shadowed".into());
+        }
+        Ok(self.graph)
+    }
 }
 
 /// A native-component trie of installed ownership, with one summary per
@@ -738,6 +867,7 @@ struct Walk<'a> {
     rows: Vec<LockPackage>,
     exact_edges: Vec<ExactOwnerEdge>,
     exact_metadata_bytes: usize,
+    owner_budget_offset: usize,
 }
 
 impl<'a> Walk<'a> {
@@ -754,7 +884,7 @@ impl<'a> Walk<'a> {
             visited: HashSet::new(),
             active: HashSet::from([root.to_owned()]),
             entries: BTreeMap::new(), manifests: HashMap::new(), edges: HashMap::new(),
-            installed_edges: 0, packages: Vec::new(), rows: Vec::new(), exact_edges: Vec::new(), exact_metadata_bytes: 0,
+            installed_edges: 0, packages: Vec::new(), rows: Vec::new(), exact_edges: Vec::new(), exact_metadata_bytes: 0, owner_budget_offset: 0,
         })
     }
 
@@ -807,7 +937,7 @@ impl<'a> Walk<'a> {
         if shadows_parent_entry(&self.entries, path) {
             return Err(conflict());
         }
-        if self.owners.len() >= 4096 || self.active.len() >= crate::loader::MAX_IMPORT_DEPTH {
+        if self.owners.len().checked_add(self.owner_budget_offset).is_none_or(|n|n>=4096) || self.active.len() >= crate::loader::MAX_IMPORT_DEPTH {
             return Err("E_GIT_PACKAGE_SCOPE: installed package graph exceeds its bounded size or depth".into());
         }
         self.owner_prefix.record(path, pin)?;
@@ -1311,6 +1441,50 @@ fn write_member_lock_guarded(
 #[cfg(test)]
 mod owner_prefix_tests {
     use super::*;
+    fn merge_fixture(declaring:&str,package:&str,entry:&str,commit:&str)->BoundedExactOwnerGraph{
+        let declaring=PathBuf::from(declaring);let package=PathBuf::from(package);
+        let absolute_entry=PathBuf::from(entry);
+        let relative=absolute_entry.strip_prefix(&package).unwrap().to_str().unwrap().replace('\\',"/");
+        let manifest=Manifest::parse(&package.join("wang.toml"),
+            &format!("[package]\nname='shared'\nentry='{relative}'\n")).unwrap();
+        let selected=SelectedPin{checkout:PathBuf::from("cache/repo"),commit:commit.to_owned(),strict:true};
+        BoundedExactOwnerGraph{
+            graph:InstalledSourceGraph{
+                pins:HashMap::from([(package.clone(),selected)]),
+                manifests:HashMap::from([(package.clone(),manifest)]),
+                edges:HashMap::from([(declaring.clone(),HashMap::from([("Shared".to_owned(),package.clone())])),
+                    (package.clone(),HashMap::new())]),
+                exact_edges:vec![ExactOwnerEdge{declaring,alias:"Shared".into(),package:package.clone(),
+                    origin:"https://example.invalid/repo".into(),selector:"branch",reference:"main".into(),commit:commit.into(),subdir:None}],
+            },
+            entries:BTreeMap::from([(package,absolute_entry)]),
+        }
+    }
+    #[test]
+    fn mixed_exact_owner_merge_conflict_and_global_budget(){
+        let roots=[Path::new("app"),Path::new("first"),Path::new("second")];
+        let commit="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let other="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        let mut budget=ExactOwnerBudget::new(3,2).unwrap();
+        assert!(budget.charge_metadata(32*1024*1024-1).is_ok());
+        assert_eq!(budget.remaining_metadata(),1);
+        assert!(budget.charge_metadata(1).is_ok());
+        assert!(budget.charge_metadata(1).is_err());
+        assert!(ExactOwnerBudget::new(4097,2).is_err());
+        assert!(ExactOwnerBudget::new(3,16385).is_err());
+        let mut merge=ExactOwnerMerge::new(roots.into_iter()).unwrap();
+        assert_eq!(merge.add(merge_fixture("first","cache/repo","cache/repo/main.wang",commit)).unwrap().len(),1);
+        assert_eq!(merge.add(merge_fixture("second","cache/repo","cache/repo/main.wang",commit)).unwrap().len(),1);
+        let graph=merge.finish().unwrap();assert_eq!(graph.pins.len(),1);
+        assert_eq!(graph.edges[Path::new("first")]["Shared"],graph.edges[Path::new("second")]["Shared"]);
+        let mut conflict=ExactOwnerMerge::new(roots.into_iter()).unwrap();
+        conflict.add(merge_fixture("first","cache/repo","cache/repo/main.wang",commit)).unwrap();
+        assert!(conflict.add(merge_fixture("second","cache/repo","cache/repo/main.wang",other)).is_err());
+        let mut shadow=ExactOwnerMerge::new(roots.into_iter()).unwrap();
+        shadow.add(merge_fixture("first","cache/repo","cache/repo/sub/main.wang",commit)).unwrap();
+        shadow.add(merge_fixture("second","cache/repo/sub","cache/repo/sub/main.wang",commit)).unwrap();
+        assert!(shadow.finish().is_err());
+    }
     fn pin(checkout: &str, commit: &str, strict: bool) -> Option<SelectedPin> {
         Some(SelectedPin { checkout: checkout.into(), commit: commit.into(), strict })
     }
