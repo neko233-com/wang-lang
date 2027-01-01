@@ -91,9 +91,9 @@ jobs:
           test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
           test "$(git rev-parse "$BASE:$workflow")" = "$(git rev-parse "HEAD:$workflow")"
           test "$(git rev-parse "$BASE:crates/wang-core/src/ir/shared_class_owner.rs")" = f6b31318c38ec564390a22f1eefe93a5353a2649
-          test "$(git rev-parse "HEAD:crates/wang-core/src/ir/shared_class_owner.rs")" = 21c47757c0d4facf2d9bf7d1cc01bb29e89c7a29
-          test "$(sha256sum "crates/wang-core/src/ir/shared_class_owner.rs" | cut -d' ' -f1)" = 9f02503cde81ee2de9d5de6e06d273e7a3b9353332893cd3e023d59da3ea5d33
-          test "$(wc -c < "crates/wang-core/src/ir/shared_class_owner.rs" | tr -d '[:space:]')" = 25061
+          test "$(git rev-parse "HEAD:crates/wang-core/src/ir/shared_class_owner.rs")" = 8a3e1011d9069b303f5e43efdd22a5e6eb33adf8
+          test "$(sha256sum "crates/wang-core/src/ir/shared_class_owner.rs" | cut -d' ' -f1)" = 9317d5df19d891af20e60ea07b82a3f4239967dc8a60c14cd8b14bc7650f504e
+          test "$(wc -c < "crates/wang-core/src/ir/shared_class_owner.rs" | tr -d '[:space:]')" = 26968
           test "$(git rev-parse "$BASE:crates/wang-core/src/checker.rs")" = b58748c1d6fc0488865f102c358f170e3a5b3380
           test "$(git rev-parse "HEAD:crates/wang-core/src/checker.rs")" = b58748c1d6fc0488865f102c358f170e3a5b3380
           test "$(git rev-parse "$BASE:crates/wang-core/src/ir/register/lower.rs")" = 94b9db50f63258630e1eac234541327a876b2f18
@@ -208,13 +208,25 @@ jobs:
                   if overflow or not (allow_diagnostic and 0<status<124):
                       raise RuntimeError(label+" failed or exceeded retained-output bound")
               return status,stdout,stderr
-          unit=["cargo","+1.97.0","test","--offline","--locked","--target","x86_64-unknown-linux-gnu","-p","wang-core","--lib","native_heap_scalar_short_circuit_is_strictly_pure","--","--test-threads=1"]
-          _,out,err=run("admission-unit",unit,repo,dict(os.environ),"20m")
-          unit_lines=out.decode("utf8").splitlines()
-          assert unit_lines.count("running 1 test")==1
-          assert unit_lines.count("test ir::shared_class_owner::native_heap_tests::native_heap_scalar_short_circuit_is_strictly_pure ... ok")==1
-          assert len([s for s in unit_lines if re.fullmatch(r"test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured; \d+ filtered out; finished in [0-9.]+s",s)])==1
-          print("RC_CLASS_OWNER_ADMISSION_UNIT 1 exact passed",flush=True)
+          unit=["cargo","+1.97.0","test","--offline","--locked","--target","x86_64-unknown-linux-gnu","-p","wang-core","--lib","native_heap_scalar_short_circuit_is_strictly_pure","--","--test-threads=1","--nocapture"]
+          unit_status,out,err=run("admission-unit",unit,repo,dict(os.environ),"20m",True)
+          def unit_passed(status,output):
+              if status!=0:return False
+              try: lines=output.decode("utf8").splitlines()
+              except UnicodeError:return False
+              running=[line for line in lines if line.startswith("running ")]
+              summaries=[line for line in lines if line.startswith("test result:")]
+              cases=[line for line in lines if line.startswith("test ") and not line.startswith("test result:")]
+              return running==["running 1 test"] and cases==["test ir::shared_class_owner::native_heap_tests::native_heap_scalar_short_circuit_is_strictly_pure ... ok"] and len(summaries)==1 and re.fullmatch(r"test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured; \d+ filtered out; finished in [0-9.]+s",summaries[0]) is not None
+          good=b"running 1 test\ntest ir::shared_class_owner::native_heap_tests::native_heap_scalar_short_circuit_is_strictly_pure ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 729 filtered out; finished in 0.00s\n"
+          assert unit_passed(0,good)
+          assert all(not unit_passed(status,data) for status,data in [(101,good),(-9,good),(0,good+b"running 2 tests\n"),(0,good+b"running 1 test\n"),(0,good+b"test foreign ... FAILED\n"),(0,good+b"test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 729 filtered out; finished in 0.00s\n"),(0,good.replace(b" ... ok",b" ... FAILED")),(0,good+b"\xff")])
+          unit_ok=unit_passed(unit_status,out)
+          markers=[line for line in err.decode("utf8").splitlines() if line.startswith("RC_OWNER_DIAG ")]
+          assert len(markers)<=128 and all(len(line)<=1024 for line in markers)
+          for marker in markers: print(marker,flush=True)
+          print("RC_CLASS_OWNER_ADMISSION_UNIT",unit_status,"pass" if unit_ok else "not-passed",flush=True)
+          # A normal red unit must not suppress the independent actual CLI cases.
           cmd=["cargo","+1.97.0","build","--offline","--locked","--target","x86_64-unknown-linux-gnu","-p","wang-cli","--bin","wang"]
           run("compile",cmd,repo,dict(os.environ),"20m")
           cli=root/"target/x86_64-unknown-linux-gnu/debug/wang"
@@ -259,7 +271,7 @@ jobs:
                   actual.append({"fixture":leaf,"mode":mode,"exit":status,"passed":ok,"expected_cases":names,"stdout_bytes":len(out),"stdout_sha256":sha(out),"stderr_bytes":len(err),"stderr_sha256":sha(err)})
                   print("RC_CLASS_OWNER_SCALAR_FIX",leaf,mode,status,"pass" if ok else "not-passed",len(names),flush=True)
           print("RC_CLASS_OWNER_SCALAR_FIX_ACTUAL",json.dumps(actual,sort_keys=True),flush=True)
-          assert len(actual)==6 and all(r["passed"] for r in actual) and sum(len(r["expected_cases"]) for r in actual)==12
+          assert unit_ok and len(actual)==6 and all(r["passed"] for r in actual) and sum(len(r["expected_cases"]) for r in actual)==12
           PY
           test -z "$(git status --porcelain)"
       - name: Remove only owned diagnostic scratch
