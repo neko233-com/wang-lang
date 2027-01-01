@@ -1,0 +1,280 @@
+name: Optional WBC Float32 bit-read stock diagnostic
+on:
+  workflow_dispatch:
+    inputs:
+      expected_head:
+        description: Exact reviewed public main commit SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: optional-wbc-f32-read-stock-diagnostic
+  cancel-in-progress: false
+jobs:
+  local-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Admit exact public workflow and create owned script staging
+        env:
+          EXPECTED_HEAD: ${{ inputs.expected_head }}
+        shell: bash
+        run: |
+          set -eu
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          test "$GITHUB_SHA" = "$EXPECTED_HEAD"
+          python3.12 -I -c 'import json,os; r=json.load(open(os.environ["GITHUB_EVENT_PATH"]))["repository"]; assert r["id"]==1485867597 and r["private"] is False and r["default_branch"]=="main"'
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          owned="$RUNNER_TEMP/wang-wbc-f32-worker-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -m 700 -- "$owned"
+          test ! -L "$owned"
+      - name: Stage exact worker
+        shell: bash
+        run: |
+          set -eu
+          owned="$RUNNER_TEMP/wang-wbc-f32-worker-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test -d "$owned" && test ! -L "$owned"
+          test ! -e "$owned/worker.py"
+          cat > "$owned/worker.py" <<'WANG_F32_WORKER'
+          import hashlib,json,os,pathlib,platform,re,selectors,shutil,signal,stat,struct,subprocess,sys,tarfile,tempfile,time,urllib.parse,urllib.request
+          TESTS={"DirectFloatBits":"@Test\nfn DirectFloatBits() {\n    Assert(Math.Float32FromBits(1065353216 as uint32)==1.0);\n    Assert(Math.Float32FromBits(3223322624 as uint32)== -2.5);\n    Assert(Math.Float32FromBits(0 as uint32)==0.0);\n}\n","BinaryBitsCast":"import Binary;\nfn ReadBits(data: bytes, at: int32) -> uint32 {\n    return Binary.read_le(data, at, 4) as uint32;\n}\n@Test\nfn BinaryBitsCast() {\n    const data=Bytes.New(9);\n    data[3]=128; data[4]=63; data[7]=32; data[8]=192;\n    Assert(ReadBits(data,1)==1065353216 as uint32);\n    Assert(ReadBits(data,5)==3223322624 as uint32);\n}\n","CombinedReadF32":"import Binary;\nfn ReadF32(data: bytes, at: int32) -> float64 {\n    return Math.Float32FromBits(Binary.read_le(data, at, 4) as uint32);\n}\n@Test\nfn CombinedReadF32() {\n    const data=Bytes.New(9);\n    data[3]=128; data[4]=63; data[7]=32; data[8]=192;\n    Assert(ReadF32(data,1)==1.0);\n    Assert(ReadF32(data,5)== -2.5);\n}\n"}
+          TEST_SHA={"DirectFloatBits":"fc2f1d93ca1320d27003ded0bd259875997991eaf699cfbf11077ac41c1672f3","BinaryBitsCast":"1b55ce3a70d8a939c54d219aabdd002ba307261336d3e4943560aa56eeb3f871","CombinedReadF32":"a69ec90a3506212bddf0bc2f9bc2a0e0ab6167387a46a4f0f7455cc32592bf5d"}
+          # Frozen official release metadata and exact public HEAD redirect identities.
+          RELEASE="https://github.com/neko233-com/wang-lang/releases/download/v1.1.0/"
+          ARCHIVE="wang-1.1.0-x86_64-unknown-linux-musl.tar.gz"
+          ARCHIVE_BYTES=38791382
+          ARCHIVE_SHA="9d6465bb8af37459560ba5262f45f182c521a9d719ee0f45b4269beb6cc83888"
+          ARCHIVE_TERMINAL="/github-production-release-asset/1485867597/ca795d37-1043-40b7-9e35-e00923f9d99c"
+          PACKAGE_RECEIPT="wang-1.1.0-x86_64-unknown-linux-musl.receipt.json"
+          PACKAGE_RECEIPT_SHA="5862ec4f9d94a44c624ca5d9bac12f7539be65533e5c6816ddeb6168ba85920b"
+          PACKAGE_RECEIPT_TERMINAL="/github-production-release-asset/1485867597/ecf4b26d-ae16-453c-ac6b-eaad1aa48b28"
+          BINARY_SHA="63412b8b59ceaf38681620231b38f37ca93f5346ed38fa10aa49f06042dce6fc"
+          BINARY_BYTES=110468080
+          GIB=1024**3
+          DISK_CAP=512*1024**2
+          class Refusal(Exception):pass
+          def need(ok,code):
+              if not ok:raise Refusal(code)
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          event=json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+          need(os.environ["GITHUB_EVENT_NAME"]=="workflow_dispatch" and os.environ["GITHUB_REPOSITORY"]=="neko233-com/wang-lang" and os.environ["GITHUB_REF"]=="refs/heads/main" and event["repository"]["id"]==1485867597 and event["repository"]["private"] is False and event["repository"]["default_branch"]=="main","trusted-authority")
+          need(re.fullmatch("[0-9a-f]{40}",os.environ["EXPECTED_HEAD"]) and os.environ["GITHUB_SHA"]==os.environ["EXPECTED_HEAD"],"exact-head")
+          need(platform.system()=="Linux" and platform.machine()=="x86_64" and os.environ["RUNNER_OS"]=="Linux" and os.environ["RUNNER_ARCH"]=="X64" and sys.version_info[:2]==(3,12),"native-linux-x64-py312")
+          runner_temp=pathlib.Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+          report=runner_temp/"wang-wbc-f32-read-diagnostic.json"
+          need(not report.exists(),"receipt-absence")
+          root=pathlib.Path(tempfile.mkdtemp(prefix="wang-wbc-f32-stock-",dir=runner_temp))
+          project=root/"project";project.mkdir()
+          receipt={"format":"wang-wbc-f32-read-stock-diagnostic/1","status":"Failed","stage":"setup","run_id":os.environ["GITHUB_RUN_ID"],"attempt":os.environ["GITHUB_RUN_ATTEMPT"],"workflow_sha":os.environ["GITHUB_SHA"],"fixtures":TEST_SHA,"toolchain":"official Wang 1.1.0 CWANG=0; not current implementation proof","commands":[],"cases":{},"cleanup":False,"peak_observed_logical_scratch":0}
+          env={"HOME":str(root),"TMPDIR":str(root),"PATH":"/usr/bin:/bin","LANG":"C.UTF-8","LC_ALL":"C.UTF-8","CWANG":"0","XDG_CACHE_HOME":str(root/"cache"),"XDG_CONFIG_HOME":str(root/"config")}
+          def disk():
+              n=0
+              for base,dirs,files in os.walk(root,followlinks=False):
+                  for name in files:
+                      try:s=(pathlib.Path(base)/name).lstat()
+                      except FileNotFoundError:continue
+                      if stat.S_ISREG(s.st_mode):n+=s.st_size
+              receipt["peak_observed_logical_scratch"]=max(receipt["peak_observed_logical_scratch"],n)
+              need(n<=DISK_CAP,"scratch-bound")
+          def cancel(signum,frame):raise Refusal("cancelled")
+          signal.signal(signal.SIGTERM,cancel);signal.signal(signal.SIGINT,cancel)
+          def observed_exit(p):
+              # WNOWAIT observes our direct child without reaping its PID; the owned
+              # session leader remains an unrecycled identity until group retirement.
+              info=os.waitid(os.P_PID,p.pid,os.WEXITED|os.WNOHANG|os.WNOWAIT)
+              return info is not None and info.si_pid==p.pid
+          def retire_group(p):
+              try:os.killpg(p.pid,signal.SIGKILL)
+              except ProcessLookupError:
+                  if not observed_exit(p):
+                      # Unexpected loss of the owned group while its unreaped leader
+                      # still exists: retire only that known direct PID and refuse.
+                      os.kill(p.pid,signal.SIGKILL)
+                      p.wait(timeout=5)
+                      raise Refusal("owned-group-missing")
+          def run(label,argv,seconds,cap=1048576,accept_nonzero=False):
+              receipt["stage"]=label;deadline=time.monotonic()+seconds
+              p=None;sel=selectors.DefaultSelector();buf=[bytearray(),bytearray()];row={"label":label,"timeout_seconds":seconds};start=time.monotonic()
+              identity_known=True
+              try:
+                  p=subprocess.Popen([os.fspath(x) for x in argv],cwd=project,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True)
+                  for i,f in enumerate((p.stdout,p.stderr)):
+                      os.set_blocking(f.fileno(),False);sel.register(f,selectors.EVENT_READ,i)
+                  next_disk=time.monotonic()
+                  while True:
+                      try:exited=observed_exit(p)
+                      except ChildProcessError:
+                          identity_known=False;raise Refusal("child-identity-lost")
+                      if exited and not sel.get_map():break
+                      now=time.monotonic();need(now<deadline,"child-deadline")
+                      if now>=next_disk:disk();next_disk=now+0.5
+                      for key,_ in sel.select(0.1):
+                          try:b=os.read(key.fileobj.fileno(),65536)
+                          except BlockingIOError:continue
+                          if not b:sel.unregister(key.fileobj);continue
+                          store=buf[key.data];need(len(store)+len(b)<=cap,"child-output-bound");store.extend(b)
+                  # Retire the owned session before the only successful reap. Never
+                  # signal a process group after Popen has reaped the direct child.
+                  try:retire_group(p)
+                  except ChildProcessError:
+                      identity_known=False;raise Refusal("child-identity-lost")
+                  row["exit"]=p.wait(timeout=5)
+                  need(accept_nonzero or row["exit"]==0,"child-exit");disk()
+                  return bytes(buf[0]),row["exit"]
+              finally:
+                  try:
+                      if p is not None and identity_known and p.returncode is None:
+                          try:observed_exit(p)
+                          except ChildProcessError:identity_known=False
+                          if identity_known:
+                              try:retire_group(p)
+                              except ChildProcessError:identity_known=False
+                              if identity_known:
+                                  try:p.wait(timeout=5)
+                                  except subprocess.TimeoutExpired:raise Refusal("child-retirement")
+                  finally:
+                      if p is not None:
+                          for f in (p.stdout,p.stderr):
+                              if f is not None:f.close()
+                      sel.close()
+                      row.update({"stdout_bytes":len(buf[0]),"stdout_sha256":sha(buf[0]),"stderr_bytes":len(buf[1]),"stderr_sha256":sha(buf[1]),"elapsed_ms":int((time.monotonic()-start)*1000),"stdout_excerpt":bytes(buf[0][:4096]).decode("utf-8","replace").replace(str(root),"<owned>"),"stderr_excerpt":bytes(buf[1][:4096]).decode("utf-8","replace").replace(str(root),"<owned>")})
+                      receipt["commands"].append(row)
+                  need(identity_known,"child-identity-lost")
+          
+          
+          class Redirect(urllib.request.HTTPRedirectHandler):
+              def __init__(self,path):self.path=path;self.count=0
+              def redirect_request(self,req,fp,code,msg,headers,newurl):
+                  self.count+=1;u=urllib.parse.urlsplit(newurl)
+                  need(self.count==1 and code==302 and urllib.parse.urlsplit(req.full_url).hostname=="github.com" and u.scheme=="https" and u.hostname=="release-assets.githubusercontent.com" and u.path==self.path and not u.username and not u.password and u.port in (None,443),"release-redirect")
+                  return super().redirect_request(req,fp,code,msg,headers,newurl)
+          def acquire(name,n,digest,terminal):
+              receipt["stage"]="acquire-"+name
+              redirect=Redirect(terminal);opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),redirect)
+              dest=root/name;h=hashlib.sha256();total=0;deadline=time.monotonic()+90
+              with opener.open(urllib.request.Request(RELEASE+name,headers={"User-Agent":"wang-wbc-f32-stock-diagnostic/1","Accept-Encoding":"identity"}),timeout=20) as r,dest.open("xb") as f:
+                  u=urllib.parse.urlsplit(r.url);need(r.status==200 and redirect.count==1 and u.hostname=="release-assets.githubusercontent.com" and u.path==terminal and r.headers.get("Content-Length")==str(n),"release-terminal")
+                  while True:
+                      need(time.monotonic()<deadline,"release-deadline")
+                      data=r.read(min(1024*1024,n-total+1))
+                      if not data:break
+                      total+=len(data);need(total<=n,"release-extent");h.update(data);f.write(data)
+              need(total==n and h.hexdigest()==digest,"release-integrity");disk()
+              return dest
+          def extract_wang(archive):
+              dest=root/"wang";selected=0;expanded=0
+              with tarfile.open(archive,"r:gz") as tar:
+                  for entry in tar:
+                      p=pathlib.PurePosixPath(entry.name)
+                      need(not p.is_absolute() and ".." not in p.parts and (entry.isfile() or entry.isdir()),"archive-member")
+                      if entry.isfile():expanded+=entry.size;need(expanded<=256*1024**2,"archive-expanded-cap")
+                      if p.name=="wang" and entry.isfile():
+                          selected+=1;need(selected==1 and entry.size==BINARY_BYTES,"binary-extent")
+                          h=hashlib.sha256();total=0
+                          with tar.extractfile(entry) as stream,dest.open("xb") as out:
+                              while True:
+                                  data=stream.read(1024*1024)
+                                  if not data:break
+                                  total+=len(data);need(total<=BINARY_BYTES,"binary-extent");h.update(data);out.write(data)
+                          need(total==BINARY_BYTES and h.hexdigest()==BINARY_SHA,"binary-integrity")
+              need(selected==1,"binary-identity")
+              with dest.open("rb") as f:header=f.read(20)
+              need(header[:6]==b"\x7fELF\x02\x01" and struct.unpack_from("<H",header,18)[0]==62,"binary-architecture")
+              dest.chmod(0o700);disk();return dest
+          def machine_result(raw,mode,name,exit_code):
+              d=json.loads(raw)
+              need(d["format"]=="wang-tests-result/1" and d["scope"]==("executed-vm-tests" if mode=="Source" else "executed-wbc-tests"),"machine-mode")
+              counts=d["counts"];rows=d["files"]
+              need(counts["files"]==1 and counts["total"]==1 and len(rows)==1 and len(rows[0]["cases"])==1,"machine-counts")
+              row=rows[0]["cases"][0];need(row["name"]==name,"machine-case")
+              status=row["status"]
+              if status=="pass":
+                  need(d["ok"] is True and exit_code==0 and counts=={"files":1,"passed":1,"failed":0,"skipped":0,"unsupported":0,"total":1},"pass-consistency")
+              elif status=="unsupported" and mode=="WBC":
+                  need(counts=={"files":1,"passed":0,"failed":0,"skipped":0,"unsupported":1,"total":1},"unsupported-consistency")
+              else:
+                  raise Refusal("unexpected-case-status")
+              return {"scope":d["scope"],"counts":counts,"case":name,"status":status,"exit":exit_code,"ok":d["ok"]}
+          try:
+              need(shutil.disk_usage(root).free>=GIB,"host-disk-capacity")
+              need(len(TESTS)==3 and set(TESTS)==set(TEST_SHA) and all(sha(v.encode())==TEST_SHA[k] for k,v in TESTS.items()),"fixture-identity")
+              meta=acquire(PACKAGE_RECEIPT,2380,PACKAGE_RECEIPT_SHA,PACKAGE_RECEIPT_TERMINAL)
+              package=json.loads(meta.read_bytes())
+              need(package["version"]=="1.1.0" and package["cwang"]=="0" and package["target"]=="x86_64-unknown-linux-musl" and package["source_commit"]=="76c103d5d01efbaba60bd3506e4306779b919fa8" and package["archive"]["bytes"]==ARCHIVE_BYTES and package["archive"]["sha256"]==ARCHIVE_SHA and package["payload"]["wang"]["bytes"]==BINARY_BYTES and package["payload"]["wang"]["sha256"]==BINARY_SHA,"official-release-receipt")
+              receipt["release"]={"source":package["source_commit"],"archive_sha256":ARCHIVE_SHA,"archive_bytes":ARCHIVE_BYTES,"receipt_sha256":PACKAGE_RECEIPT_SHA,"binary_sha256":BINARY_SHA,"binary_bytes":BINARY_BYTES}
+              archive=acquire(ARCHIVE,ARCHIVE_BYTES,ARCHIVE_SHA,ARCHIVE_TERMINAL)
+              wang=extract_wang(archive)
+              version,_=run("version",[wang,"--version"],15)
+              need(re.search(r"\b1\.1\.0\b",version.decode("utf8")) is not None,"stock-version")
+              for name,source in TESTS.items():
+                  testfile=project/(name+".test.wang");testfile.write_bytes(source.encode())
+                  run("strict-"+name,[wang,"check",testfile,"--ownership"],30)
+                  result={};receipt["cases"][name]=result
+                  raw,code=run("Source-"+name,[wang,"test",testfile,"--strict","-j","1","--result-json"],60)
+                  result["Source"]=machine_result(raw,"Source",name,code)
+                  raw,code=run("WBC-"+name,[wang,"test",testfile,"--strict","-j","1","--result-json","--wbc","--wbc-timeout-ms","30000"],60,accept_nonzero=True)
+                  try:
+                      json.loads(raw)
+                  except (json.JSONDecodeError,UnicodeError):
+                      last=receipt["commands"][-1]
+                      bounded=last["stdout_excerpt"]+"\n"+last["stderr_excerpt"]
+                      # Only absent/malformed machine JSON and a normal positive
+                      # exit can be classified as a case-specific diagnostic.
+                      if code>0 and re.search(r"\bE_WBC_INCOMPLETE\b",bounded):
+                          result["WBC"]={"case":name,"status":"diagnostic-incomplete","exit":code,"machine_result_verified":False}
+                      else:
+                          result["WBC"]={"case":name,"status":"unclassified","exit":code,"machine_result_verified":False}
+                  else:
+                      try:
+                          need(code>=0,"signalled-case")
+                          result["WBC"]=machine_result(raw,"WBC",name,code)
+                      except (Refusal,TypeError,KeyError,IndexError,AttributeError):
+                          # A valid JSON document with contradictory schema,
+                          # count, status or identity must never use fallback.
+                          result["WBC"]={"case":name,"status":"unclassified","exit":code,"machine_result_verified":False}
+              need(len(receipt["cases"])==3 and all(v["Source"]["status"]=="pass" and v["WBC"]["status"] in ("pass","unsupported","diagnostic-incomplete") for v in receipt["cases"].values()),"incomplete-or-unclassified")
+              receipt["status"]="Observed";receipt["stage"]="complete"
+          except Refusal as e:receipt["failure_code"]=str(e)
+          except Exception as e:receipt["failure_type"]=type(e).__name__
+          finally:
+              try:shutil.rmtree(root);receipt["cleanup"]=not root.exists()
+              except OSError:receipt["cleanup"]=False
+              if not receipt["cleanup"]:receipt["status"]="Failed";receipt["stage"]="cleanup"
+              encoded=json.dumps(receipt,ensure_ascii=True,separators=(",",":")).encode();need(len(encoded)<=65536,"receipt-bound")
+              with report.open("xb") as f:f.write(encoded)
+              print("WBC F32 read direct stock diagnostic",receipt["status"],receipt["stage"],"cleanup",receipt["cleanup"])
+          sys.exit(0 if receipt["status"]=="Observed" and receipt["cleanup"] else 1)
+          WANG_F32_WORKER
+      - name: Verify exact worker and run selected stock tests
+        env:
+          EXPECTED_HEAD: ${{ inputs.expected_head }}
+        shell: bash
+        run: |
+          set -eu
+          owned="$RUNNER_TEMP/wang-wbc-f32-worker-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test -d "$owned" && test ! -L "$owned" && test -f "$owned/worker.py" && test ! -L "$owned/worker.py"
+          printf '%s  %s\n' '35c51996bb8038584f944932e6f1e18b32fc60a3fb5ed274a0a5da8ed1a04cd6' "$owned/worker.py" | sha256sum -c -
+          python3.12 -I "$owned/worker.py"
+      - name: Retain only bounded redacted JSON evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wang-wbc-f32-read-diagnostic
+          path: ${{ runner.temp }}/wang-wbc-f32-read-diagnostic.json
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Retire only owned worker staging
+        if: always()
+        shell: bash
+        run: |
+          set -eu
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          owned="$RUNNER_TEMP/wang-wbc-f32-worker-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if test -d "$owned" && test ! -L "$owned"; then
+            rm -f -- "$owned/worker.py"
+            rmdir -- "$owned"
+          fi
