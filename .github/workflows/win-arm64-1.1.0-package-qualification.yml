@@ -39,9 +39,9 @@ jobs:
           $script=Join-Path $base ('wang-winarm64-qualifier-'+$env:GITHUB_RUN_ID+'-'+$env:GITHUB_RUN_ATTEMPT+'.ps1')
           if(Test-Path -LiteralPath $script){throw 'Fresh script scratch required'}
           $r=gh api "repos/neko233-com/wang-lang/contents/scripts/package-1.1.0/QualifyWindowsArm64.ps1?ref=$($env:EXPECTED_WORKFLOW)"|ConvertFrom-Json -AsHashtable
-          if($r.type -cne 'file' -or $r.encoding -cne 'base64' -or $r.sha -cne 'd1f15c71ffa73ff664de6897e6345b5cea82bf19' -or $r.size -ne 67182){throw 'Exact qualifier Git identity'}
+          if($r.type -cne 'file' -or $r.encoding -cne 'base64' -or $r.sha -cne '6dc943de1bce0fe3e26ac79d63a5a104a740da59' -or $r.size -ne 67328){throw 'Exact qualifier Git identity'}
           [byte[]]$b=[Convert]::FromBase64String($r.content)
-          if($b.Length -ne 67182 -or [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($b)).ToLowerInvariant() -cne 'f554b0b680e191c753425fcb9ff275dad1c0ba993f70ee3152e5fb125526d679'){throw 'Exact qualifier raw digest'}
+          if($b.Length -ne 67328 -or [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($b)).ToLowerInvariant() -cne 'dcf1ab855c15db9dd86620924c3716bad2d82b5e7bbcc239a9c22a5a255ea353'){throw 'Exact qualifier raw digest'}
           # This fixed path is absent until final independent provider approval.
           # Its raw bytes are bound by the exact reviewed workflow commit, not
           # a workflow-dispatch input. Never substitute historical provider pins.

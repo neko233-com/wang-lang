@@ -217,7 +217,10 @@ function VerifyProviderAuthority {
   Need ($r.format -ceq $ap.receipt_format -and $r[$binding.custody] -is [bool] -and $r[$binding.custody] -eq $true -and $r[$binding.actual_tests] -eq 0 -and $r[$binding.actual_executed] -eq 0) 'approved signed structural-only materialization receipt'
   $compact=$r[$binding.compact];Pin $compact;Need (Same $compact $ap.asset) 'signed compact asset custody identity'
   $imports=$r[$binding.imports];Need ($imports -is [Collections.IDictionary] -and $imports.git -ceq $authority[$role+'_imports'].git -and $imports.count -eq $ap.import_count -and (Same $imports $authority[$role+'_imports'])) 'signed exact import map custody'
-  $manifest=$r[$binding.manifest];$notice=$r[$binding.notice];Pin $manifest;Pin $notice
+  $manifest=$r[$binding.manifest];$notice=$r[$binding.notice]
+  if($role -ceq 'secure'){Pin $manifest $true;Need ($manifest.git -ceq $ap.manifest.git) 'signed SECURE223 manifest exact Git custody'}
+  else{Pin $manifest}
+  Pin $notice
   Need ((Same $manifest $ap.manifest) -and (Same $notice $ap.notice)) 'signed manifest/notice custody identities'
   $null=ApprovedSourceMap $ap.manifest;$null=ApprovedSourceMap $ap.notice
   if($role -ceq 'base'){
