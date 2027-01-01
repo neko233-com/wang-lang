@@ -3,6 +3,7 @@
 use super::*;
 use cranelift_codegen::ir::TrapCode;
 use wang_core::ir::{PatternIndex, PatternLength, PatternPlan};
+mod bytes_payload_borrow;
 
 fn require(builder: &mut FunctionBuilder, test: Value, miss: Block) {
     let pass = builder.create_block();
@@ -155,7 +156,15 @@ impl AotCompiler<'_> {
                     .ok_or("AOT checked sum pattern has no payload type")?;
                 let payload = if layout.has_owned_payload() {
                     let (raw, codec) = self.result_payload_typed(builder, layout, input, variant)?;
-                    if codec.is_owned() {
+                    if owned_result_subject && variant == wang_core::types::InlineVariant::Ok
+                        && codec == wang_core::types::SumPayload::OwnedBytes
+                        && self.runtime.plugin.is_none()
+                        && bytes_payload_borrow::observes_only(self.program, name, arm.guard, arm.result)
+                    {
+                        // The retained subject outlives every read, including
+                        // guard failure and the checked error cleanup edge.
+                        raw
+                    } else if codec.is_owned() {
                         self.call_runtime(builder, self.runtime.result_clone_payload, &[raw])
                             .ok_or("AOT Result pattern payload clone failed")?
                     } else { raw }
@@ -485,3 +494,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod bytes_payload_borrow_tests;

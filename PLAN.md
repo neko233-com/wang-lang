@@ -37,6 +37,21 @@
 - 后续独立工具链里程碑：普通项目/工作区成员/依赖声明唯一严格的 `[toolchain] wang = "<精确语言版本>"`，规范解析、版本一致性先于源码、钩子或 fetch，缓存/锁身份纳入版本；迁移现已使用的精确 `wang-toolchain.toml` sidecar 后不保留重复或浮动权威。单文件合成项目显式豁免。先完成受检边界再推广生态，不静默忽略字段。
 - 后续独立 GUI provider 里程碑：当前 typed Sys.Gui API 仅受检 offscreen Apple arm64 Metal 与 Windows x64 D3D12；可见窗口、主线程事件泵、resize/DPI、输入/IME 需新增明确类型化窗口/事件句柄与生命周期、受限事件数据及 stock provider 精确 ABI/导出。保持 offscreen、实际可见物理输入、IME、字体/GPU 与平台分别验证，未支持目标在效果前拒绝，禁止把 VM 或截图测试冒充实际设备。
 
+### AOT 临时缓冲回收 / Temporary buffer lifetimes
+
+仅在编译器能证明不逃逸时回收本地新建字节缓冲，借用只读匹配载荷，并将只读取固定标量字段的文件查询缩短到本次调用。保留别名、未知调用、动态路径等既有通用路径。未更改语言或运行时 ABI，已有二进制需重新构建才能受益。
+
+在 macOS arm64 以 `CWANG=0` 构建并执行 [AotBufferLifetimeProbe.wang](tests/AotBufferLifetimeProbe.wang)。每个模式独立运行一次，循环期间不换进程。使用隔离的 HOME 和临时目录，空工具搜索路径，按 `/usr/bin/time -l` 的最大 RSS 计十进制 MB。探针格式及严格所有权通过，`wang-aot` 本地缓冲、匹配载荷和文件标量的定向单元测试 12/12。对应编译器 SHA-256 为已发布对照 `dc88d44c4058109838ec7199960cabbd9400c867af90cddc46ca29cb2a273070` 与基于 `6c8aa1e7` 的开发构建 `db460830b4b1e27a4a639a8e7743a3de8992baf98afb8b8ca7aab94ac9e5dbe2`。
+
+| Mode | Work within one process | Baseline MB | Candidate MB |
+|---|---|---:|---:|
+| `read` | 512 × 256 KiB range reads into a reused destination | 146.57 | 2.97 |
+| `stat` | 20,000 pairs of existing and missing file queries | 64.37 | 2.20 |
+| `bytes` | 512 × 256 KiB local allocations | 144.90 | 2.00 |
+| `write` | 128 exclusive publications of 262,143-byte slices | 36.45 | 2.70 |
+
+Rebuild consumers to use this internal AOT fix. These finite Mac samples cover the named operations only. General leak freedom, long-running applications, VM, WBC, other targets and release qualification remain separate checks.
+
 ### 下一发行与跨应用架构门禁（持续维护，不新增签收百分比）
 
 - 下一版先冻结唯一源码树/版本/工具链，修复并真实验证 Linux ARM64 空字面量、Windows ARM64 checked fallible 的确切 runtime 归属（旧编译器实际 Abs8 指向 `wang_task_failure_pending`，不是通用 relocation 放行），新 ARM 受检有限 Channel loan、Arc 获取/回滚、Join/取消/失败以及安全清理的实现和真实运行校验仍为独立门禁。Windows x64 stock0 正确拒绝可选外部 C，专用 foreign-C 检查不混为默认路径；SDK 子产物独立证据保存。Mac/Linux/Win各自真实运行、安装/回滚、secure、Web SDK 与全局 Latest 单独判定，使用免费的标准 public runner，源码编译成功或私有结构镜像不能算目标已验。

@@ -1,0 +1,102 @@
+// Standalone RSS probe. Build once with CWANG=0 and measure the generated
+// executable separately with read, stat, bytes or write. Each run owns its
+// entire fixture. The byte counters are finite workloads, not RSS limits.
+import Binary;
+import FileSystem;
+import OperatingSystem;
+
+fn Size(path: string) -> int64 {
+    const stat = Sys.FsStat(path, false);
+    if (!Json.AsBool(Json.Get(stat, "ok"))) {
+        return -1;
+    }
+    if (!Json.AsBool(Json.Get(stat, "value.is_file")) || Json.AsBool(Json.Get(stat, "value.is_symlink"))) {
+        return -2;
+    }
+    return Json.AsI64(Json.Get(stat, "value.size"));
+}
+
+fn Fill(handle: int64, dst: bytes) -> bool {
+    const result = Sys.FsReadByteReaderRange(handle, 0 as int64, dst.Len() as int64);
+    return match (result) {
+        Result.Ok(block) => block.Len() == dst.Len() && Binary.copy(dst, 0, block, 0, dst.Len()),
+        Result.Error(_) => false,
+    };
+}
+
+fn Scratch(size: int32) -> int32 {
+    const block = Bytes.New(size);
+    block[0] = 97;
+    block[size - 1] = 29;
+    return block[0] + block[size - 1];
+}
+
+fn Publish(path: string, data: bytes) -> bool {
+    const chunk = data.Slice(0, data.Len() - 1);
+    return Json.AsBool(Json.Get(Sys.FsWriteByteBufNewAtomic(path, chunk), "ok"));
+}
+
+fn ReadRepeatedly(path: string) -> bool {
+    const data = Bytes.New(262144);
+    const handle = Result.UnwrapOr(FileSystem.open_byte_reader(path), 0 as int64);
+    if (handle == 0) {
+        return false;
+    }
+    var ok = true;
+    for i in 0..512 {
+        data[5] = 11;
+        if (!Fill(handle, data) || data[5] != 42 || data[data.Len() - 1] != 29) {
+            ok = false;
+            break;
+        }
+    }
+    return Result.UnwrapOr(FileSystem.close_byte_reader(handle), false) && ok;
+}
+
+@Version("1")
+fn main() {
+    const args = OperatingSystem.args();
+    AssertEq(args.Len(), 1);
+    const mode = args.Get(0);
+    Assert(mode == "read" || mode == "stat" || mode == "bytes" || mode == "write");
+    if (mode == "bytes") {
+        for i in 0..512 {
+            AssertEq(Scratch(262144), 126);
+        }
+        return;
+    }
+    const root = FileSystem.temp_dir("wang-aot-buffer");
+    const path = root + "/block";
+    const missing = root + "/absent";
+    const data = Bytes.New(262144);
+    data[5] = 42;
+    data[data.Len() - 1] = 29;
+    FileSystem.grant("delete");
+    var ok = true;
+    if (mode == "write") {
+        for i in 0..128 {
+            if (!Publish(path, data)) {
+                ok = false;
+                break;
+            }
+            ok = ok && Size(path) == 262143;
+            FileSystem.remove(path);
+        }
+    } else {
+        Assert(Json.AsBool(Json.Get(FileSystem.write_byte_buf_new_atomic_result(path, data), "ok")));
+        if (mode == "read") {
+            ok = ReadRepeatedly(path);
+        } else {
+            for i in 0..20000 {
+                if (Size(path) != 262144 || Size(missing) != -1) {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        FileSystem.remove(path);
+    }
+    FileSystem.remove(root);
+    FileSystem.revoke("delete");
+    Assert(ok);
+}

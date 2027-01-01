@@ -125,6 +125,8 @@ mod packed_local;
 mod packed_list;
 mod dense_list;
 mod local_arena;
+mod local_bytes;
+mod file_facts;
 mod local_strong;
 mod numeric_pow;
 mod fma32;
@@ -1284,6 +1286,8 @@ struct FnState {
     escaped_containers: HashSet<u32>,
     local_strong: Option<Box<local_strong::Plan>>,
     local_arena: Option<Box<local_arena::Plan>>,
+    local_bytes: Option<Box<local_bytes::Plan>>,
+    file_facts: HashMap<u32, (Value, bool)>,
     scoped_classes: wang_core::ir::ScopedClassPlan,
     local_rc_lists:wang_core::ir::NativeLocalRcListPlan,
     loops: Vec<(LoopId, LoopTargets)>,
@@ -1341,6 +1345,8 @@ impl FnState {
             escaped_containers: HashSet::new(),
             local_strong: None,
             local_arena: None,
+            local_bytes: None,
+            file_facts: HashMap::new(),
             scoped_classes: wang_core::ir::ScopedClassPlan::default(),
             local_rc_lists:wang_core::ir::NativeLocalRcListPlan::default(),
             loops: Vec::new(),
@@ -2366,6 +2372,9 @@ impl<'a> AotCompiler<'a> {
             if self.self_link_win64 && state.ordinary_invocation_rollback && !self.test_mode && !state.fallible_task_frame {
                 state.local_arena = local_arena::Plan::checked(self.program, f);
             }
+            if self.runtime.plugin.is_none() && !state.fallible_task_frame {
+                state.local_bytes = local_bytes::Plan::checked(self.program, f);
+            }
             self.compile_block(builder, state, body)?;
             if matches!(state.typed_phase,
                 typed_root::Phase::InitCapture | typed_root::Phase::Ready | typed_root::Phase::Pending(_))
@@ -2752,7 +2761,9 @@ impl<'a> AotCompiler<'a> {
             let arm64_root=if self.module.stock_arm64(){self.arm64_resource_site(state,block,position)?}else{None};
             let prior_constructor=state.arm64_resource_constructor;
             state.arm64_resource_constructor=arm64_root.as_ref().map(|(_,id)|*id);
-            self.compile_stmt(builder, state, &instruction.op)?;
+            if !self.bind_file_facts(builder, state, block, position)? {
+                self.compile_stmt(builder, state, &instruction.op)?;
+            }
             state.arm64_resource_constructor=prior_constructor;
             if !is_terminated(builder){self.finish_heap_class_temps(builder,state,heap_from);}
             let before_resource=state.drops.len();
@@ -3856,6 +3867,10 @@ impl<'a> AotCompiler<'a> {
                 }else if let Some(kind) = container_kind {
                     state.tracked_containers.insert(var.as_u32(), kind);
                     state.drops.push(Cleanup::OwnedContainer { variable: var, kind });
+                } else if state.local_bytes.as_ref().is_some_and(|plan| plan.owns(init.id)) {
+                    // Fresh, immutable local binding. A byte owner has the
+                    // same two-allocation layout as a temporary text owner.
+                    state.drops.push(Cleanup::TemporaryText(stored));
                 } else if fresh_string {
                     state.tracked_strings.insert(var.as_u32());
                     state.drops.push(Cleanup::OwnedString { variable: var });
@@ -4481,6 +4496,14 @@ impl<'a> AotCompiler<'a> {
         expr: &Expr,
         ty: Type,
     ) -> Result<Value, String> {
+        if let Some(&(leaf, boolean)) = state.file_facts.get(&expr.id) {
+            // A failed query can leave a null leaf. Preserve the ordinary
+            // checked conversion at the original, possibly guarded use.
+            self.emit_fail_loc(builder, state)?;
+            let func = if boolean { self.runtime.json_checked_bool } else { self.runtime.json_checked_i64 };
+            let raw = self.call_runtime(builder, func, &[leaf]).ok_or("missing file scalar")?;
+            return Ok(if boolean { self.as_bool(builder, raw) } else { raw });
+        }
         if let Some(Res::ScopedCallableRef{module,name,captures,signature,capture_signature})=self.program.resolutions.get(expr.id as usize).cloned(){
             return self.scoped_callable_environment(builder,state,module,&name,&captures,signature,capture_signature);
         }
