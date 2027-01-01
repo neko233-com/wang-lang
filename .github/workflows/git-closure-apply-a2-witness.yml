@@ -1,0 +1,226 @@
+name: Wang exact recursive Git closure A2 focused witness
+on:
+  workflow_dispatch:
+    inputs:
+      base: {description: Exact reviewed tooling main commit, required: true, type: string}
+      base_tree: {description: Exact reviewed tooling main tree, required: true, type: string}
+      candidate: {description: Exact reviewed eleven-path transient source commit, required: true, type: string}
+      tree: {description: Exact reviewed transient source tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: wang-git-closure-apply-a2-witness
+  cancel-in-progress: false
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 37
+    defaults:
+      run:
+        shell: bash
+    env:
+      CWANG: '0'
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+      CARGO_PROFILE_DEV_OPT_LEVEL: '0'
+      CARGO_PROFILE_TEST_OPT_LEVEL: '0'
+      BASE: ${{ inputs.base }}
+      BASE_TREE: ${{ inputs.base_tree }}
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+    steps:
+      - name: Verify exact public main and transient diagnostic reference
+        id: authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$BASE"
+          test "$GITHUB_WORKFLOW_SHA" = "$BASE"
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          python3 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1],encoding="utf-8"))["repository"]
+          assert r["id"]==1485867597 and r["full_name"]=="neko233-com/wang-lang" and r["private"] is False and r["default_branch"]=="main"
+          PY
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE_TREE" =~ ^[0-9a-f]{40}$ && "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          test "$BASE" != "$CANDIDATE"
+          remote=https://github.com/neko233-com/wang-lang.git
+          ref="refs/tags/validation-git-closure-apply-a2-${CANDIDATE:0:8}"
+          test "$(git ls-remote --heads "$remote" refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$BASE")"
+          test "$(git ls-remote --tags --refs "$remote" "$ref")" = "$(printf '%s\t%s' "$CANDIDATE" "$ref")"
+          printf 'validation_ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+          test -n "$RUNNER_TEMP"
+          root="$RUNNER_TEMP/wang-git-closure-apply-a2-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$root" && test ! -L "$root"
+          mkdir -m 700 "$root"
+          mkdir -m 700 "$root/tmp"
+          printf 'WITNESS_ROOT=%s\nCARGO_TARGET_DIR=%s\nCARGO_HOME=%s\nTMPDIR=%s\nTEMP=%s\nTMP=%s\n' "$root" "$root/target" "$root/cargo" "$root/tmp" "$root/tmp" "$root/tmp" >> "$GITHUB_ENV"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 8388608
+      - name: Checkout exact advertised validation reference
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.authority.outputs.validation_ref }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Verify exact eleven candidate paths and unchanged A2 readset
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test "$(git rev-parse "$BASE^{tree}")" = "$BASE_TREE"
+          test "$(git rev-list --parents -n1 HEAD)" = "$CANDIDATE $BASE"
+          test -z "$(git status --porcelain)"
+          expected=$(printf 'M\tcrates/wang-core/src/manifest/graph.rs\nM\tcrates/wang-core/src/manifest/graph/closure_plan.rs\nM\tcrates/wang-core/src/manifest/install.rs\nA\tcrates/wang-core/src/manifest/install/closure_budget.rs\nA\tcrates/wang-core/src/manifest/graph/closure_plan/policy.rs\nA\tcrates/wang-core/src/manifest/graph/closure_plan/apply.rs\nM\tcrates/wang-core/src/manifest.rs\nM\tcrates/wang-cli/src/main.rs\nA\tcrates/wang-cli/tests/git_closure_apply.rs\nM\tdocs/packages.md\nM\tcrates/wang-core/src/manifest/identity_lock.rs\n' | LC_ALL=C sort)
+          test "$(git diff --no-renames --name-status "$BASE" HEAD | LC_ALL=C sort)" = "$expected"
+          workflow=.github/workflows/git-closure-apply-a2-witness.yml
+          test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          test "$(git rev-parse "$BASE:$workflow")" = "$(git rev-parse "HEAD:$workflow")"
+          test "$(git rev-parse "$BASE:crates/wang-core/src/manifest/graph.rs")" = ce0ffdbde1e58b2f031fde44762cf904399ef3cc
+          test "$(git rev-parse "HEAD:crates/wang-core/src/manifest/graph.rs")" = a5eeed3da4c32fb8c7a5a10520c433f5d21bb73a
+          test "$(sha256sum "crates/wang-core/src/manifest/graph.rs" | cut -d' ' -f1)" = 280734d9db0e6812e161225890d1f3e0832f09b511c4ea61c54cf9647c4a458a
+          test "$(wc -c < "crates/wang-core/src/manifest/graph.rs" | tr -d '[:space:]')" = 68484
+          test "$(git rev-parse "$BASE:crates/wang-core/src/manifest/graph/closure_plan.rs")" = c91ac76bf91f58f35c23ab9691df64dbd03b6930
+          test "$(git rev-parse "HEAD:crates/wang-core/src/manifest/graph/closure_plan.rs")" = 57bff3f0913cf9c6e3b00eccf4a92c1b3e90eb30
+          test "$(sha256sum "crates/wang-core/src/manifest/graph/closure_plan.rs" | cut -d' ' -f1)" = 65e6122a8d215c2e2a07d3c88817fe2f2c690b3f9208fcd4c6a710ae540ac694
+          test "$(wc -c < "crates/wang-core/src/manifest/graph/closure_plan.rs" | tr -d '[:space:]')" = 17979
+          test "$(git rev-parse "$BASE:crates/wang-core/src/manifest/install.rs")" = c20ad32bcb68de7c7ff79f739900b5b981f4968a
+          test "$(git rev-parse "HEAD:crates/wang-core/src/manifest/install.rs")" = d7c3ab85d908f2ed97dd90387ebcfeab14f656de
+          test "$(sha256sum "crates/wang-core/src/manifest/install.rs" | cut -d' ' -f1)" = 09b4553e312266d5e8f3981a57d49f2aa0e8210c12e45ba952eb0bf4b00328a4
+          test "$(wc -c < "crates/wang-core/src/manifest/install.rs" | tr -d '[:space:]')" = 33674
+          if git cat-file -e "$BASE:crates/wang-core/src/manifest/install/closure_budget.rs" 2>/dev/null; then exit 1; fi
+          test "$(git rev-parse "HEAD:crates/wang-core/src/manifest/install/closure_budget.rs")" = e95cea0a362cfad199fa8d6b91d2359eb8bf836e
+          test "$(sha256sum "crates/wang-core/src/manifest/install/closure_budget.rs" | cut -d' ' -f1)" = 9dc6f48b9edd1f7f50837e1ea3728183a624ab632a2ef5586ca7afad205ed27d
+          test "$(wc -c < "crates/wang-core/src/manifest/install/closure_budget.rs" | tr -d '[:space:]')" = 21524
+          if git cat-file -e "$BASE:crates/wang-core/src/manifest/graph/closure_plan/policy.rs" 2>/dev/null; then exit 1; fi
+          test "$(git rev-parse "HEAD:crates/wang-core/src/manifest/graph/closure_plan/policy.rs")" = c7883e6ec1dbc9ba6aa4b27383a90c99d05a7e08
+          test "$(sha256sum "crates/wang-core/src/manifest/graph/closure_plan/policy.rs" | cut -d' ' -f1)" = 31edd3eb2ff77306ad5d8cd7e61261163ba55454c4be5b03d6f4d07ef3209ca4
+          test "$(wc -c < "crates/wang-core/src/manifest/graph/closure_plan/policy.rs" | tr -d '[:space:]')" = 8316
+          if git cat-file -e "$BASE:crates/wang-core/src/manifest/graph/closure_plan/apply.rs" 2>/dev/null; then exit 1; fi
+          test "$(git rev-parse "HEAD:crates/wang-core/src/manifest/graph/closure_plan/apply.rs")" = 0252a8711abfb32819324d314a5a18f4735b14ee
+          test "$(sha256sum "crates/wang-core/src/manifest/graph/closure_plan/apply.rs" | cut -d' ' -f1)" = 82837719e68352d725261d7e3cb2a0040caae5226c8cc7932a1a2cba49ec7a9e
+          test "$(wc -c < "crates/wang-core/src/manifest/graph/closure_plan/apply.rs" | tr -d '[:space:]')" = 7370
+          test "$(git rev-parse "$BASE:crates/wang-core/src/manifest.rs")" = 05b6b432bdefea99ea34543fd04b4366625bceb8
+          test "$(git rev-parse "HEAD:crates/wang-core/src/manifest.rs")" = 41a43a73b55c866ea0cd6b44014cece416c51410
+          test "$(sha256sum "crates/wang-core/src/manifest.rs" | cut -d' ' -f1)" = 04dc713dc103350fd876ab664804f9e8be43b5056cc01a199181407199923b8a
+          test "$(wc -c < "crates/wang-core/src/manifest.rs" | tr -d '[:space:]')" = 50147
+          test "$(git rev-parse "$BASE:crates/wang-cli/src/main.rs")" = 69466375ca87f4ba320af08ec3473cbb18d62a5f
+          test "$(git rev-parse "HEAD:crates/wang-cli/src/main.rs")" = d10fd8d67d6bc1b2697615b0fe8ea4379f3a4186
+          test "$(sha256sum "crates/wang-cli/src/main.rs" | cut -d' ' -f1)" = 1177fb876c3f3a8128d6b139d99ab215598ad7724fa9c1fa0cab0a7e1001946d
+          test "$(wc -c < "crates/wang-cli/src/main.rs" | tr -d '[:space:]')" = 148657
+          if git cat-file -e "$BASE:crates/wang-cli/tests/git_closure_apply.rs" 2>/dev/null; then exit 1; fi
+          test "$(git rev-parse "HEAD:crates/wang-cli/tests/git_closure_apply.rs")" = d88b040363b72e6d0a95f4b4ac37ab84faae0b94
+          test "$(sha256sum "crates/wang-cli/tests/git_closure_apply.rs" | cut -d' ' -f1)" = 1da1de02dd37308e8ea67f9df16e75c68c6d538e330971bd0b6788f2eb7af3c2
+          test "$(wc -c < "crates/wang-cli/tests/git_closure_apply.rs" | tr -d '[:space:]')" = 6639
+          test "$(git rev-parse "$BASE:docs/packages.md")" = d47a368c7eb885007049d8c576e7dd962074824d
+          test "$(git rev-parse "HEAD:docs/packages.md")" = aabc34a97491fb3b13a20462c74c1f639a3c2c6c
+          test "$(sha256sum "docs/packages.md" | cut -d' ' -f1)" = d7bc080f49e82d6523d9d741870f90d6234eaf53699b8517d134cc8fd36dc641
+          test "$(wc -c < "docs/packages.md" | tr -d '[:space:]')" = 67478
+          test "$(git rev-parse "$BASE:crates/wang-core/src/manifest/identity_lock.rs")" = 53baf3d0af86b819640774e60c9911e985dbea8b
+          test "$(git rev-parse "HEAD:crates/wang-core/src/manifest/identity_lock.rs")" = 8f8803c7ae60dd578bbb06300beac562984065c4
+          test "$(sha256sum "crates/wang-core/src/manifest/identity_lock.rs" | cut -d' ' -f1)" = b665c13b66f1ff6b837cdffcf3233f6a54d65145565108a80867cd00eec0fc32
+          test "$(wc -c < "crates/wang-core/src/manifest/identity_lock.rs" | tr -d '[:space:]')" = 23346
+          test "$(git rev-parse "$BASE:crates/wang-core/src/manifest/install/stage.rs")" = 84575336f294bac7015bf2c53fd4146d4267bbbb
+          test "$(git rev-parse "HEAD:crates/wang-core/src/manifest/install/stage.rs")" = 84575336f294bac7015bf2c53fd4146d4267bbbb
+          test "$(git rev-parse "$BASE:crates/wang-core/src/manifest/git_auth.rs")" = a3083ce359aba1392e3540ee8554b679c1260f80
+          test "$(git rev-parse "HEAD:crates/wang-core/src/manifest/git_auth.rs")" = a3083ce359aba1392e3540ee8554b679c1260f80
+          test "$(git rev-parse "$BASE:crates/wang-core/src/manifest/update.rs")" = 7ae0a7c03e756ba333d76e8798e8bf513632af1d
+          test "$(git rev-parse "HEAD:crates/wang-core/src/manifest/update.rs")" = 7ae0a7c03e756ba333d76e8798e8bf513632af1d
+          test "$(git rev-parse "$BASE:crates/wang-core/Cargo.toml")" = fa83020771a77cd239f9e066e134bf1ed1018bc2
+          test "$(git rev-parse "HEAD:crates/wang-core/Cargo.toml")" = fa83020771a77cd239f9e066e134bf1ed1018bc2
+          test "$(git rev-parse "$BASE:Cargo.toml")" = 27d0a1727ff3905327580135983b32732d64259a
+          test "$(git rev-parse "HEAD:Cargo.toml")" = 27d0a1727ff3905327580135983b32732d64259a
+          test "$(git rev-parse "$BASE:Cargo.lock")" = f24c1c4650929f8521541e3dc273a9550eb8da67
+          test "$(git rev-parse "HEAD:Cargo.lock")" = f24c1c4650929f8521541e3dc273a9550eb8da67
+          test "$(git rev-parse "$BASE:crates/wang-core/src/project/local_boundary.rs")" = 471e6d4e57a24f64f4c1334b06b1e15e4633ab7a
+          test "$(git rev-parse "HEAD:crates/wang-core/src/project/local_boundary.rs")" = 471e6d4e57a24f64f4c1334b06b1e15e4633ab7a
+          test "$(git rev-parse "$BASE:crates/wang-core/src/loader/offline_leaf.rs")" = 298500249a3fcb82b8bc82cc87a222c465779677
+          test "$(git rev-parse "HEAD:crates/wang-core/src/loader/offline_leaf.rs")" = 298500249a3fcb82b8bc82cc87a222c465779677
+          test "$(git rev-parse "$BASE:crates/wang-core/src/package_graph.rs")" = a5fbfb5efbf773117eb98bcdfea65d2c5fa1773f
+          test "$(git rev-parse "HEAD:crates/wang-core/src/package_graph.rs")" = a5fbfb5efbf773117eb98bcdfea65d2c5fa1773f
+          test "$(git rev-parse "$BASE:crates/wang-cli/src/package_graph.rs")" = ae966ef13b4fd73110e9220abb8cec3ca4045d12
+          test "$(git rev-parse "HEAD:crates/wang-cli/src/package_graph.rs")" = ae966ef13b4fd73110e9220abb8cec3ca4045d12
+          test "$(git rev-parse "$BASE:crates/wang-cli/tests/support/mod.rs")" = 018afdf5ea8115e26ae06f916a2df9159ab050a4
+          test "$(git rev-parse "HEAD:crates/wang-cli/tests/support/mod.rs")" = 018afdf5ea8115e26ae06f916a2df9159ab050a4
+          test "$(git rev-parse "$BASE:crates/wang-cli/Cargo.toml")" = 6c0611e6cd42755a12540e63e32ce0e44490b29c
+          test "$(git rev-parse "HEAD:crates/wang-cli/Cargo.toml")" = 6c0611e6cd42755a12540e63e32ce0e44490b29c
+          test "$(git rev-parse "$BASE:AGENTS.md")" = 53822ad41d5bc8e5abc17e6274db2648872bed6a
+          test "$(git rev-parse "HEAD:AGENTS.md")" = 53822ad41d5bc8e5abc17e6274db2648872bed6a
+      - name: Prepare exact locked Rust dependencies
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          rustc +1.97.0 -vV | tee "$WITNESS_ROOT/rustc.txt"
+          grep -Fx 'host: x86_64-unknown-linux-gnu' "$WITNESS_ROOT/rustc.txt"
+          grep -Fx 'commit-hash: 2d8144b7880597b6e6d3dfd63a9a9efae3f533d3' "$WITNESS_ROOT/rustc.txt"
+          cargo +1.97.0 fetch --locked --target x86_64-unknown-linux-gnu
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 6291456
+      - name: Compile affected Rust units and exact CLI local closure fixture
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          export WANG_HOME="$WITNESS_ROOT/wang-home"
+          mkdir -m 700 "$WANG_HOME"
+          run_logged(){
+            label=$1; limit=$2; shift 2
+            set +e
+            timeout --kill-after=5s "$limit" "$@" > "$WITNESS_ROOT/$label.out" 2> "$WITNESS_ROOT/$label.err"
+            status=$?
+            set -e
+            printf '%s exit=%s\n' "$label" "$status"
+            sha256sum "$WITNESS_ROOT/$label.out" "$WITNESS_ROOT/$label.err"
+            if [[ "$label" != compile-* || "$status" != 0 ]]; then
+              tail -c 8192 "$WITNESS_ROOT/$label.out"
+              tail -c 16384 "$WITNESS_ROOT/$label.err"
+            fi
+            test "$status" = 0
+          }
+          core=(cargo +1.97.0 test --offline --locked --target x86_64-unknown-linux-gnu -p wang-core --lib)
+          cli=(cargo +1.97.0 test --offline --locked --target x86_64-unknown-linux-gnu -p wang-cli --test git_closure_apply)
+          run_logged compile-core 10m "${core[@]}" --no-run
+          run_logged budget 90s "${core[@]}" -- manifest::install::closure_budget::tests:: --test-threads=1
+          grep -F 'test manifest::install::closure_budget::tests::exact_tree_budget_rejects_nonregular_and_bad_metadata ... ok' "$WITNESS_ROOT/budget.out"
+          grep -F 'test manifest::install::closure_budget::tests::supervised_process_group_deadline_and_file_limit ... ok' "$WITNESS_ROOT/budget.out"
+          grep -F 'test result: ok. 2 passed; 0 failed; 0 ignored;' "$WITNESS_ROOT/budget.out"
+          run_logged home 90s "${core[@]}" -- --exact manifest::install::closure_transport_home_and_command_environment_are_isolated --test-threads=1
+          grep -F 'test manifest::install::closure_transport_home_and_command_environment_are_isolated ... ok' "$WITNESS_ROOT/home.out"
+          grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$WITNESS_ROOT/home.out"
+          run_logged policy 90s "${core[@]}" -- --exact manifest::graph::closure_plan::policy::tests::authority_exact_plan_and_tuple --test-threads=1
+          grep -F 'test manifest::graph::closure_plan::policy::tests::authority_exact_plan_and_tuple ... ok' "$WITNESS_ROOT/policy.out"
+          grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$WITNESS_ROOT/policy.out"
+          run_logged size 90s "${core[@]}" -- --exact manifest::graph::closure_plan::closure_encoded_lengths_include_cli_newline --test-threads=1
+          grep -F 'test manifest::graph::closure_plan::closure_encoded_lengths_include_cli_newline ... ok' "$WITNESS_ROOT/size.out"
+          grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$WITNESS_ROOT/size.out"
+          run_logged entry 90s "${core[@]}" -- --exact manifest::identity_lock::bounded_entry_revalidates_exact_blob_and_live_bytes --test-threads=1
+          grep -F 'test manifest::identity_lock::bounded_entry_revalidates_exact_blob_and_live_bytes ... ok' "$WITNESS_ROOT/entry.out"
+          grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$WITNESS_ROOT/entry.out"
+          run_logged compile-cli 10m "${cli[@]}" --no-run
+          run_logged cli 90s "${cli[@]}" -- --exact exact_recursive_apply_requires_each_tuple_before_publish --test-threads=1
+          grep -F 'test exact_recursive_apply_requires_each_tuple_before_publish ... ok' "$WITNESS_ROOT/cli.out"
+          grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$WITNESS_ROOT/cli.out"
+          test -z "$(git status --porcelain)"
+      - name: Remove only owned diagnostic scratch
+        if: always()
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/wang-git-closure-apply-a2-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if [ -d "$root" ] && [ ! -L "$root" ] && [ "${WITNESS_ROOT:-}" = "$root" ]; then
+            rm -rf -- "$root"
+            test ! -e "$root"
+          fi
