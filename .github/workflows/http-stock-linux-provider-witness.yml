@@ -1,0 +1,324 @@
+name: Wang Linux x64 HTTP stock separate provider witness
+on:
+  workflow_dispatch:
+    inputs:
+      base: {description: Exact reviewed workflow main commit, required: true, type: string}
+      base_tree: {description: Exact reviewed workflow main tree, required: true, type: string}
+      candidate: {description: Exact three-path transient source commit, required: true, type: string}
+      tree: {description: Exact three-path transient source tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: http-stock-linux-provider-profile-witness
+  cancel-in-progress: false
+jobs:
+  witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 49
+    defaults:
+      run:
+        shell: bash
+    env:
+      CWANG: '0'
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+      CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+      BASE: ${{ inputs.base }}
+      BASE_TREE: ${{ inputs.base_tree }}
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+    steps:
+      - name: Verify canonical repository and immutable source authority
+        id: authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REPOSITORY_ID" = 1485867597
+          test "$(jq -er '.repository.id' "$GITHUB_EVENT_PATH")" = 1485867597
+          test "$(jq -er '.repository.full_name' "$GITHUB_EVENT_PATH")" = neko233-com/wang-lang
+          jq -e '.repository.private == false and .repository.default_branch == "main"' "$GITHUB_EVENT_PATH" >/dev/null
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$BASE"
+          test "$GITHUB_WORKFLOW_SHA" = "$BASE"
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE_TREE" =~ ^[0-9a-f]{40}$ && "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          test "$BASE" != "$CANDIDATE"
+          remote=https://github.com/neko233-com/wang-lang.git
+          ref="refs/tags/validation-http-stock-linux-provider-${CANDIDATE:0:8}"
+          test "$(git ls-remote --heads "$remote" refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$BASE")"
+          test "$(git ls-remote --tags --refs "$remote" "$ref")" = "$(printf '%s\t%s' "$CANDIDATE" "$ref")"
+          printf 'validation_ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+          test -n "$RUNNER_TEMP"
+          root="$RUNNER_TEMP/wang-http-stock-linux-tool-custody-witness"
+          test ! -e "$root" && test ! -L "$root"
+          mkdir -m 700 "$root"
+          printf 'WITNESS_ROOT=%s\n' "$root" >> "$GITHUB_ENV"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 10485760
+      - name: Checkout exact diagnostic source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.authority.outputs.validation_ref }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Freeze exact three-path private provider source
+        id: freeze
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test "$(git rev-parse "$BASE^{tree}")" = "$BASE_TREE"
+          test "$(git rev-list --parents -n1 HEAD)" = "$CANDIDATE $BASE"
+          test -z "$(git status --porcelain)"
+          expected=$(printf 'A\tscripts/build-aot-linux-http-stock-local.py\nA\tcrates/wang-aot/src/http_stock_local_abi.txt\nA\tscripts/maintainer-linux-http-stock-tool-custody.py\n' | LC_ALL=C sort)
+          test "$(git diff --no-renames --name-status "$BASE" HEAD | LC_ALL=C sort)" = "$expected"
+          workflow=.github/workflows/http-stock-linux-provider-witness.yml
+          test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          test "$(git rev-parse "$BASE:$workflow")" = "$(git rev-parse "HEAD:$workflow")"
+          if git cat-file -e "$BASE:scripts/build-aot-linux-http-stock-local.py" 2>/dev/null; then exit 1; fi
+          test "$(git rev-parse "HEAD:scripts/build-aot-linux-http-stock-local.py")" = 00ac2ed812887998efd9de55ed8ce760404269fa
+          test "$(sha256sum "scripts/build-aot-linux-http-stock-local.py" | cut -d' ' -f1)" = d5d548b83cfbf468368e850a10d29128f0a322d70eb638bf12b1b274fa14ae6c
+          test "$(wc -c < "scripts/build-aot-linux-http-stock-local.py" | tr -d '[:space:]')" = 33414
+          if git cat-file -e "$BASE:crates/wang-aot/src/http_stock_local_abi.txt" 2>/dev/null; then exit 1; fi
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/http_stock_local_abi.txt")" = 1985939addaba319374b81c44b3653ac50312e0f
+          test "$(sha256sum "crates/wang-aot/src/http_stock_local_abi.txt" | cut -d' ' -f1)" = dbc013e52e3730dbc424def7051f53fae4710093f16ecf5dbecc5dd627e103cc
+          test "$(wc -c < "crates/wang-aot/src/http_stock_local_abi.txt" | tr -d '[:space:]')" = 265
+          if git cat-file -e "$BASE:scripts/maintainer-linux-http-stock-tool-custody.py" 2>/dev/null; then exit 1; fi
+          test "$(git rev-parse "HEAD:scripts/maintainer-linux-http-stock-tool-custody.py")" = f276f6b2ba80f89b39f022621fc99c19562ffca7
+          test "$(sha256sum "scripts/maintainer-linux-http-stock-tool-custody.py" | cut -d' ' -f1)" = 340b60698af66fb19f87591130813ea8243bef2a6523f310427a2d8ebaf21ca7
+          test "$(wc -c < "scripts/maintainer-linux-http-stock-tool-custody.py" | tr -d '[:space:]')" = 36192
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/bytes_runtime.inc")" = 305bf298a537ce396a83706dc201257e91178ea2
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/bytes_runtime.inc")" = 305bf298a537ce396a83706dc201257e91178ea2
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/clock_us.h")" = 79ea54a7b958294ceb439e058574fd6ab9b3046e
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/clock_us.h")" = 79ea54a7b958294ceb439e058574fd6ab9b3046e
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/compress_runtime.inc")" = ab9f004007dca4186b1e03fd873e2e46850de165
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/compress_runtime.inc")" = ab9f004007dca4186b1e03fd873e2e46850de165
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/deadline_queue.inc")" = 2e6680fd57155a75392d3e8f99ad0a39b827a8a0
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/deadline_queue.inc")" = 2e6680fd57155a75392d3e8f99ad0a39b827a8a0
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/deadline_runtime_fs.inc")" = 552de1eb427890611a3101cc53f74b7acc120008
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/deadline_runtime_fs.inc")" = 552de1eb427890611a3101cc53f74b7acc120008
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/dense_list_runtime.inc")" = e6b6de5e40320085a2d2773aa70753b619b65144
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/dense_list_runtime.inc")" = e6b6de5e40320085a2d2773aa70753b619b65144
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/held_byte_writer.inc")" = a1374fff092432c00bc988f9eb1fb5cb927f5fb2
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/held_byte_writer.inc")" = a1374fff092432c00bc988f9eb1fb5cb927f5fb2
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/json_parse.inc")" = 17ddc03c11110d445ba559335fe558bb5877c6b3
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/json_parse.inc")" = 17ddc03c11110d445ba559335fe558bb5877c6b3
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/linux_stock_seal.c")" = 29c02a4c32bc5ff49ca86fe9ce9c2eab2eed48b1
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/linux_stock_seal.c")" = 29c02a4c32bc5ff49ca86fe9ce9c2eab2eed48b1
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/linux_stock_slots.S")" = 3d0a3614c57d2aede0030dd17f62ed2f3671aaca
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/linux_stock_slots.S")" = 3d0a3614c57d2aede0030dd17f62ed2f3671aaca
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/linux_stock_start.c")" = 95c3842e5d62d06c62639701f45df7e24de77fd3
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/linux_stock_start.c")" = 95c3842e5d62d06c62639701f45df7e24de77fd3
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/local_io_fs.inc")" = 49a6fb00a151be63dc70bb965522ce50e5d7c012
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/local_io_fs.inc")" = 49a6fb00a151be63dc70bb965522ce50e5d7c012
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/log_runtime.c")" = 4a09daf151b0290de2f16f8100a89def2cf1fb33
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/log_runtime.c")" = 4a09daf151b0290de2f16f8100a89def2cf1fb33
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/mac_cooperating_writer.inc")" = 3ef825a33da20110836f1cf8ba9823f98b655670
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/mac_cooperating_writer.inc")" = 3ef825a33da20110836f1cf8ba9823f98b655670
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/ordinary_worker_retire_fs.inc")" = e35df847e0eb765ea5ea0b5ae7f6ad5d1ffc237f
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/ordinary_worker_retire_fs.inc")" = e35df847e0eb765ea5ea0b5ae7f6ad5d1ffc237f
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/ownership_runtime.inc")" = a1841be52ae982d7929f2bf7747d977b8b0dd013
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/ownership_runtime.inc")" = a1841be52ae982d7929f2bf7747d977b8b0dd013
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/plugin_windows.inc")" = 68e8d9f78891625baf28e8a941ba71a040d965a3
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/plugin_windows.inc")" = 68e8d9f78891625baf28e8a941ba71a040d965a3
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_exec.inc")" = 356d314cf5100e7dc18315ee90fd0521651a7666
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_exec.inc")" = 356d314cf5100e7dc18315ee90fd0521651a7666
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_fs.inc")" = fbe922f3ce30561e1a7bfac0e96b68e33df445a5
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_fs.inc")" = fbe922f3ce30561e1a7bfac0e96b68e33df445a5
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_net.inc")" = 9321cce7084ca93adfa89cfc868bce8ee3c3e0fe
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_net.inc")" = 9321cce7084ca93adfa89cfc868bce8ee3c3e0fe
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_net_registry.inc")" = 7373f38aec29028f0bcb98a7056a9ef3766406ce
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_net_registry.inc")" = 7373f38aec29028f0bcb98a7056a9ef3766406ce
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_os.inc")" = 3516862fa853760f6dee2c46ff9a9d94cb6f97d7
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_os.inc")" = 3516862fa853760f6dee2c46ff9a9d94cb6f97d7
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_ready_owner.inc")" = f7de9d9bbf3c9c7636e3f123a9d773b8d7126f64
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_ready_owner.inc")" = f7de9d9bbf3c9c7636e3f123a9d773b8d7126f64
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_server.inc")" = 7794d8689a8b8a19f3301216c9a0e3e4a131724e
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_server.inc")" = 7794d8689a8b8a19f3301216c9a0e3e4a131724e
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/posix_sync.inc")" = 74f59a2ff02d14b334c9bfb096fed06dac57172a
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/posix_sync.inc")" = 74f59a2ff02d14b334c9bfb096fed06dac57172a
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/resume_worker_retire_fs.inc")" = 883051051738be4b4470b10dec6870bd49e34d3e
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/resume_worker_retire_fs.inc")" = 883051051738be4b4470b10dec6870bd49e34d3e
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/runtime.c")" = 6fd6666e3dad2bdf929788f809b712001f3ef37c
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/runtime.c")" = 6fd6666e3dad2bdf929788f809b712001f3ef37c
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/runtime_types.c")" = 7a303697b2d2c3e258c9a43342fc355ea20ff39a
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/runtime_types.c")" = 7a303697b2d2c3e258c9a43342fc355ea20ff39a
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/server_runtime.inc")" = 7edc54dc9e335786c14e2834afc081f0ee374b3a
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/server_runtime.inc")" = 7edc54dc9e335786c14e2834afc081f0ee374b3a
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/sha_stream.inc")" = 3e2251bbea9db3177237aac288b6759b6ee78d75
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/sha_stream.inc")" = 3e2251bbea9db3177237aac288b6759b6ee78d75
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/typed_deadline_custody_probe.inc")" = 1a876acdcced7540e50d520cf2f92775730a319c
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/typed_deadline_custody_probe.inc")" = 1a876acdcced7540e50d520cf2f92775730a319c
+          test "$(git rev-parse "$BASE:crates/wang-http-stock-runtime/Cargo.toml")" = 2cc47c2b376232dfd22ba2a4ca57e1e520ca62f0
+          test "$(git rev-parse "HEAD:crates/wang-http-stock-runtime/Cargo.toml")" = 2cc47c2b376232dfd22ba2a4ca57e1e520ca62f0
+          test "$(git rev-parse "$BASE:crates/wang-http-stock-runtime/src/lib.rs")" = fe39a2efc741e67120db8a7fcecd0d6c1751229c
+          test "$(git rev-parse "HEAD:crates/wang-http-stock-runtime/src/lib.rs")" = fe39a2efc741e67120db8a7fcecd0d6c1751229c
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/http_stock_local.inc")" = 7c0a1c3faa684809d10c452eea1607029188c689
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/http_stock_local.inc")" = 7c0a1c3faa684809d10c452eea1607029188c689
+          test "$(git rev-parse "$BASE:crates/wang-http-client-runtime/Cargo.toml")" = b44e6e56c60305fd2f0a79029dfb03ce5e6ede42
+          test "$(git rev-parse "HEAD:crates/wang-http-client-runtime/Cargo.toml")" = b44e6e56c60305fd2f0a79029dfb03ce5e6ede42
+          test "$(git rev-parse "$BASE:crates/wang-http-client-runtime/src/lib.rs")" = f10b58e8322559c72451db0100bd93d1ff5bcf08
+          test "$(git rev-parse "HEAD:crates/wang-http-client-runtime/src/lib.rs")" = f10b58e8322559c72451db0100bd93d1ff5bcf08
+          test "$(git rev-parse "$BASE:crates/wang-http-client-runtime/src/stock_local_http1.rs")" = 9737fbb07980f1c5207f4d43ac46062be16d5b6b
+          test "$(git rev-parse "HEAD:crates/wang-http-client-runtime/src/stock_local_http1.rs")" = 9737fbb07980f1c5207f4d43ac46062be16d5b6b
+          test "$(git rev-parse "$BASE:Cargo.lock")" = f24c1c4650929f8521541e3dc273a9550eb8da67
+          test "$(git rev-parse "HEAD:Cargo.lock")" = f24c1c4650929f8521541e3dc273a9550eb8da67
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-x64-linux-musl.sources")" = 0f64a514d22012910b8f045739a3355dbb7bafa5
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-x64-linux-musl.sources")" = 0f64a514d22012910b8f045739a3355dbb7bafa5
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/stock-linux-NOTICES.txt")" = 2b3dfd83a32ae9f389844242405e1dc8d776c88b
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/stock-linux-NOTICES.txt")" = 2b3dfd83a32ae9f389844242405e1dc8d776c88b
+          test "$(git rev-parse "$BASE:LICENSE")" = c48c8fd54fdf20d1a7fc203ea587300e6e0301f1
+          test "$(git rev-parse "HEAD:LICENSE")" = c48c8fd54fdf20d1a7fc203ea587300e6e0301f1
+          test "$(git rev-parse "$BASE:.cargo/config.toml")" = 91e7e944e65d2afa6e797bdcc514f8725d49fdab
+          test "$(git rev-parse "HEAD:.cargo/config.toml")" = 91e7e944e65d2afa6e797bdcc514f8725d49fdab
+          test "$(git rev-parse "$BASE:scripts/maintainer-arm64-authenticated-secure-archive.py")" = 841433f96d2d1b11f75e1fe4c43046e94d4a8a9d
+          test "$(git rev-parse "HEAD:scripts/maintainer-arm64-authenticated-secure-archive.py")" = 841433f96d2d1b11f75e1fe4c43046e94d4a8a9d
+          test "$(git rev-parse "$BASE:scripts/maintainer-arm64-authenticated-base214.py")" = 75d234f9ca1185c58a25525fbd571d18d3a59596
+          test "$(git rev-parse "HEAD:scripts/maintainer-arm64-authenticated-base214.py")" = 75d234f9ca1185c58a25525fbd571d18d3a59596
+          test "$(git rev-parse "$BASE:scripts/maintainer-arm64-provenance-probe.py")" = a96769326a475aef887ba858c75a4f7e10e0a814
+          test "$(git rev-parse "HEAD:scripts/maintainer-arm64-provenance-probe.py")" = a96769326a475aef887ba858c75a4f7e10e0a814
+          test "$(git rev-parse "$BASE:.gitattributes")" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+          test "$(git rev-parse "HEAD:.gitattributes")" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+      - name: Reacquire exact authenticated tools and repeat-link separate HTTP provider
+        id: custody
+        timeout-minutes: 42
+        run: |
+          set -euo pipefail
+          test -x /usr/bin/python3
+          /usr/bin/python3 -I -B -c 'import sys; assert __debug__ and sys.version_info >= (3,12) and sys.flags.isolated and sys.flags.dont_write_bytecode'
+          mkdir -m 700 "$WITNESS_ROOT/launch-home" "$WITNESS_ROOT/launch-tmp"
+          set +e
+          timeout --kill-after=30s 40m env -i PATH=/usr/bin:/bin HOME="$WITNESS_ROOT/launch-home" TMPDIR="$WITNESS_ROOT/launch-tmp" LANG=C LC_ALL=C TZ=UTC /usr/bin/python3 -I -B "scripts/maintainer-linux-http-stock-tool-custody.py" "$GITHUB_WORKSPACE" "$WITNESS_ROOT" 00ac2ed812887998efd9de55ed8ce760404269fa 8a8c44a564e36de4159f7d0383ed2f6fce918d6456fb2179b489feed4d4c49e1 > "$WITNESS_ROOT/custody.stdout" 2> "$WITNESS_ROOT/custody.stderr"
+          code=$?
+          set -e
+          test "$(wc -c < "$WITNESS_ROOT/custody.stdout")" -le 1048576
+          test "$(wc -c < "$WITNESS_ROOT/custody.stderr")" -le 1048576
+          printf 'custody exit=%s\n' "$code"
+          sha256sum "$WITNESS_ROOT/custody.stdout" "$WITNESS_ROOT/custody.stderr"
+          test -z "$(git status --porcelain)"
+          exit "$code"
+      - name: Validate only bounded compact metadata receipt
+        id: receipt
+        if: always()
+        env:
+          CUSTODY_OUTCOME: ${{ steps.custody.outcome }}
+        run: |
+          set -euo pipefail
+          missing_receipt() {
+            if [ "$CUSTODY_OUTCOME" = success ]; then printf 'successful custody missing receipt\n'; exit 1; fi
+            exit 0
+          }
+          test -n "${WITNESS_ROOT:-}" || missing_receipt
+          test "$WITNESS_ROOT" = "$RUNNER_TEMP/wang-http-stock-linux-tool-custody-witness"
+          e="$WITNESS_ROOT/evidence"
+          { test -d "$e" && test ! -L "$e"; } || missing_receipt
+          set +e
+          /usr/bin/python3 -I -B - <<'PY'
+          import json,os,pathlib,re,hashlib,shutil,tomllib
+          root=pathlib.Path(os.environ["WITNESS_ROOT"]);e=root/"evidence";o=root/"provider-output";ret=root/"retained"
+          outcome=os.environ["CUSTODY_OUTCOME"]
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def canonical(obj):return json.dumps(obj,sort_keys=True,separators=(",",":")).encode()
+          def bounded(p,cap=4194304):
+           assert p.is_file() and not p.is_symlink() and 0<p.stat().st_size<=cap
+           return p.read_bytes()
+          def js(p,cap=1048576):return json.loads(bounded(p,cap))
+          def hex64(v):return isinstance(v,str) and re.fullmatch("[0-9a-f]{64}",v)
+          def digest(row):assert set(row)=={"bytes","sha256"} and type(row["bytes"]) is int and row["bytes"]>0 and hex64(row["sha256"])
+          assert not ret.exists() and not ret.is_symlink()
+          assert e.is_dir() and not e.is_symlink()
+          names={p.name for p in e.iterdir()}
+          assert names<={"ToolCustody.json","RegistryAcquisition.json","ToolFailure.json"} and names
+          keep=[]
+          if "ToolCustody.json" in names:
+           p=e/"ToolCustody.json";x=js(p)
+           assert x["format"]=="wang-http-linux-x64-tool-custody-observation/1" and x["target"]=="x86_64-unknown-linux-musl" and x["host"]=="x86_64-unknown-linux-gnu" and x["executed_target"] is False and x["redistribution_authorized"] is False
+           pins={"rust_authority":"28e8c9bd32b2cbaf4c260d398c0c7a84edb7cab67a45349e771d6fdd7fc597e9","components":"d297e85540b90ea9c056ff83b2a68c02e9dacb4c10f57d885a5194b72cf46869","zig_auth":"f74ebab69851bce19eeebffe24fcd715528679170be5a946da5a9e33e94a879f","runner_tool_custody":"c8ff2442fcec6962925fcfaf73939b00005d67353ad8bb8eb1dfe1c88c80e619","host_tools":"5cc4dd2375d4de67b42e8825f3289b17240a6ef59118efb1188eeec1c44b9210","host_libraries":"593c11f018041bb7e07157ede516816fa40bddd09567a2b578e45465941fd00d","native_inputs":"11f3e8bda66d12a761297f117d5758c09de550e8e51f50fd6b1f29e66ab95c03","executed_tools":"b2ebfa2f2e406b9b05a51de62dfd2e2637d7860278d9437fe21957a0cfb50b46","rust_full_tree":"de0caae9bc31d08154d8e715bd377b70aa0768fbc87aa8d689a162b02ff223f6","zig_full_tree":"0160bd0badd275b9fd49833e04b9f391c3e180f37cc54d78679395d5f44ffc3f"}
+           for k,h in pins.items():
+               if k in ("rust_full_tree","zig_full_tree"):assert x[k]["map_sha256"]==h
+               else:assert sha(canonical(x[k]))==h
+           assert set(x["native_inputs"])=={"crt","libc","compiler_rt","unwind"} and set(x["executed_tools"])=={"zig"}
+           for row in x["native_inputs"].values():digest(row["file"])
+           ti=x["link_trace_identity"];assert set(ti)=={"source","exec_count","lld_count","selected_count","verbose_exact_count","trace_sha256","argv_sha256"}
+           assert ti["source"]=="signed-zig-successful-execve" and ti["selected_count"]==1 and 1<=ti["lld_count"]<=ti["exec_count"]<=4096 and ti["argv_sha256"]==x["link_argv_sha256"] and hex64(ti["trace_sha256"])
+           assert x["probe_elf"]=={"elf_type":3,"machine":62,"interpreter":False,"needed":False,"relro":True,"entry_rx_owners":1} and hex64(x["probe_sha256"])
+           keep.append(p)
+          if "RegistryAcquisition.json" in names:
+           p=e/"RegistryAcquisition.json";x=js(p);assert "ToolCustody.json" in names
+           assert set(x)=={"format","parent_lock_sha256","registry_rows","compressed_bytes","archive_set_sha256","stdout_sha256","stderr_sha256","no_build"}
+           assert x["format"]=="wang-http-stock-locked-acquisition/1" and x["parent_lock_sha256"]=="2e67552dfafc8f2d357ad808226eea91906820a095392fc0b40657242b72262d" and x["no_build"] is True
+           assert type(x["registry_rows"]) is int and 1<=x["registry_rows"]<=312 and type(x["compressed_bytes"]) is int and 1<=x["compressed_bytes"]<=268435456
+           assert all(hex64(x[k]) for k in ("archive_set_sha256","stdout_sha256","stderr_sha256"));keep.append(p)
+          if outcome!="success":
+           assert "ToolFailure.json" in names
+           p=e/"ToolFailure.json";x=js(p)
+           assert set(x)=={"format","stage","error_type","detail","partial_sha256","executed_target"} and x["executed_target"] is False and x["format"]=="wang-http-linux-x64-tool-custody-failure/1"
+           partial=x["partial_sha256"];assert isinstance(partial,dict) and set(partial)<={"rust_authority","rust_components","rust_tree","zig_signature","zig_tree","verifier_custody","host_tools","host_libraries","link_stdout","link_stderr","probe","link_argv","native_crt","native_libc","native_compiler_rt","native_unwind","trace_set","executed_tools"} and all(hex64(v) for v in partial.values())
+           d=x["detail"];assert set(d) in ({"reason"},{"reason","tool","exit","stderr_sha256"}) and re.fullmatch(r"[A-Za-z0-9 ._+:-]{1,120}",d["reason"])
+           if "tool" in d:assert re.fullmatch(r"[-A-Za-z0-9_.+]{1,64}",d["tool"]) and type(d["exit"]) is int and hex64(d["stderr_sha256"])
+           assert re.fullmatch(r"[-a-z_]{1,64}",x["stage"]) and re.fullmatch(r"[A-Za-z]{1,64}",x["error_type"]);keep.append(p)
+          else:
+           assert names=={"ToolCustody.json","RegistryAcquisition.json"} and o.is_dir() and not o.is_symlink()
+           stem="runtime-x64-linux-http-local-musl";pn={stem+".diagnostic.json",stem+".sources",stem+".Cargo.lock",stem+".registry.json","stock-linux-http-local-NOTICES.txt"}
+           assert {p.name for p in o.iterdir()}==pn
+           files={p.name:bounded(p) for p in o.iterdir()}
+           x=json.loads(files[stem+".diagnostic.json"])
+           assert x["format"]=="wang-stock-linux-http-local-diagnostic/1" and x["target"]=="x86_64-unknown-linux-musl" and x["kind"]=="private-http-only-template-observation" and x["provider_abi"]=="wang-http-local-typed-v1"
+           assert x["runtime_execution"] is False and x["source_promoted"] is False and x["redistribution_authorized"] is False and x["repeat_link_equal"] is True
+           assert x["prebuild_source_manifest_sha256"]=="8a8c44a564e36de4159f7d0383ed2f6fce918d6456fb2179b489feed4d4c49e1" and x["provider_signature_sha256"]=="dbc013e52e3730dbc424def7051f53fae4710093f16ecf5dbecc5dd627e103cc" and x["parent_lock_sha256"]=="2e67552dfafc8f2d357ad808226eea91906820a095392fc0b40657242b72262d"
+           assert x["tool_authority_sha256"]==sha(bounded(root/"ToolAuthority.json",16777216))
+           assert x["source_manifest_sha256"]==sha(files[stem+".sources"]) and x["derived_lock_sha256"]==sha(files[stem+".Cargo.lock"]) and x["notice_sha256"]==sha(files["stock-linux-http-local-NOTICES.txt"])
+           allowed={"wang_http_begin_v1","wang_http_fetch_h1_checked","wang_http_provider_version_v1","wang_http_result_copy_v1","wang_http_result_drop_v1","wang_http_result_size_v1"}
+           assert set(x["provider_symbols"])==allowed and set(x["symbol_owners"])==allowed and len(x["provider_symbols"])==6
+           for row in x["symbol_owners"].values():
+               assert set(row)=={"value","size","section","raw_offset"} and all(type(v) is int for v in row.values()) and row["value"]>0 and row["size"]>0 and row["section"]>0 and 0<row["raw_offset"]<x["image_bytes"] and row["raw_offset"]+row["size"]<=x["image_bytes"]
+           assert type(x["image_bytes"]) is int and 0<x["image_bytes"]<=16777216
+           assert all(hex64(x[k]) for k in ("image_sha256","raw_archive_sha256","host_execution_sha256","host_loader_sha256","registry_source_receipt_sha256"))
+           reg=json.loads(files[stem+".registry.json"]);assert 0<len(reg)==x["registry_source_packages"]<=312 and sha(canonical(reg))==x["registry_source_receipt_sha256"]
+           for row in reg:assert set(row)=={"package","archive_sha256","files","tree_sha256"} and re.fullmatch(r"[-A-Za-z0-9_.+]{1,128}",row["package"]) and hex64(row["archive_sha256"]) and hex64(row["tree_sha256"]) and type(row["files"]) is int and row["files"]>0
+           for name,b in files.items():
+               t=b.decode("utf-8");assert all((ord(c)>=32 and ord(c)!=127) or c in "\r\n\t" for c in t)
+           keep.extend(o/p for p in sorted(pn))
+          assert len(keep)<=7 and sum(p.stat().st_size for p in keep)<=16777216
+          ret.mkdir(mode=0o700)
+          for p in keep:
+           q=ret/p.name;assert not q.exists();q.write_bytes(bounded(p))
+          assert len(list(ret.iterdir()))==len(keep)
+          print("validated bounded metadata leaves",len(keep))
+          PY
+          ok=$?
+          set -e
+          if [ "$ok" -eq 0 ]; then printf 'valid=true\n' >> "$GITHUB_OUTPUT"; else printf 'receipt gate refused upload\n'; test "$CUSTODY_OUTCOME" != success || exit 1; fi
+      - name: Retain compact metadata only
+        if: always() && steps.receipt.outputs.valid == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: http-stock-linux-provider-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wang-http-stock-linux-tool-custody-witness/retained/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Clean only owned witness directory
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -z "${WITNESS_ROOT:-}" ]; then exit 0; fi
+          test "$WITNESS_ROOT" = "$RUNNER_TEMP/wang-http-stock-linux-tool-custody-witness"
+          test ! -L "$WITNESS_ROOT"
+          test "$(realpath -m "$WITNESS_ROOT")" = "$(realpath -m "$RUNNER_TEMP")/wang-http-stock-linux-tool-custody-witness"
+          if [ -d "$WITNESS_ROOT" ]; then rm -rf -- "$WITNESS_ROOT"; fi
+          test ! -e "$WITNESS_ROOT" && test ! -L "$WITNESS_ROOT"
