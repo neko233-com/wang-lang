@@ -1,21 +1,56 @@
-# Wang 语言计划（2026-12-29 审核版）
+# Wang 语言计划（2027-01-01 当前路线与历史证据）
+
+## 当前发布基线与 1.1.1 目标（2027-01-01）
+
+**Wang 1.1.0 已完成五个桌面目标的独立包装、范围明确的实际验收和分目标公开发行，分别绑定四个不可变产品源码，不是同源的全局完整发布。** 当前各目标从以下正式发行直接下载，精确资产、校验清单和验收收据均见对应 release：
+
+| 已发目标 | 精确产品源码 | 公开发行及实际范围 |
+|---|---|---|
+| Linux x64、ARM64（静态 musl） | `76c103d5d01efbaba60bd3506e4306779b919fa8` | [v1.1.0](https://github.com/neko233-com/wang-lang/releases/tag/v1.1.0)，分别真实 Kiri guest 定向验收 |
+| macOS ARM64 | `bebbe160bc9efd292821e17ca1ce5c0285b776d4` | [v1.1.0-macos-arm64](https://github.com/neko233-com/wang-lang/releases/tag/v1.1.0-macos-arm64)，本机定向验收 |
+| Windows x64 MSVC | `c87ea09ebd03df72ff6949ee6a7720bfe43f50bb` | [v1.1.0-windows-x64](https://github.com/neko233-com/wang-lang/releases/tag/v1.1.0-windows-x64)，MSI 只读提取、原生关键功能，必需 Embed SDK 归档独立验明；未宣称 SDK 实跑或正常安装 |
+| Windows ARM64 MSVC | `9b379f4ba28e459a861e47c5724d4df404680a78` | [v1.1.0-windows-arm64](https://github.com/neko233-com/wang-lang/releases/tag/v1.1.0-windows-arm64)，[实际原生资格 run 53111384365](https://github.com/neko233-com/wang-lang/actions/runs/53111384365)，MSI 选定载荷只读提取、AA64 真实生成物、任务/Channel、checked fallible 及九个安全语义夹具范围；33 个记录命令，32 个退出 0、1 个预期负例退出 1，不是正常安装、完整测试或直接逐符号插桩 |
+
+**下一目标：完成可交付的 Wang 1.1.1，并将全局 GitHub Latest 推进到新版本。** 当前全局 Latest 仍为 [v1.0.10](https://github.com/neko233-com/wang-lang/releases/tag/v1.0.10)。不能将四个不同 1.1.0 源码的现有资产合并伪装成同源完整发布，也不改写历史标签。1.1.1 使用一个新的同源冻结候选，五目标独立包装、各自完成最终包短小真实验收；独立合格目标可先按规则发行，待五目标全数同源合格、必需 SDK/共享 Wasm 及完整受检资产/校验清单齐备，才公布新完整版本的全局 managed checksums、推进 Latest，并独立验证涉及变更的安装/更新路径。README 或分目标发行不意味着站点已部署。保持 CWANG=0；包装不执行功能、安装或回归测试。详见 [AGENTS.md](AGENTS.md)。
+
+**语言核心保持纯粹。** Wang 核心只提供通用语言、运行时、所有权、并发、I/O 与计算能力；Agent/AI 应用及 ADK、模型客户端/推理、RAG/embedding/vector、游戏 TTS/语音/媒体归独立版本化的第三方或可选库。不得为特定领域新增语言内置或强制模型/推理运行时依赖；可选库仍遵守通用安全、所有权和平台边界。
+
+分目标发行覆盖是 **5/5**，只表示 1.1.0 这些不同冻结版本已分别交付。1.1.1 尚未冻结/签收同源发行候选；正式语言必要契约仍按 [foundation](docs/foundation.md) 21 个 P0 领域逐项验收，当前同源签收分子未重核，不能从 5/5 发行或小样通过推算语言整体完成率、更不能标为 100%。下方历史版本、计划和实验证据保留用于回溯，若有旧发布日期/版本顺序口径与本节不同，以本节和当前 AGENTS 为准。
+
+### 历史 1.0.11 发布记录（原始口径，保留）
 
 **[1.0.11](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.11) 已按用户授权分阶段公开：已公开 macOS arm64 与 Linux x64 musl 的各自实际验证包，以及同源码实际验证的 [Web Embed SDK ABI 2](https://github.com/neko233-com/wang-mig/releases/download/v1.0.11/wang-web-embed-sdk-1.0.11-wasm32-unknown-unknown.zip)（产品源码 `4491d07a`），不移动此标签，不覆盖已验证资产；全局 Latest 与默认更新仍为 [1.0.10](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.10)，历史 [1.0.9](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.9) 保留。后续 1.0.12 修复需独立冻结，不能把修改后源码生成的二进制混入 1.0.11。** 本次语法迁移统一使用 `const`、`var` 和逐段 PascalCase 注解。发布状态以 [GitHub Releases](https://github.com/neko233-com/wang-mig/releases) 为准。本页只把**语言本体必要缺口**列为 P0/P1；产品化、外部库、引擎和应用单列，不再混入语言阻塞项。证据入口：[EVIDENCE.md](EVIDENCE.md)、[基础契约](docs/foundation.md)、[语言参考](docs/language-reference.md)、[WBC 目标](docs/wbc-full-runtime-target.md)、`openspec/changes/*`。
 
-## Language contract change review / 语言契约变更待审（2026-12-31 22:16）
+## Language contract change review / 语言契约与自主扩展规则（2027-01-01）
 
-**Owner approval required / 必须先经用户确认。** Wang 1.1+ 的已发布语言契约优先稳定。所有语言契约新增/变更（含语法、语义、编译器内置、ABI、WBC、模块与锁、运行时权限及改变公开契约的修复）先明确必要性、风险、兼容/拒绝、迁移、定向实际验证与发行边界；用户对该项明确同意后才能合入产品源码、开始新功能见证或发布。维护者工具、现有契约内的实现修复、发行包装及独立生态/BlackEngine 仍按原门禁推进；高风险长期必要变更可以提案，但不等于已经批准。历史计划中已废弃的预稳定期语法/API 不重新引入；本节优先于历史阶段口径。
+**Compatible additive work / 非破坏性扩展自主推进。** 按用户最新规则，Wang 1.1+ 已稳定公开契约优先稳定；非破坏性功能扩展、标准库与工程生态完善，可参考 C#、Go、Rust 的成熟设计，自主规划、实现、定向验收和分阶段推送，无须逐项询问。语法变更、破坏已稳定公开语义/ABI/格式/权限或安全契约的改动，仍须先写明必要性、风险、兼容或拒绝、迁移、受影响后端和实际验收范围，经用户确认后再实施；不以本规则放宽安全门禁、扩大外部发布授权或复活废弃旧语言双语义。既有专项批准仅按原精确范围生效。
 
-**Version gate / 版本顺序（22:18 用户确认）：** 先完成既定五个桌面目标的 Wang 1.1.0 全部发行，各目标仍独立就绪、已合格先发；新增语言特性归 1.1.1，不混入已冻结 1.1.0。即使已获原则同意，也在五目标发行完成前暂缓其新见证、产品合入及发行；实质改变语言契约或风险范围必须重新确认。优先 BlackEngine 与独立生态开发。
+**Version gate / 版本顺序（2027-01-01）：** 既定五个桌面目标的 1.1.0 独立发行已完成，进入 1.1.1 的兼容改进、现有契约内修复和实证。保持已发 1.1.0 的源码、资产和标签原样；1.1.1 同源完整发行及全局 Latest 目标遵照上节，不因先发独立目标而降低统一发布门禁。
 
-### Owner decisions / 用户审批状态（不属于 Wang 1.1.0）
+### 1.1.1 优先执行台账（当前，非仅网络）
+
+以下按实际依赖阻塞和用户影响排序，允许独立工作并行。状态区分已知红项、局部已证、待重审和未实现；只在当前候选定向实证后更新完成状态，不自动把旧小样升级为全部签收。
+
+| 优先项 | 现状与下一退出条件 |
+|---|---|
+| P0 · Git 包解析、锁与缓存闭环 | 已知清洁缓存的递归历史依赖、锁拥有者混合本地/Git 关系及 typed cache 传播出现拒绝。先按同一精确 commit、历史 ref 可达性与锁拥有者图重现，禁止悄悄前移 branch/repin、伪造 installed slot 或扩大 hook 权限；确定性递归图、冲突/环/路径拒绝、单一 lock authority、精确历史依赖与外部本地 alias 消费的小样验收，失败不留下部分锁/缓存授权。已完成的局部源/本地路径消费证据不等于全新 Git 安装。 |
+| P0 · 网络原生能力和选项一致性 | 独立现有 TLS/H2/H3 实跑不等于完整 H1 或所有 provider 配置。当前复核原生 H1（真实本地对端、请求/响应/关闭、错误、取消）、Source/WBC/native 已公开选项的同义及明确未支持拒绝，保持 stock0、信任根/name/权限与无明文/hosted 静默回退；只增加已证明的范围。 |
+| P0 · Windows ARM64 原生测试监督 | 已发布 ARM64 的原生生成物、任务/Channel/fallible、安全语义夹具已定向实跑，但不宣称通用 `wang test --native` 监督器。复现并修复测试进程启动、退出码/超时/取消/输出/架构记录，真实一正一负及子进程清理；不放宽安全 PE/提供者字段、任务所有权或以 Source 模拟替代 native。 |
+| P0 · AOT/所有权与资源寿命重审 | 重新核对精确当前源码与旧证据：普通逃逸对象、别名/嵌套 Rc/class 生命周期、借用 payload、失败/取消/早退和跨模块释放仍需按类型与后端证明，不能泛化私有直线/单局部已证范围。优先实际红项，保留正例、独立别名、回滚/清理，上限和拒绝；不引入 GC STW 或不安全扫描。 |
+| P0 · WBC/真异步与可扩展执行重审 | 不以局部寄存器复用、有限续体或 ADK mock WBC 调度冒充任意 WBC/async。核对当前标量/对象、闭包/泛型/虚调用、活跃寄存器上限与真实挂起/恢复、worker 有界等待、TaskGroup/Channel 背压、取消和回收；先关闭可复现缺陷，WBC2/wide spill、持久图和一般逃逸等若需改稳定格式/ABI另行审批。 |
+| P1 · 工程化与标准库的可用性 | 按实际调用方推进 canonical 项目/依赖/模块名、语义 CLI、monorepo 受影响增量、确定性缓存、常用容器/IO/错误边界，并与独立 BlackEngine/Agent 生态分层。每个功能以真实消费者、最小受影响用例、版本/锁和支持边界验收，不把外部库发布量计作核心完成率。 |
+| 发布门禁 · Mac 优先交叉包装与独立 handoff | 按最新用户规则，Mac ARM64 优先准备受证 Rust host/target、linker/sysroot/SDK、共享 Wasm、provider 与许可，先做有界维护者小型 preflight；未证明目标使用真正免费的标准 native runner，不伪造 MSI、GNU 替代 MSVC或缺 x64 SDK。1.1.1 版本化每目标 handoff 当前以独立设计/局部证据推进，未接入实际冻结包装前不得自动 dispatch/冒充验收。单一冻结、最多五个目标按可用资源并行、包就绪立即另行实际验收；只有同源五目标和完整真实证据/managed checksums 才推进 Latest。 |
+
+其余语言 P0/P1 领域仍按下方规格与实际复审执行，不承诺所有候选特性都随 1.1.1 交付。既有专项 Apple 音频、typed FFI 和可见窗口+TLS 的具体审批边界保留，不从本台账自动扩张其权限。
+
+### Owner decisions / 专项用户审批原始记录（不属于 Wang 1.1.0）
 
 - [ ] **Apple typed audio output availability / Apple 默认音频路由：用户 22:21 明确拒绝公开 Sys builtin，改为独立库架构。** 不新增 `Sys.AudioOutputDefaultAvailability(1)` 等音频专用语言内置；高层音频编解码、设备选择、路由和播放 API 归独立 `wang-audio`、设备库及 BlackEngine 音频模块，逐层独立版本和验收。参考官方文档：[Java Sound](https://docs.oracle.com/en/java/javase/26/docs/api/java.desktop/javax/sound/sampled/AudioSystem.html) 是 JDK Java Desktop 标准库 API，不是 Java 语法/语言内置；[Go 标准库](https://pkg.go.dev/std) 与 [Rust std](https://doc.rust-lang.org/std/) 不提供同类通用音频设备库，通常交由生态库。Wang 优先类似 Go/Rust 的库边界，并参考 C#/.NET 10+ 的[基础运行时库与独立扩展包](https://learn.microsoft.com/en-us/dotnet/standard/runtime-libraries-overview)、[NuGet 版本化库](https://learn.microsoft.com/en-us/dotnet/articles/standard/library-guidance/nuget)及 Unity 的[可选包与依赖管理](https://docs.unity.com/en-us/engine/6000.0/manual/packages-list/packages/upm-concepts)。这些是模块化参考，不引入 .NET/Unity/NuGet 运行时依赖。现有冻结 Apple ARM64 候选的已取得 provider/asset/构建证据可作为内部研究材料，已运行纯构建见证可结束，不代表音频 I/O/设备或公开接口通过；不得新增 ID、改变现有 ABI/权限或提升产品。若已验证的独立库无法在现有契约合理获得系统能力，只单列新的通用、审计过的原生能力原语和权限/拒绝/跨目标边界 PLAN，待用户明确批准后才进入 1.1.1 或后续版本；不借库名绕开语言门禁。
 - [ ] **Typed runtime FFI grant / 类型化运行时外部函数授权 — APPROVED IN PRINCIPLE FOR 1.1.1 / 用户原则同意，尚未合入。** 目的为确需调用用户自带外部 ABI 的生态提供显式、受限且可审计的能力，不把任意动态库加载加入默认 stock0。拟采用精确 manifest/library SHA、规范绝对路径、显式 CLI 授权和精确标量签名：仅 macOS ARM64 的一次性 Source VM 调用，0/1 个 int32/int64/uint32/uint64 参数，同类型标量或 void 返回，精确已列入的调用约定；float、指针、借用、回调、WBC、AOT、其他平台及更广泛调用形状均未获批准，须独立 PLAN，缺授权、导出数据、权限、签名/宽度不符、借用/指针、未支持加载路径在副作用前拒绝。风险是外部进程内代码执行、路径 TOCTOU、ABI/数据符号误调、授权逃逸及默认安全回归；不承诺库本身安全。保留既有 stock0 默认拒绝、旧公开 ABI/WBC/权限边界及旧程序；新增能力必须明确 opt-in/versioned、无自动 hosted 回退，不扩大官方 stock0 依赖。验收计划：精确旧基线与新增9路径候选的独立纯构建（core libtest/CLI、无动态加载）、小型本机纯测试与已知自有标量 dylib 真实调用、签名/路径/哈希/数据导出/缺授权等负例及无残留清理；其他平台、AOT/任意指针/普通归档仍不冒充支持。用户 22:18 对确有必要的该精确受限授权方案原则同意，适用 Wang 1.1.1；但必须等五目标 1.1.0 全部已发再启动新见证、合入候选与独立版本验证，任何实质契约/权限/风险范围变化需另行用户确认。不进入 1.1.0 已冻结目标发行，目前无实跑/产品通过声明。
 
 **BlackEngine / Surrounding ecosystem:** 不默认将相机、陀螺仪、媒体、游戏业务等领域 API 提升为语言内置；按独立模块与版本化平台适配器推进。UGC 可复用数据层（身份、schema、版本/迁移、序列化和校验契约）与本地数据服务、网络服务、商业化服务分别可选，依赖方向从适配器指向基础数据契约，离线可用、按需启用、不耦合引擎核心；真实具体能力由独立生态 PLAN/实际验收确定，不计语言完成率。
 
-上述两项都不计正式完成率，既有独立发行资产和标签不可改写；优先完成当前 Wang 1.1.0 的独立目标发行（尤其仍待就绪的 Windows 目标），并行推进不依赖未批准契约的 BlackEngine 与周边库。
+上述两项都不计正式完成率，既有独立发行资产和标签不可改写。五目标 1.1.0 已完成分目标发行；后续按原专项审批边界进入 1.1.1 独立评审、实际验收，BlackEngine 与周边库仍独立推进。
 
 ### 1.1.1 候选：可见 CPU 窗口与 TLS 同进程（Windows x64、macOS arm64）
 
@@ -25,7 +60,7 @@
 - **兼容和拒绝。** 只扩展上述两个目标的原生 AOT 组合。单窗口、单 TLS、既有离屏组合和其他目标保持原契约；未引用组合时不增加依赖。不增语法、公开 API、权限、FFI 授权或 WBC/锁格式，不把 VPN、订阅或 HTTP 业务写入运行时。错目标、缺失或损坏资产、签名或 ABI 不符、额外裸符号或混入字体、MSI、离屏 GUI、H2/H3 等未批准组合均须明确拒绝，禁止静默选择 hosted、插件或外部链接回退。
 - **验收和迁移。** 两个目标分别在干净原生主机用候选安装包、`CWANG=0` 构建并实跑同一份 Wang 示例。主线程打开可见窗口并轮询、提交和回读帧，后台任务以临时信任根连接本地 TLS 服务，验证双向二进制往返及正常关闭；同时覆盖握手中刷新、调整尺寸后拒绝旧帧、错误根、主机名不符、截断、超时、取消和退出回收。回归单能力入口和以上拒绝项，保留架构、运行时清单、产物摘要、构建及实跑记录。交叉编译或离屏通过不能替代原生验收。各平台通过并正式发布后，消费方再更新精确版本锁、重编译并验证真实工作负载；旧工具链继续明确报告不支持。
 
-## 当前发行与维护（2026-12-30）
+## 历史发行与维护记录（2026-12-30 当时口径）
 
 - 1.0.11 macOS arm64 已实际验证：源码/WBC/native 各 57,025 精确用例身份，870/870 原始任务完备，所有明确限定拒绝、跳过与控制匹配，无未分类项。TLS1.3、独立 H2、同栈 H3、安装/回滚/恢复、实际 Web ABI 均有独立证据。Linux x64 亦已实际编译、原生运行、独立 TLS/H2、同栈 H3、安装/回滚/恢复及指定平台 Rust 夹具（54 步均通过，独立静态 musl CLI；无 host sidecar，符合已有目标契约）。原生 provider 仍标明 experimental；五平台完整验收、默认 Latest、完整 Rust 平台矩阵、21 条 P0 正式签收均不能由此替代。独立 WangFetch 不在该 stock0 包内。同源码 Web Embed SDK 已以单独受限范围公开：[SDK 独立证据](https://github.com/neko233-com/wang-mig/releases/download/v1.0.11/wang-release-web-embed-sdk.json)，实际 Node 执行三类浏览器 bundle 和 ABI 2 WBC/UTF-8/scratch 界限/实例隔离；这不是物理浏览器、原生移动端或其他 SDK 全量验收，仍只有两个桌面目标实际公开。
 - 1.0.11 Windows 最终历史验收（不可变产品源码 `4491d07a`，独立门禁 `ff8f0248`）：两架构真实 MSVC release 编译与 Cargo HardLink 复制成功，原签收文本的 LF 字节归属及 SDK 链接参数已纠正；ARM64 [run 52750544289](https://github.com/neko233-com/wang-mig/actions/runs/52750544289) 实际在 checked fallible 夹具中拒绝 `m0::assignment_worker` 的 Windows ARM64 COFF `Abs8` relocation（同旧编译器交叉生成可精确复现，下一补丁需合法目标/字面量/重定位边界证明）。x64 [run 52750554451](https://github.com/neko233-com/wang-mig/actions/runs/52750554451) 的独立 Embed SDK 签名 Rust/C ABI、31 exports 和包验证8步实际成功，但未保留可发布 SDK 字节；后续可选 foreign DLL 默认夹具在 CWANG=0 正确先拒绝外部C，预期的 CWANG=1 ABI 专用诊断不匹配，三项显式忽略未执行。两个完整桌面门禁仍均失败，无 MSI/原生 SDK 发布，不再重复1.0.11历史门禁。下一补丁 stock0 和可选 foreign-C 专用门禁要明确分离；独立已验 SDK 子产物应单独保留，不因其他桌面流程失败误标为整目标成功。
@@ -73,7 +108,7 @@ ADK-wang 需要高逻辑并发，默认长期语义必须真正可挂起而非�
 
 6. **最新独立阶段与证据索引：** `f3247b22` 固化[最终候选 21 P0 矩阵](docs/final-candidate-matrix.md)及只读脚本（历史 7 项复审候选；曾查明 hosted AOT SIMD 缺口为 6/15，本轮已实现同步 hosted 并 Mac 实跑，当前 9 项可复审、12 项实施缺口，非 9/21 完成（C ABI 实际 C10/10 修复源签名前置检查后列入复审，Win/Linux 同候选实跑未签收））。`6b260480` 解除最后 SoA 持久借用逃逸，34 个内置包显式 strict import 全通过；`57455f8c` 受限对齐混合宽度值记录；`c7d6ba01` 受限宽标量多 await 真挂起；`a1e0a916` 显式可达历史分支快照；`ff66de5f` / `31984c20` 原生 Linux x64 musl 独立可选 H2C / TLS1.3 ALPN H2 实跑；`719fa20b` 真实 WBC 测试入口、`75b8338f` 局部标量捕获闭包、`ec92720d` 受限热 schema DAG、`3fd4e214` 显式大资产读取，`79351c35` 原始窗口与 `1a4ce97f` 实际 Win64 COFF 防陈旧；`77ad0c48` / `0af1d295` 受限热集合与跨模块身份，`bb76d1d6` 严格签名热更新，`48d8ade9` WNGR2 有界递归快照；`04dbe12a` 完成感知 Once，`6bcff4ed` / `1bdac1c8` 普通集合方法，`45c41543` Agent 上下文复用受检图。范围、失败拒绝及剩余条件见下方对应行；外部生态和网关独立接受，不将源解释器 `--service`、可选 native 传输或单机样例当作通用生产网络/运行时签收。
 
-### 0.1 当前进度与验收口径
+### 0.1 历史进度与验收口径（1.0.11 阶段；当前口径见页首）
 
 | 量表 | 分母 / 计算方式 | 当前证据状态 |
 |---|---|---|
@@ -84,7 +119,7 @@ ADK-wang 需要高逻辑并发，默认长期语义必须真正可挂起而非�
 
 完整签收必须能从精确提交复现正例、边界、拒绝与恢复；开发阶段只对受影响的 VM、WBC、native 后端定向验证，保留既有精确收据，不重复每批全后端/全平台门禁。每个稳定阶段按影响范围增量编译/定向验证再正常推 main，保留可复用缓存，清理该阶段临时文件与本次测试进程；全部功能齐备后才冻结候选，对 Mac 主平台完整验收一次，再统一其余四个正式桌面目标真实回归，五目标全部通过才完整发布 1.0.11，不把 Rust/musl 工具链证据替代 Wang 生成物真实运行，不依赖 GitHub Actions 预算。历史 Foshan 13/25、历史加权百分比、旧 Linux 计数仅属当时的现场，不混入当前主线分母。下方复选框含跨领域工作项，彼此重叠，不能以勾选比例作为形式契约完成率。
 
-### 0.2 v1.0.11 补丁候选 · 当前已识别问题台账（2026-12-30，未冻结）
+### 0.2 v1.0.11 补丁候选 · 历史已识别问题台账（2026-12-30，当时未冻结）
 
 这是用户要求先修当前可复现/可预见问题、完成基础系统与验证再发正式补丁的工作清单。状态以精确后端/候选为准，不以已推源码、link-only 或旧收据冒充本候选通过；不改变 §0.1 的正式 21 P0 分母。
 
