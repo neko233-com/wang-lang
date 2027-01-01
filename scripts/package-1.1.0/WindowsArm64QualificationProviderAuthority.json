@@ -1,9 +1,9 @@
 {
   "format": "wang-win-arm64-qualification-provider-authority/1",
   "repository_id": 1485867597,
-  "source_commit": "1ec72c535af26d5f2a7f7e76e73c2cce4b83c2c7",
-  "source_tree": "8ba74d5a7a51014bd6bdd560324445714bc0bda3",
-  "provider_closure_sha256": "7cee561375c57ac020bb005c39a987ccd03d937284d4d3a2ecdac62420d3cd8e",
+  "source_commit": "9b379f4ba28e459a861e47c5724d4df404680a78",
+  "source_tree": "b22ae8b8339ec76054a94f733cf173ec6d48191d",
+  "provider_closure_sha256": "ff3ba556353dbe3292c831016ecd1d14083aa9b071121911c091d7414f8c05c9",
   "base": {
     "profile": "BASE214",
     "receipt": {
