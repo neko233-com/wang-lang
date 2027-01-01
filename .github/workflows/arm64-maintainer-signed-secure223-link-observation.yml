@@ -1,0 +1,185 @@
+name: Windows ARM64 signed SECURE223 actual link observation
+on:
+  workflow_dispatch:
+    inputs:
+      candidate: {description: Exact reviewed tooling main commit, required: true, type: string}
+      tree: {description: Exact reviewed tooling main tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: win-arm64-signed-secure223-link-observation
+  cancel-in-progress: false
+jobs:
+  diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 48
+    defaults:
+      run:
+        shell: bash
+    env:
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+      SCRIPT_SHA: ad3291829493f28f1f04d85a226a3b1fb34c2d369759048cb0d58434200e30f6
+      ARCHIVE_SCRIPT_SHA: 0ae03cc28481e52bc4f67ea9e037cf8456664d12c91823720cfa5851055a172d
+    steps:
+      - name: Verify exact manual public runner authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REPOSITORY_ID" = 1485867597
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$CANDIDATE"
+          test "$GITHUB_WORKFLOW_SHA" = "$CANDIDATE"
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          python3 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1],encoding="utf-8"))["repository"]
+          assert r["full_name"]=="neko233-com/wang-lang" and r["id"]==1485867597 and r["private"] is False and r["default_branch"]=="main"
+          PY
+          test "$(git ls-remote --heads https://github.com/neko233-com/wang-lang.git refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$CANDIDATE")"
+      - name: Checkout exact frozen tooling and source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.candidate }}
+          persist-credentials: false
+          submodules: false
+          lfs: false
+          fetch-depth: 1
+      - name: Freeze exact signed SECURE223 sources and both reviewed tooling scripts
+        id: prepare
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test -z "$(git status --porcelain)"
+          workflow=.github/workflows/arm64-maintainer-signed-secure223-link-observation.yml
+          script=scripts/maintainer-arm64-signed-secure223-link-observation.py
+          archive_script=scripts/maintainer-arm64-secure-archive-materialize-r16.py
+          test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          test "$(sha256sum "$script" | cut -d' ' -f1)" = "$SCRIPT_SHA"
+          test "$(sha256sum "$archive_script" | cut -d' ' -f1)" = "$ARCHIVE_SCRIPT_SHA"
+          test "$(git rev-parse "HEAD:$script")" = 20090fec816df67e8f9395ab60d5f7822a603d09
+          test "$(git rev-parse "HEAD:$archive_script")" = 30a523026f660743eca174aeecd8fd362b3c43d1
+          test "$(git rev-parse HEAD:scripts/maintainer-arm64-authenticated-secure-archive.py)" = 841433f96d2d1b11f75e1fe4c43046e94d4a8a9d
+          test "$(git rev-parse HEAD:.github/workflows/arm64-maintainer-authenticated-secure-archive.yml)" = ba83089b86744e810a467444fca16ef40ba9bb2c
+          test "$(git rev-parse HEAD:scripts/maintainer-arm64-signed-provider.py)" = 09a61012ce36621d31bb239496e3e0d84e5e0a90
+          test "$(git rev-parse HEAD:scripts/maintainer-arm64-signed-profile-pe.py)" = 10575231221f9a27032482568c1dc389bac04ad4
+          test "$(git rev-parse HEAD:scripts/build-aot-windows-arm64-base-stock.py)" = 50e7c95a294b2ade921d23387b64758db7b1d447
+          test -x /usr/bin/gpg && test -x /usr/bin/zstd && test -x /usr/bin/readelf
+          python3 -I -B -c 'import sys; assert sys.version_info >= (3,12)'
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 3145728
+          test "$(realpath "$RUNNER_TEMP")" = /home/runner/work/_temp
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          previous="$RUNNER_TEMP/wang-arm64-msys2-custody-53090478777-1"
+          test "$owned" != "$previous" && test ! -e "$owned" && test ! -L "$owned" && test ! -e "$previous" && test ! -L "$previous"
+          mkdir -m 700 "$owned"
+          printf '%s\n' "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$CANDIDATE" > "$owned/OWNER"
+          mkdir -m 700 "$owned/evidence" "$owned/home" "$owned/tmp"
+          printf '%s\n' "scope=one exact R16 archive re-materialization and two same-path secure223 structural links; no PE execution, raw archive/PE upload or release" "commit=$CANDIDATE" "tree=$EXPECTED_TREE" "script_sha256=$SCRIPT_SHA" "workflow_sha256=$EXPECTED_WORKFLOW" > "$owned/evidence/authority.txt"
+      - name: Materialize exact R16 archive once and observe independent signed SECURE223 links
+        id: link
+        timeout-minutes: 40
+        run: |
+          set -euo pipefail
+          umask 077
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          env -i PATH=/usr/bin:/bin HOME="$owned/home" TMPDIR="$owned/tmp" LANG=C LC_ALL=C TZ=UTC RUNNER_TEMP="$RUNNER_TEMP" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_SHA="$GITHUB_SHA" CANDIDATE="$CANDIDATE" EXPECTED_TREE="$EXPECTED_TREE" python3 -I -B scripts/maintainer-arm64-signed-secure223-link-observation.py "$(pwd -P)" "$owned"
+          test -f "$owned/evidence/SecureLinkRepeat.json"
+          test -f "$owned/evidence/SecureLinkCleanup.json"
+          test ! -f "$owned/evidence/SecureLinkRefusal.json"
+          test -z "$(git status --porcelain)"
+      - name: Verify bounded metadata-only secure observation
+        id: metadata
+        if: always() && steps.prepare.outcome == 'success'
+        run: |
+          set -euo pipefail
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python3 -I -B - "$owned/evidence" <<'PY'
+          import pathlib,stat,sys,json,re,hashlib
+          p=pathlib.Path(sys.argv[1]);assert p.is_dir() and not p.is_symlink()
+          roles={'crt','headers','compiler-rt'}
+          allowed={'authority.txt','Keyring.json','CustodyInspection.json','SecureMaterializationFailure.json','Loader-zig.json','Loader-rust-lld.json'}
+          allowed|={r+s for r in roles for s in ('.json','-auth.json','-observed.json')}
+          single={'SecureLinkSource.json','SecureLinkArchiveMaterialization.json','SecureLinkTools.json','SecureLinkRepeat.json','SecureLinkCleanup.json','SecureLinkRefusal.json'}
+          single|={'SecureLink'+x+'.json' for x in ('SecureMaterializationToolObserved','SecureMaterializationRingObserved','SecureMaterializationProvenanceObserved','SecureMaterializationObserved')}
+          single|={'SecureLink'+x+str(i)+'.json' for x in ('Raw','CompactRaw','Early','SecurityRaw','Security','Pass','Failure') for i in (1,2)}
+          units=('win_arm64_base_runtime-c','runtime_types-c','sync_runtime-c','log_runtime-c','tls-c','h2-c','h3-c','crypto-c','win_arm64_secure_slots-S')
+          single|={'SecureLinkCompilerUnit'+str(i)+'-'+x+'.json' for x in units for i in (1,2)}
+          chunk=re.compile(r'SecureLink(?:Relocs|Selection|Maprows|Loads|Unparsedloads|Members|Reading|Mapowners|Iat)[12]-[1-9][0-9]{0,2}[.]json')
+          files={}
+          for f in p.iterdir():
+              assert (f.name in allowed|single or chunk.fullmatch(f.name)) and not f.is_symlink() and stat.S_ISREG(f.lstat().st_mode)
+              b=f.read_bytes();assert 0<len(b)<=524288
+              if f.suffix=='.json':json.loads(b)
+              files[f.name]={'bytes':len(b),'sha256':hashlib.sha256(b).hexdigest()}
+          assert 'authority.txt' in files and len(files)<=1050 and sum(x['bytes'] for x in files.values())<=27*1024*1024
+          def row(n):return json.loads((p/n).read_bytes())
+          if 'SecureLinkArchiveMaterialization.json' in files:
+              a=row('SecureLinkArchiveMaterialization.json');assert a['format']=='wang-win-arm64-secure-archive-materialization/1' and a['exact_prior_raw_archive'] is True and a['build_passes']==1 and a['archive']=={'bytes':34081304,'sha256':'0549cd31a47b8c2fd732c303c91a4e21a99ce4c420295f46f85eff4ffb2afd7c'}
+              assert a['notices']=={'bytes':872473,'sha256':'73d13e38d9d0b32a0903e9bb5c4c894c00d2857d71665a04e7a8b05af7b9875b'} and a['provenance']=={'bytes':1500228,'sha256':'863a04dc5b835e3cf2bc8fdd175d40135033ee8f0c3fa914529eb5319056c41e'}
+              assert a['provider_release'] is False and a['redistributionAuthorized'] is False and a['executed_PE'] is False
+          def refs(v):
+              assert set(v)=={'count','parts','rows_sha256'} and type(v['count']) is int and 0<=v['count']<=32768
+              allrows=[]
+              for x in v['parts']:
+                  assert set(x)=={'leaf','bytes','sha256'} and chunk.fullmatch(x['leaf']) and x['leaf'] in files
+                  assert {k:x[k] for k in ('bytes','sha256')}==files[x['leaf']]
+                  part=row(x['leaf']);assert isinstance(part,list) and 0<len(part)<=128;allrows.extend(part)
+              assert len(allrows)==v['count'] and hashlib.sha256(json.dumps(allrows,sort_keys=True,separators=(',',':'),ensure_ascii=True).encode()).hexdigest()==v['rows_sha256']
+          for i in (1,2):
+              name='SecureLinkEarly'+str(i)+'.json'
+              if name in files:
+                  for v in row(name).values():refs(v)
+              name='SecureLinkSecurityRaw'+str(i)+'.json'
+              if name in files:refs(row(name)['relocations'])
+              name='SecureLinkPass'+str(i)+'.json'
+              if name in files:
+                  x=row(name);assert x['ordinal']==i and len(x['typed_map'])==223 and len(x['imports'])==len(set(x['imports'])) and len(x['objects'])==9
+                  for v in x['attribute_parts'].values():refs(v)
+          if 'SecureLinkRepeat.json' in files:
+              r=row('SecureLinkRepeat.json');assert r['actual_archive_builds']==1 and r['actual_c_link_passes']==2 and r['actual_executed']==0
+              a,b=(row('SecureLinkPass'+str(i)+'.json') for i in (1,2))
+              assert r['raw_pe']==a['raw_pe'] and r['compact']==a['compact'] and r['observed_imports']==a['imports']
+              if r['raw_equal']:assert all(a[k]==b[k] for k in ('raw_pe','raw_map','compact'))
+          if 'SecureLinkCleanup.json' in files:assert row('SecureLinkCleanup.json')['prior_anchor_removed'] is True
+          print('secure metadata-only leaves',len(files),'bytes',sum(x['bytes'] for x in files.values()))
+          PY
+      - name: Retain only bounded secure diagnostic metadata
+        if: always() && steps.metadata.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: win-arm64-signed-secure223-link-observation-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wang-arm64-msys2-custody-${{ github.run_id }}-${{ github.run_attempt }}/evidence/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 6
+          overwrite: false
+          include-hidden-files: false
+      - name: Clean only exact current-run owned diagnostic roots
+        if: always() && steps.prepare.outcome == 'success'
+        run: |
+          set -euo pipefail
+          test "$(realpath "$RUNNER_TEMP")" = /home/runner/work/_temp
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          previous="$RUNNER_TEMP/wang-arm64-msys2-custody-53090478777-1"
+          test "$owned" != "$previous"
+          for path in "$previous" "$owned"; do
+            test ! -L "$path"
+            if test -d "$path"; then
+              test "$(realpath "$path")" = "$path"
+              test -f "$path/OWNER" && test ! -L "$path/OWNER"
+              test "$(cat "$path/OWNER")" = "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$CANDIDATE"
+              rm -rf -- "$path"
+            fi
+          done
