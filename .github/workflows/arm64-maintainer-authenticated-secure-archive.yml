@@ -109,6 +109,8 @@ jobs:
           assert r["short_provenance_sha256"]==hashlib.sha256(prov_raw).hexdigest() and r["total_archive_members"]==r["native_AA64_members"]+r["short_import_members"]
           assert prov["format"]=="wang-win-arm64-short-import-provenance/1" and prov["unmatched"]==[] and prov["output_count"]==len(prov["matched"])==r["short_import_members"] and 0<prov["output_count"]<=10000
           sources=prov["sources"];assert 0<len(sources)<=160 and len({(x["kind"],x.get("package"),x["path"]) for x in sources})==len(sources)
+          assert r["source_preflight_sha256"]==prov["source_inventory_sha256"]==hashlib.sha256((json.dumps(sources,sort_keys=True,ensure_ascii=True,separators=(",",":"))+"\n").encode()).hexdigest()
+          assert all(x["regular_members"]>=x["named_members"]+x["unadmitted_members"] and x["named_members"]>=0 and x["unadmitted_members"]>=0 for x in sources)
           counts={};seen=set();candidate_sets={}
           for row in prov["matched"]:
               o=row["output"];digest=o["sha256"];assert o["index"] not in seen;seen.add(o["index"]);counts[digest]=counts.get(digest,0)+1
@@ -149,9 +151,9 @@ jobs:
               def pairs(items):
                   v=dict(items);assert len(v)==len(items);return v
               x=json.loads(p.read_bytes(),object_pairs_hook=pairs)
-              assert set(x)=={"scope","error_type","stage","message","actual_logs","member_diagnostics","short_diagnostics","generated_diagnostics"}
+              assert set(x)=={"scope","error_type","stage","message","actual_logs","member_diagnostics","short_diagnostics","generated_diagnostics","source_scan_error"}
               assert x["scope"]=="incomplete archive custody only; no PE execution or release" and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}",x["error_type"])
-              logs={"initial":[],"signed-msys":[],"signed-rust":["tools/rust-key.log","tools/rust-sign.log"],"signed-components":[],"zig":[],"tool-identity":["tools/rustc-version.log","tools/cargo-version.log","tools/zig-version.log","tools/rustc-loader.log","tools/cargo-loader.log","tools/zig-loader.log"],"zig-cc-probe":["zig-cc-probe/compile.log"],"registry-fetch":["tools/registry-fetch.log","evidence/SecureRegistryAcquisition.json","evidence/SecureCcAdapterProbe.json"],"repeat-compare":[]}
+              logs={"initial":[],"signed-msys":[],"signed-rust":["tools/rust-key.log","tools/rust-sign.log"],"signed-components":[],"zig":[],"tool-identity":["tools/rustc-version.log","tools/cargo-version.log","tools/zig-version.log","tools/rustc-loader.log","tools/cargo-loader.log","tools/zig-loader.log"],"zig-cc-probe":["zig-cc-probe/compile.log"],"registry-fetch":["tools/registry-fetch.log","evidence/SecureRegistryAcquisition.json","evidence/SecureCcAdapterProbe.json"],"source-preflight":["evidence/SecureRegistryAcquisition.json"],"repeat-compare":[]}
               for i in (1,2):
                   logs["registry-copy-"+str(i)]=["evidence/SecureRegistryAcquisition.json"]
                   logs["cargo-build-"+str(i)]=["evidence/SecureRegistryAcquisition.json","evidence/SecureCcAdapterProbe.json","rebuild/cargo-build.log"]
@@ -208,6 +210,16 @@ jobs:
                       assert set(g)=={"path","archive_sha256","member","producer_candidates","status"} and rel(g["path"]) and hx(g["archive_sha256"],64) and g["status"]=="unadmitted-candidate-no-verified-producer-lineage"
                       member(g["member"]);assert isinstance(g["producer_candidates"],list) and len(g["producer_candidates"])<=8
                       for p in g["producer_candidates"]:producer(p)
+              err=x["source_scan_error"]
+              if err is not None:
+                  assert set(err)=={"source","reason","index","offset","remaining","member_limit","header_hex","size"}
+                  q=err["source"];assert q["kind"] in ("signed-target-std","locked-registry") and rel(q["path"]) and set(q["file"])=={"bytes","sha256"} and integer(q["file"]["bytes"],256<<20) and q["file"]["bytes"]>0 and hx(q["file"]["sha256"],64)
+                  if q["kind"]=="signed-target-std":assert set(q)=={"kind","path","file"}
+                  else:assert set(q)=={"kind","package","crate_sha256","path","file"} and q["package"]=="windows_aarch64_gnullvm-0.52.6" and q["crate_sha256"]=="32a4622180e7a0ec044bb555404c800bc9fd9ec262ec147edd5989ccd0c02cd3"
+                  assert err["reason"] in ("magic","truncated-header","derived-member-bound","header-shape","body-extent","padding-extent","long-table","unadmitted-bsd-name-format","long-name-offset","long-name-boundary","long-name-terminator","name-encoding","name-shape","final-extent")
+                  assert integer(err["index"],(256<<20)//60) and integer(err["offset"],256<<20) and integer(err["remaining"],256<<20) and err["member_limit"]==max(0,(q["file"]["bytes"]-8)//60) and err["remaining"]==max(0,q["file"]["bytes"]-err["offset"])
+                  assert err["header_hex"] is None or hx(err["header_hex"],120)
+                  assert err["size"] is None or integer(err["size"],9999999999)
           try:validate()
           except Exception:sys.exit(1)
           PY
