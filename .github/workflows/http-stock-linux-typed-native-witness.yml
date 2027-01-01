@@ -114,13 +114,13 @@ jobs:
           test "$(sha256sum "crates/wang-aot/src/elf_stock.rs" | cut -d' ' -f1)" = 302f4fb8eec5b414a62142fcd9bcf763705eff72039f35eeb0173201daadbeb4
           test "$(wc -c < "crates/wang-aot/src/elf_stock.rs" | tr -d '[:space:]')" = 39101
           if git cat-file -e "$BASE:crates/wang-aot/src/http_stock_fixture.rs" 2>/dev/null; then exit 1; fi
-          test "$(git rev-parse "HEAD:crates/wang-aot/src/http_stock_fixture.rs")" = 9de40b4ef84d6f0d7c73fc132bfee7f520c00e98
-          test "$(sha256sum "crates/wang-aot/src/http_stock_fixture.rs" | cut -d' ' -f1)" = f846b44429bbbe84907689bc8d0a40a9a28e6b8644133bc6faa895cfff199876
-          test "$(wc -c < "crates/wang-aot/src/http_stock_fixture.rs" | tr -d '[:space:]')" = 6813
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/http_stock_fixture.rs")" = efcf4a9963e91a4baae436b9c42cad6306f02af1
+          test "$(sha256sum "crates/wang-aot/src/http_stock_fixture.rs" | cut -d' ' -f1)" = 2287553f516a511eacd2b06a196adf502b2a928fc5654536dc60e09d4a693466
+          test "$(wc -c < "crates/wang-aot/src/http_stock_fixture.rs" | tr -d '[:space:]')" = 8796
           if git cat-file -e "$BASE:scripts/http-stock-linux-typed-native-fixture.py" 2>/dev/null; then exit 1; fi
-          test "$(git rev-parse "HEAD:scripts/http-stock-linux-typed-native-fixture.py")" = 1a47fbd34d9e8209b3df1841a051c9b79dfb26a0
-          test "$(sha256sum "scripts/http-stock-linux-typed-native-fixture.py" | cut -d' ' -f1)" = 15756f7f1afa41e52b0973adb6b515d6b7a30a80f62c4a504f29fe3bea1646b0
-          test "$(wc -c < "scripts/http-stock-linux-typed-native-fixture.py" | tr -d '[:space:]')" = 11289
+          test "$(git rev-parse "HEAD:scripts/http-stock-linux-typed-native-fixture.py")" = 886adc0045170f7da1e180d9d0df7de95ae3f69f
+          test "$(sha256sum "scripts/http-stock-linux-typed-native-fixture.py" | cut -d' ' -f1)" = 546734e7649e326c41a030de55e89450987e7e579ef589fb1d7c94fb83397d0f
+          test "$(wc -c < "scripts/http-stock-linux-typed-native-fixture.py" | tr -d '[:space:]')" = 12612
           test "$(git rev-parse "$BASE:crates/wang-aot/Cargo.toml")" = 7cabfeb7921a66821a51c1b5a0286628e1a7af92
           test "$(git rev-parse "HEAD:crates/wang-aot/Cargo.toml")" = 7cabfeb7921a66821a51c1b5a0286628e1a7af92
           test "$(git rev-parse "$BASE:crates/wang-aot/src/bytes_runtime.inc")" = 305bf298a537ce396a83706dc201257e91178ea2
@@ -431,12 +431,18 @@ jobs:
             assert t["external_network"] is False and t["public_httpfetch_semantics"] is False and t["redistribution_authorized"] is False
             assert t["status"]==("success" if typed_outcome=="success" else "failure")
             partial=t["partial"];hashfields={"provider_sha256","template_sha256","notice_sha256","cargo_stdout_sha256","cargo_stderr_sha256","libtest_sha256","libtest_stdout_sha256","libtest_stderr_sha256"}
-            assert isinstance(partial,dict) and set(partial)<=hashfields|{"cargo_exit","libtest_exit","rust_error_codes","stock_gate"}
+            assert isinstance(partial,dict) and set(partial)<=hashfields|{"cargo_exit","libtest_exit","rust_error_codes","stock_gate","libtest_checkpoints","libtest_diagnostics"}
             assert all(hex64(v) for k,v in partial.items() if k in hashfields)
             for k in ("cargo_exit","libtest_exit"):
              if k in partial:assert type(partial[k]) is int and -255<=partial[k]<=255
             if "rust_error_codes" in partial:assert isinstance(partial["rust_error_codes"],list) and len(partial["rust_error_codes"])<=32 and all(re.fullmatch(r"E[0-9]{4}",v) for v in partial["rust_error_codes"])
             if "stock_gate" in partial:assert re.fullmatch(r"[A-Za-z0-9 ._+:-]{1,100}",partial["stock_gate"])
+            phases={"hosted","default",*(f"case-{i}" for i in range(4))}
+            stages={"entry","cwang0","root-ready","provider-receipt-verified","cases-verified","hosted-refused","default-refused","complete"}|{p+"-"+q for p in phases for q in ("source-check","source-checked","compiler-init","lower","lowered","object-import","ordinary-refusal","strong-prepare","strong-prepared","repeat-prepare","repeat-equal","image-written")}
+            if "libtest_checkpoints" in partial:assert isinstance(partial["libtest_checkpoints"],list) and len(partial["libtest_checkpoints"])<=64 and all(v in stages for v in partial["libtest_checkpoints"])
+            if "libtest_diagnostics" in partial:
+             assert isinstance(partial["libtest_diagnostics"],list) and len(partial["libtest_diagnostics"])<=32
+             for diag in partial["libtest_diagnostics"]:assert set(diag)=={"stage","detail"} and diag["stage"] in stages and re.fullmatch(r"[A-Za-z0-9 ._+:-]{1,120}",diag["detail"])
             for k,expected in (("provider_sha256",sha(files[stem+".diagnostic.json"])),("template_sha256",x["image_sha256"]),("notice_sha256",x["notice_sha256"])):
              if k in partial:assert partial[k]==expected
             assert isinstance(t["cases"],list) and len(t["cases"])<=4
@@ -449,6 +455,8 @@ jobs:
              leaf=root/"typed-http-fixture"/("case-"+str(i)+".elf");b=bounded(leaf,16777216);assert len(b)==c["image_bytes"] and sha(b)==c["image_sha256"]
             if t["status"]=="success":
              assert t["stage"]=="complete" and len(t["cases"])==4 and hashfields<=set(partial) and partial["cargo_exit"]==partial["libtest_exit"]==0
+             assert partial["libtest_checkpoints"][:5]==["entry","cwang0","root-ready","provider-receipt-verified","cases-verified"] and partial["libtest_checkpoints"][-1:]==["complete"]
+             assert {"hosted-refused","default-refused",*(f"case-{i}-image-written" for i in range(4))}<=set(partial["libtest_checkpoints"])
              assert all(c["exit"]==0 and c["stderr_sha256"]==sha(b"") and c["accepts"]==1 and c["server_ok"] is True and c.get("projection_verified") is True for c in t["cases"])
              assert [c["requests"] for c in t["cases"]]==[1,1,0,0] and [c["handshake_failed"] for c in t["cases"]]==[False,False,True,True]
              assert t["cases"][1]["tls"]=="TLSv1.3" and t["cases"][1]["alpn"]=="http/1.1"
