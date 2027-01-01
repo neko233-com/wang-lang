@@ -379,28 +379,38 @@ impl PinnedCheckout {
     /// The old general loader remains unchanged. Limit the immutable blob
     /// before materializing it and cap the live worktree read independently.
     pub(crate) fn read_bounded_text(&self, root:&Path, file:&Path, cap:usize)->Result<Option<String>,String>{
+        self.read_bounded_exact_text(root,file,cap,1024*1024,"metadata",false)
+    }
+    /// New Linux closure apply only: independently cap the selected Git
+    /// entry blob and its live bytes using the caller's logical file/total
+    /// extent. The old ordinary source loader and metadata limits stay intact.
+    pub(super) fn read_bounded_entry_text(&self,root:&Path,file:&Path,cap:usize)->Result<Option<String>,String>{
+        self.read_bounded_exact_text(root,file,cap,256*1024*1024,"entry",true)
+    }
+    fn read_bounded_exact_text(&self,root:&Path,file:&Path,cap:usize,maximum:usize,kind:&'static str,tight_live:bool)->Result<Option<String>,String>{
         use std::io::Read;
-        if cap==0||cap>1024*1024{return Err("E_GIT_CLOSURE_BOUND: invalid metadata limit".into());}
+        if cap>maximum||(cap==0&&!tight_live){return Err(format!("E_GIT_CLOSURE_BOUND: invalid {kind} limit"));}
         let relative=installed_relative(root,file)?;
         let oid=pinned_regular_oid_with(root,&self.commit,&relative,|repo,args|self.git_read(repo,args))?;
         let present=installed_input_present(root,file)?;
         let Some(oid)=oid else{
-            return if present{Err("E_GIT_CLOSURE_PATH: unexpected untracked metadata".into())}else{Ok(None)};
+            return if present{Err(format!("E_GIT_CLOSURE_PATH: unexpected untracked {kind}"))}else{Ok(None)};
         };
-        if !present{return Err("E_GIT_CLOSURE_PATH: missing tracked metadata".into());}
+        if !present{return Err(format!("E_GIT_CLOSURE_PATH: missing tracked {kind}"));}
         let size=self.git_read(root,&["cat-file","-s",&oid])?;
         let size=std::str::from_utf8(&size).ok().and_then(|s|s.trim_end().parse::<usize>().ok())
-            .filter(|&n|n<=cap).ok_or("E_GIT_CLOSURE_BOUND: exact metadata blob exceeds limit")?;
+            .filter(|&n|n<=cap).ok_or_else(||format!("E_GIT_CLOSURE_BOUND: exact {kind} blob exceeds limit"))?;
         let expected=self.git_read(root,&["cat-file","blob",&oid])?;
-        if expected.len()!=size{return Err("E_GIT_CLOSURE_PATH: exact metadata blob length changed".into());}
-        let live_cap=cap.checked_mul(2).and_then(|n|n.checked_add(1)).ok_or("E_GIT_CLOSURE_BOUND: live metadata extent")?;
+        if expected.len()!=size{return Err(format!("E_GIT_CLOSURE_PATH: exact {kind} blob length changed"));}
+        let live_cap=if tight_live{size.checked_add(1)}else{cap.checked_mul(2).and_then(|n|n.checked_add(1))}
+            .ok_or_else(||format!("E_GIT_CLOSURE_BOUND: live {kind} extent"))?;
         let mut observed=Vec::new();
         std::fs::File::open(file).and_then(|f|f.take(live_cap as u64).read_to_end(&mut observed))
-            .map_err(|_|"E_GIT_CLOSURE_PATH: cannot read bounded pinned metadata")?;
+            .map_err(|_|format!("E_GIT_CLOSURE_PATH: cannot read bounded pinned {kind}"))?;
         if observed.len()>=live_cap||(expected!=observed&&!windows_checkout_rendering(&expected,&observed)){
-            return Err("E_GIT_CLOSURE_PATH: pinned metadata does not match its exact Git blob".into());
+            return Err(format!("E_GIT_CLOSURE_PATH: pinned {kind} does not match its exact Git blob"));
         }
-        String::from_utf8(expected).map(Some).map_err(|_|"E_GIT_CLOSURE_PATH: invalid metadata UTF-8".into())
+        String::from_utf8(expected).map(Some).map_err(|_|format!("E_GIT_CLOSURE_PATH: invalid {kind} UTF-8"))
     }
 
     /// Every admitted path still reads and compares its own live bytes. Only
@@ -481,6 +491,38 @@ fn windows_checkout_rendering(blob: &[u8], worktree: &[u8]) -> bool {
         }
     }
     observed.next().is_none()
+}
+
+#[cfg(all(test,target_os="linux"))]
+#[test]
+fn bounded_entry_revalidates_exact_blob_and_live_bytes(){
+    use std::{fs,path::PathBuf,sync::atomic::{AtomicUsize,Ordering}};
+    static NEXT:AtomicUsize=AtomicUsize::new(0);
+    struct Scratch(PathBuf);
+    impl Drop for Scratch{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
+    let path=std::env::temp_dir().join(format!("wang-entry-extent-{}-{}",std::process::id(),NEXT.fetch_add(1,Ordering::Relaxed)));
+    fs::create_dir(&path).unwrap();let scratch=Scratch(path.canonicalize().unwrap());let root=&scratch.0;
+    let git=|args:&[&str]|{
+        let result=std::process::Command::new("git").current_dir(root)
+            .env("GIT_CONFIG_NOSYSTEM","1").env("GIT_CONFIG_GLOBAL","/dev/null").env("GIT_CONFIG_COUNT","0")
+            .env("GIT_ALLOW_PROTOCOL","").env("GIT_TERMINAL_PROMPT","0")
+            .env("GIT_AUTHOR_NAME","fixture").env("GIT_AUTHOR_EMAIL","fixture@example.invalid")
+            .env("GIT_COMMITTER_NAME","fixture").env("GIT_COMMITTER_EMAIL","fixture@example.invalid")
+            .args(["-c","core.hooksPath="]).args(args).output().unwrap();
+        assert!(result.status.success(),"{args:?}");String::from_utf8(result.stdout).unwrap().trim().to_owned()
+    };
+    git(&["init","--quiet","--initial-branch=main","--template="]);
+    let file=root.join("main.wang");let empty=root.join("empty.wang");
+    fs::write(&file,b"abc\n").unwrap();fs::write(&empty,b"").unwrap();
+    git(&["add","main.wang","empty.wang"]);git(&["commit","-qm","fixture"]);
+    let proof=PinnedCheckout::new_named(git(&["rev-parse","HEAD"]));
+    assert!(proof.read_bounded_entry_text(root,&file,3).unwrap_err().contains("E_GIT_CLOSURE_BOUND"));
+    assert_eq!(proof.read_bounded_entry_text(root,&file,4).unwrap().as_deref(),Some("abc\n"));
+    assert_eq!(proof.read_bounded_entry_text(root,&empty,0).unwrap().as_deref(),Some(""));
+    fs::write(&file,b"abd\n").unwrap();
+    assert!(proof.read_bounded_entry_text(root,&file,4).unwrap_err().contains("E_GIT_CLOSURE_PATH"));
+    fs::write(&file,b"abc\nextra").unwrap();
+    assert!(proof.read_bounded_entry_text(root,&file,4).unwrap_err().contains("E_GIT_CLOSURE_PATH"));
 }
 
 #[cfg(test)]

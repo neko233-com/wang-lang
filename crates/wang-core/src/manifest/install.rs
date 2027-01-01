@@ -11,7 +11,9 @@ use std::{
 };
 
 mod stage;
+mod closure_budget;
 use stage::OwnedStage;
+pub(super) use closure_budget::Budget as ClosureBudget;
 
 const PRIVATE_REF: &str = "refs/wang/install-selected";
 const SNAPSHOTS: &str = "installed-v1";
@@ -173,7 +175,7 @@ impl ExactSource {
         Ok(raw)
     }
 
-    fn acquire_selected_ref(&self, repo: &Path, protocol: &str, refspec: &str, reachable: bool) -> Result<(String, bool), String> {
+    fn acquire_selected_ref(&self, repo: &Path, protocol: &str, refspec: &str, reachable: bool, mut budget:Option<&mut ClosureBudget>,home:Option<&ClosureTransportHome>) -> Result<(String, bool), String> {
         let (raw, tip) = self.selected_ref(repo)?;
         if tip == self.commit { return Ok((raw, false)); }
         if !reachable || self.branch.is_none() || self.tag.is_some() {
@@ -186,10 +188,10 @@ impl ExactSource {
             }
             // Re-fetch only the authorized named branch, with a fixed total
             // history depth. Never use a requester-supplied SHA as a refspec.
-            invoke_git(repo, protocol, &self.origin, true,
+            invoke_git_scoped(repo, protocol, &self.origin, true,
                 &["fetch", "--quiet", depth, "--no-tags", "--no-recurse-submodules",
                   "--no-write-fetch-head", "--refmap=", "origin", refspec],
-                "deepen the selected Git branch within the history limit")?;
+                "deepen the selected Git branch within the history limit",budget.as_deref_mut(),home)?;
             let (next_raw, next_tip) = self.selected_ref(repo)?;
             if next_raw != raw || next_tip != tip {
                 return Err("E_GIT_INSTALL_HISTORY_CHANGED: authorized named branch moved during bounded historical acquisition".into());
@@ -380,47 +382,73 @@ pub(super) struct PreparedSource {
 
 impl PreparedSource {
     pub(super) fn prepare(pkg: LocalWorkspaceRoot, source: ExactSource, name: &str, reachable: bool) -> Result<Self, String> {
+        Self::prepare_inner(pkg,source,name,reachable,None)
+    }
+
+    /// Public-origin closure acquisition only. Exact caller policy authorizes
+    /// each tuple before the caller enters this method, never a discovered URL.
+    pub(super) fn reuse_exact(pkg:LocalWorkspaceRoot,source:ExactSource,name:&str)->Result<Option<Self>,String>{
+        // A vanished cached source must not become an implicitly authorized
+        // network acquisition. The caller separately authorizes prepare.
+        Ok(source.lookup_under(&pkg,name,None)?.map(|repo|Self{source,repo,pkg,stage:None}))
+    }
+    pub(super) fn is_staged(&self)->bool{self.stage.is_some()}
+    pub(super) fn prepare_supervised(pkg:LocalWorkspaceRoot,source:ExactSource,name:&str,reachable:bool,budget:&mut ClosureBudget)->Result<Self,String>{
+        Self::prepare_inner(pkg,source,name,reachable,Some(budget))
+    }
+
+    fn prepare_inner(pkg:LocalWorkspaceRoot,source:ExactSource,name:&str,reachable:bool,mut budget:Option<&mut ClosureBudget>)->Result<Self,String>{
         if let Some(repo) = source.lookup_under(&pkg, name, None)? {
             return Ok(Self { source, repo, pkg, stage: None });
         }
         // Refuse an unusable destination before contacting the source.
         require_git_cwd(&pkg.path().join(SNAPSHOTS).join(source.generation()).join(CHECKOUT))?;
         let protocol = source.acquisition_protocol()?;
+        if let Some(budget)=budget.as_deref_mut(){budget.begin_source()?;}
         let mut stage = OwnedStage::open(&pkg)?;
         let generation = stage.reserve_generation()?;
         let repo = stage.reserve_repo(&generation, CHECKOUT)?;
         require_git_cwd(&repo)?;
+        let transport_home=if budget.is_some(){Some(ClosureTransportHome::create(&repo)?)}else{None};
         let format = if source.commit.len() == 40 { "--object-format=sha1" } else { "--object-format=sha256" };
-        invoke_git(&repo, protocol, &source.origin, false, &["init", "--quiet", "--template=", format],
-            "initialize the owned repository")?;
-        invoke_git(&repo, protocol, &source.origin, true, &["config", "--local", "--add", "remote.origin.url", &source.origin],
-            "bind the origin")?;
+        invoke_git_scoped(&repo, protocol, &source.origin, false, &["init", "--quiet", "--template=", format],
+            "initialize the owned repository",budget.as_deref_mut(),transport_home.as_ref())?;
+        invoke_git_scoped(&repo, protocol, &source.origin, true, &["config", "--local", "--add", "remote.origin.url", &source.origin],
+            "bind the origin",budget.as_deref_mut(),transport_home.as_ref())?;
         let full = source.full_ref();
-        invoke_git(&repo, protocol, &source.origin, false, &["check-ref-format", &full], "validate the named Git ref")?;
+        invoke_git_scoped(&repo, protocol, &source.origin, false, &["check-ref-format", &full], "validate the named Git ref",budget.as_deref_mut(),transport_home.as_ref())?;
         let refspec = format!("{full}:{PRIVATE_REF}");
-        invoke_git(&repo, protocol, &source.origin, true,
+        invoke_git_scoped(&repo, protocol, &source.origin, true,
             &["fetch", "--quiet", "--depth=1", "--no-tags", "--no-recurse-submodules",
                 "--no-write-fetch-head", "--refmap=", "origin", &refspec],
-            "fetch the one selected Git ref")?;
-        let (raw, historical) = source.acquire_selected_ref(&repo, protocol, &refspec, reachable)?;
-        invoke_git(&repo, protocol, &source.origin, true,
+            "fetch the one selected Git ref",budget.as_deref_mut(),transport_home.as_ref())?;
+        let (raw, historical) = source.acquire_selected_ref(&repo, protocol, &refspec, reachable,budget.as_deref_mut(),transport_home.as_ref())?;
+        if let Some(budget)=budget.as_deref_mut(){
+            let mut command=Command::new("git");command.arg("-C").arg(&repo);
+            configure_closure_transport_git(&mut command,&repo,"",transport_home.as_ref().ok_or("E_GIT_CLOSURE_PATH: missing transport home")?)?;
+            command.args(["--git-dir=.git","--work-tree=."]);
+            budget.checkout_extent(&repo,&source.commit,command)?;
+        }
+        invoke_git_scoped(&repo, protocol, &source.origin, true,
             &["checkout", "--quiet", "--no-recurse-submodules", "--detach", &source.commit],
-            "materialize the exact detached commit")?;
+            "materialize the exact detached commit",budget.as_deref_mut(),transport_home.as_ref())?;
         let stamp = format!("{}:{}", source.slot, source.commit);
         for (key, value) in [
             ("wang.selector-tip", stamp.as_str()),
             ("wang.install-full-ref", full.as_str()),
             ("wang.install-raw-ref", raw.as_str()),
         ] {
-            invoke_git(&repo, protocol, &source.origin, true, &["config", "--local", "--add", key, value],
-                "record the exact Git source identity")?;
+            invoke_git_scoped(&repo, protocol, &source.origin, true, &["config", "--local", "--add", key, value],
+                "record the exact Git source identity",budget.as_deref_mut(),transport_home.as_ref())?;
         }
         if historical {
-            invoke_git(&repo, protocol, &source.origin, true,
+            invoke_git_scoped(&repo, protocol, &source.origin, true,
                 &["config", "--local", "--add", "wang.install-history-mode", HISTORICAL_MODE],
-                "record bounded historical branch proof")?;
+                "record bounded historical branch proof",budget.as_deref_mut(),transport_home.as_ref())?;
         }
+        if let Some(home)=transport_home{home.finish()?;}
         let repo = source.verify_checkout(&repo, name, Some(&raw))?;
+        if let Some(budget)=budget.as_deref_mut(){budget.finish_source(&repo)?;}
         Ok(Self { source, repo, pkg, stage: Some((stage, raw)) })
     }
 
@@ -462,6 +490,142 @@ fn require_git_cwd(path: &Path) -> Result<(), String> {
 
 #[cfg(not(windows))]
 fn require_git_cwd(_path: &Path) -> Result<(), String> { Ok(()) }
+
+// The supervised lane deliberately uses only the standard Linux Git
+// installation and default system trust. A clean owned HOME prevents
+// netrc lookup in the user's home; an empty environment removes NETRC,
+// proxy, auth, dynamic-loader and certificate override variables. This
+// does not isolate the OS network, trust store, or executable filesystem.
+fn closure_transport_home(repo:&Path)->Result<PathBuf,String>{
+    let parent=repo.parent().ok_or("E_GIT_CLOSURE_PATH: missing owned stage parent")?;
+    if parent.canonicalize().ok().as_deref()!=Some(parent){return Err("E_GIT_CLOSURE_PATH: invalid owned stage parent".into());}
+    Ok(parent.join("closure-transport-home"))
+}
+struct ClosureTransportHome{
+    path:PathBuf,
+    #[cfg(target_os="linux")]
+    held:fs::File,
+    active:bool,
+}
+impl ClosureTransportHome{
+    #[cfg(target_os="linux")]
+    fn create(repo:&Path)->Result<Self,String>{
+        use std::os::unix::fs::{DirBuilderExt,OpenOptionsExt};
+        let path=closure_transport_home(repo)?;
+        fs::DirBuilder::new().mode(0o700).create(&path)
+            .map_err(|_|"E_GIT_CLOSURE_PATH: cannot create owned transport home")?;
+        let held=fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW|libc::O_DIRECTORY)
+            .open(&path).map_err(|_|"E_GIT_CLOSURE_PATH: cannot hold transport home; stage retained")?;
+        let home=Self{path,held,active:true};home.checked(repo)?;Ok(home)
+    }
+    #[cfg(not(target_os="linux"))]
+    fn create(_repo:&Path)->Result<Self,String>{
+        Err("E_GIT_CLOSURE_SCOPE: supervised cold acquisition currently requires Linux".into())
+    }
+    #[cfg(target_os="linux")]
+    fn checked_path(&self)->Result<&Path,String>{
+        use std::os::unix::fs::MetadataExt;
+        let invalid=||"E_GIT_CLOSURE_PATH: transport home not owned, ordinary and empty".to_owned();
+        let observed=fs::symlink_metadata(&self.path).map_err(|_|invalid())?;
+        let held=self.held.metadata().map_err(|_|invalid())?;
+        if !self.active||!observed.is_dir()||!held.is_dir()||observed.dev()!=held.dev()||observed.ino()!=held.ino()||
+           self.path.canonicalize().ok().as_deref()!=Some(self.path.as_path())||
+           !fs::read_dir(&self.path).is_ok_and(|mut entries|entries.next().is_none()){
+            return Err(invalid());
+        }
+        Ok(&self.path)
+    }
+    #[cfg(not(target_os="linux"))]
+    fn checked_path(&self)->Result<&Path,String>{Err("E_GIT_CLOSURE_SCOPE: supervised cold acquisition currently requires Linux".into())}
+    fn checked(&self,repo:&Path)->Result<&Path,String>{
+        if self.path!=closure_transport_home(repo)?{return Err("E_GIT_CLOSURE_PATH: wrong transport home".into());}
+        self.checked_path()
+    }
+    fn finish(mut self)->Result<(),String>{
+        let result=self.checked_path().and_then(|path|fs::remove_dir(path)
+            .map_err(|_|"E_GIT_CLOSURE_PATH: cannot remove owned transport home".to_owned()));
+        // No repeated removal on an ambiguous failure.
+        self.active=false;
+        result
+    }
+}
+impl Drop for ClosureTransportHome{
+    fn drop(&mut self){
+        if self.active{
+            if self.checked_path().and_then(|path|fs::remove_dir(path)
+                .map_err(|_|"E_GIT_CLOSURE_PATH: cannot remove owned transport home".to_owned())).is_err(){
+                eprintln!("[wang] retained Git closure scratch because transport home could not safely be removed");
+            }
+        }
+    }
+}
+fn configure_closure_transport_git(command:&mut Command,repo:&Path,protocol:&str,owner:&ClosureTransportHome)->Result<(),String>{
+    let home=owner.checked(repo)?;
+    command.env_clear().env("PATH","/usr/bin:/bin").env("LANG","C").env("LC_ALL","C")
+        .env("HOME",&home).env("XDG_CONFIG_HOME",&home);
+    // The explicit Linux closure lane never calls the legacy helper that
+    // can create an empty user-global Git config control file.
+    command.env("GIT_CONFIG_NOSYSTEM","1").env("GIT_CONFIG_GLOBAL","/dev/null")
+        .env("GIT_NO_REPLACE_OBJECTS","1").env("GIT_TRACE2","0").env("GIT_TRACE2_EVENT","0")
+        .env("GIT_TRACE2_PERF","0").env("GIT_TRACE_REDACT","1")
+        .env("GIT_ALLOW_PROTOCOL",protocol).env("GIT_TERMINAL_PROMPT","0").env("GIT_NO_LAZY_FETCH","1")
+        .args(["-c","credential.helper=","-c","core.hooksPath=","-c","core.fsmonitor=false",
+            "-c","http.followRedirects=false","-c","http.lowSpeedLimit=1","-c","http.lowSpeedTime=15",
+            "-c","http.proxy=","-c","http.extraHeader=","-c","http.sslVerify=true"]);
+    Ok(())
+}
+
+#[cfg(all(test,target_os="linux"))]
+#[test]
+fn closure_transport_home_and_command_environment_are_isolated(){
+    use std::sync::atomic::{AtomicUsize,Ordering};
+    static NEXT:AtomicUsize=AtomicUsize::new(0);
+    struct Scratch(PathBuf);
+    impl Drop for Scratch{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
+    let root=std::env::temp_dir().join(format!("wang-closure-transport-{}-{}",std::process::id(),NEXT.fetch_add(1,Ordering::Relaxed)));
+    fs::create_dir(&root).unwrap();
+    let scratch=Scratch(root.canonicalize().unwrap());
+    let repo=scratch.0.join("repo");fs::create_dir(&repo).unwrap();
+    let owner=ClosureTransportHome::create(&repo).unwrap();
+    let home=owner.checked(&repo).unwrap().to_owned();
+    let mut cmd=Command::new("git");
+    cmd.env("NETRC","untrusted").env("HTTPS_PROXY","untrusted").env("GIT_ASKPASS","untrusted")
+        .env("SSL_CERT_FILE","untrusted").env("LD_PRELOAD","untrusted");
+    configure_closure_transport_git(&mut cmd,&repo,"https",&owner).unwrap();
+    let explicit:std::collections::BTreeMap<_,_>=cmd.get_envs().collect();
+    assert_eq!(explicit.get(std::ffi::OsStr::new("HOME")),Some(&Some(home.as_os_str())));
+    assert_eq!(explicit.get(std::ffi::OsStr::new("GIT_CONFIG_GLOBAL")),Some(&Some(std::ffi::OsStr::new("/dev/null"))));
+    for key in ["NETRC","HTTPS_PROXY","GIT_ASKPASS","SSL_CERT_FILE","LD_PRELOAD"]{
+        assert!(explicit.get(std::ffi::OsStr::new(key)).and_then(|v|*v).is_none());
+    }
+    assert!(ClosureTransportHome::create(&repo).is_err());
+    fs::write(home.join(".netrc"),b"synthetic").unwrap();
+    assert!(configure_closure_transport_git(&mut Command::new("git"),&repo,"https",&owner).is_err());
+    assert!(owner.checked(&repo).is_err());
+    fs::remove_file(home.join(".netrc")).unwrap();owner.finish().unwrap();
+    assert!(!home.exists());
+    // Early-return unwinding removes precisely the owned empty sibling
+    // before OwnedStage cleanup can run.
+    {let _owner=ClosureTransportHome::create(&repo).unwrap();assert!(home.exists());}
+    assert!(!home.exists());
+}
+
+fn invoke_git_scoped(
+    repo:&Path,protocol:&str,origin:&str,bind:bool,args:&[&str],step:&str,budget:Option<&mut ClosureBudget>,home:Option<&ClosureTransportHome>,
+)->Result<(),String>{
+    let Some(budget)=budget else{return invoke_git(repo,protocol,origin,bind,args,step)};
+    let mut command=Command::new("git");command.arg("-C").arg(repo);
+    // New closure mode permits only public credential-free exact origins;
+    // never inherit even a separately configured HTTPS auth file from the
+    // legacy explicit direct installer.
+    configure_closure_transport_git(&mut command,repo,protocol,home.ok_or("E_GIT_CLOSURE_PATH: missing transport home")?)?;
+    if args.first().copied()==Some("fetch"){
+        command.args(["-c","fetch.unpackLimit=1","-c","transfer.unpackLimit=1"]);
+    }
+    if bind{command.args(["--git-dir=.git","--work-tree=."]);}
+    command.args(args);
+    budget.run(repo,command,None,None)
+}
 
 fn invoke_git(
     repo: &Path, protocol: &str, origin: &str, bind: bool, args: &[&str], step: &str,

@@ -660,3 +660,83 @@ offline lock, canonical root and exact package owners. The selected relative
 path must contain only normal in-root components. File redirection, undeclared
 imports, scripts and workspace/session shortcuts get no additional authority.
 Use the test runner to select `.test.wang` files.
+
+
+### Explicit recursive exact Git closure (Linux)
+
+The existing direct `wang get . --install Alias --commit FULL` remains
+direct-only. The opt-in closure apply path requires a fresh read-only
+inventory and a separate caller-owned transport policy:
+
+```sh
+wang get . --install Parent --commit FULL --closure-plan > closure-plan.json
+# Review the exact plan, then author closure-policy.json with its raw SHA-256
+# and an explicit tuple for every missing source you authorize.
+wang get . --install Parent --commit FULL --closure \
+  --closure-plan-file closure-plan.json --closure-policy closure-policy.json
+```
+
+Both input filenames must be ordinary direct children of the application.
+Plan bytes must match the current canonical pretty JSON inventory (LF or
+CRLF, optional final LF); the policy commits the exact **raw** plan bytes.
+Canonical pretty output including its final LF is limited to 4 MiB; the
+apply reader allows up to 8 MiB for exact CRLF expansion. A generated v3
+lock exceeding the 1 MiB metadata-reader limit is refused before any
+immutable generation is published.
+The policy uses format `wang-git-closure-policy/1` and fields:
+
+```json
+{
+  "format": "wang-git-closure-policy/1",
+  "plan_sha256": "<64 lowercase hex digits of the exact plan file>",
+  "limits": {
+    "sources": 2,
+    "stage_bytes": 16777216,
+    "file_bytes": 2097152,
+    "seconds": 30
+  },
+  "sources": [
+    {
+      "origin": "https://example.invalid/owner/repo",
+      "selector": "tag",
+      "reference": "v1.0.0",
+      "commit": "<full lowercase commit ID>",
+      "reachable": false
+    }
+  ]
+}
+```
+
+A source not yet visible in a cold frontier requires its own exact tuple
+before acquisition; a parent never authorizes a discovered origin. Review
+the declaring committed lock using your chosen source workflow. Missing or
+conflicting tuples, unpinned descendants, moved tags and unauthorized
+historical branch pins fail closed. `reachable: true` is a named branch
+only and uses the existing 512-history bound; for requested branch roots
+it must agree with the explicit `--reachable` plan. Exact cached snapshots
+can be revalidated without transport authority. No arbitrary commit fetch,
+credential or proxy inheritance, redirects, implicit refresh, or legacy
+slot fallback in this new acquisition path.
+
+Current supervisor is Linux-only: standard system Git, default system
+trust, 1..32 acquired sources, 512 supervised commands, 1 MiB..1 GiB
+observed aggregate stage bytes, 1 KiB..256 MiB hard per-file limit, 1..300s
+supervised deadline, 65,536 stage files/directories. Tree metadata is
+bounded before checkout. This is not a physical disk quota, OS sandbox,
+hard end-to-end deadline, or guarantee for process groups that escape.
+Local named identity reads retain their existing offline behavior. No
+Windows/macOS cold acquisition claim.
+
+The discovered graph is independently checked against prepared-only
+sources and the canonical v3 lock before any immutable generation is
+published, then checked again on published paths before the existing
+atomic lock replacement with guarded application/plan/policy readsets.
+Both graph passes separately limit manifest/lock metadata to 1 MiB per
+file and 32 MiB aggregate, and check the actual selected entry blob/live
+bytes within the policy's logical per-file and aggregate stage byte
+limits, including reused cached entries.
+A later failure may leave complete reusable snapshots but never writes a
+partial graph lock or deletes another writer's snapshot. Concurrent edits
+are checked at the existing publication boundaries; no new cross-process
+locking guarantee. Ordinary offline loading and old updater behavior
+remain unchanged.

@@ -14,6 +14,9 @@ mod closure_plan;
 pub(super) fn plan_exact_closure(project:&Path,requested:&[(&str,&str)],reachable:bool)->Result<serde_json::Value,String>{
     closure_plan::plan(project,requested,reachable)
 }
+pub(super) fn apply_exact_closure(project:&Path,requested:&[(&str,&str)],reachable:bool,plan_path:&Path,policy_path:&Path)->Result<Vec<PathBuf>,String>{
+    closure_plan::apply(project,requested,reachable,plan_path,policy_path)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -57,6 +60,8 @@ pub(crate) struct Selections {
     by_key: HashMap<(String, String, Option<String>), PathBuf>,
     member_locations: HashMap<MemberKey, PathBuf>,
     prepared_sources: Vec<(ExactSource, PathBuf)>,
+    closure_prepared_only: bool,
+    closure_entry_bounds: Option<(u64,u64)>,
     updates: update::UpdateRollback,
 }
 
@@ -310,6 +315,9 @@ impl Selections {
         let tag = dep.tag.as_deref();
         let branch = dep.branch.as_deref();
         let prepared = self.prepared_sources.iter().find(|(source, _)| source.matches(origin, tag, branch));
+        if self.closure_prepared_only&&prepared.is_none(){
+            return Err("E_GIT_CLOSURE_PIN: exact closure validation has no prepared source".into());
+        }
         let required = match prepared {
             Some((source, _)) if required.is_some_and(|pin| pin != source.commit.as_str()) => {
                 return Err(conflict(name));
@@ -709,6 +717,11 @@ fn entry_is_owned_by_child(owners: &HashMap<PathBuf, Option<SelectedPin>>, path:
     entry.ancestors().any(|owner| owner != path && owner.starts_with(path) && owners.contains_key(owner))
 }
 
+fn closure_entry_read_cap(file_limit:u64,total_limit:u64,used:u64)->Result<usize,String>{
+    let remaining=total_limit.checked_sub(used).ok_or("E_GIT_CLOSURE_BOUND: exact aggregate entry extent")?;
+    usize::try_from(remaining.min(file_limit)).map_err(|_|"E_GIT_CLOSURE_BOUND: exact entry extent".into())
+}
+
 struct Walk<'a> {
     app: Option<&'a LockFile>,
     mode: Mode,
@@ -746,6 +759,7 @@ impl<'a> Walk<'a> {
     }
 
     fn verify_installed_entries(&self) -> Result<(), String> {
+        let mut closure_entry_bytes=0u64;
         for (root, entry) in &self.entries {
             let pin = self.owners.get(root).and_then(Option::as_ref)
                 .ok_or("E_GIT_PACKAGE_SCOPE: installed entry has no checked owner")?;
@@ -753,7 +767,17 @@ impl<'a> Walk<'a> {
             // The loader will compare bytes for consumed source before
             // parsing. For an unused declaration prove the tree entry without
             // opening its source. The get transaction checks the live bytes.
-            let present = if self.mode == Mode::Load {
+            let present = if self.selections.closure_prepared_only{
+                let (file_limit,total_limit)=self.selections.closure_entry_bounds
+                    .ok_or("E_GIT_CLOSURE_BOUND: missing exact entry budget")?;
+                let cap=closure_entry_read_cap(file_limit,total_limit,closure_entry_bytes)?;
+                let text=proof.read_bounded_entry_text(&pin.checkout,entry,cap)?;
+                if let Some(text)=&text{
+                    closure_entry_bytes=closure_entry_bytes.checked_add(text.len() as u64)
+                        .ok_or("E_GIT_CLOSURE_BOUND: exact aggregate entry extent")?;
+                }
+                text.is_some()
+            }else if self.mode == Mode::Load {
                 proof.has_regular_input(&pin.checkout, entry)?
             } else {
                 proof.read_text(&pin.checkout, entry)?.is_some()
@@ -849,7 +873,7 @@ impl<'a> Walk<'a> {
                 continue;
             }
             let (child, child_lock) = if let Some(pin) = &selected {
-                let (child, lock, entry) = validate_pinned_member(&path, pin, self.selections.strict_snapshot_only.then_some(&mut self.exact_metadata_bytes))?;
+                let (child, lock, entry) = validate_pinned_member(&path, pin, (self.selections.strict_snapshot_only||self.selections.closure_prepared_only).then_some(&mut self.exact_metadata_bytes))?;
                 if entry_is_owned_by_child(&self.owners, &path, &entry)
                 {
                     return Err(format!("E_GIT_PACKAGE_SCOPE: dependency {name} uses another package's entry"));
@@ -1232,6 +1256,12 @@ mod root_lock_tests {
 fn write_member_lock(
     root: &Path, prior: Option<&[u8]>, contents: &str, manifest_before: Option<&[u8]>,
 ) -> Result<(), String> {
+    write_member_lock_guarded(root,prior,contents,manifest_before,None)
+}
+fn write_member_lock_guarded(
+    root: &Path, prior: Option<&[u8]>, contents: &str, manifest_before: Option<&[u8]>,
+    closure_guard:Option<&dyn Fn()->Result<(),String>>,
+) -> Result<(), String> {
     use std::io::{ErrorKind, Write};
     use std::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -1242,6 +1272,9 @@ fn write_member_lock(
         .map_err(|_| "E_GIT_PACKAGE_PATH: invalid application lock path")?;
     let unchanged = || -> Result<(), String> {
         boundary.admit_file(&output).map_err(|_| "E_GIT_PACKAGE_PATH: invalid application lock path")?;
+        // Exact closure caller separately checks bounded ordinary manifest,
+        // prior lock and caller plan/policy raw identities before rename.
+        if let Some(guard)=closure_guard{return guard();}
         let now = std::fs::read(&output);
         let matches = match (now, prior) {
             (Ok(now), Some(before)) => now.as_slice() == before,

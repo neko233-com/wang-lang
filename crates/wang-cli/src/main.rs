@@ -651,6 +651,15 @@ enum Command {
         /// Read-only exact installed-snapshot closure plan; never downloads or writes locks/cache.
         #[arg(long, requires_all = ["install", "commit"], conflicts_with = "update")]
         closure_plan: bool,
+        /// Apply a reviewed exact closure plan with explicit per-source transport authority (Linux).
+        #[arg(long, requires_all = ["install", "commit", "closure_plan_file", "closure_policy"], conflicts_with_all = ["update", "closure_plan"])]
+        closure: bool,
+        /// Ordinary direct-child plan filename produced by --closure-plan.
+        #[arg(long, requires = "closure")]
+        closure_plan_file: Option<PathBuf>,
+        /// Ordinary direct-child exact source policy JSON filename.
+        #[arg(long, requires = "closure")]
+        closure_policy: Option<PathBuf>,
     },
     /// Add a git tag dependency to wang.toml.
     Add {
@@ -1100,8 +1109,14 @@ fn main() {
         Command::New { path, lib, template } => cmd_new(&path, lib, template.as_deref()),
         Command::Init { path, lib, template } => cmd_init(&path, lib, template.as_deref()),
         Command::Targets { json } => cmd_targets(json),
-        Command::Get { path, update, install, commit, reachable, closure_plan } => {
-            if closure_plan {
+        Command::Get { path, update, install, commit, reachable, closure_plan, closure, closure_plan_file, closure_policy } => {
+            if closure {
+                if install.is_empty() || install.len() != commit.len() {
+                    Err("--closure requires matching --install and --commit pairs".into())
+                } else if let (Some(plan),Some(policy))=(closure_plan_file.as_deref(),closure_policy.as_deref()){
+                    cmd_apply_git_closure(&path,&install,&commit,reachable,plan,policy)
+                }else{Err("--closure requires --closure-plan-file and --closure-policy".into())}
+            }else if closure_plan {
                 if install.is_empty() || install.len() != commit.len() {
                     Err("--closure-plan requires matching --install and --commit pairs".into())
                 } else {
@@ -3412,6 +3427,13 @@ fn cmd_plan_git_closure(path: &Path, aliases: &[String], commits: &[String], rea
     let requested = aliases.iter().zip(commits).map(|(alias, commit)| (alias.as_str(), commit.as_str())).collect::<Vec<_>>();
     let plan = manifest::plan_git_source_closure(path, &requested, reachable)?;
     println!("{}", serde_json::to_string_pretty(&plan).map_err(|e| e.to_string())?);
+    Ok(())
+}
+
+fn cmd_apply_git_closure(path:&Path,aliases:&[String],commits:&[String],reachable:bool,plan:&Path,policy:&Path)->Result<(),String>{
+    let requested=aliases.iter().zip(commits).map(|(alias,commit)|(alias.as_str(),commit.as_str())).collect::<Vec<_>>();
+    let packages=manifest::apply_git_source_closure(path,&requested,reachable,plan,policy)?;
+    print_git_resolution(packages);
     Ok(())
 }
 

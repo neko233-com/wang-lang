@@ -2,10 +2,28 @@
 use super::*;
 use sha2::{Digest,Sha256};
 use std::io::{ErrorKind,Read};
+use std::collections::BTreeSet;
+mod policy;
+mod apply;
+pub(super) use apply::apply;
 
 const MAX_METADATA:usize=1024*1024;
 const MAX_SOURCES:usize=512;
 const MAX_PLAN_BYTES:usize=4*1024*1024;
+// Canonical pretty output includes its final LF; allow the bounded CRLF
+// expansion on apply input without changing the logical plan authority.
+const MAX_PLAN_INPUT_BYTES:usize=2*MAX_PLAN_BYTES;
+fn check_pretty_plan_size(result:&serde_json::Value,cap:usize)->Result<(),String>{
+    let pretty=serde_json::to_string_pretty(result).map_err(|_|"E_GIT_CLOSURE_BOUND: plan serialization")?;
+    if pretty.len().checked_add(1).is_none_or(|bytes|bytes>cap){
+        return Err("E_GIT_CLOSURE_BOUND: pretty plan output exceeds limit".into());
+    }
+    Ok(())
+}
+fn check_lock_size(encoded:String,cap:usize)->Result<String,String>{
+    if encoded.len()>cap{return Err("E_GIT_CLOSURE_BOUND: exact closure lock exceeds metadata limit".into());}
+    Ok(encoded)
+}
 
 #[derive(Clone,Debug,PartialEq,Eq,PartialOrd,Ord,serde::Serialize)]
 struct Source {
@@ -102,13 +120,14 @@ struct Planner<'a>{
     owners:HashMap<PathBuf,Option<SelectedPin>>,
     owner_prefix:OwnerPrefixIndex,
     entries:BTreeMap<PathBuf,PathBuf>,
+    resolver:Option<&'a mut dyn FnMut(&Source,&str)->Result<Option<PathBuf>,String>>,
 }
 impl<'a> Planner<'a>{
     fn new(app:Option<&'a LockFile>,root:&Path)->Result<Self,String>{
         let mut owner_prefix=OwnerPrefixIndex::default();owner_prefix.record(root,None)?;
         Ok(Self{app,by_origin:BTreeMap::new(),sources:Vec::new(),repos:Vec::new(),by_owner:BTreeMap::new(),packages:Vec::new(),
             edges:Vec::new(),active:HashSet::new(),by_key:BTreeMap::new(),metadata_bytes:0,
-            owners:HashMap::from([(root.to_owned(),None)]),owner_prefix,entries:BTreeMap::new()})
+            owners:HashMap::from([(root.to_owned(),None)]),owner_prefix,entries:BTreeMap::new(),resolver:None})
     }
     fn package(&mut self,edge_owner:Option<usize>,alias:&str,owner:Owner,pin_from:&'static str)->Result<(),String>{
         if self.edges.len()>=16384||self.active.len()>=crate::loader::MAX_IMPORT_DEPTH{
@@ -121,7 +140,10 @@ impl<'a> Planner<'a>{
             id
         }else{
             if self.sources.len()>=MAX_SOURCES{return Err("E_GIT_CLOSURE_BOUND: source count".into());}
-            let repo=owner.source.exact()?.lookup_for_plan(alias)?;
+            let repo=match self.resolver.as_deref_mut(){
+                Some(resolve)=>resolve(&owner.source,alias)?,
+                None=>owner.source.exact()?.lookup_for_plan(alias)?,
+            };
             let id=self.sources.len();self.by_origin.insert(owner.source.origin.clone(),id);
             self.sources.push(SourceRow{source:owner.source.clone(),state:if repo.is_some(){"installed"}else{"missing"}});
             self.repos.push(repo);id
@@ -174,6 +196,23 @@ impl<'a> Planner<'a>{
         self.visit(Some(package_id),&manifest,lock.as_ref(),&BTreeMap::new(),false)?;
         self.active.remove(&package_id);
         Ok(())
+    }
+    fn complete_lock(&self)->Result<String,String>{
+        if self.sources.iter().any(|row|row.state!="installed"){
+            return Err("E_GIT_CLOSURE_PIN: incomplete acquired graph".into());
+        }
+        let mut seen=BTreeSet::new();
+        let mut rows=Vec::new();
+        for edge in &self.edges{
+            let pkg=self.packages.get(edge.package).ok_or("E_GIT_CLOSURE_PIN: invalid package ledger")?;
+            let source=&self.sources.get(pkg.source).ok_or("E_GIT_CLOSURE_PIN: invalid source ledger")?.source;
+            if seen.insert((edge.alias.clone(),source.origin.clone(),pkg.subdir.clone())){
+                rows.push(LockPackage{name:edge.alias.clone(),git:Some(source.origin.clone()),
+                    selector:Some(if source.selector=="tag"{LockSelector::Tag}else{LockSelector::Branch}),
+                    tag:Some(source.reference.clone()),subdir:pkg.subdir.clone(),commit:Some(source.commit.clone())});
+            }
+        }
+        check_lock_size(LockFile{version:MEMBER_LOCK_VERSION,packages:rows}.encode()?,MAX_METADATA)
     }
     fn charge(&mut self,n:usize)->Result<(),String>{
         self.metadata_bytes=self.metadata_bytes.checked_add(n).ok_or("E_GIT_CLOSURE_BOUND: metadata arithmetic")?;
@@ -234,5 +273,22 @@ pub(super) fn plan(path:&Path,requested:&[(&str,&str)],reachable:bool)->Result<s
     if serde_json::to_vec(&result).map_err(|_|"E_GIT_CLOSURE_BOUND: plan serialization")?.len()>MAX_PLAN_BYTES{
         return Err("E_GIT_CLOSURE_BOUND: plan output exceeds limit".into());
     }
+    check_pretty_plan_size(&result,MAX_PLAN_BYTES)?;
     Ok(result)
+}
+
+#[cfg(test)]
+#[test]
+fn closure_encoded_lengths_include_cli_newline(){
+    let value=serde_json::json!({"a":[1,2]});
+    let len=serde_json::to_string_pretty(&value).unwrap().len()+1;
+    assert!(check_pretty_plan_size(&value,len).is_ok());
+    assert!(check_pretty_plan_size(&value,len-1).is_err());
+    let encoded="version = 3\n".to_owned();let len=encoded.len();
+    assert_eq!(check_lock_size(encoded.clone(),len).unwrap(),encoded);
+    assert!(check_lock_size(encoded,len-1).is_err());
+    assert_eq!(super::closure_entry_read_cap(4,7,0).unwrap(),4);
+    assert_eq!(super::closure_entry_read_cap(4,7,4).unwrap(),3);
+    assert_eq!(super::closure_entry_read_cap(4,7,7).unwrap(),0);
+    assert!(super::closure_entry_read_cap(4,7,8).is_err());
 }
