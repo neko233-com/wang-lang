@@ -100,6 +100,8 @@ mod thread_yield;
 mod ordered;
 mod checked_root;
 mod typed_root;
+#[cfg(all(test,target_os="linux",target_arch="x86_64"))]
+mod http_stock_fixture;
 // The future exact freestanding owner will consume this codegen dependency.
 // No current dispatcher enables native typed continuation.
 #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -1563,6 +1565,8 @@ struct AotCompiler<'a> {
     hosted_win64_leaf: bool,
     self_link_win64: bool,
     stock_no_external_ffi: bool,
+    #[cfg(all(test,target_os="linux",target_arch="x86_64"))]
+    private_http_fixture: bool,
     reachable_prelinked_secure: bool,
     pruned_names: HashSet<String>,
     prune_implicit_json_defaults: bool,
@@ -1837,6 +1841,8 @@ impl<'a> AotCompiler<'a> {
             hosted_win64_leaf,
             self_link_win64: in_tree_win64,
             stock_no_external_ffi: stock_arm64,
+            #[cfg(all(test,target_os="linux",target_arch="x86_64"))]
+            private_http_fixture: false,
             reachable_prelinked_secure: false,
             root_plan: None,
             typed_plan,
@@ -8600,6 +8606,10 @@ fn map_method(
                 self.own(builder, op, rv, None);
             }
             return Ok(out);
+        }
+        #[cfg(all(test,target_os="linux",target_arch="x86_64"))]
+        if self.private_http_fixture && name=="Net.HttpFetch" {
+            return self.private_http_fixture_call(builder,state,call_site,args);
         }
         if name == "Net.TlsRawClientConfig" {
             if !(tls_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && (targets::is_stock_apple(self.module.isa().triple()) || targets::is_stock_linux_arm64(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple()) || (self.module.stock_arm64() && self.reachable_prelinked_secure)))) {
