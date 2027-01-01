@@ -64,7 +64,7 @@ fn bundle_export_root(path: &Path) -> Result<crate::project::LocalWorkspaceRoot,
 }
 
 mod graph;
-pub(crate) use graph::{installed_application_root, installed_source_graph, SelectedPin, Selections};
+pub(crate) use graph::{installed_application_root, installed_source_graph, installed_source_graph_exact_owner, SelectedPin, Selections};
 pub(crate) mod identity_lock;
 pub(crate) mod store;
 mod install;

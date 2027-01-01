@@ -241,6 +241,12 @@ This opt-in command requires an explicit package root directory and 1–32 order
 
 The bounded JSON `wang-git-closure-plan/1` inventory records exact source tuples, package member coordinates, declaring edges and pin origins, and the root manifest and lock digests. Missing snapshots are a known frontier: `complete=false` does not describe dependencies hidden behind that frontier. Installed snapshots are checked locally against their exact named identity and regular tracked metadata; no fallback to legacy cache slots. This command does not acquire sources, create cache directories, write locks, execute package code, or grant transport authority. It is an inventory, not a successful install or a build/validation receipt. Cold recursive acquisition and mixed local/Git owners remain separate work.
 
+### 2.5 单一本地声明者的精确已安装依赖（B1）
+
+普通文件系统源码项目可以在**无根锁**的 path-only 应用中，通过一个显式相对路径别名（例如 `BridgeFixture = { path = "../bridge" }`）使用独立本地包。该声明者必须与应用及公共 Git 缓存目录物理分离，具有自己的真实 v3 `wang.lock` 与完整、精确的已安装 Git 图。声明者的锁才授权其 Git 边；外层应用不会合成锁、继承 Git 传输权限、读取旧式缓存槽或隐式获取依赖。Git 包内仍拒绝 path 依赖，拒绝重定向、跨所有者文件输入、缺失精确快照、循环和冲突的提交/引用。
+
+This narrow path-only consumer uses the ordinary checked filesystem loader and one full, prevalidated exact owner graph. Within an admitted relative local path, a present lock is bounded and parsed before mode selection: an invalid, oversized or redirected lock refuses rather than falling back; an absent lock or a valid v1/v2 lock retains ordinary local behavior. Multiple local root aliases, a root lock, direct mixed Git roots, nested path owners inside the exact Git graph, workspace/session/watch or local-only `package-graph` expansion are not part of this scope. Provision exact installed snapshots in the declaring package, then use ordinary `wang check . --ownership` and supported execution modes from the local application. Outer `wang get` is not a mixed installer or lock writer; run the installation command inside the owner. The read-only closure inventory above is not cold recursive acquisition.
+
 ## 3. `wang.lock`
 
 ### 3.1 结构

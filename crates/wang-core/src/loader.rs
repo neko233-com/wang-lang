@@ -10,6 +10,7 @@ use crate::manifest::{self, Manifest, Project};
 use crate::parser;
 use crate::source::{Diagnostic, SourceFile, Span};
 
+mod mixed_exact;
 mod parse_cache;
 pub use parse_cache::{ParseCache, ParseStats};
 
@@ -43,6 +44,13 @@ pub struct LoadedProject {
     pub(crate) identity: Option<IdentityInputs>,
     pub(crate) consumed_configs: Option<Vec<ConsumedConfig>>,
     pub(crate) pinned_watch_sources: HashMap<PathBuf, [u8; 32]>,
+    mixed_exact_receipt: Option<serde_json::Value>,
+}
+
+impl LoadedProject {
+    /// Internal checked provenance witness, not a package-graph CLI or wire contract.
+    #[doc(hidden)]
+    pub fn mixed_exact_owner_receipt(&self)->Option<&serde_json::Value>{self.mixed_exact_receipt.as_ref()}
 }
 
 pub(crate) struct IdentityInputs {
@@ -338,6 +346,8 @@ fn load_mode_with_workspace_reader(
     } else { None };
     let exact_lock = early_root_lock.as_ref().and_then(|read| read.as_ref()).map(|(lock, _)| lock);
     let selections = manifest::Selections::for_application(&project.manifest, exact_lock);
+    let allow_mixed_exact=exact_filesystem_scope&&failed_watch.is_none()&&affected_source_read.is_none()&&
+        exact_lock.is_none()&&!selections.is_installed_only();
     let member_root = if selections.is_installed_only() {
         if !exact_filesystem_scope {
             return Err(vec![Diagnostic::error_code(None, Span::default(), "E_GIT_PACKAGE_SCOPE",
@@ -378,6 +388,8 @@ fn load_mode_with_workspace_reader(
         two_file_partition: mode == LoadMode::LocalPartition,
         selections,
         member_root,
+        allow_mixed_exact,
+        mixed_exact:None,
         member_edges: HashMap::new(),
         ordinary_pins: HashMap::new(),
         active_packages: HashSet::from([root.clone()]),
@@ -457,6 +469,10 @@ fn load_mode_with_workspace_reader(
     if crate::source::has_errors(&loader.diagnostics) {
         return Err(loader.into_watch_failure());
     }
+    let mixed_exact_receipt=if let Some(state)=loader.mixed_exact.as_ref(){
+        state.verify_inputs().map_err(|message|vec![Diagnostic::error_code(None,Span::default(),"E_GIT_PACKAGE_LOCK",message)])?;
+        Some(state.receipt.clone())
+    }else{None};
     let identity = loader.locked.take().map(|locked| IdentityInputs {
         manifests: std::mem::take(&mut loader.manifests),
         locked,
@@ -483,6 +499,7 @@ fn load_mode_with_workspace_reader(
         identity,
         consumed_configs,
         pinned_watch_sources: loader.pinned_watch_sources,
+        mixed_exact_receipt,
     })
 }
 
@@ -504,6 +521,8 @@ struct Loader<'a> {
     two_file_partition: bool,
     selections: manifest::Selections,
     member_root: Option<crate::project::LocalWorkspaceRoot>,
+    allow_mixed_exact:bool,
+    mixed_exact:Option<mixed_exact::State>,
     member_edges: HashMap<PathBuf, HashMap<String, PathBuf>>,
     ordinary_pins: HashMap<PathBuf, PinnedPackage>,
     active_packages: HashSet<PathBuf>,
@@ -715,6 +734,7 @@ impl<'a> Loader<'a> {
         };
         let member_boundary = self.member_root.as_ref()
             .filter(|_| package_root == self.application_root.as_path())
+            .or_else(||self.mixed_exact.as_ref().and_then(|state|state.boundary(package_root)))
             .or_else(|| self.ordinary_pins.get(package_root).and_then(|pin| pin.boundary.as_ref()));
         let exact_member_file = match member_boundary {
             Some(boundary) => match boundary.admit_file(file) {
@@ -780,9 +800,11 @@ impl<'a> Loader<'a> {
             // A parent package never inherits a nested package's source. The
             // complete declared owner map exists before any dependency source
             // load, so this is independent of import and traversal order.
-            let owner = self.ordinary_pins.keys().filter(|root| canonical.starts_with(root))
+            let owner = self.ordinary_pins.keys().map(PathBuf::as_path)
+                .chain(self.mixed_exact.iter().flat_map(|state|state.roots()))
+                .filter(|root|canonical.starts_with(root))
                 .max_by_key(|root| root.components().count())
-                .map_or(self.application_root.as_path(), PathBuf::as_path);
+                .unwrap_or(self.application_root.as_path());
             if owner != package_root {
                 self.diagnostics.push(io_diagnostic(
                     "E_GIT_PACKAGE_SCOPE: file import belongs to another installed package; use its declared package name".into()));
@@ -808,10 +830,10 @@ impl<'a> Loader<'a> {
             None
         };
         if let Some(&id) = self.by_path.get(&canonical) {
-            if (self.locked.is_some() || self.selections.is_installed_only())
+            if (self.locked.is_some() || self.selections.is_installed_only()||self.mixed_exact.is_some())
                 && self.modules[id].package_root != package_root
             {
-                let code = if self.selections.is_installed_only() { "E_GIT_PACKAGE_SCOPE" } else { "E_STABLE_SYMBOL_LOCK" };
+                let code = if self.selections.is_installed_only()||self.mixed_exact.is_some() { "E_GIT_PACKAGE_SCOPE" } else { "E_STABLE_SYMBOL_LOCK" };
                 self.diagnostics.push(Diagnostic::error_code(
                     Some(self.modules[id].source.clone()), Span::default(),
                     code, "source module has conflicting checked package owners",
@@ -943,6 +965,16 @@ impl<'a> Loader<'a> {
                 return Some(id);
             }
         }
+        if depth==0&&self.allow_mixed_exact&&self.member_root.is_none(){
+            // As for exact installed roots, recovered/invalid syntax cannot
+            // authorize even a local declaring package graph read.
+            if !crate::source::has_errors(&self.diagnostics){
+                if let Err(message)=self.prepare_mixed_graph(&path){
+                    self.diagnostics.push(Diagnostic::error_code(Some(source.clone()),Span::default(),"E_GIT_PACKAGE_SCOPE",message));
+                    return Some(id);
+                }
+            }
+        }
 
         let imports: Vec<_> = self.modules[id]
             .ast
@@ -973,7 +1005,7 @@ impl<'a> Loader<'a> {
             }
         }
 
-        if self.member_root.is_none() && path.starts_with(package_root) && !crate::source::has_errors(&self.diagnostics) {
+        if self.member_root.is_none() && self.mixed_exact.is_none() && path.starts_with(package_root) && !crate::source::has_errors(&self.diagnostics) {
             if let (Some(checkout), Some(parent)) = (self.ordinary_pins.get_mut(package_root), path.parent()) {
                 checkout.prefetch(imports.iter().filter_map(|import| {
                     let ImportPath::File(request) = &import.path else { return None };
@@ -1176,7 +1208,7 @@ impl<'a> Loader<'a> {
                                     .and_then(|declaring| declaring.dependencies.get(name))
                                     .and_then(|captured| captured.local_package.as_ref()) == Some(local)
                                 && members.edges.get(package_root).is_some_and(|edges| edges.contains_key(name)));
-                            if !admitted || self.member_root.is_some() || self.locked.is_some() {
+                            if !admitted || self.member_root.is_some() || self.mixed_exact.is_some() || self.locked.is_some() {
                                 self.diagnostics.push(Diagnostic::error_code(Some(source.clone()), import.span,
                                     "E_WORKSPACE_LOCAL_SCOPE", "versioned local dependency lacks its checked workspace edge"));
                                 continue;
@@ -1231,7 +1263,7 @@ impl<'a> Loader<'a> {
                             dep_manifest.entry_path(&dep_root)
                         };
                         let site = ImportSite { source: &source, span: import.span, local_leaf: false };
-                        let scoped = self.selections.is_installed_only();
+                        let scoped = self.selections.is_installed_only()||self.mixed_exact.is_some();
                         if scoped && !self.active_packages.insert(dep_root.clone()) {
                             self.diagnostics.push(Diagnostic::error_code(
                                 Some(source.clone()), import.span, "E_GIT_PACKAGE_CYCLE",
@@ -1338,10 +1370,31 @@ impl<'a> Loader<'a> {
         Ok(())
     }
 
+    fn prepare_mixed_graph(&mut self,entry:&Path)->Result<(),String>{
+        if !self.native_locks.get(&self.application_root).is_some_and(Option::is_none){
+            return Ok(());
+        }
+        let Some(prepared)=mixed_exact::prepare(&self.application_root,self.project,entry)?else{return Ok(())};
+        if !self.ordinary_pins.is_empty()||!self.member_edges.is_empty(){
+            return Err("E_GIT_PACKAGE_SCOPE: mixed owner graph cannot replace previously selected owners".into());
+        }
+        let mut pins=HashMap::new();
+        for (root,selected) in prepared.pins{
+            pins.insert(root.clone(),PinnedPackage::new(&root,&selected)?);
+        }
+        let declaring=prepared.state.roots()[1].to_owned();
+        self.native_locks.insert(declaring,Some((prepared.lock,prepared.lock_digest)));
+        self.ordinary_pins=pins;
+        self.manifests.extend(prepared.manifests);
+        self.member_edges=prepared.edges;
+        self.mixed_exact=Some(prepared.state);
+        Ok(())
+    }
+
     fn resolve_dependency(
         &mut self, root: &Path, name: &str, dep: &manifest::Dependency,
     ) -> Result<PathBuf, String> {
-        if self.member_root.is_some() {
+        if self.member_root.is_some()||self.mixed_exact.is_some() {
             return self.member_edges.get(root).and_then(|edges| edges.get(name)).cloned()
                 .ok_or_else(|| format!("E_GIT_PACKAGE_SCOPE: dependency {name} lacks a checked installed package edge"));
         }
@@ -1433,7 +1486,7 @@ impl<'a> Loader<'a> {
             return members.manifests.get(root).cloned()
                 .ok_or_else(|| "E_WORKSPACE_TEST_OWNER: missing captured member manifest".into());
         }
-        if self.member_root.is_some() {
+        if self.member_root.is_some()||self.mixed_exact.is_some() {
             let manifest = self.manifests.get(root).cloned()
                 .ok_or("E_GIT_PACKAGE_SCOPE: package has no validated installed manifest")?;
             self.watch_package_inputs(root);
@@ -1471,6 +1524,10 @@ impl<'a> Loader<'a> {
                 }
             };
             self.validate_lock(&canonical)?;
+            if path_dependency&&self.native_locks.get(&canonical).and_then(|input|input.as_ref())
+                .is_some_and(|(lock,_)|lock.uses_exact_snapshots()){
+                return Err("E_GIT_PACKAGE_SCOPE: local v3 owner requires an admitted exact mixed filesystem graph; legacy slots are not authority".into());
+            }
             self.manifests.insert(canonical.clone(), manifest.clone());
             manifest
         };

@@ -49,6 +49,10 @@ struct MemberKey {
 #[derive(Default)]
 pub(crate) struct Selections {
     installed_only: bool,
+    // Separate explicit local-owner v3 graph. Do not change existing exact
+    // application loading or legacy cache behavior.
+    strict_snapshot_only: bool,
+    strict_origins: HashMap<String, (LockSelector, String, String)>,
     by_location: HashMap<PathBuf, Checkout>,
     by_key: HashMap<(String, String, Option<String>), PathBuf>,
     member_locations: HashMap<MemberKey, PathBuf>,
@@ -323,9 +327,24 @@ impl Selections {
                 return Err(format!("E_GIT_PACKAGE_PIN: dependency {name} is not locked for this Git package; run wang get offline"));
             }
         }
+        if self.strict_snapshot_only {
+            let reference=tag.or(branch).ok_or_else(||conflict(name))?;
+            let commit=required.ok_or_else(||conflict(name))?;
+            if mode!=Mode::Load||!self.installed_only||!named||project.is_none()||
+                [project,declaring].into_iter().flatten().any(|pin|pin.selector!=Some(selector)||pin.tag.as_deref()!=Some(reference)||pin.commit.as_deref()!=Some(commit)){
+                return Err(conflict(name));
+            }
+            let coordinate=(selector,reference.to_owned(),commit.to_owned());
+            if self.strict_origins.get(origin).is_some_and(|prior|prior!=&coordinate){return Err(conflict(name));}
+            self.strict_origins.insert(origin.to_owned(),coordinate);
+        }
         let legacy_cache = || super::package_cache_dir_under(&super::wang_home(), origin, tag, branch);
         let cache = match prepared {
             Some((_, repo)) => repo.clone(),
+            None if self.strict_snapshot_only => {
+                let exact=ExactSource::new(origin,tag,branch,required.ok_or_else(||conflict(name))?)?;
+                exact.lookup_for_plan(name)?.ok_or_else(||format!("E_GIT_PACKAGE_PATH: exact installed snapshot missing for dependency {name}; provision its declaring owner"))?
+            }
             None if self.installed_only && named && required.is_some() => {
                 let exact = ExactSource::new(origin, tag, branch, required.expect("checked exact pin"))?;
                 exact.lookup(name)?.unwrap_or_else(legacy_cache)
@@ -447,7 +466,7 @@ impl Selections {
             None
         };
         let first_key = self.by_key.insert(key, location).is_none();
-        let row = if first_key && mode != Mode::Load {
+        let row = if first_key && (mode != Mode::Load || self.strict_snapshot_only) {
             let commit = commit.ok_or("cannot record an unverified Git checkout")?;
             Some(LockPackage {
                 name: name.to_owned(),
@@ -487,10 +506,23 @@ pub(super) fn direct(
 
 /// Exact named routes and the already validated declaring manifests. Ordinary
 /// source loading may consume this graph, never resolve a second route.
+#[derive(serde::Serialize)]
+pub(crate) struct ExactOwnerEdge {
+    pub(crate) declaring: PathBuf,
+    pub(crate) alias: String,
+    pub(crate) package: PathBuf,
+    pub(crate) origin: String,
+    pub(crate) selector: &'static str,
+    pub(crate) reference: String,
+    pub(crate) commit: String,
+    pub(crate) subdir: Option<String>,
+}
+
 pub(crate) struct InstalledSourceGraph {
     pub(crate) pins: HashMap<PathBuf, SelectedPin>,
     pub(crate) manifests: HashMap<PathBuf, Manifest>,
     pub(crate) edges: HashMap<PathBuf, HashMap<String, PathBuf>>,
+    pub(crate) exact_edges: Vec<ExactOwnerEdge>,
 }
 
 pub(crate) fn installed_application_root(root: &Path) -> Result<LocalWorkspaceRoot, String> {
@@ -526,6 +558,38 @@ pub(crate) fn installed_source_graph(
         pins: walk.owners.into_iter().filter_map(|(path, pin)| pin.map(|pin| (path, pin))).collect(),
         manifests: walk.manifests,
         edges: walk.edges,
+        exact_edges: walk.exact_edges,
+    })
+}
+
+/// A separately declared local owner's real v3 lock authorizes only its
+/// checked immutable Git graph; never a legacy slot, remote request or path
+/// owner inherited from the outer application.
+pub(crate) fn installed_source_graph_exact_owner(
+    root:&Path, manifest:&Manifest, lock:&LockFile,
+)->Result<InstalledSourceGraph,String>{
+    if !lock.uses_exact_snapshots(){return Err("E_GIT_PACKAGE_SCOPE: exact local owner requires its own v3 lock".into());}
+    let boundary=installed_application_root(root)?;
+    if boundary.path()!=root{return Err("E_GIT_PACKAGE_PATH: exact local owner root changed".into());}
+    let mut selections=Selections::for_application(manifest,Some(lock));
+    selections.strict_snapshot_only=true;
+    let mut walk=Walk::new(root,selections,Mode::Load,Some(lock))?;
+    walk.visit(root,manifest,None,false)?;
+    walk.verify_installed_entries()?;
+    // A real complete flat v3 owner lock must account for the same rows,
+    // never provide dormant permissions or rely on a missing root pin.
+    let actual=LockFile{version:MEMBER_LOCK_VERSION,packages:std::mem::take(&mut walk.rows)};
+    lock.encode()?;actual.encode()?;
+    let canonical_rows=|file:&LockFile|->Result<Vec<String>,String>{
+        let mut rows=file.packages.iter().map(|row|serde_json::to_string(row).map_err(|_|"E_GIT_PACKAGE_LOCK: cannot compare exact owner row".to_owned())).collect::<Result<Vec<_>,_>>()?;
+        rows.sort();Ok(rows)
+    };
+    if canonical_rows(lock)?!=canonical_rows(&actual)?{
+        return Err("E_GIT_PACKAGE_LOCK: local v3 lock does not match its complete exact Git graph".into());
+    }
+    Ok(InstalledSourceGraph{
+        pins:walk.owners.into_iter().filter_map(|(path,pin)|pin.map(|pin|(path,pin))).collect(),
+        manifests:walk.manifests,edges:walk.edges,exact_edges:walk.exact_edges,
     })
 }
 
@@ -659,6 +723,8 @@ struct Walk<'a> {
     installed_edges: usize,
     packages: Vec<PathBuf>,
     rows: Vec<LockPackage>,
+    exact_edges: Vec<ExactOwnerEdge>,
+    exact_metadata_bytes: usize,
 }
 
 impl<'a> Walk<'a> {
@@ -675,7 +741,7 @@ impl<'a> Walk<'a> {
             visited: HashSet::new(),
             active: HashSet::from([root.to_owned()]),
             entries: BTreeMap::new(), manifests: HashMap::new(), edges: HashMap::new(),
-            installed_edges: 0, packages: Vec::new(), rows: Vec::new(),
+            installed_edges: 0, packages: Vec::new(), rows: Vec::new(), exact_edges: Vec::new(), exact_metadata_bytes: 0,
         })
     }
 
@@ -752,6 +818,25 @@ impl<'a> Walk<'a> {
             if installed && self.mode == Mode::Load {
                 self.edges.entry(root.to_owned()).or_default().insert(name.to_owned(), path.clone());
             }
+            if self.selections.strict_snapshot_only{
+                // The complete flat v3 owner lock deduplicates one exact key;
+                // the checked source receipt must preserve every declaring
+                // edge even when another owner reaches that same key.
+                let (origin,subdir)=if let Some(member)=&dep.git_package{
+                    (member.origin.as_str(),Some(member.subdir.as_str()))
+                }else{(dep.git.as_deref().ok_or_else(||conflict(name))?,None)};
+                let locked=select_at(self.app,name,origin,subdir)?.ok_or_else(||conflict(name))?;
+                let pin=selected.as_ref().ok_or("E_GIT_PACKAGE_SCOPE: exact owner edge has no selected pin")?;
+                let commit=locked.commit.as_ref().ok_or("E_GIT_PACKAGE_PIN: missing exact owner commit")?;
+                if !pin.strict||&pin.commit!=commit{return Err(conflict(name));}
+                let selector=match locked.selector{Some(LockSelector::Tag)=>"tag",Some(LockSelector::Branch)=>"branch",_=>return Err(conflict(name))};
+                self.exact_edges.push(ExactOwnerEdge{
+                    declaring:root.to_owned(),alias:name.clone(),package:path.clone(),
+                    origin:origin.to_owned(),selector,
+                    reference:locked.tag.clone().ok_or_else(||conflict(name))?,
+                    commit:commit.clone(),subdir:subdir.map(str::to_owned),
+                });
+            }
             if let Some(row) = row {
                 // Different aliases need separate lock keys even when they
                 // share the same already resolved checkout and module.
@@ -764,7 +849,7 @@ impl<'a> Walk<'a> {
                 continue;
             }
             let (child, child_lock) = if let Some(pin) = &selected {
-                let (child, lock, entry) = validate_pinned_member(&path, pin)?;
+                let (child, lock, entry) = validate_pinned_member(&path, pin, self.selections.strict_snapshot_only.then_some(&mut self.exact_metadata_bytes))?;
                 if entry_is_owned_by_child(&self.owners, &path, &entry)
                 {
                     return Err(format!("E_GIT_PACKAGE_SCOPE: dependency {name} uses another package's entry"));
@@ -774,7 +859,11 @@ impl<'a> Walk<'a> {
             } else {
                 let child = Manifest::load(&path)?;
                 require_legacy_owner(&child)?;
-                (child, load_lock(&path)?)
+                let lock=load_lock(&path)?;
+                if dep.path.is_some()&&lock.as_ref().is_some_and(LockFile::uses_exact_snapshots){
+                    return Err("E_GIT_PACKAGE_SCOPE: a local v3 lock belongs to its declaring owner; run get inside that owner".into());
+                }
+                (child, lock)
             };
             if dep.path.is_some() {
                 self.rows.push(LockPackage {
@@ -798,16 +887,31 @@ impl<'a> Walk<'a> {
     }
 }
 
+fn read_member_metadata(
+    proof:&mut super::identity_lock::PinnedCheckout,checkout:&Path,file:&Path,budget:&mut Option<&mut usize>,
+)->Result<Option<String>,String>{
+    if let Some(total)=budget.as_deref_mut(){
+        let remaining=(32usize*1024*1024).checked_sub(*total).ok_or("E_GIT_CLOSURE_BOUND: strict owner metadata")?;
+        if remaining==0{return Err("E_GIT_CLOSURE_BOUND: strict owner metadata budget".into());}
+        let text=proof.read_bounded_text(checkout,file,remaining.min(1024*1024))?;
+        *total=total.checked_add(text.as_ref().map_or(0,String::len)).ok_or("E_GIT_CLOSURE_BOUND: strict owner metadata arithmetic")?;
+        Ok(text)
+    }else{
+        Ok(proof.read_text(checkout,file)?.map(|(text,_)|text))
+    }
+}
+
 fn validate_pinned_member(
-    path: &Path, pin: &SelectedPin,
+    path: &Path, pin: &SelectedPin, mut exact_budget:Option<&mut usize>,
 ) -> Result<(Manifest, Option<LockFile>, PathBuf), String> {
     let boundary = LocalWorkspaceRoot::open(path)
         .map_err(|_| "E_GIT_PACKAGE_PATH: cannot identify installed package root")?;
+    if exact_budget.is_some()&&boundary.path()!=path{return Err("E_GIT_PACKAGE_PATH: strict owner redirected".into());}
     let mut proof = super::identity_lock::PinnedCheckout::new_named(pin.commit.clone());
     let manifest = path.join("wang.toml");
     let manifest = boundary.admit_file(&manifest)
         .map_err(|_| "E_GIT_PACKAGE_PATH: invalid installed package manifest path")?;
-    let (text, _) = proof.read_text(&pin.checkout, &manifest)?
+    let text = read_member_metadata(&mut proof,&pin.checkout,&manifest,&mut exact_budget)?
         .ok_or("E_GIT_PACKAGE_PATH: package wang.toml is not in the selected Git tree")?;
     let manifest = Manifest::parse(&manifest, &text)?;
     require_legacy_owner(&manifest)?;
@@ -821,8 +925,8 @@ fn validate_pinned_member(
     }
     let lock = boundary.admit_file(&path.join("wang.lock"))
         .map_err(|_| "E_GIT_PACKAGE_PATH: invalid installed package lock path")?;
-    let parsed = proof.read_text(&pin.checkout, &lock)?
-        .map(|(text, _)| super::parse_lock(&lock, &text)).transpose()?;
+    let parsed = read_member_metadata(&mut proof,&pin.checkout,&lock,&mut exact_budget)?
+        .map(|text| super::parse_lock(&lock, &text)).transpose()?;
     Ok((manifest, parsed, entry))
 }
 
