@@ -1,0 +1,117 @@
+pub class VerifiedLayerTensor {
+    Name: string;
+    RangeSha256: List<string>;
+}
+pub class VerifiedLayerFile {
+    Path: string;
+    Bytes: int64;
+    PrefixSha256: string;
+    Tensors: List<VerifiedLayerTensor>;
+}
+pub class VerifiedLayerBudget {
+    MaxHeaderBytes: int32;
+    MaxTensors: int32;
+    MaxWindowBytes: int64;
+    MaxElements: int64;
+    MaxWork: int64;
+    MaxTileWork: int64;
+    MaxRawWeightBytes: int64;
+}
+pub class GroupedBlockGeometry {
+    Hidden: int32;
+    QueryHeads: int32;
+    KeyValueHeads: int32;
+    HeadFeatures: int32;
+    FeedForward: int32;
+    RotaryFeatures: int32;
+    RotaryLayout: string;
+    Epsilon: float64;
+}
+fn ValidValue(value: float64) -> bool {
+    if (value != value) { return false; }
+    return value >= -1000000000000.0 && value <= 1000000000000.0;
+}
+fn ValidValues(values: List<float64>) -> bool {
+    for i in 0..values.Len() { if (!ValidValue(values.Get(i))) { return false; } }
+    return true;
+}
+fn UnitPhase(c: float64,s: float64) -> bool {
+    if (c != c || s != s) { return false; }
+    if (!(c >= -1.0 && c <= 1.0 && s >= -1.0 && s <= 1.0)) { return false; }
+    const norm=c*c+s*s;
+    return norm >= 0.999999 && norm <= 1.000001;
+}
+fn ValidDigest(value: string) -> bool {
+    if (value.Len()!=64) { return false; }
+    const data=value.AsBytes();
+    if (data.Len()!=64) { return false; }
+    for i in 0..64 {
+        const c=data[i];
+        if (!((c>=48 && c<=57) || (c>=97 && c<=102))) { return false; }
+    }
+    return true;
+}
+class LayerAdmission {
+    Ok: bool;
+    Code: string;
+    Room: int64;
+}
+fn DenyAdmission(code: string) -> LayerAdmission {
+    return new LayerAdmission { Ok:false, Code:code, Room:0 };
+}
+fn AdmitLayer(input: List<float64>,file: VerifiedLayerFile,priorKeys: List<float64>,priorValues: List<float64>,
+    pastRows: int32,cosine: List<float64>,sine: List<float64>,rows: int32,g: GroupedBlockGeometry,b: VerifiedLayerBudget) -> LayerAdmission {
+    if (rows<1 || rows>4096 || pastRows<0 || pastRows>65535 || pastRows+rows>65536 || g.Hidden<1 || g.Hidden>4096 ||
+        g.QueryHeads<1 || g.QueryHeads>128 || g.KeyValueHeads<1 || g.KeyValueHeads>g.QueryHeads || g.QueryHeads%g.KeyValueHeads!=0 ||
+        g.HeadFeatures<2 || g.HeadFeatures>4096 || g.QueryHeads*g.HeadFeatures>4096 || g.FeedForward<1 || g.FeedForward>65536 ||
+        g.RotaryFeatures<2 || g.RotaryFeatures>g.HeadFeatures || g.RotaryFeatures%2!=0 ||
+        (g.RotaryLayout!="Interleaved" && g.RotaryLayout!="SplitHalf") || g.Epsilon!=g.Epsilon ||
+        !(g.Epsilon>=0.000000000001 && g.Epsilon<=1.0) || b.MaxElements<1 || b.MaxElements>1048576 ||
+        b.MaxWork<1 || b.MaxWork>1073741824 || b.MaxTileWork<1 || b.MaxTileWork>16777216 ||
+        b.MaxRawWeightBytes<1 || b.MaxRawWeightBytes>1073741824 || b.MaxHeaderBytes<2 || b.MaxHeaderBytes>1048576 ||
+        b.MaxTensors<1 || b.MaxTensors>4096 || b.MaxWindowBytes<1 || b.MaxWindowBytes>1048576 ||
+        file.Bytes<10 || !ValidDigest(file.PrefixSha256) || file.Tensors.Len()!=11) { return DenyAdmission("InvalidGeometryOrBudget"); }
+    const n=rows as int64; const p=pastRows as int64; const c=n+p; const h=g.Hidden as int64;
+    const d=g.HeadFeatures as int64; const q=g.QueryHeads as int64*d; const k=g.KeyValueHeads as int64*d;
+    const f=g.FeedForward as int64; const phases=n*(g.RotaryFeatures as int64/2);
+    // Conservatively reserve all intermediate activations, returned caches,
+    // caller activations and norm vectors; an additional room is passed to
+    // each independent operator (which counts its own input/output/temp).
+    const retained=2*h+2*d+7*n*h+3*n*q+3*n*k+2*p*k+2*c*k+3*n*f+c+2*phases;
+    const room=b.MaxElements-retained;
+    if (room<1 || room<3*n*f || room<2*n*h || room<2*n*q || room<2*n*k) { return DenyAdmission("ElementBudget"); }
+    // Conservative F32 upper bound on all required selected weight ranges.
+    const weightElements=2*h+2*h*q+2*h*k+2*d+3*h*f;
+    if (weightElements*4>b.MaxRawWeightBytes) { return DenyAdmission("RawWeightBudget"); }
+    const pairs=n*p+n*(n+1)/2;
+    const attentionWork=pairs*(g.QueryHeads as int64)*2*d;
+    const work=n*(2*h*q+2*h*k+3*h*f)+attentionWork;
+    if (work>b.MaxWork || attentionWork>b.MaxTileWork) { return DenyAdmission("WorkBudget"); }
+    if (input.Len() as int64!=n*h || priorKeys.Len() as int64!=p*k || priorValues.Len() as int64!=p*k ||
+        cosine.Len() as int64!=phases || sine.Len() as int64!=phases) { return DenyAdmission("InvalidInputExtent"); }
+    if (!ValidValues(input) || !ValidValues(priorKeys) || !ValidValues(priorValues)) { return DenyAdmission("InvalidInputValue"); }
+    for i in 0..cosine.Len() { if (!UnitPhase(cosine.Get(i),sine.Get(i))) { return DenyAdmission("InvalidPhase"); } }
+    var digestCount: int64=0;
+    for i in 0..11 {
+        const t=file.Tensors.Get(i);
+        if (t.Name.Len()<1 || t.Name.Len()>4096 || t.RangeSha256.Len()<1 || t.RangeSha256.Len()>65536) { return DenyAdmission("InvalidTensorSpec"); }
+        if ((i==0 || i==4 || i==5 || i==7) && t.RangeSha256.Len()!=1) { return DenyAdmission("InvalidNormDigestCount"); }
+        for j in 0..i { if (file.Tensors.Get(j).Name==t.Name) { return DenyAdmission("DuplicateTensorSpec"); } }
+        digestCount+=t.RangeSha256.Len() as int64;
+        if (digestCount>65536) { return DenyAdmission("DigestBudget"); }
+        for j in 0..t.RangeSha256.Len() { if (!ValidDigest(t.RangeSha256.Get(j))) { return DenyAdmission("InvalidRangeDigest"); } }
+    }
+    return new LayerAdmission { Ok:true, Code:"", Room:room };
+}
+fn Pair(a:float64,b:float64)->List<float64>{const v:List<float64> = List.New();v.Push(a);v.Push(b);return v;}
+fn One(a:float64)->List<float64>{const v:List<float64> = List.New();v.Push(a);return v;}
+fn Spec(i:int32)->VerifiedLayerTensor{const digests:List<string> = List.New();digests.Push("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");return new VerifiedLayerTensor{Name:"weight"+ToString(i),RangeSha256:digests};}
+fn Fixture()->VerifiedLayerFile{const tensors:List<VerifiedLayerTensor> = List.New();for i in 0..11{tensors.Push(Spec(i));}return new VerifiedLayerFile{Path:"unused",Bytes:768,PrefixSha256:"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",Tensors:tensors};}
+@Test
+fn CheckAdmission(){
+ const input=Pair(1.0,2.0);const pk=Pair(0.0,1.0);const pv=Pair(2.0,0.0);const c=One(1.0);const sin=One(0.0);
+ const g=new GroupedBlockGeometry{Hidden:2,QueryHeads:1,KeyValueHeads:1,HeadFeatures:2,FeedForward:2,RotaryFeatures:2,RotaryLayout:"SplitHalf",Epsilon:0.000001};
+ const b=new VerifiedLayerBudget{MaxHeaderBytes:4096,MaxTensors:11,MaxWindowBytes:8,MaxElements:76,MaxWork:36,MaxTileWork:8,MaxRawWeightBytes:144};
+ const f=Fixture();const ok=AdmitLayer(input,f,pk,pv,1,c,sin,1,g,b);Assert(ok.Ok);AssertEq(ok.Room,20);
+ g.KeyValueHeads=0;const bad=AdmitLayer(input,f,pk,pv,1,c,sin,1,g,b);Assert(!bad.Ok);AssertEq(bad.Code,"InvalidGeometryOrBudget");
+}

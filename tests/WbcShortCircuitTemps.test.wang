@@ -1,0 +1,57 @@
+// Exact ordered short-circuit side effects, branch joins and scalar lifetimes.
+var Trace: int64 = 0;
+fn Mark(tag: int64, answer: bool) -> bool {
+    Trace = Trace * 10 + tag;
+    return answer;
+}
+fn DivisionGuard(value: int64) -> bool {
+    return 1 / value > 0;
+}
+@Test
+fn OrderedOrAndSkipTheRightOperand() {
+    Trace = 0;
+    const first = Mark(1, false) || Mark(2, true) || Mark(9, true);
+    Assert(first); AssertEq(Trace, 12);
+    Trace = 0;
+    const second = Mark(1, true) && Mark(2, false) && Mark(9, true);
+    Assert(!second); AssertEq(Trace, 12);
+    Trace = 0;
+    const third = (Mark(1, false) && Mark(9, true)) || (Mark(2, true) && !Mark(3, false));
+    Assert(third); AssertEq(Trace, 123);
+}
+@Test
+fn BothBranchPathsKeepTheirScalarValuesAndSkipATrap() {
+    Trace = 0;
+    const left = 27;
+    var picked = 0;
+    if (Mark(1, true) || DivisionGuard(0)) {
+        picked = left + 15;
+    } else {
+        picked = left - 15;
+    }
+    AssertEq(picked, 42); AssertEq(Trace, 1);
+    Trace = 0;
+    if (Mark(2, false) && DivisionGuard(0)) {
+        picked = left + 15;
+    } else {
+        picked = left - 15;
+    }
+    AssertEq(picked, 12); AssertEq(Trace, 2);
+    AssertEq(left, 27);
+    Assert(DivisionGuard(1));
+    Assert(!DivisionGuard(2));
+}
+
+fn MaybeText(ok: bool) -> Option<string> {
+    if (ok) { return Option.Some("kept"); }
+    return Option.None();
+}
+@Test
+fn OwnedAndStringOperandsRetainOriginalStatementLifetime() {
+    const saved = MaybeText(true);
+    Assert(Option.IsSome(MaybeText(true)) || Option.IsSome(MaybeText(false)));
+    Assert(Option.IsNone(MaybeText(false)) && Option.IsSome(MaybeText(true)));
+    const text = Option.UnwrapOr(saved, "none");
+    Assert((text == "kept" && text.Len() == 4) || text == "wrong");
+    AssertEq(Option.UnwrapOr(saved, "none"), "kept");
+}

@@ -1030,6 +1030,24 @@ impl Lower<'_> {
         }
     }
 
+    // A StopOn operand has no successor use of its value after the
+    // consuming Copy and (for the left operand) If. The enclosing result
+    // remains live across both paths. Preserve everything except plain
+    // scalar temporaries whose operand started no checked owner lifetime.
+    // Pinned locals cannot be released by release_frame.
+    fn end_stop_on_operand(&mut self, owners_before: usize) -> Option<()> {
+        let frame = self.frames.pop()?;
+        if self.owner_expressions != owners_before {
+            self.frames.last_mut()?.extend(frame);
+            return Some(());
+        }
+        let (plain, retained): (Vec<_>, Vec<_>) = frame.into_iter().partition(|reg|
+            matches!(self.kinds[reg.index()], Kind::Bool | Kind::Integer(_) | Kind::Float(_)));
+        self.frames.last_mut()?.extend(retained);
+        self.release_frame(plain);
+        Some(())
+    }
+
     fn emit(&mut self, op: Op) -> Option<usize> {
         let at = self.ops.len();
         if at >= if self.spills.is_some(){super::spill::MAX_IR_OPS}else{MAX_OPS} {
@@ -4997,6 +5015,16 @@ impl Lower<'_> {
                     }
                 }
                 Inputs::StopOn(equals, left, right) => {
+                    // The left value is consumed by Copy+If, and the right
+                    // value by Copy, before their join. Keep the result in
+                    // the enclosing frame. Only plain scalar temporaries
+                    // of an owner-free operand may become free early.
+                    // Reference/string/payload/owner cleanup stays exactly
+                    // at the original statement boundary.
+                    let recycle = self.wbc_annotations && self.spills.is_none()
+                        && kind == Kind::Bool && !self.frames.is_empty();
+                    let owners = self.owner_expressions;
+                    if recycle { self.frames.push(Vec::new()); }
                     let left = self.expr(left)?;
                     self.emit(Op::Copy(dst, left))?;
                     let skip = self.emit(Op::If {
@@ -5004,8 +5032,12 @@ impl Lower<'_> {
                         equals,
                         target: usize::MAX,
                     })?;
+                    if recycle { self.end_stop_on_operand(owners)?; }
+                    let owners = self.owner_expressions;
+                    if recycle { self.frames.push(Vec::new()); }
                     let right = self.expr(right)?;
                     self.emit(Op::Copy(dst, right))?;
+                    if recycle { self.end_stop_on_operand(owners)?; }
                     self.patch(skip);
                     return Some(dst);
                 }
