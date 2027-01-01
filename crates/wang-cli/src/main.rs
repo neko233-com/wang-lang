@@ -575,7 +575,7 @@ enum Command {
         wbc_timeout_ms: Option<std::num::NonZeroU64>,
         /// Native test execution limit per file (default 60s), excluding queue and AOT.
         #[arg(long, requires = "native", conflicts_with_all = ["list", "list_groups"],
-            hide = !cfg!(any(target_os = "macos", target_os = "linux", all(windows, target_arch = "x86_64"))))]
+            hide = !cfg!(any(target_os = "macos", target_os = "linux", all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))))]
         native_timeout_ms: Option<std::num::NonZeroU64>,
         /// Native tests only: legacy persistent executable cache path (currently bypassed; ordinary builds, directory untouched).
         #[arg(long, requires = "native", conflicts_with_all = ["list", "list_groups"])]
@@ -2952,8 +2952,8 @@ fn cmd_test(
 ) -> Result<(), String> {
     use wang_core::testing;
     if native && !list_groups {wang_aot::targets::admit_native(None,false)?;}
-    if native_timeout.is_some() && !cfg!(any(target_os = "macos", target_os = "linux", all(windows, target_arch = "x86_64"))) {
-        return Err("--native-timeout-ms requires supervised Mac, Linux or Windows x64 native execution".into());
+    if native_timeout.is_some() && !cfg!(any(target_os = "macos", target_os = "linux", all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))) {
+        return Err("--native-timeout-ms requires supervised Mac, Linux or Windows x64/ARM64 native execution".into());
     }
     let run = |root: &Path, selected: &[testing::SelectedTestFile]| {
         if list_groups {

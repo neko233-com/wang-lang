@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use std::process::Command;
 use std::time::Duration;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 mod windows_job;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use wang_core::testing::{self, TestOptions};
@@ -141,7 +141,7 @@ fn checked_status(
     Ok((passed, failed))
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn checked_capture(capture: &windows_job::Capture, entries: &[(String, String)])
     -> Result<(usize, usize), String>
 {
@@ -187,7 +187,7 @@ fn run_file(
             return Err(format!("native AOT build failed: {e}"));
         }
     };
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
     let (output, passed, failed) = {
         let output = windows_job::Image::new(&exe).capture_native_test(execution_limit(budget)).map_err(|e| {
             format!(
@@ -228,7 +228,7 @@ fn run_file(
             }
         }
     };
-    #[cfg(not(any(target_os = "macos", target_os = "linux", all(windows, target_arch = "x86_64"))))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))))]
     let (output, passed, failed): (std::process::Output, usize, usize) = {
         return Err("native test process supervision unavailable on this host".into());
     };
@@ -327,9 +327,9 @@ pub fn run(
 mod tests {
     use super::*;
 
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
     #[test]
-    fn stock_win64_native_execution_is_bounded_without_an_override() {
+    fn stock_windows_native_execution_is_bounded_without_an_override() {
         assert_eq!(execution_limit(None), Duration::from_secs(60));
         for override_ms in [1, 90_000] {
             let requested = Duration::from_millis(override_ms);
@@ -337,7 +337,7 @@ mod tests {
         }
     }
 
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
     #[test]
     fn supervised_result_requires_complete_capture_and_matching_status() {
         use std::os::windows::process::ExitStatusExt;
