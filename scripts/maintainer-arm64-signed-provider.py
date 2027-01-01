@@ -765,6 +765,16 @@ def coff_tls_sections(b):
                     "bytes":size,"sha256":sha(b[ptr:ptr+size])})
     return out
 
+def loaded_cause(line):
+    m=re.fullmatch(r"Loaded ([^()]+)\(([^()]+)\) for (\S+)",line)
+    if m:return m.groups()
+    # LLVM COFF Symbols.cpp maybeDemangleSymbol renders __imp_ as this
+    # dllimport prefix. Admit ONLY the exact actually observed signed CRT
+    # member/reason, reconstructed to its native external symbol for pick().
+    if line=="Loaded libucrt.a(libarm64_libucrt_extra_a-__initenv.o) for __declspec(dllimport) __initenv":
+        return ("libucrt.a","libarm64_libucrt_extra_a-__initenv.o","__imp___initenv")
+    return None
+
 def attribution(c, paths, log, mapfile, pe_imports, units):
     catalog={}
     for p in paths:
@@ -788,9 +798,9 @@ def attribution(c, paths, log, mapfile, pe_imports, units):
                      "unreviewed link input path: "+ident)
                 direct[P(ident).name]+=1
             continue
-        m=re.fullmatch(r"Loaded ([^()]+)\(([^()]+)\) for (\S+)",line)
-        if m:
-            loaded.append(m.groups())
+        cause=loaded_cause(line)
+        if cause is not None:
+            loaded.append(cause)
         elif line.startswith(("Reading ","Loaded ")):
             raise RuntimeError("unsupported linker selection trace")
     need(direct==collections.Counter({n:1 for n in names}),"incomplete or duplicate exact direct linker input reads")
