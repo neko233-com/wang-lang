@@ -86,7 +86,7 @@ LINK_FLAGS = (
     "-STACK:16777216", "-BASE:5368709120", "-BUILD-ID:NO", "-MACHINE:ARM64",
     "-ALTERNATENAME:__image_base__=__ImageBase", "/nodefaultlib", "/opt:ref",
     "/dynamicbase", "/nxcompat", "/subsystem:console", "/entry:mainCRTStartup",
-    "/timestamp:0",
+    "/timestamp:0", "/include:_tls_used",
 )
 
 def need(cond, why):
@@ -873,6 +873,205 @@ def raw_pe_observation(b, ordinal, map_digest, log_digest):
                       "section_count":count,"directory_count":dirs},
             "sections":secs,"directories":rows}
 
+# R9 diagnostic only. Genuine signed CRT roots; no renderer admission change.
+SECURITY_ROOTS = (
+    ("clangarm64/lib/libmingw32.a", "_tls_used",
+     ("_tls_used", "_tls_start", "_tls_end", "_tls_index", "__xl_a", "__xl_z")),
+    ("clangarm64/lib/libmingwex.a", "_load_config_used", ("_load_config_used",)),
+)
+TLS_FIELDS = ("start", "end", "index", "callbacks", "zero_fill", "characteristics")
+# IMAGE_LOAD_CONFIG_DIRECTORY64 from the exact pinned MinGW loadcfg.S, 312 bytes.
+LOAD_FIELDS = (
+    ("Size","I"),("TimeDateStamp","I"),("MajorVersion","H"),("MinorVersion","H"),
+    ("GlobalFlagsClear","I"),("GlobalFlagsSet","I"),("CriticalSectionDefaultTimeout","I"),
+    ("DeCommitFreeBlockThreshold","Q"),("DeCommitTotalFreeThreshold","Q"),("LockPrefixTable","Q"),
+    ("MaximumAllocationSize","Q"),("VirtualMemoryThreshold","Q"),("ProcessAffinityMask","Q"),
+    ("ProcessHeapFlags","I"),("CSDVersion","H"),("DependentLoadFlags","H"),
+    ("EditList","Q"),("SecurityCookie","Q"),("SEHandlerTable","Q"),("SEHandlerCount","Q"),
+    ("GuardCFCheckFunctionPointer","Q"),("GuardCFDispatchFunctionPointer","Q"),
+    ("GuardCFFunctionTable","Q"),("GuardCFFunctionCount","Q"),("GuardFlags","I"),
+    ("CodeIntegrityFlags","H"),("CodeIntegrityCatalog","H"),("CodeIntegrityCatalogOffset","I"),
+    ("CodeIntegrityReserved","I"),("GuardAddressTakenIatEntryTable","Q"),
+    ("GuardAddressTakenIatEntryCount","Q"),("GuardLongJumpTargetTable","Q"),
+    ("GuardLongJumpTargetCount","Q"),("DynamicValueRelocTable","Q"),("CHPEMetadataPointer","Q"),
+    ("GuardRFFailureRoutine","Q"),("GuardRFFailureRoutineFunctionPointer","Q"),
+    ("DynamicValueRelocTableOffset","I"),("DynamicValueRelocTableSection","H"),("Reserved2","H"),
+    ("GuardRFVerifyStackPointerFunctionPointer","Q"),("HotPatchTableOffset","I"),("Reserved3","I"),
+    ("EnclaveConfigurationPointer","Q"),("VolatileMetadataPointer","Q"),
+    ("GuardEHContinuationTable","Q"),("GuardEHContinuationCount","Q"),
+    ("GuardXFGCheckFunctionPointer","Q"),("GuardXFGDispatchFunctionPointer","Q"),
+    ("GuardXFGTableDispatchFunctionPointer","Q"),("CastGuardOsDeterminedFailureMode","Q"),
+)
+LOAD_POINTERS = {
+    "LockPrefixTable","EditList","SecurityCookie","SEHandlerTable",
+    "GuardCFCheckFunctionPointer","GuardCFDispatchFunctionPointer","GuardCFFunctionTable",
+    "GuardAddressTakenIatEntryTable","GuardLongJumpTargetTable","DynamicValueRelocTable",
+    "CHPEMetadataPointer","GuardRFFailureRoutine","GuardRFFailureRoutineFunctionPointer",
+    "GuardRFVerifyStackPointerFunctionPointer","EnclaveConfigurationPointer","VolatileMetadataPointer",
+    "GuardEHContinuationTable","GuardXFGCheckFunctionPointer","GuardXFGDispatchFunctionPointer",
+    "GuardXFGTableDispatchFunctionPointer","CastGuardOsDeterminedFailureMode",
+}
+
+def signed_security_roots(c, root):
+    out=[]
+    for rel,symbol,required in SECURITY_ROOTS:
+        data=raw(root/rel,32_000_000);pin=NATIVE_PIN[rel]
+        need(len(data)==pin["bytes"] and sha(data)==pin["sha256"],"security root signed archive identity")
+        rows=members(c,data)
+        chosen=[r for r in rows if r["kind"]=="AA64-coff" and symbol in r["external_symbols"]]
+        need(len(chosen)==1,"security root missing or ambiguous external definition: "+symbol)
+        row=chosen[0]
+        need(sum(r["name"]==row["name"] for r in rows)==1,"security root ambiguous member basename")
+        need(set(required)<=row["external_symbols"],"security root missing required external leaf definitions")
+        need(row["import"] is None,"security root must not be an import")
+        out.append({"archive":rel,"archive_sha256":pin["sha256"],"root_symbol":symbol,
+                    "external_definitions":list(required),
+                    "member":{k:v for k,v in row.items() if k not in ("symbols","external_symbols","import")}})
+    return out
+
+def security_pe_observation(b, observed, roots, link_log, map_bytes, row):
+    """Collect bounded structural facts prior to unchanged historical admission."""
+    header=observed["header"];sections=observed["sections"];dirs=observed["directories"]
+    base=header["image_base"];image=header["image_size"]
+    need(header["machine"]==0xaa64 and header["directory_count"]==16 and base>0 and image>0,
+         "security observation exact AA64 PE")
+    def location(r,n,raw_only=False):
+        if not (type(r) is int and 0<=r<image and type(n) is int and 0<n<=image-r):
+            return None
+        a=[]
+        for sec in sections:
+            va=sec["rva"];vsize=max(sec["virtual_size"],sec["raw_size"])
+            if va<=r and r+n<=va+vsize:
+                fileoff=sec["raw_offset"]+r-va
+                backed=r+n<=va+sec["raw_size"] and sec["raw_range_in_file"] and fileoff+n<=len(b)
+                if not raw_only or backed:
+                    a.append({"section":sec["index"],"rva":r,"file_offset":fileoff if backed else None,
+                              "virtual_backed":r+n<=va+sec["virtual_size"],"raw_backed":backed,
+                              "flags":sec["flags"],"slot":sec["name_hex"].startswith("2e77616e67")})
+        return a[0] if len(a)==1 else None
+    def ro(loc):return loc is not None and loc["virtual_backed"] and not loc["slot"] and loc["flags"]&0xe0000000==0x40000000
+    def rw(loc):return loc is not None and loc["virtual_backed"] and not loc["slot"] and loc["flags"]&0xe0000000==0xc0000000
+    def rx(loc):return loc is not None and loc["virtual_backed"] and not loc["slot"] and loc["flags"]&0xe0000000==0x60000000
+    def va_location(value,n=1):
+        return location(value-base,n) if base<=value<base+image else None
+    def raw_directory(index,size):
+        d=dirs[index];r=d["rva_or_certificate_offset"]
+        loc=location(r,d["size"],True)
+        need(d["present"] and d["size"]==size and ro(loc),"security directory extent or immutable RO ownership: "+str(index))
+        return r,loc,b[loc["file_offset"]:loc["file_offset"]+size]
+    # Same strict DIR64 shape as historical renderer, without allowing new directories.
+    d=dirs[5];rel=location(d["rva_or_certificate_offset"],d["size"],True)
+    need(d["present"] and ro(rel) and d["size"]<=1024*1024,"security DIR64 table extent")
+    data=b[rel["file_offset"]:rel["file_offset"]+d["size"]]
+    fixes=set();fix_rows=[];at=0
+    while at<len(data):
+        need(at+8<=len(data),"security relocation header")
+        page,n=struct.unpack_from("<II",data,at)
+        need(page%4096==0 and 8<=n<=len(data)-at and n%4==0,"security relocation block")
+        for pos in range(at+8,at+n,2):
+            v=struct.unpack_from("<H",data,pos)[0]
+            if not v:continue
+            r=page+(v&4095)
+            need(v>>12==10 and (v&4095)+8<=4096 and r not in fixes and location(r,8,True) is not None,
+                 "security DIR64 type, bounds or duplicate")
+            fixes.add(r)
+            if len(fix_rows)<1024:
+                fix_rows.append([r,d["rva_or_certificate_offset"]+pos,v])
+        at+=n
+    row["relocations"]={"count":len(fixes),"sha256":sha(data),
+                        "rows":sorted(fix_rows) if len(fixes)<=1024 else None}
+    need(len(fixes)<=1024,"security observed DIR64 rows exceed compact evidence cap")
+    # Admit only exact named map rows and exact root-selection reason, no arbitrary log bytes.
+    chosen={}
+    for a in roots:
+        ar=P(a["archive"]).name;member=a["member"]["name"]
+        owner=P(ar).stem+":"+member
+        for symbol in a["external_definitions"]:
+            need(symbol not in chosen,"repeated security source symbol")
+            chosen[symbol]=(ar,member,owner)
+    maps={};loaded=[];selection_error=False
+    for line in map_bytes.decode("utf-8","strict").splitlines():
+        m=re.match(r"^\s+[0-9A-Fa-f]{4}:[0-9A-Fa-f]{8}\s+(\S+)\s+([0-9A-Fa-f]{16})\s+(\S+)",line)
+        if m and m[1] in chosen:
+            ar,member,owner=chosen[m[1]]
+            if m[1] in maps or m[3]!=owner:selection_error=True;continue
+            maps[m[1]]={"archive":ar,"member":member,"va":int(m[2],16)}
+    required_roots={a["root_symbol"] for a in roots}
+    for line in link_log.decode("utf-8","strict").splitlines():
+        m=re.fullmatch(r"Loaded ([^()]+)\(([^()]+)\) for (\S+)",line)
+        if m and m[3] in required_roots:
+            ar,member,_=chosen[m[3]]
+            if m[1]!=ar or m[2]!=member or m[3] in loaded:selection_error=True;continue
+            loaded.append(m[3])
+    row["selection"]={"map":maps,"loaded_roots":sorted(loaded)}
+    # LoadConfig exact current source layout observed, no future layout or CFG enablement claim.
+    load_r,load_loc,load=raw_directory(10,312)
+    load_fields={};offset=0
+    for name,fmt in LOAD_FIELDS:
+        v=struct.unpack_from("<"+fmt,load,offset)[0]
+        item={"offset":offset,"value":v,"role":"va" if name in LOAD_POINTERS else "scalar"}
+        if name in LOAD_POINTERS:
+            item["dir64"]=load_r+offset in fixes
+            item["location"]=va_location(v,1) if v else None
+        load_fields[name]=item
+        offset+=struct.calcsize("<"+fmt)
+    row["load_config"]={"rva":load_r,"sha256":sha(load),"location":load_loc,"fields":load_fields,
+                        "dll_guard_cf":bool(header["dll_flags"]&0x4000),"cfg_enforcement_claim":False}
+    checkptr=load_fields["GuardCFCheckFunctionPointer"]["value"]
+    if checkptr:
+        loc=va_location(checkptr,8)
+        if loc and loc["file_offset"] is not None:
+            v=struct.unpack_from("<Q",b,loc["file_offset"])[0]
+            row["load_config"]["guard_check_storage"]={"location":loc,"value":v,
+                "dir64":checkptr-base in fixes,"target":va_location(v,4)}
+    # Record exact TLS fields and scalar/VA roles; assert actual metadata, not an injected stub.
+    tls_r,tls_loc,tls=raw_directory(9,40)
+    tv=struct.unpack("<QQQQII",tls)
+    tls_fields={k:{"value":v,"dir64":tls_r+o in fixes,"location":va_location(v,4 if k=="index" else 8)}
+                for k,v,o in zip(TLS_FIELDS[:4],tv[:4],(0,8,16,24))}
+    for k,v in zip(TLS_FIELDS[4:],tv[4:]):tls_fields[k]={"value":v}
+    row["tls"]={"rva":tls_r,"sha256":sha(tls),"location":tls_loc,"fields":tls_fields,
+                "callbacks":[],"index_initial":None,"template":None}
+    start,end,index,callbacks,zero_fill,characteristics=tv
+    slo=va_location(start,1);elo=va_location(end,1)
+    # End is a source-defined sentinel address, allowed one-past reviewed template.
+    same_end=bool(slo and (elo and elo["section"]==slo["section"] or
+              end-base==sections[slo["section"]]["rva"]+max(sections[slo["section"]]["virtual_size"],sections[slo["section"]]["raw_size"])))
+    if base<=start<end<=base+image and end-start<=1024*1024:
+        template=location(start-base,end-start,True)
+        if template and template["virtual_backed"] and not template["slot"]:
+            at=template["file_offset"];row["tls"]["template"]={"bytes":end-start,"sha256":sha(b[at:at+end-start]),"location":template}
+    indexloc=va_location(index,4);callbackloc=va_location(callbacks,8)
+    if indexloc and indexloc["file_offset"] is not None:
+        row["tls"]["index_initial"]=struct.unpack_from("<I",b,indexloc["file_offset"])[0]
+    if ro(callbackloc) and callbacks%8==0:
+        for k in range(64):
+            slot=callbacks+8*k;loc=va_location(slot,8)
+            if not ro(loc) or loc["section"]!=callbackloc["section"] or loc["file_offset"] is None:break
+            v=struct.unpack_from("<Q",b,loc["file_offset"])[0]
+            target=va_location(v,4) if v else None
+            row["tls"]["callbacks"].append({"slot_va":slot,"value":v,"dir64":slot-base in fixes,"target":target})
+            if not v:break
+    need(not selection_error and set(maps)==set(chosen) and set(loaded)==required_roots,"security exact root and leaf map/selection incomplete or ambiguous")
+    need(tls_r%8==0 and load_r%8==0 and maps["_tls_used"]["va"]==base+tls_r and maps["_load_config_used"]["va"]==base+load_r,
+         "security directory root VA mismatch")
+    need(all(tls_fields[k]["dir64"] for k in TLS_FIELDS[:4]) and
+         maps["_tls_start"]["va"]==start and maps["_tls_end"]["va"]==end and maps["_tls_index"]["va"]==index and
+         maps["__xl_a"]["va"]+8==callbacks,"TLS source pointers or relocations")
+    need(slo is not None and slo["virtual_backed"] and not slo["slot"] and same_end and row["tls"]["template"] is not None and
+         rw(indexloc) and index%4==0 and (row["tls"]["index_initial"]==0xffffffff if indexloc["file_offset"] is not None else False),
+         "TLS template or real index storage")
+    cb=row["tls"]["callbacks"]
+    need(ro(callbackloc) and callbacks%8==0 and cb and cb[-1]["value"]==0 and
+         cb[-1]["slot_va"]==maps["__xl_z"]["va"] and all(x["dir64"] and x["value"]%4==0 and rx(x["target"]) for x in cb[:-1]) and
+         not cb[-1]["dir64"],"TLS callback terminator, executable targets or relocations")
+    need(zero_fill==0 and characteristics==0,"exact signed TLS source zero-fill/characteristics")
+    need(offset==312 and load_fields["Size"]["value"]==312 and not row["load_config"]["dll_guard_cf"],
+         "load-config exact size or unexpected GUARD_CF header bit")
+    # Field-specific load-config expectations are deliberately left to the next
+    # versioned profile peer once actual field observations are available.
+    row["complete"]=True
+
 def one(c, renderer, source_bytes, names, prior, packages, observed, root, tool, rustlaunch, ziglaunch, resource, evidence, ordinal):
     fresh(root)
     env=child_env(root)
@@ -885,6 +1084,8 @@ def one(c, renderer, source_bytes, names, prior, packages, observed, root, tool,
         receipt=package_unpack(c,role,archive,root,observed[role],env)
         all_selected.update(receipt["selected"])
     need(set(NATIVE_PIN)<=set(all_selected),"selected native file inventory incomplete")
+    security_roots=signed_security_roots(c,root)
+    emit(evidence/("SecurityRoots"+str(ordinal)+".json"),{"scope":"signed CRT root member identities only; no archive bytes or provider proof","ordinal":ordinal,"roots":security_roots})
     hdr=root/"clangarm64/include"
     search=[str(sr),str(resource),str(hdr)]
     objects=[];deps={};commands={}
@@ -920,8 +1121,15 @@ def one(c, renderer, source_bytes, names, prior, packages, observed, root, tool,
     trace=run(argv,root,env,linklog,120)
     need(all(digest(P(p),input_object_cap(P(p),root))==r for p,r in before.items()),"raw input drift during linking")
     rawpe=raw(exe,MAX_PE)
-    emit(evidence/('RawPeObserved'+str(ordinal)+'.json'),
-         raw_pe_observation(rawpe,ordinal,digest(mp,MAX_OBJ),digest(linklog,MAX_LOG)))
+    observed_pe=raw_pe_observation(rawpe,ordinal,digest(mp,MAX_OBJ),digest(linklog,MAX_LOG))
+    emit(evidence/("RawPeObserved"+str(ordinal)+".json"),observed_pe)
+    security={"scope":"observed signed CRT TLS and load-config metadata; no provider or CFG enforcement proof","ordinal":ordinal,
+              "raw_pe":observed_pe["raw_pe"],"relocations":None,"selection":None,"tls":None,"load_config":None,"complete":False}
+    try:
+        security_pe_observation(rawpe,observed_pe,security_roots,trace,raw(mp,MAX_OBJ),security)
+    finally:
+        emit(evidence/("SecurityPeObserved"+str(ordinal)+".json"),security)
+    # Historical renderer still refuses directory10; R9 is observation only.
     pe=renderer.Pe(rawpe)
     need(pe.dir(6)==(0,0),"raw PE debug directory present")
     imports=sorted(renderer.imports(pe))
