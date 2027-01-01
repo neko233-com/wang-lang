@@ -317,6 +317,172 @@ def signed_cc_probe(base,c,root,evidence,zig,zigroot,packages):
     proof={"scope":"signed Zig adapter include and AA64 object compile only; no PE execution","wrapper_sha256":wrapper_sha,"source_sha256":sha(b),"argv_target":"--target=aarch64-pc-windows-gnu","canonical_zig_target":"aarch64-windows-gnu","trace_sha256":sha(trace),"trace_bytes":len(trace),"object":{"bytes":len(data),"sha256":sha(data),"machine":"aa64","format":"COFF"},"include_roots":["authenticated Zig resource","signed MSYS2 headers"],"external_definition":"wang_secure_cc_adapter_probe"}
     write(evidence/"SecureCcAdapterProbe.json",proof)
     return proof
+def archive_members(blob):
+    # Native GNU/COFF archive container, no extraction and no thin archives.
+    need(blob.startswith(b"!<arch>\n"),"exact archive magic")
+    pos=8;index=0;long=b"";rows=[]
+    while pos<len(blob):
+        need(index<20000 and pos+60<=len(blob),"archive member header/count")
+        header=blob[pos:pos+60];name=header[:16].rstrip(b" ");n=header[48:58].strip()
+        need(header[58:60]==b"\x60\n" and n.isdigit(),"archive member header")
+        n=int(n);start=pos+60;end=start+n;need(end<=len(blob),"archive member extent")
+        body=blob[start:end]
+        if name==b"//":
+            need(not long and 0<len(body)<=8<<20,"single long-name table");long=body
+        elif name not in (b"/",b"/SYM64/"):
+            if name.startswith(b"/"):
+                need(name[1:].isdigit() and int(name[1:])<len(long),"archive long-name offset")
+                k=int(name[1:]);tail=long[k:]
+                ends=[tail.find(x) for x in (b"\0",b"/\n") if tail.find(x)>=0]
+                need(ends,"archive long-name terminator");name=tail[:min(ends)]
+            else:name=name.rstrip(b"/")
+            text=name.decode("utf-8","strict");need(text and len(name)<=4096 and all(ord(x)>=32 and ord(x)!=127 for x in text),"archive member name")
+            rows.append(({"index":index,"name":text,"raw_offset":start,"header_hex":header.hex(),"bytes":n,"sha256":sha(body)},body))
+        pos=end+(n&1);index+=1
+    need(pos==len(blob) and rows,"archive extent")
+    return rows
+def short_import(body):
+    # Exact COFF SHORT_IMPORT_HEADER and named imports only; no ordinal acceptance.
+    need(20<len(body)<=4096 and body[:4]==b"\0\0\xff\xff" and body[4:6]==b"\0\0" and body[6:8]==b"\x64\xaa","AA64 short import header")
+    length=int.from_bytes(body[12:16],"little");hint=int.from_bytes(body[16:18],"little");flags=int.from_bytes(body[18:20],"little")
+    typ=flags&3;name_type=(flags>>2)&7
+    need(len(body)==20+length and flags&~0x1f==0 and typ<=2 and name_type in (1,2,3,4),"named short import extent/type")
+    fields=body[20:].split(b"\0")
+    need(len(fields)==(4 if name_type==4 else 3) and fields[-1]==b"" and all(fields[:-1]),"short import string extent")
+    symbol,dll=fields[:2]
+    need(re.fullmatch(rb"[A-Za-z0-9_.-]+\.[Dd][Ll][Ll]",dll) is not None,"short import DLL name")
+    def named(x):
+        need(0<len(x)<=1024 and all(33<=ch<=126 for ch in x) and b"/" not in x and b"\\" not in x,"short import named symbol")
+        return x.decode("ascii")
+    extern=named(symbol);d=named(dll);imp=symbol
+    if name_type in (2,3) and imp[:1] in (b"?",b"@",b"_"):imp=imp[1:]
+    if name_type==3:imp=imp.split(b"@",1)[0]
+    if name_type==4:imp=fields[2]
+    return {"object_header_hex":body[:20].hex(),"machine":"aa64","timestamp":int.from_bytes(body[8:12],"little"),"hint":hint,"type":typ,"name_type":name_type,"dll":d,"symbol":extern,"import_name":named(imp)}
+def add_short_source(index,source_id,blob):
+    rejected=0;accepted=0
+    for row,body in archive_members(blob):
+        if body[:4]!=b"\0\0\xff\xff" or body[4:6]!=b"\0\0":continue
+        try:fields=short_import(body)
+        except ValueError:rejected+=1;continue  # Unadmitted source format is never a matching candidate.
+        accepted+=1
+        x=index.setdefault(row["sha256"],{"body":body,"fields":fields,"candidates":[]})
+        need(x["body"]==body and x["fields"]==fields,"short import exact body collision")
+        candidate={"source_id":source_id,**row}
+        need(candidate not in x["candidates"],"duplicate exact source member")
+        x["candidates"].append(candidate)
+    need(len(index)<=20000,"short import source member bound")
+    return {"named_members":accepted,"unadmitted_members":rejected}
+def match_short_output(rows,index):
+    counts={};matched=[];unmatched=[]
+    for row,body in rows:
+        digest=row["sha256"]
+        try:fields=short_import(body)
+        except ValueError:
+            unmatched.append({"output":row,"fields":{"object_header_hex":body[:20].hex()},"reason":"unadmitted-named-format"});continue
+        counts[digest]=counts.get(digest,0)+1;x=index.get(digest)
+        why=None
+        if x is None:why="unknown-authenticated-source"
+        elif x["body"]!=body or x["fields"]!=fields:why="body-fields-mismatch"
+        elif counts[digest]>len(x["candidates"]):why="source-multiplicity-exceeded"
+        item={"output":row,"fields":fields}
+        if why is not None:unmatched.append({**item,"reason":why})
+        else:matched.append({**item,"source_candidates":x["candidates"]})
+    return matched,unmatched
+def signed_std_archives(prefix,targetdir):
+    out={};total=0
+    for p in sorted(targetdir.rglob("*")):
+        if p.suffix not in (".rlib",".a",".lib"):continue
+        exact_regular_under(p,targetdir);rel=p.relative_to(prefix).as_posix()
+        x=info(p);total+=x["bytes"];need(len(out)<128 and total<=768<<20,"signed target archive scan budget")
+        out[rel]=x
+    need(out,"signed target standard library archive inventory")
+    return out
+def registry_import_archives(lock,home,locked):
+    # Only this actual locked windows target import-lib crate, not arbitrary native registry files.
+    selected=[r for r in lock["package"] if r.get("name")=="windows_aarch64_gnullvm"]
+    need(len(selected)==1 and selected[0]["version"]=="0.52.6" and selected[0]["checksum"]=="32a4622180e7a0ec044bb555404c800bc9fd9ec262ec147edd5989ccd0c02cd3","exact Windows ARM64 import crate")
+    ident="windows_aarch64_gnullvm-0.52.6";cache=home/"registry/cache";paths=list(cache.glob("*/"+ident+".crate"))
+    need(len(paths)==1,"exact locked import crate cache row")
+    p=exact_regular_under(paths[0],cache);b=raw(p,32<<20)
+    need(sha(b)==selected[0]["checksum"]==locked[ident]["sha256"],"registry import crate checksum")
+    source_root=home/"registry/src";crate_root=source_root/p.parent.name/ident
+    rows=[];seen=set();total=0
+    with tarfile.open(fileobj=io.BytesIO(b),mode="r:gz") as tar:
+        for m in tar:
+            path=P(m.name)
+            need(path.parts and path.parts[0]==ident and not path.is_absolute() and all(x not in (".","..") for x in path.parts) and m.name not in seen and len(seen)<20000,"locked import crate member path")
+            seen.add(m.name);total+=m.size;need(total<=128<<20,"locked import crate extent")
+            if path.suffix not in (".a",".lib"):continue
+            need(m.isfile() and 0<m.size<=32<<20,"locked import library type/extent")
+            f=tar.extractfile(m);need(f is not None,"locked import library bytes");data=f.read(m.size+1);need(len(data)==m.size,"locked import library size")
+            rel=P(*path.parts[1:]).as_posix()
+            extracted=exact_regular_under(crate_root/rel,source_root)
+            need(raw(extracted,32<<20)==data,"extracted registry import library drift")
+            rows.append(({"kind":"locked-registry","package":ident,"crate_sha256":sha(b),"path":rel,"file":{"bytes":len(data),"sha256":sha(data)}},data))
+    need(0<len(rows)<=32,"locked Windows ARM64 import library inventory")
+    return rows
+def short_provenance(prefix,targetdir,signed_pins,lock,home,locked,output):
+    need(signed_std_archives(prefix,targetdir)==signed_pins,"signed target std archive drift")
+    index={};sources=[]
+    for rel,pin in sorted(signed_pins.items()):
+        p=exact_regular_under(prefix/rel,targetdir);b=raw(p);need(info(p)==pin,"signed std exact archive")
+        source_row={"kind":"signed-target-std","path":rel,"file":pin};source_row.update(add_short_source(index,len(sources),b));sources.append(source_row)
+    for row,b in registry_import_archives(lock,home,locked):
+        row.update(add_short_source(index,len(sources),b));sources.append(row)
+    need(index and len(sources)<=160,"authenticated short import source inventory")
+    source_map={digest:{"fields":row["fields"],"candidates":row["candidates"]} for digest,row in index.items()}
+    rows=[(row,body) for row,body in archive_members(output) if body[:4]==b"\0\0\xff\xff" and body[4:6]==b"\0\0"]
+    need(0<len(rows)<=10000,"output named short import count")
+    matched,unmatched=match_short_output(rows,index)
+    proof={"format":"wang-win-arm64-short-import-provenance/1","scope":"exact authenticated source candidate sets; not PE import admission or unique member selection","sources":sources,"source_index_sha256":sha(canonical(source_map)),"source_distinct_bodies":len(index),"output_count":len(rows),"matched":matched,"unmatched":unmatched}
+    summary={"output_count":len(rows),"matched_count":len(matched),"unmatched_count":len(unmatched),"source_archive_count":len(sources),"source_distinct_bodies":len(index),"source_index_sha256":proof["source_index_sha256"],"first_unmatched":unmatched[:16]}
+    return proof,summary
+def actual_rustc_invocations(log,rustc,target,pkg):
+    import shlex
+    invocations=[];final=[];owned=target.parent.parent
+    for line in log.decode("utf-8","strict").splitlines():
+        stripped=line.strip()
+        if not stripped.startswith("Running `") or not stripped.endswith("`"):continue
+        tokens=shlex.split(stripped[len("Running `"):-1])
+        if str(rustc) not in tokens:continue
+        at=tokens.index(str(rustc));args=tokens[at+1:]
+        def flag(name):
+            found=[]
+            for i,a in enumerate(args):
+                if a==name and i+1<len(args):found.append(args[i+1])
+                elif a.startswith(name+"="):found.append(a[len(name)+1:])
+            return found
+        names=flag("--crate-name");targets=flag("--target");types=flag("--crate-type");outs=flag("--out-dir")
+        if targets!=[TARGET] or len(names)!=1 or len(outs)!=1:continue
+        name=names[0];out=P(outs[0]);need(out.is_absolute() and out.is_relative_to(target),"actual rustc target output path")
+        manifests=[x.split("=",1)[1] for x in tokens[:at] if x.startswith("CARGO_MANIFEST_DIR=")]
+        if len(manifests)!=1 or not P(manifests[0]).is_absolute() or not P(manifests[0]).is_relative_to(owned):
+            need(name!="wang_secure_stock_runtime","exact final Rust manifest path");continue
+        extra=[]
+        for i,a in enumerate(args):
+            if a=="-C" and i+1<len(args) and args[i+1].startswith("extra-filename="):extra.append(args[i+1].split("=",1)[1])
+            elif a.startswith("-Cextra-filename="):extra.append(a.split("=",1)[1])
+        row={"crate":name,"target":TARGET,"manifest_dir":P(manifests[0]).relative_to(owned).as_posix(),"crate_types":types,"out_dir":out.relative_to(owned).as_posix(),"argv_sha256":sha(canonical(args)),"raw_invocation_sha256":sha(line.encode()),"rustc_sha256":info(rustc)["sha256"]}
+        if "rlib" in types and len(extra)==1:row["derived_rlib_path"]=(out/("lib"+name+extra[0]+".rlib")).relative_to(owned).as_posix()
+        invocations.append(row);need(len(invocations)<=256,"actual rustc invocation count")
+        if name=="wang_secure_stock_runtime":
+            need("staticlib" in types and P(manifests[0])==pkg and ("src/lib.rs" in args or str(pkg/"src/lib.rs") in args),"actual frozen staticlib producer")
+            final.append(row)
+    need(len(final)==1,"exact actual final staticlib rustc invocation")
+    return {"final":final[0],"target_invocations":invocations}
+def observed_generated_matches(target,unmatched,compiler):
+    # Unproven owned intermediate candidates are metadata only, never admitted.
+    wanted={x["output"]["sha256"] for x in unmatched};rows=[];total=0
+    if not wanted:return rows
+    build=target/TARGET/"release"
+    for p in sorted(build.rglob("*")):
+        if p.suffix not in (".rlib",".a",".lib") or p.name=="libwang_secure_stock_runtime.a":continue
+        exact_regular_under(p,build);b=raw(p);total+=len(b);need(total<=768<<20,"owned generated archive scan budget")
+        for row,body in archive_members(b):
+            if row["sha256"] in wanted and body[:6]==b"\0\0\xff\xff\0\0":
+                if len(rows)<8:rows.append({"path":p.relative_to(build).as_posix(),"archive_sha256":sha(b),"member":row,"producer_candidates":[x for x in compiler["target_invocations"] if x.get("derived_rlib_path")==p.relative_to(target.parent.parent).as_posix()],"status":"unadmitted-candidate-no-verified-producer-lineage"})
+    return rows
 CURRENT_STAGE="initial"
 def stage(name):
     global CURRENT_STAGE
@@ -346,6 +512,7 @@ def failure_logs(root,repo):
         logmap["cargo-metadata-"+str(i)]=["rebuild/cargo-build.log","rebuild/metadata.json"]
         logmap["license-custody-"+str(i)]=["rebuild/metadata.json"]
         logmap["archive-scan-"+str(i)]=["rebuild/cargo-build.log"]
+        logmap["short-provenance-"+str(i)]=["rebuild/cargo-build.log"]
     records=[]
     for rel in logmap.get(CURRENT_STAGE,[]):
         p=root/rel
@@ -473,6 +640,7 @@ def main(repo,root):
     targetdir=prefix/"lib/rustlib"/TARGET/"lib"
     need(targetdir.is_dir() and not targetdir.is_symlink(),"signed target std")
     tools["target_std_map_sha256"]=sha(canonical({p.name:info(p) for p in sorted(targetdir.iterdir()) if p.is_file() and not p.is_symlink()}))
+    signed_pins=signed_std_archives(prefix,targetdir);tools["signed_target_archive_pins"]=signed_pins
     write(evidence/"SecureToolInputs.json",{"components":components,"zig":zi,"versions":[rv,cv,zv],"tools":tools})
     stage("zig-cc-probe");cc_probe=signed_cc_probe(base,c,root,evidence,zig,zigroot,packages)
     source_dir=root/"frozen-source";source_dir.mkdir(mode=0o700)
@@ -491,7 +659,7 @@ def main(repo,root):
     require_seed(acquisition)
     # Cargo resolver offline only; no claim of OS network sandbox for signed dependency build scripts.
     # Two isolated same-path passes; only index/cache copied, no extracted sources or build files reused.
-    archives=[];proofs=[];notice_rows=[]
+    archives=[];proofs=[];notice_rows=[];provenance_rows=[]
     for ordinal in (1,2):
         stage("registry-copy-"+str(ordinal));active=root/"rebuild";base.fresh(active);home=active/"cargo";home.mkdir(mode=0o700)
         for name in ("index","cache"):
@@ -511,7 +679,7 @@ def main(repo,root):
             "CC_aarch64_pc_windows_gnullvm":str(cc),"AR_aarch64_pc_windows_gnullvm":str(ar),
             "RUSTFLAGS":" ".join("--remap-path-prefix="+str(p)+"="+v for p,v in maps),
             "CFLAGS_aarch64_pc_windows_gnullvm":" ".join("-ffile-prefix-map="+str(p)+"="+v for p,v in maps)}
-        argv=[cargo,"build","--offline","--locked","--release","--lib","--target",TARGET,"-j2"]
+        argv=[cargo,"build","--offline","--locked","--release","--lib","--target",TARGET,"-j2","-vv"]
         stage("cargo-build-"+str(ordinal));base.run(argv,pkg,renv,active/"cargo-build.log",900)
         stage("cargo-metadata-"+str(ordinal));mdbytes=base.run([cargo,"metadata","--offline","--locked","--format-version","1","--filter-platform",TARGET,"--quiet"],pkg,renv,active/"metadata.json",60)
         stage("license-custody-"+str(ordinal));graph,notice=graph_and_notices(json.loads(mdbytes),home,lock,repo,prefix,packages,c)
@@ -532,19 +700,39 @@ def main(repo,root):
             pos=end+(size&1);index+=1
         need(pos==len(blob) and kinds,"archive extent")
         write(evidence/("ArchiveKindPass"+str(ordinal)+".json"),{"counts":kinds,"identity_sha256":ident.hexdigest(),"first_unadmitted":odd})
-        need(set(kinds)=={"AA64-coff"},"unadmitted native archive member kind; inspect compact diagnosis")
+        need(set(kinds)=={"AA64-coff","AA64-short-import"},"unadmitted native archive member kind; inspect compact diagnosis")
+        compiler=actual_rustc_invocations(raw(active/"cargo-build.log",4<<20),rustc,target,pkg)
+        stage("short-provenance-"+str(ordinal))
+        provenance,summary=short_provenance(prefix,targetdir,signed_pins,lock,home,locked,blob)
+        need(summary["output_count"]==kinds["AA64-short-import"],"exact short import population")
+        # Record mismatch first; even missing generated evidence cannot erase authenticated-source diagnosis.
+        write(evidence/("ShortImportPass"+str(ordinal)+".json"),summary)
+        if provenance["unmatched"]:
+            candidates=observed_generated_matches(target,provenance["unmatched"],compiler)
+            compact={"final_producer":compiler["final"],"unadmitted_generated":candidates}
+            need(len(canonical(compact))<=16<<10,"generated import diagnostic cap")
+            write(evidence/("ShortImportGenerated"+str(ordinal)+".json"),compact)
+            raise ValueError("unmatched authenticated short imports; no producer admission")
+        need(len(canonical(provenance))<=4<<20,"bounded exact short import provenance")
+        provenance_rows.append(provenance)
         members=base.members(c,blob)
-        need(0<len(members)<=10000 and all(x["kind"]=="AA64-coff" for x in members),"native AA64 COFF archive only")
+        need(len(members)==sum(kinds.values()) and all(x["kind"] in kinds for x in members),"exact typed native archive member population")
         member_rows=[]
         for x in members:
-            actual=inspect_coff_member(blob,x)
-            member_rows.append({**x,"symbols":sorted(x["symbols"]),"external_symbols":sorted(x["external_symbols"]),**actual})
+            if x["kind"]=="AA64-short-import":
+                row=next(y for y in provenance["matched"] if y["output"]["index"]==x["index"])
+                need(x["sha256"]==row["output"]["sha256"] and x["import"]==row["fields"]["dll"]+"!"+row["fields"]["import_name"],"short import parser consistency")
+                member_rows.append({**x,"symbols":sorted(x["symbols"]),"external_symbols":sorted(x["external_symbols"]),"short_provenance":row})
+            else:
+                actual=inspect_coff_member(blob,x)
+                member_rows.append({**x,"symbols":sorted(x["symbols"]),"external_symbols":sorted(x["external_symbols"]),**actual})
         found={}
         for name in sorted(required):
             hit=[x for x in member_rows if name in x["external_symbols"]]
+            need(all(x["kind"]=="AA64-coff" for x in hit),"short import cannot define required Rust code")
             need(len(hit)==1 and hit[0]["defined_counts"].get(name)==1 and name in hit[0]["code_definitions"],"missing/ambiguous/non-executable exact Rust definition "+name)
             found[name]={"member":hit[0]["name"],"index":hit[0]["index"],"sha256":hit[0]["sha256"],**hit[0]["code_definitions"][name]}
-        proofs.append({"archive":info(archive),"graph":graph,"native_AA64_members":len(members),"member_map_sha256":sha(canonical(member_rows)),"required_definitions":found,"build_argv":[str(x) for x in argv],"build_log_sha256":sha(raw(active/"cargo-build.log",4<<20)),"metadata_raw_sha256":sha(mdbytes)})
+        proofs.append({"archive":info(archive),"graph":graph,"native_AA64_members":kinds["AA64-coff"],"short_import_members":kinds["AA64-short-import"],"total_archive_members":len(members),"short_provenance_sha256":sha(canonical(provenance)),"actual_staticlib_producer":compiler["final"],"member_map_sha256":sha(canonical(member_rows)),"required_definitions":found,"build_argv":[str(x) for x in argv],"build_log_sha256":sha(raw(active/"cargo-build.log",4<<20)),"metadata_raw_sha256":sha(mdbytes)})
         notice_rows.append(notice)
         out=root/("archive-"+str(ordinal)+".a");shutil.copyfile(archive,out)
         archives.append(out)
@@ -552,12 +740,13 @@ def main(repo,root):
         # Retain only exact archive/receipt; remove own full build/cache before second pass.
         shutil.rmtree(active)
     stage("repeat-compare");a,b=proofs
-    need(raw(archives[0])==raw(archives[1]) and notice_rows[0]==notice_rows[1],"independent raw archive/notice mismatch")
-    need(all(a[k]==b[k] for k in ("archive","graph","native_AA64_members","member_map_sha256","required_definitions","build_argv")),"independent structural/graph mismatch")
+    need(raw(archives[0])==raw(archives[1]) and notice_rows[0]==notice_rows[1] and provenance_rows[0]==provenance_rows[1],"independent raw archive/notice/provenance mismatch")
+    need(all(a[k]==b[k] for k in ("archive","graph","native_AA64_members","short_import_members","total_archive_members","short_provenance_sha256","member_map_sha256","required_definitions","build_argv")),"independent structural/graph mismatch")
     out=root/"validated-archive";out.mkdir(mode=0o700)
     shutil.copyfile(archives[0],out/"libwang_secure_stock_runtime.a")
     (out/"SecureArchiveNotices.txt").write_bytes(notice_rows[0])
-    write(out/"SecureArchiveReceipt.json",{"tool_authority":auth,"tool_inputs":json.loads(raw(evidence/"SecureToolInputs.json",4<<20)),"msys2_custody_sha256":{p.name:info(p,4<<20)["sha256"] for p in sorted(evidence.glob("*.json")) if p.name in ("CustodyInspection.json","Keyring.json","crt-auth.json","crt-observed.json","headers-auth.json","headers-observed.json","compiler-rt-auth.json","compiler-rt-observed.json")},"format":"wang-win-arm64-secure-archive-custody/1","source_commit":os.environ["CANDIDATE"],"source_tree":os.environ["EXPECTED_TREE"],"workflow_commit":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"attempt":os.environ["GITHUB_RUN_ATTEMPT"],"target":TARGET,"source_hashes":{p:sha(b) for p,b in src.items()},"lock_sha256":sha(src["crates/wang-secure-stock-runtime/Cargo.lock"]),"archive_sha256":a["archive"]["sha256"],"archive_bytes":a["archive"]["bytes"],"native_AA64_members":a["native_AA64_members"],"notices_sha256":sha(notice_rows[0]),"tool_receipt_sha256":info(evidence/"SecureToolInputs.json",4<<20)["sha256"],"registry_acquisition":acquisition,"cc_adapter_probe":cc_probe,"passes":proofs,"repeat_raw_equal":True,"provider_release":False,"redistributionAuthorized":False,"executed_PE":False})
+    write(out/"SecureShortImportProvenance.json",provenance_rows[0])
+    write(out/"SecureArchiveReceipt.json",{"tool_authority":auth,"tool_inputs":json.loads(raw(evidence/"SecureToolInputs.json",4<<20)),"msys2_custody_sha256":{p.name:info(p,4<<20)["sha256"] for p in sorted(evidence.glob("*.json")) if p.name in ("CustodyInspection.json","Keyring.json","crt-auth.json","crt-observed.json","headers-auth.json","headers-observed.json","compiler-rt-auth.json","compiler-rt-observed.json")},"format":"wang-win-arm64-secure-archive-custody/1","source_commit":os.environ["CANDIDATE"],"source_tree":os.environ["EXPECTED_TREE"],"workflow_commit":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"attempt":os.environ["GITHUB_RUN_ATTEMPT"],"target":TARGET,"source_hashes":{p:sha(b) for p,b in src.items()},"lock_sha256":sha(src["crates/wang-secure-stock-runtime/Cargo.lock"]),"archive_sha256":a["archive"]["sha256"],"archive_bytes":a["archive"]["bytes"],"native_AA64_members":a["native_AA64_members"],"short_import_members":a["short_import_members"],"total_archive_members":a["total_archive_members"],"short_provenance_sha256":a["short_provenance_sha256"],"notices_sha256":sha(notice_rows[0]),"tool_receipt_sha256":info(evidence/"SecureToolInputs.json",4<<20)["sha256"],"registry_acquisition":acquisition,"cc_adapter_probe":cc_probe,"passes":proofs,"repeat_raw_equal":True,"provider_release":False,"redistributionAuthorized":False,"executed_PE":False})
     print("Authenticated secure Rust archive custody only; no PE execution or provider release")
 if __name__=="__main__":
     if len(sys.argv)!=3:raise SystemExit("secure archive custody failed; see bounded diagnostic")
@@ -572,7 +761,7 @@ if __name__=="__main__":
             expected_path=P(os.environ.get("RUNNER_TEMP","/nonexistent"))/("wang-arm64-msys2-custody-"+os.environ.get("GITHUB_RUN_ID","")+"-"+os.environ.get("GITHUB_RUN_ATTEMPT",""))
             if root==expected_path and root.is_dir() and not root.is_symlink() and root.resolve()==root and owner.is_file() and not owner.is_symlink() and owner.read_text()==expected+"\n" and (root/"evidence").is_dir() and not (root/"evidence").is_symlink():
                 p=root/"evidence"/"SecureArchiveFailure.json"
-                if not p.exists():write(p,{"scope":"incomplete archive custody only; no PE execution or release","error_type":type(e).__name__,"stage":CURRENT_STAGE,"message":redact(str(e),root,P(sys.argv[1]))[:1800],"actual_logs":failure_logs(root,P(sys.argv[1])),"member_diagnostics":[json.loads(raw(x,64<<10)) for x in sorted((root/"evidence").glob("ArchiveKindPass[12].json"))]})
+                if not p.exists():write(p,{"scope":"incomplete archive custody only; no PE execution or release","error_type":type(e).__name__,"stage":CURRENT_STAGE,"message":redact(str(e),root,P(sys.argv[1]))[:1800],"actual_logs":failure_logs(root,P(sys.argv[1])),"member_diagnostics":[json.loads(raw(x,64<<10)) for x in sorted((root/"evidence").glob("ArchiveKindPass[12].json"))],"short_diagnostics":[json.loads(raw(x,128<<10)) for x in sorted((root/"evidence").glob("ShortImportPass[12].json"))],"generated_diagnostics":[json.loads(raw(x,16<<10)) for x in sorted((root/"evidence").glob("ShortImportGenerated[12].json"))]})
         except Exception:
             pass  # Receipt failure must not print raw exception or traceback.
         raise SystemExit("secure archive custody failed; see bounded diagnostic") from None
