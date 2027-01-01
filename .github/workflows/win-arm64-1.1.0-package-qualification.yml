@@ -1,0 +1,69 @@
+name: Wang 1.1.0 Windows ARM64 exact package qualification
+on:
+  workflow_dispatch:
+    inputs:
+      expected_workflow:
+        description: Exact reviewed qualification main commit
+        required: true
+        type: string
+      qualification_manifest:
+        description: Exact approved package/source/fixture JSON, no secrets
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: wang-winarm64-1.1.0-qualification
+  cancel-in-progress: false
+jobs:
+  qualify:
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact reviewed qualifier and exercise frozen ARM64 package only
+        shell: pwsh
+        env:
+          EXPECTED_WORKFLOW: ${{ inputs.expected_workflow }}
+          QUALIFICATION_MANIFEST: ${{ inputs.qualification_manifest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          if($PSVersionTable.PSVersion -lt [version]'7.4' -or $env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or $env:GITHUB_REPOSITORY -cne 'neko233-com/wang-lang' -or $env:GITHUB_REPOSITORY_ID -cne '1485867597' -or $env:GITHUB_REF -cne 'refs/heads/main' -or $env:EXPECTED_WORKFLOW -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_SHA -cne $env:EXPECTED_WORKFLOW -or $env:GITHUB_WORKFLOW_SHA -cne $env:EXPECTED_WORKFLOW -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'ARM64' -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString() -cne 'Arm64'){throw 'Qualification workflow authority/native runner'}
+          if([Text.Encoding]::UTF8.GetByteCount($env:QUALIFICATION_MANIFEST) -gt 32768){throw 'Manifest byte bound'}
+          $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json -AsHashtable
+          if($event.repository.id -ne 1485867597 -or $event.repository.full_name -cne 'neko233-com/wang-lang' -or $event.repository.private -or $event.repository.default_branch -cne 'main'){throw 'Canonical repository event identity'}
+          if($env:GITHUB_RUN_ID -cnotmatch '^[0-9]+$' -or $env:GITHUB_RUN_ATTEMPT -cnotmatch '^[0-9]+$'){throw 'Owned run identity'}
+          $base=(Get-Item -LiteralPath $env:RUNNER_TEMP -Force).FullName
+          $script=Join-Path $base ('wang-winarm64-qualifier-'+$env:GITHUB_RUN_ID+'-'+$env:GITHUB_RUN_ATTEMPT+'.ps1')
+          if(Test-Path -LiteralPath $script){throw 'Fresh script scratch required'}
+          $r=gh api "repos/neko233-com/wang-lang/contents/scripts/package-1.1.0/QualifyWindowsArm64.ps1?ref=$($env:EXPECTED_WORKFLOW)"|ConvertFrom-Json -AsHashtable
+          if($r.type -cne 'file' -or $r.encoding -cne 'base64' -or $r.sha -cne 'd1f15c71ffa73ff664de6897e6345b5cea82bf19' -or $r.size -ne 67182){throw 'Exact qualifier Git identity'}
+          [byte[]]$b=[Convert]::FromBase64String($r.content)
+          if($b.Length -ne 67182 -or [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($b)).ToLowerInvariant() -cne 'f554b0b680e191c753425fcb9ff275dad1c0ba993f70ee3152e5fb125526d679'){throw 'Exact qualifier raw digest'}
+          # This fixed path is absent until final independent provider approval.
+          # Its raw bytes are bound by the exact reviewed workflow commit, not
+          # a workflow-dispatch input. Never substitute historical provider pins.
+          $authorityPath='scripts/package-1.1.0/WindowsArm64QualificationProviderAuthority.json'
+          $authority=gh api "repos/neko233-com/wang-lang/contents/$($authorityPath)?ref=$($env:EXPECTED_WORKFLOW)"|ConvertFrom-Json -AsHashtable
+          if($authority.type -cne 'file' -or $authority.encoding -cne 'base64' -or $authority.sha -cnotmatch '^[0-9a-f]{40}$' -or $authority.size -le 0 -or $authority.size -gt 32768){throw 'Reviewed final provider authority absent or invalid'}
+          [byte[]]$ab=[Convert]::FromBase64String($authority.content)
+          $prefix=[Text.Encoding]::ASCII.GetBytes(('blob '+$ab.Length+[char]0));$blob=[byte[]]::new($prefix.Length+$ab.Length)
+          [Array]::Copy($prefix,0,$blob,0,$prefix.Length);[Array]::Copy($ab,0,$blob,$prefix.Length,$ab.Length)
+          if($ab.Length -ne $authority.size -or [Convert]::ToHexString([Security.Cryptography.SHA1]::HashData($blob)).ToLowerInvariant() -cne $authority.sha){throw 'Reviewed authority raw Git identity'}
+          $authorityText=[Text.UTF8Encoding]::new($false,$true).GetString($ab)
+          try{
+            [IO.File]::WriteAllBytes($script,$b)
+            & $script -ManifestText $env:QUALIFICATION_MANIFEST -ExpectedWorkflow $env:EXPECTED_WORKFLOW -ApprovedProviderAuthorityText $authorityText -ApprovedProviderAuthorityGit $authority.sha
+          }finally{
+            if((Split-Path -Parent $script) -ceq $base -and (Split-Path -Leaf $script) -cmatch '^wang-winarm64-qualifier-[0-9]+-[0-9]+[.]ps1$' -and (Test-Path -LiteralPath $script) -and !((Get-Item -LiteralPath $script -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)){Remove-Item -LiteralPath $script -Force}
+          }
+      - name: Retain only compact actual qualification receipt
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: win-arm64-qualification-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wang-winarm64-qualification-proof-${{ github.run_id }}-${{ github.run_attempt }}/qualification.json
+          if-no-files-found: error
+          retention-days: 7

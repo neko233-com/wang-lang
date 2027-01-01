@@ -1,0 +1,179 @@
+{
+  "format": "wang-win-arm64-qualification-provider-authority/1",
+  "repository_id": 1485867597,
+  "source_commit": "1ec72c535af26d5f2a7f7e76e73c2cce4b83c2c7",
+  "source_tree": "8ba74d5a7a51014bd6bdd560324445714bc0bda3",
+  "provider_closure_sha256": "7cee561375c57ac020bb005c39a987ccd03d937284d4d3a2ecdac62420d3cd8e",
+  "base": {
+    "profile": "BASE214",
+    "receipt": {
+      "path": "crates/wang-aot/assets/runtime-arm64-windows-signed-base214.materialization.json",
+      "bytes": 10879,
+      "sha256": "7192144d9f96f131e0ba7e0144c573479f0795e7c45dfd9711ae0ad061cc986c",
+      "git": "5720cf8d3612c8d42f6055df5d70dc1c238092d1"
+    },
+    "receipt_format": "wang-win-arm64-signed-base214-compact-custody/1",
+    "receipt_keys": [
+      "actual_executed",
+      "actual_normal_builds",
+      "actual_shadow_links",
+      "actual_tests",
+      "base_pass",
+      "commit",
+      "compact",
+      "compact_custody_authorized",
+      "format",
+      "imports",
+      "manifest",
+      "memset_receipt",
+      "notice",
+      "notice_receipt",
+      "prior_repeat",
+      "raw_pe",
+      "scope"
+    ],
+    "receipt_bindings": {
+      "compact": "compact",
+      "imports": "imports",
+      "manifest": "manifest",
+      "notice": "notice",
+      "custody": "compact_custody_authorized",
+      "actual_tests": "actual_tests",
+      "actual_executed": "actual_executed"
+    },
+    "asset": {
+      "path": "crates/wang-aot/assets/runtime-arm64-windows-signed-base214.exe",
+      "bytes": 262144,
+      "sha256": "0bce8cc78119a35052af4f23be7917e581b2fa96e2b4ef8e3ad4a59b8ca7fab6",
+      "git": "f6481728516fb0551260d6e2eaffc09078c353f0",
+      "mode": "100644"
+    },
+    "manifest": {
+      "path": "scripts/package-1.1.0/WindowsArm64SignedBase214Materialization.json",
+      "bytes": 149979,
+      "sha256": "338b4a6d01e61e3b254b583c0a03b7916c7ec6c383aa5ac8e51d545de42f7501",
+      "git": "4f0b20e7f566265a4cb4dbb1d50716c1cde6be4a"
+    },
+    "notice": {
+      "path": "crates/wang-aot/assets/stock-windows-arm64-signed-base214-NOTICES.txt",
+      "bytes": 96389,
+      "sha256": "dd0b54fb23dd74be83d47f0505ae1d1969eb8fa73ae3c43baa4f63762eeeb33e",
+      "git": "ddf601667ef5966db071b199d1ef40eaa6394219"
+    },
+    "export_count": 214,
+    "import_count": 149
+  },
+  "secure": {
+    "profile": "SECURE223",
+    "receipt": {
+      "path": "crates/wang-aot/assets/runtime-arm64-windows-signed-secure223.materialization.json",
+      "bytes": 1683,
+      "sha256": "40563dface980a2b7dfc5f64f8a3e81a9154970991bf0b0003322b26e4b7e9eb",
+      "git": "1344fae82ad27b54274f051d99391d89c64f4b2a"
+    },
+    "receipt_format": "wang-win-arm64-signed-secure223-compact-custody/1",
+    "receipt_keys": [
+      "actual_archive_builds",
+      "actual_executed",
+      "actual_normal_builds",
+      "actual_shadow_links",
+      "actual_tests",
+      "attempt",
+      "commit",
+      "compact",
+      "compact_custody_authorized",
+      "exports",
+      "format",
+      "generated_ordinary_metadata",
+      "imports",
+      "manifest",
+      "notice",
+      "prior_R6_receipt_sha256",
+      "prior_R6_run",
+      "provider_release",
+      "raw_map",
+      "raw_pe",
+      "run",
+      "security_semantic_sha256",
+      "tree",
+      "typed_map_sha256"
+    ],
+    "receipt_bindings": {
+      "compact": "compact",
+      "imports": "imports",
+      "manifest": "manifest",
+      "notice": "notice",
+      "custody": "compact_custody_authorized",
+      "actual_tests": "actual_tests",
+      "actual_executed": "actual_executed"
+    },
+    "asset": {
+      "path": "crates/wang-aot/assets/runtime-arm64-windows-signed-secure223.exe",
+      "bytes": 3140096,
+      "sha256": "7439fa421ba5d5dc50c7d47f760c7043ba260fa5cca9e517229c81f49cd6c19a",
+      "git": "ac32d66586c6057eed57ad8e89776ae12402cf40",
+      "mode": "100644"
+    },
+    "manifest": {
+      "path": "scripts/package-1.1.0/WindowsArm64SignedSecure223Materialization.json",
+      "bytes": 33884,
+      "sha256": "dfb58cb183508a488c54aba955e18e8ee1339247a02362c0b0071c404404daae",
+      "git": "3d0c5adaf892a78ec605a40d2159b455257579ae"
+    },
+    "notice": {
+      "path": "crates/wang-aot/assets/stock-windows-arm64-signed-secure223-NOTICES.txt",
+      "bytes": 924327,
+      "sha256": "d6b8e65cb4292ceb8d7c1e94553ea1295e9c7b48d33b2bfa905bf12c3fb7c665",
+      "git": "0d0302edc78ea565f8d5f7b1e7fadb6ece7c5c8a"
+    },
+    "export_count": 223,
+    "import_count": 209
+  },
+  "abi_map": {
+    "path": "crates/wang-aot/src/secure_stock_abi.txt",
+    "bytes": 241,
+    "sha256": "be2cf2edbde1b813b0d84f0db4b1c95ceb62f4d094a8f8e040f41b9dd79810ad",
+    "git": "71998e6109e6cacf7e7fa009f46dbe4ebe74e108"
+  },
+  "lowering": {
+    "crates/wang-aot/src/lib.rs": {
+      "bytes": 713175,
+      "git": "0ca5d65e63ffd7f47c3239f9e21493c27a990d9e",
+      "sha256": "df428dd7c85ecae09ab0165578495b6384ce9cd98781009b2dc2cbf46f3f7069"
+    },
+    "crates/wang-aot/src/h2_link.rs": {
+      "bytes": 5519,
+      "sha256": "8501b3ec28f325b0ba91e3352eaac508ff021ca3b07ccc6356ac51021e367c40",
+      "git": "683aaa2d29be400a80c67f7fa38767ed36ed973e"
+    },
+    "crates/wang-aot/src/h3_link.rs": {
+      "bytes": 5028,
+      "sha256": "93af10d3b7172eb5d755e3ae8325bde4cffe678d4e8d21c0191b6ec41d27870b",
+      "git": "0c5dc9025f907b5f9a58f08ad549f3459aa691ea"
+    }
+  },
+  "base_exports": {
+    "path": "crates/wang-aot/src/win_arm64_signed_base214_exports.txt",
+    "bytes": 3622,
+    "sha256": "a100dc7a71ea975aa3d226e931f9a006a73ab4b348dc08a83f0059c0277ef8e7",
+    "git": "534034c3c2da7823f529d7b1f2a92e6748a19f38"
+  },
+  "base_imports": {
+    "path": "scripts/package-1.1.0/WindowsArm64SignedBase214Imports.txt",
+    "bytes": 4835,
+    "sha256": "fd2984ecfcc64e8345012a4057174617f08c4fd95bb0f86c765071df0be14218",
+    "git": "9581f0bca0affd06f6ab0f3823b16987dfcb9a6e"
+  },
+  "secure_exports": {
+    "path": "crates/wang-aot/src/win_arm64_signed_secure223_exports.txt",
+    "bytes": 3773,
+    "sha256": "b3ac910757d3d9ac097e3719b71774c38590b33bacc889f5d073c6744c6636d0",
+    "git": "89bbddf75608e6296f6bad2b8da52f9a0b942f66"
+  },
+  "secure_imports": {
+    "path": "scripts/package-1.1.0/WindowsArm64SignedSecure223Imports.txt",
+    "bytes": 6902,
+    "sha256": "762816aad24def573089ad95831b4f9ec2452517a837da511fa992e1132dbdf1",
+    "git": "4e49633fa319d869061e82d8c1815d4c41f6fed5"
+  }
+}
