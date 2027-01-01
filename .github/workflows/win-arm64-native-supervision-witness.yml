@@ -1,0 +1,198 @@
+name: Windows ARM64 native supervision witness (source-only)
+on:
+  workflow_dispatch:
+    inputs:
+      base: {description: Exact reviewed tooling main commit, required: true, type: string}
+      base_tree: {description: Exact reviewed tooling main tree, required: true, type: string}
+      candidate: {description: Exact transient three-path candidate commit, required: true, type: string}
+      candidate_tree: {description: Exact transient candidate tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: wang-win-arm64-native-supervision-witness
+  cancel-in-progress: false
+jobs:
+  witness:
+    runs-on: windows-11-arm
+    timeout-minutes: 45
+    env:
+      CWANG: '0'
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: 'lf'
+      BASE: ${{ inputs.base }}
+      BASE_TREE: ${{ inputs.base_tree }}
+      CANDIDATE: ${{ inputs.candidate }}
+      CANDIDATE_TREE: ${{ inputs.candidate_tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+    steps:
+      - name: Admit exact reviewed transient source on native ARM64
+        id: authority
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$true
+          if($env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or $env:GITHUB_REPOSITORY -cne 'neko233-com/wang-lang' -or $env:GITHUB_REPOSITORY_ID -cne '1485867597' -or $env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_SHA -cne $env:BASE -or $env:GITHUB_WORKFLOW_SHA -cne $env:BASE -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'ARM64' -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString() -cne 'Arm64'){throw 'Native runner and workflow authority'}
+          $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json -AsHashtable
+          if($event.repository.id -ne 1485867597 -or $event.repository.full_name -cne 'neko233-com/wang-lang' -or $event.repository.private -or $event.repository.default_branch -cne 'main'){throw 'Canonical public repository'}
+          foreach($v in @($env:BASE,$env:BASE_TREE,$env:CANDIDATE,$env:CANDIDATE_TREE)){if($v -cnotmatch '^[0-9a-f]{40}$'){throw 'Exact Git identity required'}}
+          if($env:BASE -ceq $env:CANDIDATE -or $env:EXPECTED_WORKFLOW -cnotmatch '^[0-9a-f]{64}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[0-9]+$' -or $env:GITHUB_RUN_ATTEMPT -cnotmatch '^[0-9]+$'){throw 'Candidate or owned run identity'}
+          $remote='https://github.com/neko233-com/wang-lang.git'
+          $ref='refs/tags/validation-win-arm64-native-supervision-'+$env:CANDIDATE.Substring(0,8)
+          if((git ls-remote --heads $remote refs/heads/main) -cne ($env:BASE+"`trefs/heads/main") -or (git ls-remote --tags --refs $remote $ref) -cne ($env:CANDIDATE+"`t"+$ref)){throw 'Exact advertised main/transient ref'}
+          "validation_ref=$ref" >> $env:GITHUB_OUTPUT
+          $base=(Get-Item -LiteralPath $env:RUNNER_TEMP -Force).FullName
+          $root=Join-Path $base ('wang-native-supervision-'+$env:GITHUB_RUN_ID+'-'+$env:GITHUB_RUN_ATTEMPT)
+          $report=$root+'-report'
+          if((Test-Path -LiteralPath $root) -or (Test-Path -LiteralPath $report)){throw 'Fresh owned scratch required'}
+          $drive=Get-PSDrive -Name ([IO.Path]::GetPathRoot($base).Substring(0,1))
+          if($drive.Free -lt 10GB){throw 'Bounded runner disk preflight'}
+          New-Item -ItemType Directory -Path $root,$report | Out-Null
+          "WITNESS_ROOT=$root" >> $env:GITHUB_ENV
+          "WITNESS_REPORT=$report" >> $env:GITHUB_ENV
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.authority.outputs.validation_ref }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Verify exact patch and run only two ARM64 native CLI cases
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$true
+          function Need([bool]$ok,[string]$why){if(!$ok){throw $why}}
+          function Sha([string]$p){return (Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash.ToLowerInvariant()}
+          $path='.github/workflows/win-arm64-native-supervision-witness.yml'
+          Need ((git rev-parse HEAD) -ceq $env:CANDIDATE -and (git rev-parse 'HEAD^{tree}') -ceq $env:CANDIDATE_TREE -and (git rev-list --parents -n 1 HEAD) -ceq ($env:CANDIDATE+' '+$env:BASE) -and (git rev-parse ($env:BASE+'^{tree}')) -ceq $env:BASE_TREE) 'Sole reviewed parent/tree'
+          Need ((Sha $path) -ceq $env:EXPECTED_WORKFLOW) 'Reviewed workflow raw SHA'
+          $expected=@(
+            @{path='crates/wang-cli/src/main.rs';git='69466375ca87f4ba320af08ec3473cbb18d62a5f';sha='49a61580768a707d407d4c9fd4d411eb8e1172a74fc1db1e2a51893436c89595';bytes=147135},
+            @{path='crates/wang-cli/src/native_test.rs';git='59f5054d9c83503936cd25f978cca0c01c558623';sha='94a25fabefc7c251c7f396f1f3561c31619fbe8d3057b1662126bb7e135c4351';bytes=19196},
+            @{path='crates/wang-cli/tests/native_supervision_arm64.rs';git='c53fdff638557d9bc3ea122d9872079d03f39bba';sha='2a4287fe076c7a5ebfd2dfa5f52bccc19cd4f8ca66b58adf3b6dcda7588ecd89';bytes=2384}
+          )
+          $old=@(@{path='crates/wang-cli/src/main.rs';git='fd700ca8d85d4c58cd3f7e9c87b83ecdfda26e16'},@{path='crates/wang-cli/src/native_test.rs';git='a6a2a05de28eaa46bb00f8df757cb75079af3572'})
+          $guards=@(
+            @{path='crates/wang-cli/src/native_test/windows_job.rs';git='5eee73d78f6a8b08794dee56d5b6f8b7501fe778'},
+            @{path='crates/wang-cli/Cargo.toml';git='6c0611e6cd42755a12540e63e32ce0e44490b29c'},
+            @{path='crates/wang-cli/tests/support/mod.rs';git='018afdf5ea8115e26ae06f916a2df9159ab050a4'},
+            @{path='crates/wang-aot/src/targets.rs';git='0ba2874fd28a37fbb575df6684a25c5760c5353d'},
+            @{path='Cargo.lock';git='f24c1c4650929f8521541e3dc273a9550eb8da67'},
+            @{path='AGENTS.md';git='53822ad41d5bc8e5abc17e6274db2648872bed6a'},
+            @{path='crates/wang-aot/src/lib.rs';git='0ca5d65e63ffd7f47c3239f9e21493c27a990d9e'},
+            @{path='Cargo.toml';git='27d0a1727ff3905327580135983b32732d64259a'},
+            @{path='crates/wang-core/Cargo.toml';git='fa83020771a77cd239f9e066e134bf1ed1018bc2'},
+            @{path='crates/wang-core/src/httpc.rs';git='ca1d3508a29f9d57764e1fe09b98b6e38ac2f0b7'},
+            @{path='crates/wang-http-client-runtime/Cargo.toml';git='bc903a9cd58c1cef9d02318813c149719bd2fd56'},
+            @{path='crates/wang-http-client-runtime/src/lib.rs';git='b77f35e2ba20969cdd942fbeee30146e09c5afd4'},
+            @{path='.cargo/config.toml';git='91e7e944e65d2afa6e797bdcc514f8725d49fdab'},
+            @{path='.gitattributes';git='a2063f23a3aca42ad9d319eaa9b6c689169fbc71'},
+            @{path='rust-toolchain.toml';git='f74a3f3008c00049c757e878f81fa11090364710'},
+            @{path='crates/wang-cli/build.rs';git='7607a8a6b4c7dfc6c68690a1f8c0ebc7a7b8139a'},
+            @{path='crates/wang-aot/build.rs';git='386716126b4c1ab38021914cd79b44235d170948'},
+            @{path='scripts/package-1.1.0/TargetPolicy.json';git='bc76b902f056bba3f6570a79bc0ae1972b90c4bb'}
+          )
+          $actual=@(git diff-tree --no-commit-id --name-only -r $env:BASE $env:CANDIDATE)
+          Need ((($actual|Sort-Object)-join "`n") -ceq ((@($expected|ForEach-Object {$_.path})|Sort-Object)-join "`n")) 'Exact three changed paths'
+          foreach($row in $old){Need ((git rev-parse ($env:BASE+':'+$row.path)) -ceq $row.git) 'Exact old source'}
+          $newpath='crates/wang-cli/tests/native_supervision_arm64.rs'
+          Need (@(git ls-tree $env:BASE -- $newpath).Count -eq 0) 'New test path absent in parent'
+          foreach($row in $expected){
+            Need ((git rev-parse ('HEAD:'+$row.path)) -ceq $row.git -and (git hash-object --no-filters -- $row.path) -ceq $row.git -and (Get-Item -LiteralPath $row.path).Length -eq $row.bytes -and (Sha $row.path) -ceq $row.sha) 'Exact new raw source'
+          }
+          foreach($row in $guards){Need ((git rev-parse ('HEAD:'+$row.path)) -ceq $row.git -and (git hash-object --no-filters -- $row.path) -ceq $row.git) 'Exact unchanged raw readset'}
+          Need (!(Test-Path -LiteralPath '.cargo/config') -and (Test-Path -LiteralPath '.cargo/config.toml' -PathType Leaf)) 'No alternative checkout Cargo configuration'
+          $ancestor=Split-Path -Parent $env:GITHUB_WORKSPACE
+          while($ancestor){
+            foreach($leaf in @('.cargo/config','.cargo/config.toml')){Need (!(Test-Path -LiteralPath (Join-Path $ancestor $leaf))) 'No ancestor Cargo configuration'}
+            $next=Split-Path -Parent $ancestor;if(!$next -or $next -ceq $ancestor){break};$ancestor=$next
+          }
+          $receipt=[ordered]@{format='wang-win-arm64-native-supervision-source-witness/1';repository_id=1485867597;source_commit=$env:CANDIDATE;source_tree=$env:CANDIDATE_TREE;parent=$env:BASE;parent_tree=$env:BASE_TREE;workflow_sha256=$env:EXPECTED_WORKFLOW;run_id=$env:GITHUB_RUN_ID;run_attempt=[int]$env:GITHUB_RUN_ATTEMPT;host='Windows ARM64';cwang=0;changed=$expected;readset=$guards;status='started';exit=$null;stdout=$null;stderr=$null;rustc=$null;tests_executed=$null;scope='Source-only CLI native supervision witness; no MSI/package/full suite/other targets'}
+          $root=$env:WITNESS_ROOT;$report=$env:WITNESS_REPORT
+          $stdout=Join-Path $root 'cargo-stdout.txt';$stderr=Join-Path $root 'cargo-stderr.txt'
+          $fetchOut=Join-Path $root 'fetch-stdout.txt';$fetchErr=Join-Path $root 'fetch-stderr.txt'
+          $tmp=Join-Path $root 'tmp';New-Item -ItemType Directory -Path $tmp | Out-Null
+          $env:TEMP=$tmp;$env:TMP=$tmp;$env:TMPDIR=$tmp
+          $env:CARGO_HOME=Join-Path $root 'cargo-home';$env:CARGO_TARGET_DIR=Join-Path $root 'target'
+          $env:WANG_HOME=Join-Path $root 'wang-home'
+          foreach($key in @('RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','RUSTC_WRAPPER','RUSTC_WORKSPACE_WRAPPER','WANG_AOT_CC','WANG_AOT_LINKER','WANG_AOT_SDK','WANG_AOT_TIMING')){[Environment]::SetEnvironmentVariable($key,$null,'Process')}
+          $tool='1.97.0-aarch64-pc-windows-msvc';$target='aarch64-pc-windows-msvc'
+          try {
+            # Reuse a genuinely installed exact runner toolchain; otherwise
+            # provision only the missing pinned toolchain into owned scratch.
+            $installed=@(rustup toolchain list|ForEach-Object {($_ -split '\s+')[0]})
+            if($installed -ccontains $tool){
+              $receipt['rustup_mode']='existing-runner-pinned'
+            }else{
+              $env:RUSTUP_HOME=Join-Path $root 'rustup-home'
+              New-Item -ItemType Directory -Path $env:RUSTUP_HOME | Out-Null
+              rustup toolchain install $tool --profile minimal --no-self-update
+              $receipt['rustup_mode']='owned-pinned-provision'
+            }
+            $rustc=@(rustup run $tool rustc -vV)
+            Need ($rustc -ccontains 'host: aarch64-pc-windows-msvc' -and $rustc -ccontains 'release: 1.97.0' -and $rustc -ccontains 'commit-hash: 2d8144b7880597b6e6d3dfd63a9a9efae3f533d3') 'Pinned native Rust toolchain'
+            $receipt.rustc=$rustc
+            $fetchArgs=@('run',$tool,'cargo','fetch','--locked','--target',$target)
+            $receipt['fetch_command']=$fetchArgs
+            $PSNativeCommandUseErrorActionPreference=$false
+            & rustup @fetchArgs 1> $fetchOut 2> $fetchErr
+            $receipt['fetch_exit']=$LASTEXITCODE
+            $PSNativeCommandUseErrorActionPreference=$true
+            Need ($receipt.fetch_exit -eq 0) 'Locked dependency acquisition failed'
+            $cargoArgs=@('run',$tool,'cargo','test','--locked','--offline','-p','wang-cli','--target',$target,'--test','native_supervision_arm64','-j2','--','--test-threads=1','--nocapture')
+            $receipt['command']=$cargoArgs
+            $PSNativeCommandUseErrorActionPreference=$false
+            & rustup @cargoArgs 1> $stdout 2> $stderr
+            $receipt.exit=$LASTEXITCODE
+            $PSNativeCommandUseErrorActionPreference=$true
+            Need ($receipt.exit -eq 0) 'Native source witness failed'
+            Need ((Get-Item -LiteralPath $stdout).Length -le 1048576) 'Bounded result stdout'
+            $raw=[IO.File]::ReadAllText($stdout).Replace("`r`n","`n")
+            Need ($raw -match '(?m)^test arm64_stock_native_default_limit [.]\.\. ok$' -and $raw -match '(?m)^test arm64_stock_native_timeout_is_not_a_pass [.]\.\. ok$' -and $raw -match '(?m)^test result: ok[.] 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;') 'Exact two native supervision integration tests'
+            Need (@(git status --porcelain=v1 --untracked-files=no).Count -eq 0) 'Tracked inputs unchanged'
+            $receipt.tests_executed=2;$receipt.status='green'
+          } catch {
+            $receipt.status='red';$receipt['error']=$_.Exception.Message
+            throw
+          } finally {
+            foreach($pair in @(@('stdout',$stdout),@('stderr',$stderr),@('fetch_stdout',$fetchOut),@('fetch_stderr',$fetchErr))){
+              $key=$pair[0];$log=$pair[1]
+              if(Test-Path -LiteralPath $log){
+                $bytes=(Get-Item -LiteralPath $log).Length
+                $receipt[$key]=[ordered]@{bytes=$bytes;sha256=(Sha $log);retained=($bytes -le 1048576)}
+                if($bytes -le 1048576){Copy-Item -LiteralPath $log -Destination (Join-Path $report ($key+'.txt'))}
+              }
+            }
+            $receipt|ConvertTo-Json -Depth 12 -Compress|Set-Content -LiteralPath (Join-Path $report 'receipt.json') -Encoding utf8NoBOM
+          }
+      - name: Clean exact owned witness scratch
+        if: ${{ always() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if(!$env:WITNESS_ROOT){return}
+          $base=(Get-Item -LiteralPath $env:RUNNER_TEMP -Force).FullName
+          $p=$env:WITNESS_ROOT
+          if((Split-Path -Parent $p) -cne $base -or (Split-Path -Leaf $p) -cnotmatch '^wang-native-supervision-[0-9]+-[0-9]+$'){throw 'Owned scratch cleanup boundary'}
+          if(Test-Path -LiteralPath $p){
+            if((Get-Item -LiteralPath $p -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Refuse redirected scratch'}
+            Remove-Item -LiteralPath $p -Recurse -Force
+          }
+          if(Test-Path -LiteralPath $p){throw 'Owned scratch still present'}
+          $report=$env:WITNESS_REPORT
+          if((Split-Path -Parent $report) -cne $base -or (Split-Path -Leaf $report) -cnotmatch '^wang-native-supervision-[0-9]+-[0-9]+-report$' -or !(Test-Path -LiteralPath $report) -or ((Get-Item -LiteralPath $report -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Owned report boundary'}
+          @{format='wang-native-supervision-cleanup/1';run_id=$env:GITHUB_RUN_ID;run_attempt=[int]$env:GITHUB_RUN_ATTEMPT;owned_scratch_absent=$true}|ConvertTo-Json -Compress|Set-Content -LiteralPath (Join-Path $report 'cleanup.json') -Encoding utf8NoBOM
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.authority.outcome == 'success' }}
+        with:
+          name: win-arm64-native-supervision-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wang-native-supervision-${{ github.run_id }}-${{ github.run_attempt }}-report/
+          if-no-files-found: error
+          retention-days: 7
