@@ -1,0 +1,6 @@
+wang_http_begin_v1 ptr u64 u16 ptr u64 u32 u32 -> u64
+wang_http_fetch_h1_checked i64 i64 i64 i64 i64 -> i64
+wang_http_provider_version_v1 -> u32
+wang_http_result_copy_v1 u64 u64 ptr u64 -> u32
+wang_http_result_drop_v1 u64 -> u32
+wang_http_result_size_v1 u64 -> u64
