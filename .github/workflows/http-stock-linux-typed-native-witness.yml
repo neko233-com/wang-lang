@@ -114,9 +114,9 @@ jobs:
           test "$(sha256sum "crates/wang-aot/src/elf_stock.rs" | cut -d' ' -f1)" = 302f4fb8eec5b414a62142fcd9bcf763705eff72039f35eeb0173201daadbeb4
           test "$(wc -c < "crates/wang-aot/src/elf_stock.rs" | tr -d '[:space:]')" = 39101
           if git cat-file -e "$BASE:crates/wang-aot/src/http_stock_fixture.rs" 2>/dev/null; then exit 1; fi
-          test "$(git rev-parse "HEAD:crates/wang-aot/src/http_stock_fixture.rs")" = efcf4a9963e91a4baae436b9c42cad6306f02af1
-          test "$(sha256sum "crates/wang-aot/src/http_stock_fixture.rs" | cut -d' ' -f1)" = 2287553f516a511eacd2b06a196adf502b2a928fc5654536dc60e09d4a693466
-          test "$(wc -c < "crates/wang-aot/src/http_stock_fixture.rs" | tr -d '[:space:]')" = 8796
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/http_stock_fixture.rs")" = 97aeda3bb775696de13c5c9e2486b8c3303a3046
+          test "$(sha256sum "crates/wang-aot/src/http_stock_fixture.rs" | cut -d' ' -f1)" = 18aef83f7e70244f7820d3b37e316e05d748c3f9bad4a767ee8c546b787a4a0c
+          test "$(wc -c < "crates/wang-aot/src/http_stock_fixture.rs" | tr -d '[:space:]')" = 8806
           if git cat-file -e "$BASE:scripts/http-stock-linux-typed-native-fixture.py" 2>/dev/null; then exit 1; fi
           test "$(git rev-parse "HEAD:scripts/http-stock-linux-typed-native-fixture.py")" = 886adc0045170f7da1e180d9d0df7de95ae3f69f
           test "$(sha256sum "scripts/http-stock-linux-typed-native-fixture.py" | cut -d' ' -f1)" = 546734e7649e326c41a030de55e89450987e7e579ef589fb1d7c94fb83397d0f
