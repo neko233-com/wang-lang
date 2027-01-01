@@ -98,9 +98,9 @@ jobs:
           test "$(sha256sum "crates/wang-aot/src/http_stock_local_abi.txt" | cut -d' ' -f1)" = dbc013e52e3730dbc424def7051f53fae4710093f16ecf5dbecc5dd627e103cc
           test "$(wc -c < "crates/wang-aot/src/http_stock_local_abi.txt" | tr -d '[:space:]')" = 265
           if git cat-file -e "$BASE:scripts/maintainer-linux-http-stock-tool-custody.py" 2>/dev/null; then exit 1; fi
-          test "$(git rev-parse "HEAD:scripts/maintainer-linux-http-stock-tool-custody.py")" = 9095d897d42d64a5a467ffd4d381e24a459b6b8d
-          test "$(sha256sum "scripts/maintainer-linux-http-stock-tool-custody.py" | cut -d' ' -f1)" = 8ab34e7f783ecceafaf5347c94882912a2517c51a42269e7956a13ad791ccd31
-          test "$(wc -c < "scripts/maintainer-linux-http-stock-tool-custody.py" | tr -d '[:space:]')" = 46577
+          test "$(git rev-parse "HEAD:scripts/maintainer-linux-http-stock-tool-custody.py")" = 3cf76219394f39ee123ead15f0b693759fe5a488
+          test "$(sha256sum "scripts/maintainer-linux-http-stock-tool-custody.py" | cut -d' ' -f1)" = 1cc55e5c33af947815c1d90495982f4c14de4604393fac986c7a9f59980a4985
+          test "$(wc -c < "scripts/maintainer-linux-http-stock-tool-custody.py" | tr -d '[:space:]')" = 48061
           test "$(git rev-parse "$BASE:crates/wang-aot/src/bytes_runtime.inc")" = 305bf298a537ce396a83706dc201257e91178ea2
           test "$(git rev-parse "HEAD:crates/wang-aot/src/bytes_runtime.inc")" = 305bf298a537ce396a83706dc201257e91178ea2
           test "$(git rev-parse "$BASE:crates/wang-aot/src/clock_us.h")" = 79ea54a7b958294ceb439e058574fd6ab9b3046e
@@ -256,7 +256,7 @@ jobs:
                assert re.fullmatch(r"(global|local)/[-A-Za-z0-9_./+]+",row["owned_cache_path"]) and ".." not in pathlib.PurePosixPath(row["owned_cache_path"]).parts
           def stable_row(x):return {k:x[k] for k in ("file","archive_members","name")}
           def native_pass(x,num,strip):
-           assert set(x)=={"ordinal","strip_at_producer","inputs","compiler_rt","probe_sha256","probe_elf","trace"} and x["ordinal"]==num and x["strip_at_producer"] is strip
+           assert set(x)=={"ordinal","strip_at_producer","inputs","compiler_rt","gnu_name_proof","probe_sha256","probe_elf","trace"} and x["ordinal"]==num and x["strip_at_producer"] is strip
            native_inputs(x["inputs"]);assert hex64(x["probe_sha256"])
            assert x["probe_elf"]=={"elf_type":3,"machine":62,"interpreter":False,"needed":False,"relro":True,"entry_rx_owners":1}
            c=x["compiler_rt"];assert set(c)=={"archive_sha256","bytes","members","native","section_count","sections_sha256","debug_count"} and c["archive_sha256"]==x["inputs"]["compiler_rt"]["file"]["sha256"] and c["bytes"]==x["inputs"]["compiler_rt"]["file"]["bytes"] and c["bytes"]<=16777216
@@ -264,6 +264,13 @@ jobs:
            assert len(c["members"])==3 and c["native"] in c["members"] and c["native"]["name"] not in ("/","//","/SYM64/")
            for m in c["members"]:
                assert set(m)=={"name","offset","bytes","header_sha256","body_sha256"} and re.fullmatch(r"[-A-Za-z0-9_./+$]{1,16}",m["name"]) and type(m["offset"]) is int and type(m["bytes"]) is int and 0<=m["bytes"]<=c["bytes"] and 68<=m["offset"]<=c["bytes"] and m["offset"]+m["bytes"]<=c["bytes"] and hex64(m["header_sha256"]) and hex64(m["body_sha256"])
+           assert [m["name"] for m in c["members"]]==["/","//","/0"] and c["native"]==c["members"][2]
+           g=x["gnu_name_proof"];assert set(g)=={"name_ref","symbol_count","symbol_index_sha256","longname_table_sha256","longname_bytes","token_offset","token_length","token_sha256","expected_member_path_sha256"} and g["name_ref"]=="/0"
+           path=root/"tools"/x["inputs"]["compiler_rt"]["owned_cache_path"];token=path.parent.name
+           assert re.fullmatch("[0-9a-f]{32}",token) and path.parent.parent.name=="o" and path.parent.parent.parent.name in ("global","local")
+           prefix=(str(path.parent.parent)+"/").encode("ascii");expected=prefix+token.encode("ascii")+b"/libcompiler_rt.a.o/\n";expected+=b"\n" if len(expected)&1 else b""
+           assert type(g["symbol_count"]) is int and 1<=g["symbol_count"]<=8192 and g["symbol_index_sha256"]==c["members"][0]["body_sha256"]
+           assert g["longname_table_sha256"]==c["members"][1]["body_sha256"]==sha(expected) and g["longname_bytes"]==c["members"][1]["bytes"]==len(expected) and g["token_offset"]==c["members"][1]["offset"]+len(prefix) and g["token_length"]==32 and g["token_sha256"]==sha(token.encode("ascii")) and g["expected_member_path_sha256"]==sha((str(path)+".o").encode("ascii"))
            ti=x["trace"];assert set(ti)=={"source","exec_count","lld_count","selected_count","verbose_exact_count","trace_sha256","argv_sha256"}
            assert ti["source"]=="signed-zig-successful-execve" and ti["selected_count"]==1 and type(ti["exec_count"]) is int and type(ti["lld_count"]) is int and 1<=ti["lld_count"]<=ti["exec_count"]<=4096 and type(ti["verbose_exact_count"]) is int and 0<=ti["verbose_exact_count"]<=4096 and hex64(ti["trace_sha256"]) and hex64(ti["argv_sha256"])
           def same_fields(eq,pair):
@@ -273,27 +280,30 @@ jobs:
           repeat=None
           if "NativeRepeat.json" in names:
            p=e/"NativeRepeat.json";repeat=js(p)
-           basekeys={"format","original","original_raw_equal","compiler_rt_difference","prior_r7_compiler_rt_sha256","prior_r3_compiler_rt_sha256","cross_run_compiler_rt_equal_claim","mode","selected_raw_equal"}
-           assert set(repeat)==basekeys|({"corrected","corrected_raw_equal"} if repeat["mode"]=="explicit-fstrip" else set())|({"selected_inputs"} if repeat["selected_raw_equal"] else set())
-           assert repeat["format"]=="wang-http-linux-native-repeat/1" and repeat["mode"] in ("original","explicit-fstrip") and repeat["cross_run_compiler_rt_equal_claim"] is False and type(repeat["selected_raw_equal"]) is bool
+           basekeys={"format","original","original_raw_equal","compiler_rt_difference","prior_r7_compiler_rt_sha256","prior_r3_compiler_rt_sha256","cross_run_compiler_rt_equal_claim","mode","selected_raw_equal","selected_custody_equal"}
+           assert set(repeat)==basekeys|({"selected_inputs"} if repeat["selected_custody_equal"] else set())
+           assert repeat["format"]=="wang-http-linux-native-repeat/2" and repeat["mode"]=="original-gnu-cache-name" and repeat["cross_run_compiler_rt_equal_claim"] is False and type(repeat["selected_raw_equal"]) is bool and type(repeat["selected_custody_equal"]) is bool
            assert repeat["prior_r7_compiler_rt_sha256"]==PRIOR_NATIVE["compiler_rt"]["file"]["sha256"] and repeat["prior_r3_compiler_rt_sha256"]=="093f7826d44b4f39f945450855d7946dd8c27d69e4e16e15e337d576da926c49"
            org=repeat["original"];assert len(org)==2
            native_pass(org[0],1,False);native_pass(org[1],2,False);same_fields(repeat["original_raw_equal"],org)
            assert org[0]["probe_sha256"]==org[1]["probe_sha256"]=="87b51ce58266c7830968ca9ec1ce2132cfb6c9ffe3548aa3bf5d84b8e121c319"
            assert all(repeat["original_raw_equal"][k] and all(stable_row(p["inputs"][k])==stable_row(PRIOR_NATIVE[k]) for p in org) for k in ("crt","libc","unwind"))
-           d=repeat["compiler_rt_difference"];assert d["class"] in ("raw-equal","nonalloc-debug-only","unclassified-size-difference","unclassified-raw-difference") and len(d["changed_sections"])<=64
-           assert set(d) in ({"class","changed_bytes","changed_sections"},{"class","changed_bytes","first_offset","last_offset","changed_sections","changed_section_count"})
-           if "first_offset" in d:assert type(d["changed_bytes"]) is int and 1<=d["changed_bytes"]<=16777216 and 0<=d["first_offset"]<=d["last_offset"]<16777216 and len(d["changed_sections"])<=d["changed_section_count"]<=8192
-           for c in d["changed_sections"]:assert set(c)=={"name","first_sha256","second_sha256"} and re.fullmatch(r"[-A-Za-z0-9_.$+]{1,256}",c["name"]) and all(v is None or hex64(v) for v in (c["first_sha256"],c["second_sha256"]))
-           if repeat["mode"]=="explicit-fstrip":
-               assert d["class"]=="nonalloc-debug-only" and repeat["original_raw_equal"]["compiler_rt"] is False
-               corr=repeat["corrected"];assert len(corr)==2
-               native_pass(corr[0],3,True);native_pass(corr[1],4,True);same_fields(repeat["corrected_raw_equal"],corr);chosen=corr;eq=repeat["corrected_raw_equal"]
-           else:chosen=org;eq=repeat["original_raw_equal"]
-           if repeat["selected_raw_equal"]:
-               assert all(eq.values()) and repeat["selected_inputs"]==chosen[1]["inputs"] and chosen[0]["probe_sha256"]==chosen[1]["probe_sha256"]
-               if repeat["mode"]=="original":assert d["class"]=="raw-equal"
-               else:assert all(p["compiler_rt"]["debug_count"]==0 for p in chosen)
+           d=repeat["compiler_rt_difference"];kind=d["class"]
+           assert kind in ("raw-equal","gnu-cache-token-only","unclassified-size-difference","unclassified-raw-difference")
+           if kind=="raw-equal":assert set(d)=={"class","changed_bytes"} and d["changed_bytes"]==0
+           elif kind=="unclassified-size-difference":assert set(d)=={"class","changed_bytes"} and d["changed_bytes"] is None
+           else:
+               assert set(d)=={"class","changed_bytes","first_offset","last_offset"}|({"token_offset","token_length"} if kind=="gnu-cache-token-only" else set())
+               assert type(d["changed_bytes"]) is int and 1<=d["changed_bytes"]<=16777216 and 0<=d["first_offset"]<=d["last_offset"]<16777216
+           if repeat["selected_custody_equal"]:
+               assert repeat["selected_inputs"]==org[1]["inputs"] and repeat["selected_raw_equal"] is all(repeat["original_raw_equal"].values())
+               a,b=org[0]["compiler_rt"],org[1]["compiler_rt"];ga,gb=org[0]["gnu_name_proof"],org[1]["gnu_name_proof"]
+               assert a["native"]==b["native"] and a["sections_sha256"]==b["sections_sha256"] and a["members"][0]==b["members"][0] and ga["symbol_index_sha256"]==gb["symbol_index_sha256"] and ga["symbol_count"]==gb["symbol_count"]
+               assert [(x["name"],x["offset"],x["bytes"],x["header_sha256"]) for x in a["members"]]==[(x["name"],x["offset"],x["bytes"],x["header_sha256"]) for x in b["members"]]
+               if repeat["selected_raw_equal"]:assert kind=="raw-equal" and a==b and ga==gb
+               else:
+                   assert kind=="gnu-cache-token-only" and repeat["original_raw_equal"]["compiler_rt"] is False and a["archive_sha256"]!=b["archive_sha256"] and ga["longname_table_sha256"]!=gb["longname_table_sha256"] and ga["token_sha256"]!=gb["token_sha256"] and ga["longname_bytes"]==gb["longname_bytes"]
+                   assert d["token_offset"]==ga["token_offset"]==gb["token_offset"] and d["token_length"]==32 and 1<=d["changed_bytes"]<=32 and d["token_offset"]<=d["first_offset"]<=d["last_offset"]<d["token_offset"]+32
            keep.append(e/"NativeRepeat.json")
           if "ToolCustody.json" in names:
            p=e/"ToolCustody.json";x=js(p)
@@ -303,7 +313,7 @@ jobs:
                if k in ("rust_full_tree","zig_full_tree"):assert x[k]["map_sha256"]==h
                else:assert sha(canonical(x[k]))==h
            assert set(x["native_inputs"])=={"crt","libc","compiler_rt","unwind"} and set(x["executed_tools"])=={"zig"}
-           assert repeat is not None and repeat["selected_raw_equal"] is True and x["native_repeat"]==repeat and x["native_inputs"]==repeat["selected_inputs"]
+           assert repeat is not None and repeat["selected_custody_equal"] is True and x["native_repeat"]==repeat and x["native_inputs"]==repeat["selected_inputs"]
            for row in x["native_inputs"].values():digest(row["file"])
            ti=x["link_trace_identity"];assert set(ti)=={"source","exec_count","lld_count","selected_count","verbose_exact_count","trace_sha256","argv_sha256"}
            assert ti["source"]=="signed-zig-successful-execve" and ti["selected_count"]==1 and 1<=ti["lld_count"]<=ti["exec_count"]<=4096 and ti["argv_sha256"]==x["link_argv_sha256"] and hex64(ti["trace_sha256"])
