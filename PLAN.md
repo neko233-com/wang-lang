@@ -17,6 +17,14 @@
 
 上述两项都不计正式完成率，既有独立发行资产和标签不可改写；优先完成当前 Wang 1.1.0 的独立目标发行（尤其仍待就绪的 Windows 目标），并行推进不依赖未批准契约的 BlackEngine 与周边库。
 
+### 1.1.1 候选：可见 CPU 窗口与 TLS 同进程（Windows x64、macOS arm64）
+
+- [ ] **[planned] Window + TLS，2027-01-01：仅授权将方案写入主线。** 未实现、未验收，不承诺随 1.1.1 发布。遵守上述版本顺序；不改 1.1.0 的源码、安装包或标签。五目标 1.1.0 发行完成后再安排实现与新功能见证，涉及安全或契约边界的变更须另行审阅。
+- **需求与复现。** VPN233 等桌面应用需要主线程处理可见窗口、后台任务校验证书并接收 HTTPS 数据。1.1.0 下显式 `CWANG=0`，分别使用 `Sys.GuiCpuWindowOpen` 和 `Net.TlsClientConfig` 的最小入口可独立构建；在同一可达入口使用两者，Windows x64 与 macOS arm64 均在组合检查处被拒绝。已有离屏 GUI + Secure 不能替代可见窗口。应用不应为此拆成两个进程、降级为明文或依赖外部工具。
+- **选择和打包。** [现有窗口识别](crates/wang-aot/src/win_cpu_window_stock.rs)由两平台共用。拟先分类可达导入，再按目标选择编译器自带的专用组合；只允许受检 [CPU 窗口 ABI](crates/wang-aot/src/gui_cpu_window_abi.txt) 和现有 `Net.Tls*` 的 [`wang_tls_op`](crates/wang-aot/src/secure_stock_abi.txt)，保留普通运行时的 Task、Channel、容器、文件、TCP/UDP 轮询能力。Windows 在 [PE 链接路径](crates/wang-aot/src/linker/mod.rs)核验 Win32/GDI 窗口与 TLS 的联合依赖；Apple 在 [Mach-O 路径](crates/wang-aot/src/macho_stock.rs)区分 AppKit 窗口组合与 Metal 离屏组合。分别固化来源、摘要、签名要求、导入导出、ABI 指纹和许可清单，避免重复运行时状态、符号冲突、初始化顺序或销毁竞态。
+- **兼容和拒绝。** 只扩展上述两个目标的原生 AOT 组合。单窗口、单 TLS、既有离屏组合和其他目标保持原契约；未引用组合时不增加依赖。不增语法、公开 API、权限、FFI 授权或 WBC/锁格式，不把 VPN、订阅或 HTTP 业务写入运行时。错目标、缺失或损坏资产、签名或 ABI 不符、额外裸符号或混入字体、MSI、离屏 GUI、H2/H3 等未批准组合均须明确拒绝，禁止静默选择 hosted、插件或外部链接回退。
+- **验收和迁移。** 两个目标分别在干净原生主机用候选安装包、`CWANG=0` 构建并实跑同一份 Wang 示例。主线程打开可见窗口并轮询、提交和回读帧，后台任务以临时信任根连接本地 TLS 服务，验证双向二进制往返及正常关闭；同时覆盖握手中刷新、调整尺寸后拒绝旧帧、错误根、主机名不符、截断、超时、取消和退出回收。回归单能力入口和以上拒绝项，保留架构、运行时清单、产物摘要、构建及实跑记录。交叉编译或离屏通过不能替代原生验收。各平台通过并正式发布后，消费方再更新精确版本锁、重编译并验证真实工作负载；旧工具链继续明确报告不支持。
+
 ## 当前发行与维护（2026-12-30）
 
 - 1.0.11 macOS arm64 已实际验证：源码/WBC/native 各 57,025 精确用例身份，870/870 原始任务完备，所有明确限定拒绝、跳过与控制匹配，无未分类项。TLS1.3、独立 H2、同栈 H3、安装/回滚/恢复、实际 Web ABI 均有独立证据。Linux x64 亦已实际编译、原生运行、独立 TLS/H2、同栈 H3、安装/回滚/恢复及指定平台 Rust 夹具（54 步均通过，独立静态 musl CLI；无 host sidecar，符合已有目标契约）。原生 provider 仍标明 experimental；五平台完整验收、默认 Latest、完整 Rust 平台矩阵、21 条 P0 正式签收均不能由此替代。独立 WangFetch 不在该 stock0 包内。同源码 Web Embed SDK 已以单独受限范围公开：[SDK 独立证据](https://github.com/neko233-com/wang-mig/releases/download/v1.0.11/wang-release-web-embed-sdk.json)，实际 Node 执行三类浏览器 bundle 和 ABI 2 WBC/UTF-8/scratch 界限/实例隔离；这不是物理浏览器、原生移动端或其他 SDK 全量验收，仍只有两个桌面目标实际公开。
