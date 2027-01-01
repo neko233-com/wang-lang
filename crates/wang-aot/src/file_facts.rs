@@ -1,6 +1,33 @@
-//! Retire private file metadata after projecting checked scalar fields.
-//! No key, JSON cell, path, number box or untyped value may escape.
+//! Retire private file dispatch receipts after projecting checked scalar fields.
+//! Neither the envelope nor its owned keys, paths or diagnostic strings escape.
 use super::*;
+
+// Both px_fs_dispatch and wang_win_fs return t_env_map. Do not infer a
+// layout from an arbitrary JSON return type or from the builtin name prefix.
+#[derive(Clone, Copy, PartialEq)]
+enum Receipt {
+    Metadata,
+    Exists,
+    Lock,
+    Unit,
+}
+
+impl Receipt {
+    fn for_op(op: &str) -> Option<Self> {
+        Some(match op {
+            "Sys.FsStat" => Self::Metadata,
+            "Sys.FsExists" => Self::Exists,
+            "Sys.FsLockExclusive" => Self::Lock,
+            "Sys.FsUnlock"
+            | "Sys.FsWriteByteBufAtomic"
+            | "Sys.FsWriteByteBufNewAtomic"
+            | "Sys.FsWriteTextAtomic"
+            | "Sys.FsWriteTextNewAtomic"
+            | "Sys.FsRemove" => Self::Unit,
+            _ => return None,
+        })
+    }
+}
 
 enum Projection {
     Boolean,
@@ -11,7 +38,7 @@ enum Projection {
 struct Uses<'a> {
     program: &'a CheckedProject,
     name: &'a str,
-    stat: bool,
+    receipt: Receipt,
     reads: Vec<(u32, String, Projection)>,
 }
 impl Uses<'_> {
@@ -38,11 +65,16 @@ impl Uses<'_> {
         };
         let (op, projection) = match path.as_str() {
             "ok" => ("Json.AsBool", Projection::Boolean),
-            "value" if !self.stat => ("Json.AsBool", Projection::Boolean),
-            "value.is_file" | "value.is_dir" | "value.is_symlink" if self.stat => {
+            "value" if self.receipt == Receipt::Exists => ("Json.AsBool", Projection::Boolean),
+            "value" if self.receipt == Receipt::Lock => ("Json.AsI64", Projection::Integer),
+            "value.is_file" | "value.is_dir" | "value.is_symlink"
+                if self.receipt == Receipt::Metadata =>
+            {
                 ("Json.AsBool", Projection::Boolean)
             }
-            "value.size" | "value.modified" | "value.permissions" if self.stat => {
+            "value.size" | "value.modified" | "value.permissions"
+                if self.receipt == Receipt::Metadata =>
+            {
                 ("Json.AsI64", Projection::Integer)
             }
             _ => return false,
@@ -130,6 +162,67 @@ impl Uses<'_> {
     }
 }
 impl AotCompiler<'_> {
+    // The Windows ARM64 stock lane has a separate bounded frame and
+    // dispatcher profile. Keep its existing checked JSON path.
+    fn admits_file_facts(&self, state: &FnState) -> bool {
+        self.runtime.plugin.is_none() && !state.fallible_task_frame && !self.module.stock_arm64()
+    }
+
+    // A direct success check has no local binding. Only a literal key is
+    // side-effect free. Do not bypass an alias, helper or dynamic key.
+    pub(super) fn inline_file_fact(
+        &mut self,
+        b: &mut FunctionBuilder,
+        state: &mut FnState,
+        expr: &Expr,
+    ) -> Result<Option<Value>, String> {
+        let ExprKind::Call { args, .. } = &expr.kind else {
+            return Ok(None);
+        };
+        let [get] = args.as_slice() else {
+            return Ok(None);
+        };
+        let builtin = |e: &Expr| match self.program.resolutions.get(e.id as usize) {
+            Some(Res::Builtin { name }) => Some(name.as_str()),
+            _ => None,
+        };
+        if builtin(expr) != Some("Json.AsBool") || builtin(get) != Some("Json.Get") {
+            return Ok(None);
+        }
+        let ExprKind::Call { args, .. } = &get.kind else {
+            return Ok(None);
+        };
+        let [init, path] = args.as_slice() else {
+            return Ok(None);
+        };
+        let ExprKind::Call { args, .. } = &init.kind else {
+            return Ok(None);
+        };
+        let Some(op) = builtin(init) else {
+            return Ok(None);
+        };
+        let Some(receipt) = Receipt::for_op(op) else {
+            return Ok(None);
+        };
+        if literal_string(path).as_deref() != Some("ok") || !self.admits_file_facts(state) {
+            return Ok(None);
+        }
+        self.require_builtin_module("json", op)?;
+        let previous = state.current_span.replace(init.span);
+        let raw = self.builtin_call(b, state, init, op, args, None)?;
+        state.current_span = previous;
+        let flags = MemFlagsData::trusted();
+        let entries = b.ins().load(types::I64, flags, raw, 24);
+        // The first field is always an immediate bool, including errors.
+        let ok = b.ins().load(types::I64, flags, entries, 8);
+        self.retire_file_receipt(b, raw, entries, receipt);
+        self.emit_fail_loc(b, state)?;
+        let checked = self
+            .call_runtime(b, self.runtime.json_checked_bool, &[ok])
+            .ok_or("missing file success check")?;
+        Ok(Some(self.as_bool(b, checked)))
+    }
+
     pub(super) fn bind_file_facts(
         &mut self,
         b: &mut FunctionBuilder,
@@ -144,22 +237,19 @@ impl AotCompiler<'_> {
         let Some(Res::Builtin { name: op }) = self.program.resolutions.get(init.id as usize) else {
             return Ok(false);
         };
-        if !matches!(op.as_str(), "Sys.FsStat" | "Sys.FsExists")
-            || state.lookup(name).is_some()
-            || self.runtime.plugin.is_some()
-            || state.fallible_task_frame
-            || self.module.stock_arm64()
-        {
+        let Some(receipt) = Receipt::for_op(op) else {
+            return Ok(false);
+        };
+        if state.lookup(name).is_some() || !self.admits_file_facts(state) {
             return Ok(false);
         }
         let ExprKind::Call { args, .. } = &init.kind else {
             return Ok(false);
         };
-        let stat = op == "Sys.FsStat";
         let mut uses = Uses {
             program: self.program,
             name,
-            stat,
+            receipt,
             reads: vec![],
         };
         if !list[pos + 1..].iter().all(|i| uses.stmt(&i.op)) || uses.reads.is_empty() {
@@ -216,7 +306,23 @@ impl AotCompiler<'_> {
         // dependency inside px_metadata / t_sys_stat_value, which differ.
         let flags = MemFlagsData::trusted();
         let entries = b.ins().load(types::I64, flags, raw, 24);
-        if stat {
+        self.retire_file_receipt(b, raw, entries, receipt);
+        Ok(true)
+    }
+
+    fn retire_file_receipt(
+        &mut self,
+        b: &mut FunctionBuilder,
+        raw: Value,
+        entries: Value,
+        receipt: Receipt,
+    ) {
+        // Lock success holds a tagged integer. Unlike the three diagnostic
+        // strings, an out-of-immediate-range TJsonWide is independent of the
+        // shallow map and must remain readable until the guarded conversion.
+        // Never treat a handle, null failure payload or wide box as text.
+        let flags = MemFlagsData::trusted();
+        if receipt == Receipt::Metadata {
             let meta = b.ins().load(types::I64, flags, entries, 104);
             let has_meta = b.create_block();
             let done = b.create_block();
@@ -240,7 +346,6 @@ impl AotCompiler<'_> {
             }
         }
         self.call_runtime(b, self.runtime.map_free, &[raw]);
-        Ok(true)
     }
 }
 #[cfg(test)]
@@ -329,6 +434,94 @@ mod tests {
         });
         found
     }
+    #[test]
+    fn lock_handle_is_projected_only_under_the_original_success_guard() {
+        let calls = checked_calls(
+            r#"fn main(){
+                const r=Sys.FsLockExclusive("busy.lock");
+                if(!Json.AsBool(Json.Get(r,"ok"))){return;}
+                Io.Println(Json.AsI64(Json.Get(r,"value")));
+            }"#,
+        );
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].0, "wang_json_checked_bool");
+        assert_eq!(calls[1].0, "wang_json_checked_i64");
+        assert_ne!(calls[0].1, calls[1].1);
+    }
+
+    #[test]
+    fn retire_atomic_and_stream_receipts_used_only_for_success() {
+        for operation in [
+            r#"Sys.FsUnlock(-1 as int64)"#,
+            r#"Sys.FsWriteTextAtomic("file","text")"#,
+            r#"Sys.FsWriteTextNewAtomic("file","text")"#,
+            r#"Sys.FsWriteByteBufNewAtomic("file",b"test")"#,
+            r#"Sys.FsRemove("file")"#,
+        ] {
+            assert!(
+                frees(&format!(
+                    r#"fn main(){{const r={operation};Io.Println(Json.AsBool(Json.Get(r,"ok")));}}"#
+                )),
+                "{operation}"
+            );
+            assert!(
+                frees(&format!(
+                    r#"fn main(){{Io.Println(Json.AsBool(Json.Get({operation},"ok")));}}"#
+                )),
+                "{operation}"
+            );
+        }
+    }
+
+    #[test]
+    fn raw_atomic_success_reuses_stock_file_dispatch_without_a_json_root() {
+        let build = crate::tests::in_memory_build(
+            r#"fn main(){
+                const bytes=b"ok";
+                Io.Println(Json.AsBool(Json.Get(Sys.FsWriteByteBufAtomic("page",bytes),"ok")));
+            }"#,
+        );
+        for target in [
+            "aarch64-apple-darwin",
+            "x86_64-unknown-linux-musl",
+            "x86_64-pc-windows-msvc",
+        ] {
+            let mut compiler =
+                AotCompiler::new(&build, false, Some(target), Vec::new(), false).unwrap();
+            compiler.stock_no_external_ffi = true;
+            let (bytes, _, _) = compiler.compile().unwrap();
+            let object = object::File::parse(bytes.as_slice()).unwrap();
+            let imports = |name: &str| {
+                object.symbols().any(|symbol| {
+                    symbol.is_undefined()
+                        && symbol
+                            .name()
+                            .is_ok_and(|actual| actual.trim_start_matches('_') == name)
+                })
+            };
+            assert!(imports("wang_map_free"), "{target}");
+            assert!(imports("wang_json_checked_bool"), "{target}");
+            assert!(!imports("wang_json_root"), "{target}");
+        }
+    }
+
+    #[test]
+    fn unproved_receipts_keep_the_json_root_and_original_checks() {
+        for expression in [
+            r#"const r=Sys.FsLockExclusive("l");Io.Println(Json.AsBool(Json.Get(r,"value")));"#,
+            r#"const r=Sys.FsLockExclusive("l");const s=r;Io.Println(Json.AsI64(Json.Get(r,"value")));Io.Println(Json.Stringify(s));"#,
+            r#"const r=Sys.FsUnlock(1 as int64);Io.Println(Json.AsI64(Json.Get(r,"value")));"#,
+            r#"const k="ok";Io.Println(Json.AsBool(Json.Get(Sys.FsUnlock(1 as int64),k)));"#,
+            r#"Io.Println(Json.AsBool(Json.Get(Sys.FsWalk("file"),"ok")));"#,
+            r#"Io.Println(Json.AsString(Json.Get(Sys.FsLockExclusive("l"),"path")));"#,
+        ] {
+            assert!(
+                !frees(&format!(r#"fn main(){{{expression}}}"#)),
+                "{expression}"
+            );
+        }
+    }
+
     #[test]
     fn private_file_facts_have_bounded_lifetime() {
         assert!(frees(

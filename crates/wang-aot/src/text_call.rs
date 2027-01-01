@@ -16,6 +16,10 @@ pub(super) fn fresh(project: &CheckedProject, expr: &Expr) -> bool {
         return false;
     };
     match (call.target, call.arguments()) {
+        // Byte opcode 6 returns a checked, independent text snapshot.
+        (CallTarget::BuiltinMethod { name: "AsString", receiver }, []) => matches!(
+            project.types.get(receiver.id as usize), Some(Type::Bytes | Type::MemView)
+        ),
         (CallTarget::Builtin("ToString"), [arg]) => matches!(
             project.types.get(arg.id as usize),
             Some(

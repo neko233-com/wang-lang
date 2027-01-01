@@ -1,0 +1,53 @@
+// Run in a private, initially empty directory. A read-only argument may
+// borrow its input for this call only. The language still returns a copy.
+var next: int32 = 0;
+
+fn Index(expected: int32) -> int32 {
+    AssertEq(next, expected);
+    next += 1;
+    return 1 + 3 * expected;
+}
+
+const backing: bytes = "Xabc你".AsBytes();
+
+fn Change() -> bytes {
+    backing[1] = 33;
+    return b"abc";
+}
+
+fn Copy(source: bytes) -> bytes {
+    return source.Slice(1, 4);
+}
+
+fn main() {
+    const source = backing;
+    source[0] = 0;
+    Assert(b"abc" == source.Slice(Index(0), Index(1)));
+    Assert(next == 2);
+    Assert(b"" == source.Slice(0, 0));
+    Assert("你".AsBytes() == source.Slice(4, 7));
+    Assert(source.Slice(0, 2)[0] == 0);
+    const hash = Result.UnwrapOr(Crypto.Sha256Begin(3 as int64), 0 as int64);
+    Assert(hash > 0);
+    Assert(Result.UnwrapOr(Crypto.Sha256Append(hash, 0 as int64, source.Slice(1, 4)), -1 as int64) == 3);
+    AssertEq(Result.UnwrapOr(Crypto.Sha256Finish(hash), ""), Crypto.Sha256("abc"));
+    const path = "slice.dat";
+    Assert(Json.AsBool(Json.Get(Sys.FsWriteByteBufNewAtomic(path, source.Slice(1, 4)), "ok")));
+    Assert(Sys.FsReadByteBuf(path) == b"abc");
+    Assert(Json.AsBool(Json.Get(Sys.FsWriteByteBufAtomic(path, source.Slice(0, 2)), "ok")));
+    Assert(Sys.FsReadByteBuf(path) == source.Slice(0, 2));
+    const copy = Copy(source);
+    Assert(source.Slice(1, 4) == Change());
+    Assert(copy == b"abc" && source[1] == 33);
+    var line = "a";
+    for i in 0..32 {
+        line += "b";
+        Assert(line.Len() == i + 2);
+    }
+    var text = "xy";
+    const saved = text;
+    text += "z";
+    AssertEq(saved, "xy");
+    AssertEq(text, "xyz");
+    Io.Println("slices ok");
+}

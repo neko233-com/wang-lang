@@ -49,6 +49,11 @@ impl Reads<'_> {
                 match (call.target, call.arguments()) {
                     (CallTarget::BuiltinMethod { name: "Len", receiver }, []) =>
                         self.source(receiver) || self.expr(receiver),
+                    // Comparing the borrowed payload with an independent
+                    // byte range is a synchronous read of both sides.
+                    (CallTarget::BuiltinMethod { name: "Slice", receiver }, [start,end])
+                        if self.program.types.get(receiver.id as usize) == Some(&Type::Bytes) =>
+                        self.expr(receiver) && self.expr(start) && self.expr(end),
                     (CallTarget::Builtin("Crypto.Sha256Append"), [hash, offset, src]) =>
                         self.source(src) && self.expr(hash) && self.expr(offset),
                     (CallTarget::Builtin("Result.UnwrapOr"), [input, fallback]) =>

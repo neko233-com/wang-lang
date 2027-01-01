@@ -1,7 +1,7 @@
-//! Lexical ownership for nonescaping byte buffers on the existing native ABI.
+//! Lexical ownership for nonescaping byte buffers and local text builders on the existing native ABI.
 use super::*;
 use wang_core::ir::SimdOp;
-use wang_core::ast::{Block as SourceBlock, ExprId, Stmt};
+use wang_core::ast::{AssignOp, Block as SourceBlock, ExprId, Stmt};
 
 #[derive(Default)]
 pub(super) struct Plan {
@@ -38,23 +38,6 @@ impl<'a> Proof<'a> {
         self.project.types.get(e.id as usize)
     }
 
-    // bytes_runtime.inc opcodes 0, 4 and 7 return separate TWangStr
-    // headers and storage, released together by wang_rt_free_str.
-    // Do not admit views (opcodes 5/9/12), user methods or extensions.
-    fn fresh(&self, e: &Expr) -> bool {
-        if self.ty(e) != Some(&Type::Bytes) { return false; }
-        let Some(res) = self.project.resolutions.get(e.id as usize) else { return false; };
-        let Some(call) = Call::lower(e, res) else { return false; };
-        match (call.target, call.arguments()) {
-            (CallTarget::Builtin("Bytes.New" | "Bytes.FromString"), [_]) => true,
-            (CallTarget::BuiltinMethod { name: "Slice", receiver }, [_, _]) =>
-                matches!(self.ty(receiver), Some(Type::Bytes | Type::MemView)),
-            (CallTarget::BuiltinMethod { name: "AsBytes", receiver }, []) =>
-                self.ty(receiver) == Some(&Type::Str),
-            _ => false,
-        }
-    }
-
     fn block(&mut self, body: &'a SourceBlock) {
         let mut introduced = Vec::new();
         for stmt in &body.stmts {
@@ -62,10 +45,19 @@ impl<'a> Proof<'a> {
                 Stmt::Let { name, mutable, using_resource, init, .. } => {
                     self.expr(init);
                     self.active.remove(name.as_str());
-                    if !mutable && !using_resource && self.fresh(init) {
+                    let text = TextPlan::materializes_temporary(self.project, init)
+                        || text_call::fresh(self.project, init);
+                    if !using_resource && (text || (!mutable && byte_receiver::fresh(self.project, init))) {
                         self.active.insert(name, init.id);
                         introduced.push(name.as_str());
                     }
+                }
+                Stmt::Assign { target, op: AssignOp::Add, value, .. }
+                    if matches!(target.kind, ExprKind::Ident(_))
+                        && self.ty(target) == Some(&Type::Str)
+                        && self.ty(value) == Some(&Type::Str) =>
+                {
+                    self.read_text(value);
                 }
                 Stmt::Assign { target, value, .. } => {
                     self.expr(target);
@@ -97,6 +89,16 @@ impl<'a> Proof<'a> {
         }
     }
 
+    // A nested call may publish an alias even if its result is scalar.
+    fn read_text(&mut self, e: &Expr) {
+        if self.ty(e) == Some(&Type::Str) && matches!(e.kind, ExprKind::Ident(_))
+            && matches!(self.project.resolutions.get(e.id as usize), Some(Res::None))
+        {
+            return;
+        }
+        self.expr(e);
+    }
+
     fn borrowed(&mut self, e: &Expr) {
         if matches!(e.kind, ExprKind::Ident(_))
             && self.ty(e) == Some(&Type::Bytes)
@@ -125,6 +127,18 @@ impl<'a> Proof<'a> {
                 }
                 if let Some(c) = &call {
                     match c.target {
+                        CallTarget::Builtin("Io.Print" | "Io.Println" | "Bytes.FromString"
+                            | "Crypto.Sha256" | "Sys.FsStat" | "Sys.FsExists") => {
+                            for arg in args { self.read_text(arg); }
+                            return;
+                        }
+                        CallTarget::BuiltinMethod { receiver, name: "Len" | "AsBytes"
+                            | "Contains" | "StartsWith" | "EndsWith" | "IndexOf" }
+                            if self.ty(receiver) == Some(&Type::Str) => {
+                            self.read_text(receiver);
+                            for arg in args { self.read_text(arg); }
+                            return;
+                        }
                         CallTarget::Simd(SimdOp::Load | SimdOp::Store) => {
                             for arg in args { self.borrowed(arg); }
                             return;
@@ -159,6 +173,13 @@ impl<'a> Proof<'a> {
             ExprKind::Index { base, index } => {
                 self.borrowed(base);
                 self.expr(index);
+            }
+            ExprKind::Binary { op: BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le
+                | BinOp::Gt | BinOp::Ge | BinOp::Add, left, right }
+                if self.ty(left) == Some(&Type::Str) && self.ty(right) == Some(&Type::Str) =>
+            {
+                self.read_text(left);
+                self.read_text(right);
             }
             ExprKind::Binary { op: BinOp::Eq | BinOp::Ne, left, right }
                 if self.ty(left) == Some(&Type::Bytes) && self.ty(right) == Some(&Type::Bytes) =>
@@ -201,6 +222,40 @@ impl<'a> Proof<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_text_only_borrows_across_append_reads_and_early_exits() {
+        assert_eq!(count(r#"fn main(){
+            var line="start";
+            for i in 0..8 {
+                if(line.Len()>90){return;}
+                line+=ToString(i);
+                if(i==2){line+=line;}
+            }
+            Io.Println(line);
+        }"#), 1);
+        assert_eq!(count(r#"fn main(){
+            const raw=b"abc";
+            const s=raw.AsString();
+            const line=s+"!";
+            if(line!=""){Io.Print(line);}
+        }"#), 2);
+    }
+
+    #[test]
+    fn local_text_rejects_retention_replacement_and_nested_calls() {
+        for body in [
+            r#"const alias=line;line+="b";Io.Print(alias);"#,
+            r#"line=saved;Io.Print(line);"#,
+            r#"line+=Expose(line);"#,
+            r#"const a=[line];Io.Print(a[0]);"#,
+            r#"for i in 0..3{if(i==1){Expose(line);}line+="a";}"#,
+        ] {
+            let src=format!(r#"var saved:string="";fn Expose(x:string)->string{{saved=x;return x;}}
+                fn main(){{var line="";{body}}}"#);
+            assert_eq!(count(&src), 0, "{body}");
+        }
+    }
 
     fn count(source: &str) -> usize {
         let build = crate::tests::in_memory_build(source);

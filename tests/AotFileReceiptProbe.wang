@@ -1,0 +1,33 @@
+fn Acquire(path:string)->int64{
+    const value=Sys.FsLockExclusive(path);
+    if(!Json.AsBool(Json.Get(value,"ok"))){return -1;}
+    return Json.AsI64(Json.Get(value,"value"));
+}
+fn main(){
+    const path="held.lock";
+    const data=Bytes.New(2);data[1]=255;
+    const out="page";
+    Assert(Json.AsBool(Json.Get(Sys.FsWriteByteBufNewAtomic(out,data),"ok")));
+    Assert(!Json.AsBool(Json.Get(Sys.FsWriteByteBufNewAtomic(out,data),"ok")));
+    Assert(Json.AsBool(Json.Get(Sys.FsWriteByteBufAtomic(out,data),"ok")));
+    AssertEq(Sys.FsReadByteBuf(out),data);
+    Assert(!Json.AsBool(Json.Get(Sys.FsRemove(out),"ok")));
+    const id=Acquire(path);Assert(id>0);
+    AssertEq(Acquire(path),-1);
+    Assert(Json.AsBool(Json.Get(Sys.FsUnlock(id),"ok")));
+    // Native reports an unknown handle, the interpreter accepts another
+    // release. Report that difference and require a real reacquisition.
+    const repeated=Json.AsBool(Json.Get(Sys.FsUnlock(id),"ok"));
+    Io.Println("repeated unlock ok="+ToString(repeated));
+    const check=Sys.FsLockExclusive(path);
+    Assert(Json.AsBool(Json.Get(check,"ok")));
+    const copy=check;
+    Assert(Json.AsBool(Json.Get(Sys.FsUnlock(Json.AsI64(Json.Get(copy,"value"))),"ok")));
+    for i in 0..32768{
+        const h=Acquire(path);
+        Assert(h>0);
+        Assert(Json.AsBool(Json.Get(Sys.FsUnlock(h),"ok")));
+        if(i==1024||i==31744){Io.Println("sample");Time.SleepMs(900);}
+    }
+    Io.Println("done");
+}

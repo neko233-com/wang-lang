@@ -127,6 +127,8 @@ mod packed_list;
 mod dense_list;
 mod local_arena;
 mod local_bytes;
+mod byte_receiver;
+mod read_slice;
 mod file_facts;
 mod text_call;
 #[cfg(test)]
@@ -1300,6 +1302,7 @@ struct FnState {
     tracked_containers: HashMap<u32, ContainerKind>,
     /// Fresh string locals that may be released at lexical scope exit.
     tracked_strings: HashSet<u32>,
+    local_text_owners: HashSet<u32>,
     /// Tracked locals observed in an escaping position; never released.
     escaped_containers: HashSet<u32>,
     local_strong: Option<Box<local_strong::Plan>>,
@@ -1361,6 +1364,7 @@ impl FnState {
             drops: Vec::new(),
             tracked_containers: HashMap::new(),
             tracked_strings: HashSet::new(),
+            local_text_owners: HashSet::new(),
             escaped_containers: HashSet::new(),
             local_strong: None,
             local_arena: None,
@@ -3951,9 +3955,14 @@ impl<'a> AotCompiler<'a> {
                     state.tracked_containers.insert(var.as_u32(), kind);
                     state.drops.push(Cleanup::OwnedContainer { variable: var, kind });
                 } else if state.local_bytes.as_ref().is_some_and(|plan| plan.owns(init.id)) {
-                    // Fresh, immutable local binding. A byte owner has the
-                    // same two-allocation layout as a temporary text owner.
-                    state.drops.push(Cleanup::TemporaryText(stored));
+                    if ty == Type::Str {
+                        // All reads and appends were checked including loop backedges.
+                        // Retire the current local, not the displaced initializer.
+                        state.local_text_owners.insert(var.as_u32());
+                        state.drops.push(Cleanup::OwnedString { variable: var });
+                    } else {
+                        state.drops.push(Cleanup::TemporaryText(stored));
+                    }
                 } else if fresh_string {
                     state.tracked_strings.insert(var.as_u32());
                     state.drops.push(Cleanup::OwnedString { variable: var });
@@ -4582,6 +4591,9 @@ impl<'a> AotCompiler<'a> {
         expr: &Expr,
         ty: Type,
     ) -> Result<Value, String> {
+        if let Some(value) = self.inline_file_fact(builder, state, expr)? {
+            return Ok(value);
+        }
         if let Some(&(leaf, boolean)) = state.file_facts.get(&expr.id) {
             // A failed query can leave a null leaf. Preserve the ordinary
             // checked conversion at the original, possibly guarded use.
@@ -4640,7 +4652,9 @@ impl<'a> AotCompiler<'a> {
                     if state.is_local_arena_alias(var) {
                         return Err(local_arena::ESCAPING_ALIAS.into());
                     }
-                    state.mark_unique(builder, var, false);
+                    if !state.local_text_owners.contains(&var.as_u32()) {
+                        state.mark_unique(builder, var, false);
+                    }
                     return Ok(builder.use_var(var));
                 }
                 match self.program.resolutions.get(expr.id as usize) {
@@ -4820,7 +4834,12 @@ impl<'a> AotCompiler<'a> {
                             | BinOp::Le | BinOp::Gt | BinOp::Ge);
                         let protected = text_pair && (bin == BinOp::Add || comparison)
                             && self.take_materialized_text(state, left, lhs);
-                        let rhs = self.eval_after_text(builder, state, right, protected.then_some(lhs))?;
+                        let rhs = if matches!(bin,BinOp::Eq | BinOp::Ne)
+                            && lhs_ty == Type::Bytes && rhs_ty == Type::Bytes {
+                            self.read_slice_operand(builder,state,right)?
+                        } else {
+                            self.eval_after_text(builder, state, right, protected.then_some(lhs))?
+                        };
                         if protected {
                             // The unwind receipt was consumed by codegen;
                             // restore the ordinary success path's ownership.
@@ -5268,6 +5287,10 @@ impl<'a> AotCompiler<'a> {
         if values.len() > 4 { return Err("too many byte operands".into()); }
         for (slot, &value) in args[1..].iter_mut().zip(values) {
             *slot = self.coerce_sig_arg(builder, value, types::I64);
+        }
+        if matches!(op,1..=3) && self.stock_no_external_ffi && self.runtime.plugin.is_none()
+            && targets::is_stock_apple(self.module.isa().triple()) {
+            return self.checked_byte_access(builder, state, op, &args);
         }
         // Routing socket windows through bytes_op would retain the socket
         // runtime even in a program that only indexes a byte array.
@@ -6263,6 +6286,9 @@ impl<'a> AotCompiler<'a> {
                         builder, state, receiver, key, &key_ty, &value_ty, access.op, key_temporary,
                     );
                 }
+                if matches!(recv_ty, Type::Bytes | Type::MemView) {
+                    return self.byte_method(builder, state, base, name, args);
+                }
                 let receiver = if recv_ty == Type::Arena && matches!(name, "Alloc" | "Len" | "End") {
                     if let Some(alias) = self.local_arena_variable(state, base)
                         .filter(|&variable| state.is_local_arena_alias(variable))
@@ -6324,17 +6350,11 @@ impl<'a> AotCompiler<'a> {
                     Type::Queue(_) => {
                         self.queue_method(builder, state, name, receiver, &recv_ty, args)
                     }
-                    Type::Bytes | Type::MemView => {
-                        let op = match name {
-                            "Len" => 1, "Get" => 2, "Set" => 3, "Slice" => 4,
-                            "Sub" => 5, "AsString" => 6, "View" => 9, "Clear" => 16,
-                            _ => return Err(format!("unsupported byte method {name}")),
-                        };
-                        let mut values = vec![receiver];
-                        values.extend(self.eval_args(builder, state, args)?);
-                        self.bytes_call(builder, state, op, &values)
+                    Type::Str if name == "AsBytes" => {
+                        let copy = self.bytes_call(builder, state, 7, &[receiver])?;
+                        self.release_scalar_text_input(builder, state, base, receiver)?;
+                        Ok(copy)
                     }
-                    Type::Str if name == "AsBytes" => self.bytes_call(builder, state, 7, &[receiver]),
                     Type::Str => self.string_method(builder, state, name, base, receiver, args),
                     other => Err(format!("AOT does not support methods on `{}` yet", other)),
                 }
@@ -9158,7 +9178,15 @@ fn map_method(
             }
             let mut slots = [zero; 3];
             for (i, arg) in args.iter().enumerate() {
-                let v = self.expr(builder, state, arg)?;
+                // Only an immediate last argument can borrow the original
+                // bytes. No intervening operand may mutate or replace them.
+                let v = if i+1 == args.len() && matches!(name,
+                    "Crypto.Sha256Append" | "Sys.FsAppendByteWriter" |
+                    "Sys.FsWriteByteBufAtomic" | "Sys.FsWriteByteBufNewAtomic") {
+                    self.read_slice_operand(builder,state,arg)?
+                } else {
+                    self.expr(builder, state, arg)?
+                };
                 if i < slots.len() {
                     slots[i] = self.coerce_sig_arg(builder, v, types::I64);
                 }
@@ -9229,7 +9257,8 @@ fn map_method(
                 ])
                 .ok_or_else(|| format!("AOT `{name}` returned no value"))?;
             // Both dispatchers copy the path into the receipt.
-            if matches!(name, "Sys.FsStat" | "Sys.FsExists") {
+            if matches!(name, "Sys.FsStat" | "Sys.FsExists" | "Sys.FsLockExclusive" | "Sys.FsRemove"
+                | "Sys.FsWriteByteBufAtomic" | "Sys.FsWriteByteBufNewAtomic") {
                 self.release_scalar_text_input(builder, state, &args[0], slots[0])?;
             }
             return Ok(if name == "Fs.Exists" { self.as_bool(builder, result) } else { result });
@@ -10945,13 +10974,20 @@ fn map_method(
                     value
                 } else {
                     let lhs = self.expr(builder, state, left)?;
-                    let rhs = self.expr(builder, state, right)?;
                     let lhs_ty = self.expr_type(left.id)?;
                     let rhs_ty = self.expr_type(right.id)?;
-                    match Self::mixed_numeric_assertion_eq(builder, lhs, &lhs_ty, rhs, &rhs_ty)? {
+                    let disposable = lhs_ty == Type::Str && rhs_ty == Type::Str
+                        && self.take_materialized_text(state,left,lhs);
+                    let rhs = self.eval_after_text(builder,state,right,disposable.then_some(lhs))?;
+                    let equal = match Self::mixed_numeric_assertion_eq(builder, lhs, &lhs_ty, rhs, &rhs_ty)? {
                         Some(equal) => equal,
                         None => self.binary(builder, state, lhs, &lhs_ty, BinOp::Eq, rhs, &rhs_ty, false)?,
+                    };
+                    if disposable {self.free_rt(builder,lhs);}
+                    if lhs_ty == Type::Str && rhs_ty == Type::Str {
+                        self.release_scalar_text_input(builder,state,right,rhs)?;
                     }
+                    equal
                 }
             }
         };
