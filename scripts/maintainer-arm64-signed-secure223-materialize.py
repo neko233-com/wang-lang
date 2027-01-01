@@ -19,7 +19,7 @@ def load_link(repo):
     path=repo/LINK_PATH;b=read(path,512<<10);need(git(b)==LINK_GIT and sha(b)==LINK_SHA,"exact previously published R6 semantic producer")
     spec=importlib.util.spec_from_file_location("signed_secure223_r6",path);need(spec is not None and spec.loader is not None,"exact R6 module")
     m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m
-def generated_coff_shape(link,body,dll):
+def generated_coff_shape(link,body,dll,archive):
     # Full raw-byte parity with exact LLVM COFFImportFile.cpp generator
     # (Git5ef5ea31), never admit an arbitrary non-executable object.
     def header(n,off,count):return struct.pack("<HHIIIHH",0xaa64,n,0,off,count,0,0)
@@ -33,6 +33,12 @@ def generated_coff_shape(link,body,dll):
         out=b"".join(x.encode("ascii")+b"\0" for x in values)
         return struct.pack("<I",4+len(out))+out
     lib=P(dll).stem;desc="__IMPORT_DESCRIPTOR_"+lib;null="__NULL_IMPORT_DESCRIPTOR";thunk="\x7f"+lib+"_NULL_THUNK_DATA"
+    if archive=="libwang_secure_stock_runtime.a":
+        need(dll in ("bcryptprimitives.dll","kernel32.dll","ntdll.dll","ws2_32.dll","api-ms-win-core-synch-l1-2-0.dll"),"exact R16 WHOLEARCHIVE DLL cohort")
+        # Rust1.97 ar_archive_writer0.5.1 explicitly receives whole_archive_compat=true.
+        # All 24 R16 exact raw descriptor/null/thunk identities match this mode.
+        null+="_"+lib
+    else:need(archive in ("libntdll.a","libbcrypt.a","libadvapi32.a","libucrt.a","libkernel32.a"),"exact signed MSYS generated import cohort")
     ld=len(dll.encode("ascii"))+1;off=20+2*40
     descriptor=header(2,off+20+30+ld,7)+section(".idata$2",20,off,off+20,3,0xc0300040)+section(".idata$6",ld,off+20+30,flags=0xc0200040)+bytes(20)
     descriptor+=b"".join(struct.pack("<IIH",r,i,2) for r,i in ((12,2),(0,3),(16,4)))+dll.encode("ascii")+b"\0"
@@ -61,6 +67,16 @@ def rows_from(evidence,ref):
     return out
 
 def generated_gate(link,p,c,paths,evidence,a):
+    where={"stage":"exact-candidate-roster"}
+    try:return generated_gate_checked(link,p,c,paths,evidence,a,where)
+    except Exception as ex:
+        # Fixed bounded context only: no candidate bodies, arbitrary traceback,
+        # environment, paths, or raw executable bytes.
+        fixed={"exact actual member evidence chunk","exact actual member evidence rows","exact R6 all ambiguous ordinary candidate identities","exact DLL generator group","exact signed input group archive path","actual signed group member raw identity","exact group short import source","ordinary group native class","exact R6 candidate row","exact R16 WHOLEARCHIVE DLL cohort","exact signed MSYS generated import cohort","unreviewed signed ordinary import member shape","all exact candidate bodies generate metadata only","exact generated/short map symbol owner","exact group map row reconciliation","exact R6 two generated weak alias causes","exact raw Loaded weak alias cause","exact unique generated weak alias cause member","exact terminal named signed short import","exact terminal actual PE IAT owner","exact generated weak alias/terminal thunk map parity"}
+        reason=str(ex) if isinstance(ex,RuntimeError) and str(ex) in fixed else "unclassified bounded generated metadata predicate"
+        link.emit(evidence,"SecureLinkGeneratedFailure.json",{"context":where,"reason":reason,"exception_type":type(ex).__name__})
+        raise
+def generated_gate_checked(link,p,c,paths,evidence,a,where):
     attr=a["attribute_parts"];member_rows=rows_from(evidence,attr["members"]);owners=rows_from(evidence,attr["map_owners"]);maps=rows_from(evidence,attr["map_rows"]);loads=rows_from(evidence,attr["loads"]);iat=rows_from(evidence,attr["iat"])
     grouped=collections.defaultdict(list)
     for x in member_rows:
@@ -73,6 +89,7 @@ def generated_gate(link,p,c,paths,evidence,a):
     proofs=[];ar_cache={};mapgroups={};generated={};shorts={}
     for k in groups:
         an,n=k["archive"],k["name"];key=(an,n)
+        where.clear();where.update({"stage":"archive-catalog","archive":an,"basename":n})
         need(n.lower().endswith(".dll") and n==P(n).name,"exact DLL generator group")
         if an not in ar_cache:
             pp=[x for x in paths if x.name==an];need(len(pp)==1,"exact signed input group archive path")
@@ -81,6 +98,7 @@ def generated_gate(link,p,c,paths,evidence,a):
         b,allrows=ar_cache[an];short=[];members=[]
         for v in allrows:
             if v["name"]!=n:continue
+            where.update({"stage":"member-identity","index":v["index"],"bytes":v["bytes"],"sha256":v["sha256"],"kind":v["kind"]})
             body=b[v["offset"]:v["offset"]+v["bytes"]];need(ident(body)=={k:v[k] for k in ("bytes","sha256")},"actual signed group member raw identity")
             if v["kind"]=="AA64-short-import":
                 h=p.signed_short_import_header(body);need(h["named_import"]==v["import"],"exact group short import source")
@@ -88,8 +106,10 @@ def generated_gate(link,p,c,paths,evidence,a):
             need(v["kind"]=="AA64-coff","ordinary group native class")
             old=[x for x in grouped[key] if x["index"]==v["index"]]
             need(len(old)==1 and old[0]=={"archive":an,**{k:w for k,w in v.items() if k not in ("symbols","external_symbols")}},"exact R6 candidate row")
-            result=generated_coff_shape(link,body,n)
+            where["stage"]="full-generator-shape"
+            result=generated_coff_shape(link,body,n,an)
             members.append({"member":old[0],"generator":result})
+        where.clear();where.update({"stage":"group-map","archive":an,"basename":n,"ordinary_count":len(members),"short_count":len(short)})
         need(len(members)==k["ordinary"] and short,"all exact candidate bodies generate metadata only")
         generated[key]=members;shorts[key]=short
         allowed=set()
@@ -101,6 +121,7 @@ def generated_gate(link,p,c,paths,evidence,a):
         for row in maps:
             m=re.match(r"^\s+[0-9A-Fa-f]{4}:[0-9A-Fa-f]{8}\s+(\S+)\s+([0-9A-Fa-f]{16})\s+(\S+)",row["raw"])
             if m and m[3]==P(an).stem+":"+n:
+                where.update({"map_line":row["line"],"map_symbol":m[1][:256]})
                 need(m[1] in allowed,"exact generated/short map symbol owner")
                 matched.append({"line":row["line"],"symbol":m[1],"va":int(m[2],16)})
         need(len(matched)==k["map_count"],"exact group map row reconciliation")
@@ -110,11 +131,13 @@ def generated_gate(link,p,c,paths,evidence,a):
         ("libucrt.a","api-ms-win-crt-runtime-l1-1-0.dll","_XcptFilter"):(149,"_seh_filter_exe"),
         ("libucrt.a","api-ms-win-crt-stdio-l1-1-0.dll","write"):(923,"_write"),
     }
+    where.clear();where["stage"]="exact-weak-causes"
     causes=[x for x in loads if (x["archive"],x["name"]) in generated]
     need(len(causes)==2 and {(x["archive"],x["name"],x["symbol"]) for x in causes}==set(expected),"exact R6 two generated weak alias causes")
     aliases=[]
     for x in causes:
         key=(x["archive"],x["name"]);alias=x["symbol"];line,target=expected[(*key,alias)]
+        where.clear();where.update({"stage":"weak-terminal","archive":key[0],"basename":key[1],"symbol":alias,"line":line})
         need(x["line"]==line and x["candidates"]==[],"exact raw Loaded weak alias cause")
         cand=[v for v in generated[key] if v["generator"]=={"shape":"weak-external-search-alias","defined":[alias],"references":[target]}]
         need(len(cand)==1,"exact unique generated weak alias cause member")
@@ -125,7 +148,8 @@ def generated_gate(link,p,c,paths,evidence,a):
         alias_map=[v for v in mapgroups[key] if v["symbol"]==alias];target_map=[v for v in mapgroups[key] if v["symbol"]==target]
         need(len(alias_map)<=1 and len(target_map)<=1 and (not alias_map or len(target_map)==1 and alias_map[0]["va"]==target_map[0]["va"]),"exact generated weak alias/terminal thunk map parity")
         aliases.append({"loaded":x,"member":cand[0],"terminal_iat":ir[0],"alias_map":alias_map,"target_map":target_map})
-    data={"format":"wang-win-arm64-secure223-generated-ordinary-metadata/1","candidate_count":367,"candidate_sha256":prior["candidate_sha256"],"groups":proofs,"actual_aliases":aliases,"generator_source_git":"5ef5ea310766f110bc83b52395e87e69312fc87b","alias_source":{"commit":"1ab7bf398d6e72d16186026ec47b37768bfe57eb","runtime_def_git":"a500af3ee59bda8bb6cea1f1ce7e66dea9874aed","stdio_def_git":"5c1669134dc054667061f9bf356313094ec87a6d"},"scope":"all exact ordinary candidate bodies verified generated metadata, not individual occurrence authority; exact actual weak terminal IAT proofs"}
+    data={"format":"wang-win-arm64-secure223-generated-ordinary-metadata/1","candidate_count":367,"candidate_sha256":prior["candidate_sha256"],"groups":proofs,"actual_aliases":aliases,"generator_source_git":"5ef5ea310766f110bc83b52395e87e69312fc87b","rust_wholearchive_source":{"rust_commit":"2d8144b7880597b6e6d3dfd63a9a9efae3f533d3","archive_rs_git":"ba811825dce233fd7e3486b1e4e7925aec35df99","cargo_lock_git":"059b203fb06c4335d14ec2dcfda935c1edddbe40","crate":"ar_archive_writer-0.5.1","crate_checksum":"7eb93bbb63b9c227414f6eb3a0adfddca591a8ce1e9b60661bb08969b87e340b","coff_import_file_rs_git":"fbc76b0d1c298a46d7fd379f8ee3b9e072743a6f","whole_archive_compat":True},"alias_source":{"commit":"1ab7bf398d6e72d16186026ec47b37768bfe57eb","runtime_def_git":"a500af3ee59bda8bb6cea1f1ce7e66dea9874aed","stdio_def_git":"5c1669134dc054667061f9bf356313094ec87a6d"},"scope":"all exact ordinary candidate bodies verified generated metadata, not individual occurrence authority; exact actual weak terminal IAT proofs"}
+    where.clear();where["stage"]="emit-generated-metadata"
     return link.emit(evidence,"SecureLinkGeneratedMetadata.json",data)
 
 def notice_text(link,repo,root,ctx):
