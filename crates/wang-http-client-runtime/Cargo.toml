@@ -1,0 +1,25 @@
+[package]
+name = "wang_http_client_runtime"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Shared canonical Wang HTTP client runtime"
+
+[dependencies]
+base64 = "0.22"
+brotli = "8"
+bytes = "1"
+flate2 = "1"
+h3 = "0.0.9"
+h3-quinn = "0.0.12"
+http = "1"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "http2", "rustls"] }
+ring = "=0.17.14"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "io-util", "macros", "fs"] }
+webpki-roots = "0.26"
+
+[workspace]
+resolver = "2"

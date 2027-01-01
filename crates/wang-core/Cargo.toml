@@ -38,6 +38,7 @@ rustix = { version = "1", default-features = false, features = ["fs", "std"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 wang_tls_static_proof = { path = "../wang-tls-runtime", default-features = false, features = ["host-domain"] }
+wang_http_client_runtime = { path = "../wang-http-client-runtime" }
 socket2 = "0.6"
 mio = { version = "=1.2.6", features = ["os-poll", "net"] }
 tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }

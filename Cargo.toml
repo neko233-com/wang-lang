@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-exclude = ["crates/wang-tls-runtime", "third_party/cranelift-codegen", "third_party/cranelift-codegen-meta"]
+exclude = ["crates/wang-tls-runtime", "crates/wang-http-client-runtime", "third_party/cranelift-codegen", "third_party/cranelift-codegen-meta"]
 members = ["crates/wang-core", "crates/wang-cli", "crates/wang-wasm", "crates/wang-host", "crates/wang-aot", "crates/wang-embed"]
 
 [workspace.package]
