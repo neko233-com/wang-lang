@@ -181,7 +181,79 @@ jobs:
                       if v is None:assert row["index"]>=sr[p+"_count"];continue
                       assert set(v)=={"kind","path","row_sha256","file","argv_sha256"} and v["kind"] in ("signed-target-std","locked-registry","compiler-generated-rlib") and path(v["path"]) and digest(v["row_sha256"]) and ident(v["file"],256<<20)
                       assert (digest(v["argv_sha256"]) if v["kind"]=="compiler-generated-rlib" else v["argv_sha256"] is None)
+          def ring_validate(gate,correction,success):
+              if gate is None:assert correction is None;return
+              def num(x,cap):return type(x) is int and 0<=x<=cap
+              def hx(x):return isinstance(x,str) and re.fullmatch(r"[0-9a-f]{64}",x) is not None
+              def rel(x):return isinstance(x,str) and 0<len(x)<=512 and re.fullmatch(r"[A-Za-z0-9_./+@-]+",x) is not None and all(v not in ("",".","..") for v in x.split("/"))
+              def obj(x):return set(x)=={"bytes","sha256"} and num(x["bytes"],8<<20) and x["bytes"]>0 and hx(x["sha256"])
+              def trace(x,mode):
+                  assert set(x)=={"mode","source","source_sha256","output","argv_sha256","effective_argv_sha256","argv_count","g3_index","g0_index","object"} and x["mode"]==mode and rel(x["source"]) and x["source"].endswith(".c") and rel(x["output"]) and x["output"].endswith(".o")
+                  assert all(hx(x[k]) for k in ("source_sha256","argv_sha256","effective_argv_sha256")) and num(x["argv_count"],8192) and x["argv_count"]>0 and num(x["g3_index"],x["argv_count"]-1) and obj(x["object"])
+                  if mode=="original":assert x["g0_index"] is None and x["argv_sha256"]==x["effective_argv_sha256"]
+                  else:assert x["g0_index"]==x["argv_count"] and x["argv_sha256"]!=x["effective_argv_sha256"]
+              assert set(gate)=={"format","qualified","reason","different_rows","rows","locked_source","actual_trace_counts","original_comparison","roster","allowlist","allowlist_sha256"} and gate["format"]=="wang-win-arm64-ring-debug-gate/1" and type(gate["qualified"]) is bool
+              assert gate["reason"] in ("archive-shape","archive-header-or-container","archive-trailing-bytes","verified-ring-debug-only","not-exclusive-ring-debug","non-archive-proof-difference","ring-roster-mismatch","unaffected-ring-object-difference")
+              repeat_validate(gate["original_comparison"],False);assert not gate["original_comparison"]["fields"]["archive"]["equal"]
+              assert len(gate["locked_source"])==len(gate["actual_trace_counts"])==2
+              for v in gate["locked_source"]:
+                  assert set(v)=={"crate_sha256","source_inventory_sha256","source_files","source_entry","source_entry_sha256"} and v["crate_sha256"]=="a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7" and v["source_entry"]=="build.rs" and num(v["source_files"],20000) and v["source_files"]>0 and hx(v["source_inventory_sha256"]) and hx(v["source_entry_sha256"])
+              assert all(num(x,128) and x>0 for x in gate["actual_trace_counts"]) and num(gate["different_rows"],20000) and isinstance(gate["rows"],list) and len(gate["rows"])==min(32,gate["different_rows"])
+              assert [x["index"] for x in gate["rows"]]==sorted({x["index"] for x in gate["rows"]})
+              def roster(pair,mode):
+                  assert set(pair)=={"passes","stable_sha256","equal"} and type(pair["equal"]) is bool and len(pair["passes"])==len(pair["stable_sha256"])==2 and all(hx(x) for x in pair["stable_sha256"])
+                  stable=[];keys=("source","source_sha256","output","argv_sha256","argv_count","g3_index")
+                  for rows in pair["passes"]:
+                      assert isinstance(rows,list) and 0<len(rows)<=128 and [v["name"] for v in rows]==sorted({v["name"] for v in rows})
+                      result=[]
+                      for x in rows:
+                          assert set(x)=={"name","trace"} and isinstance(x["name"],str) and re.fullmatch(r"[A-Za-z0-9_.$@+-]{1,256}",x["name"]) is not None
+                          trace(x["trace"],x["trace"]["mode"] if mode=="mixed" else mode);assert x["trace"]["mode"] in ("original","debug-free") and x["name"]==x["trace"]["output"].split("/")[-1]
+                          result.append({"name":x["name"],**{k:x["trace"][k] for k in keys}})
+                      stable.append(result)
+                  assert pair["equal"]==(stable[0]==stable[1])
+                  assert pair["stable_sha256"]==[hashlib.sha256((json.dumps(x,sort_keys=True,ensure_ascii=True,separators=(",",":"))+"\n").encode()).hexdigest() for x in stable]
+                  return stable
+              orig=roster(gate["roster"],"original")
+              assert [len(x) for x in orig]==gate["actual_trace_counts"]
+              debug_names={".debug$S",".debug$T",".debug$P",".debug_info",".debug_abbrev",".debug_line",".debug_str",".debug_line_str",".debug_loc",".debug_loclists",".debug_ranges",".debug_rnglists",".debug_addr",".debug_str_offsets",".debug_frame",".debug_aranges",".debug_pubnames",".debug_pubtypes",".debug_macro",".debug_macinfo",".debug_names"}
+              for row in gate["rows"]:
+                  assert set(row)=={"index","name","pass1_sha256","pass2_sha256","trace","sections","outside_debug_equal","reason"} and num(row["index"],20000) and hx(row["pass1_sha256"]) and hx(row["pass2_sha256"]) and row["pass1_sha256"]!=row["pass2_sha256"] and type(row["outside_debug_equal"]) is bool
+                  assert row["name"] is None or (isinstance(row["name"],str) and re.fullmatch(r"[A-Za-z0-9_.$@+-]{1,256}",row["name"]) is not None)
+                  assert row["reason"] in ("ring-source-object-mismatch","section-layout","debug-only","non-debug-difference","coff-layout-refused")
+                  assert len(row["trace"])==2 and isinstance(row["sections"],list) and len(row["sections"])<=128
+                  for t in row["trace"]:
+                      if t is not None:trace(t,"original")
+                  for z in row["sections"]:
+                      assert set(z)=={"section","name","offset","bytes","flags","raw","debug","comparison"} and num(z["section"],32767) and z["section"]>0 and isinstance(z["name"],str) and re.fullmatch(r"[A-Za-z0-9_.$+-]{1,256}",z["name"]) and num(z["offset"],8<<20) and num(z["bytes"],8<<20) and z["bytes"]>0 and z["offset"]+z["bytes"]<=8<<20 and num(z["flags"],2**32-1) and z["raw"] is True and type(z["debug"]) is bool
+                      assert z["debug"]==(z["name"] in debug_names and bool(z["flags"]&0x02000000) and not bool(z["flags"]&(0x20000000|0x80000000|0x20)))
+                      f=z["comparison"];assert set(f)=={"equal","pass1","pass2","first_offset","common_differing_64k_blocks"} and f["equal"] is False and obj(f["pass1"]) and obj(f["pass2"]) and f["pass1"]["bytes"]==f["pass2"]["bytes"]==z["bytes"] and f["pass1"]["sha256"]!=f["pass2"]["sha256"] and num(f["first_offset"],z["bytes"]-1) and num(f["common_differing_64k_blocks"],(z["bytes"]+65535)//65536) and f["common_differing_64k_blocks"]>0
+                  if gate["qualified"]:
+                      assert row["reason"]=="debug-only" and row["outside_debug_equal"] and row["sections"] and all(z["debug"] for z in row["sections"]) and all(t is not None for t in row["trace"])
+                      for t,k in zip(row["trace"],("pass1_sha256","pass2_sha256")):assert t["object"]["sha256"]==row[k] and t["output"].split("/")[-1]==row["name"]
+                      assert row["trace"][0]["source"]==row["trace"][1]["source"] and row["trace"][0]["source_sha256"]==row["trace"][1]["source_sha256"] and row["trace"][0]["argv_sha256"]==row["trace"][1]["argv_sha256"] and row["trace"][0]["output"]==row["trace"][1]["output"]
+              if gate["qualified"]:
+                  assert gate["reason"]=="verified-ring-debug-only" and gate["roster"]["equal"] and 0<gate["different_rows"]==len(gate["rows"])==gate["original_comparison"]["archive_rows"]["different_count"] and gate["locked_source"][0]==gate["locked_source"][1]
+                  assert all(f["equal"] for k,f in gate["original_comparison"]["fields"].items() if k not in ("archive","structural_archive","structural_member_map_sha256"))
+              if gate["qualified"]:
+                  keys=("source","source_sha256","output","argv_sha256","argv_count","g3_index")
+                  enrolled=sorted(({k:row["trace"][0][k] for k in keys} for row in gate["rows"]),key=lambda x:x["output"])
+                  assert gate["allowlist"]==enrolled and len({x["output"] for x in enrolled})==len(enrolled) and gate["allowlist_sha256"]==hashlib.sha256((json.dumps(enrolled,sort_keys=True,ensure_ascii=True,separators=(",",":"))+"\n").encode()).hexdigest()
+                  selected={row["name"] for row in gate["rows"]};before=[{x["name"]:x["trace"] for x in rows} for rows in gate["roster"]["passes"]]
+                  assert all(before[0][name]==before[1][name] for name in before[0] if name not in selected)
+              else:assert gate["allowlist"] is None and gate["allowlist_sha256"] is None
+              if correction is not None:
+                  assert gate["qualified"] and set(correction)=={"affected","roster"} and len(correction["affected"])==len(gate["rows"])
+                  corrected=roster(correction["roster"],"mixed");assert correction["roster"]["equal"] and corrected==orig
+                  for i,rows in enumerate(correction["roster"]["passes"]):
+                      after={x["name"]:x["trace"] for x in rows};assert set(after)==set(before[i]) and all((after[name]["mode"]=="debug-free" if name in selected else after[name]==before[i][name]) for name in before[i])
+                  for x,row in zip(correction["affected"],gate["rows"]):
+                      assert set(x)=={"index","name","trace"} and x["index"]==row["index"] and x["name"]==row["name"] and len(x["trace"])==2
+                      for t,old in zip(x["trace"],row["trace"]):
+                          trace(t,"debug-free");assert t["source"]==old["source"] and t["source_sha256"]==old["source_sha256"] and t["argv_sha256"]==old["argv_sha256"]
+              if success:assert gate["qualified"] and correction is not None
           repeat_validate(r["repeat_comparison"],True)
+          ring_validate(r["ring_debug_gate"],r["ring_correction"],True)
           assert r["repeat_comparison"]["fields"]["archive"]["pass1"]==r["passes"][0]["archive"] and r["repeat_comparison"]["fields"]["archive"]["pass2"]==r["passes"][1]["archive"] and r["repeat_comparison"]["fields"]["notices"]["pass1"]=={"bytes":len(n),"sha256":hashlib.sha256(n).hexdigest()} and r["repeat_comparison"]["fields"]["provenance"]["pass1"]=={"bytes":len(prov_raw),"sha256":hashlib.sha256(prov_raw).hexdigest()}
           counts={};seen=set();candidate_sets={}
           for row in prov["matched"]:
@@ -214,7 +286,7 @@ jobs:
           set -euo pipefail
           owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           if python3 -I -B - "$owned/evidence/SecureArchiveFailure.json" <<'PY'
-          import json,os,re,stat,sys
+          import hashlib,json,os,re,stat,sys
           from pathlib import Path
           def validate():
               p=Path(sys.argv[1]);r=p.parent.parent
@@ -224,7 +296,7 @@ jobs:
               def pairs(items):
                   v=dict(items);assert len(v)==len(items);return v
               x=json.loads(p.read_bytes(),object_pairs_hook=pairs)
-              assert set(x)=={"scope","error_type","stage","message","actual_logs","member_diagnostics","short_diagnostics","generated_diagnostics","source_scan_error","repeat_diagnostics"}
+              assert set(x)=={"scope","error_type","stage","message","actual_logs","member_diagnostics","short_diagnostics","generated_diagnostics","source_scan_error","repeat_diagnostics","ring_debug_gate","ring_correction"}
               assert x["scope"]=="incomplete archive custody only; no PE execution or release" and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}",x["error_type"])
               logs={"initial":[],"signed-msys":[],"signed-rust":["tools/rust-key.log","tools/rust-sign.log"],"signed-components":[],"zig":[],"tool-identity":["tools/rustc-version.log","tools/cargo-version.log","tools/zig-version.log","tools/rustc-loader.log","tools/cargo-loader.log","tools/zig-loader.log"],"zig-cc-probe":["zig-cc-probe/compile.log"],"registry-fetch":["tools/registry-fetch.log","evidence/SecureRegistryAcquisition.json","evidence/SecureCcAdapterProbe.json"],"source-preflight":["evidence/SecureRegistryAcquisition.json"],"repeat-compare":[]}
               for i in (1,2):
@@ -338,6 +410,78 @@ jobs:
                           if v is None:assert row["index"]>=sr[p+"_count"];continue
                           assert set(v)=={"kind","path","row_sha256","file","argv_sha256"} and v["kind"] in ("signed-target-std","locked-registry","compiler-generated-rlib") and path(v["path"]) and digest(v["row_sha256"]) and ident(v["file"],256<<20)
                           assert (digest(v["argv_sha256"]) if v["kind"]=="compiler-generated-rlib" else v["argv_sha256"] is None)
+              def ring_validate(gate,correction,success):
+                  if gate is None:assert correction is None;return
+                  def num(x,cap):return type(x) is int and 0<=x<=cap
+                  def hx(x):return isinstance(x,str) and re.fullmatch(r"[0-9a-f]{64}",x) is not None
+                  def rel(x):return isinstance(x,str) and 0<len(x)<=512 and re.fullmatch(r"[A-Za-z0-9_./+@-]+",x) is not None and all(v not in ("",".","..") for v in x.split("/"))
+                  def obj(x):return set(x)=={"bytes","sha256"} and num(x["bytes"],8<<20) and x["bytes"]>0 and hx(x["sha256"])
+                  def trace(x,mode):
+                      assert set(x)=={"mode","source","source_sha256","output","argv_sha256","effective_argv_sha256","argv_count","g3_index","g0_index","object"} and x["mode"]==mode and rel(x["source"]) and x["source"].endswith(".c") and rel(x["output"]) and x["output"].endswith(".o")
+                      assert all(hx(x[k]) for k in ("source_sha256","argv_sha256","effective_argv_sha256")) and num(x["argv_count"],8192) and x["argv_count"]>0 and num(x["g3_index"],x["argv_count"]-1) and obj(x["object"])
+                      if mode=="original":assert x["g0_index"] is None and x["argv_sha256"]==x["effective_argv_sha256"]
+                      else:assert x["g0_index"]==x["argv_count"] and x["argv_sha256"]!=x["effective_argv_sha256"]
+                  assert set(gate)=={"format","qualified","reason","different_rows","rows","locked_source","actual_trace_counts","original_comparison","roster","allowlist","allowlist_sha256"} and gate["format"]=="wang-win-arm64-ring-debug-gate/1" and type(gate["qualified"]) is bool
+                  assert gate["reason"] in ("archive-shape","archive-header-or-container","archive-trailing-bytes","verified-ring-debug-only","not-exclusive-ring-debug","non-archive-proof-difference","ring-roster-mismatch","unaffected-ring-object-difference")
+                  repeat_validate(gate["original_comparison"],False);assert not gate["original_comparison"]["fields"]["archive"]["equal"]
+                  assert len(gate["locked_source"])==len(gate["actual_trace_counts"])==2
+                  for v in gate["locked_source"]:
+                      assert set(v)=={"crate_sha256","source_inventory_sha256","source_files","source_entry","source_entry_sha256"} and v["crate_sha256"]=="a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7" and v["source_entry"]=="build.rs" and num(v["source_files"],20000) and v["source_files"]>0 and hx(v["source_inventory_sha256"]) and hx(v["source_entry_sha256"])
+                  assert all(num(x,128) and x>0 for x in gate["actual_trace_counts"]) and num(gate["different_rows"],20000) and isinstance(gate["rows"],list) and len(gate["rows"])==min(32,gate["different_rows"])
+                  assert [x["index"] for x in gate["rows"]]==sorted({x["index"] for x in gate["rows"]})
+                  def roster(pair,mode):
+                      assert set(pair)=={"passes","stable_sha256","equal"} and type(pair["equal"]) is bool and len(pair["passes"])==len(pair["stable_sha256"])==2 and all(hx(x) for x in pair["stable_sha256"])
+                      stable=[];keys=("source","source_sha256","output","argv_sha256","argv_count","g3_index")
+                      for rows in pair["passes"]:
+                          assert isinstance(rows,list) and 0<len(rows)<=128 and [v["name"] for v in rows]==sorted({v["name"] for v in rows})
+                          result=[]
+                          for x in rows:
+                              assert set(x)=={"name","trace"} and isinstance(x["name"],str) and re.fullmatch(r"[A-Za-z0-9_.$@+-]{1,256}",x["name"]) is not None
+                              trace(x["trace"],x["trace"]["mode"] if mode=="mixed" else mode);assert x["trace"]["mode"] in ("original","debug-free") and x["name"]==x["trace"]["output"].split("/")[-1]
+                              result.append({"name":x["name"],**{k:x["trace"][k] for k in keys}})
+                          stable.append(result)
+                      assert pair["equal"]==(stable[0]==stable[1])
+                      assert pair["stable_sha256"]==[hashlib.sha256((json.dumps(x,sort_keys=True,ensure_ascii=True,separators=(",",":"))+"\n").encode()).hexdigest() for x in stable]
+                      return stable
+                  orig=roster(gate["roster"],"original")
+                  assert [len(x) for x in orig]==gate["actual_trace_counts"]
+                  debug_names={".debug$S",".debug$T",".debug$P",".debug_info",".debug_abbrev",".debug_line",".debug_str",".debug_line_str",".debug_loc",".debug_loclists",".debug_ranges",".debug_rnglists",".debug_addr",".debug_str_offsets",".debug_frame",".debug_aranges",".debug_pubnames",".debug_pubtypes",".debug_macro",".debug_macinfo",".debug_names"}
+                  for row in gate["rows"]:
+                      assert set(row)=={"index","name","pass1_sha256","pass2_sha256","trace","sections","outside_debug_equal","reason"} and num(row["index"],20000) and hx(row["pass1_sha256"]) and hx(row["pass2_sha256"]) and row["pass1_sha256"]!=row["pass2_sha256"] and type(row["outside_debug_equal"]) is bool
+                      assert row["name"] is None or (isinstance(row["name"],str) and re.fullmatch(r"[A-Za-z0-9_.$@+-]{1,256}",row["name"]) is not None)
+                      assert row["reason"] in ("ring-source-object-mismatch","section-layout","debug-only","non-debug-difference","coff-layout-refused")
+                      assert len(row["trace"])==2 and isinstance(row["sections"],list) and len(row["sections"])<=128
+                      for t in row["trace"]:
+                          if t is not None:trace(t,"original")
+                      for z in row["sections"]:
+                          assert set(z)=={"section","name","offset","bytes","flags","raw","debug","comparison"} and num(z["section"],32767) and z["section"]>0 and isinstance(z["name"],str) and re.fullmatch(r"[A-Za-z0-9_.$+-]{1,256}",z["name"]) and num(z["offset"],8<<20) and num(z["bytes"],8<<20) and z["bytes"]>0 and z["offset"]+z["bytes"]<=8<<20 and num(z["flags"],2**32-1) and z["raw"] is True and type(z["debug"]) is bool
+                          assert z["debug"]==(z["name"] in debug_names and bool(z["flags"]&0x02000000) and not bool(z["flags"]&(0x20000000|0x80000000|0x20)))
+                          f=z["comparison"];assert set(f)=={"equal","pass1","pass2","first_offset","common_differing_64k_blocks"} and f["equal"] is False and obj(f["pass1"]) and obj(f["pass2"]) and f["pass1"]["bytes"]==f["pass2"]["bytes"]==z["bytes"] and f["pass1"]["sha256"]!=f["pass2"]["sha256"] and num(f["first_offset"],z["bytes"]-1) and num(f["common_differing_64k_blocks"],(z["bytes"]+65535)//65536) and f["common_differing_64k_blocks"]>0
+                      if gate["qualified"]:
+                          assert row["reason"]=="debug-only" and row["outside_debug_equal"] and row["sections"] and all(z["debug"] for z in row["sections"]) and all(t is not None for t in row["trace"])
+                          for t,k in zip(row["trace"],("pass1_sha256","pass2_sha256")):assert t["object"]["sha256"]==row[k] and t["output"].split("/")[-1]==row["name"]
+                          assert row["trace"][0]["source"]==row["trace"][1]["source"] and row["trace"][0]["source_sha256"]==row["trace"][1]["source_sha256"] and row["trace"][0]["argv_sha256"]==row["trace"][1]["argv_sha256"] and row["trace"][0]["output"]==row["trace"][1]["output"]
+                  if gate["qualified"]:
+                      assert gate["reason"]=="verified-ring-debug-only" and gate["roster"]["equal"] and 0<gate["different_rows"]==len(gate["rows"])==gate["original_comparison"]["archive_rows"]["different_count"] and gate["locked_source"][0]==gate["locked_source"][1]
+                      assert all(f["equal"] for k,f in gate["original_comparison"]["fields"].items() if k not in ("archive","structural_archive","structural_member_map_sha256"))
+                  if gate["qualified"]:
+                      keys=("source","source_sha256","output","argv_sha256","argv_count","g3_index")
+                      enrolled=sorted(({k:row["trace"][0][k] for k in keys} for row in gate["rows"]),key=lambda x:x["output"])
+                      assert gate["allowlist"]==enrolled and len({x["output"] for x in enrolled})==len(enrolled) and gate["allowlist_sha256"]==hashlib.sha256((json.dumps(enrolled,sort_keys=True,ensure_ascii=True,separators=(",",":"))+"\n").encode()).hexdigest()
+                      selected={row["name"] for row in gate["rows"]};before=[{x["name"]:x["trace"] for x in rows} for rows in gate["roster"]["passes"]]
+                      assert all(before[0][name]==before[1][name] for name in before[0] if name not in selected)
+                  else:assert gate["allowlist"] is None and gate["allowlist_sha256"] is None
+                  if correction is not None:
+                      assert gate["qualified"] and set(correction)=={"affected","roster"} and len(correction["affected"])==len(gate["rows"])
+                      corrected=roster(correction["roster"],"mixed");assert correction["roster"]["equal"] and corrected==orig
+                      for i,rows in enumerate(correction["roster"]["passes"]):
+                          after={x["name"]:x["trace"] for x in rows};assert set(after)==set(before[i]) and all((after[name]["mode"]=="debug-free" if name in selected else after[name]==before[i][name]) for name in before[i])
+                      for x,row in zip(correction["affected"],gate["rows"]):
+                          assert set(x)=={"index","name","trace"} and x["index"]==row["index"] and x["name"]==row["name"] and len(x["trace"])==2
+                          for t,old in zip(x["trace"],row["trace"]):
+                              trace(t,"debug-free");assert t["source"]==old["source"] and t["source_sha256"]==old["source_sha256"] and t["argv_sha256"]==old["argv_sha256"]
+                  if success:assert gate["qualified"] and correction is not None
+              ring_validate(x["ring_debug_gate"],x["ring_correction"],False)
               if x["repeat_diagnostics"] is not None:
                   assert x["stage"]=="repeat-compare";repeat_validate(x["repeat_diagnostics"],False)
               if x["message"] in ("independent raw archive/notice/provenance mismatch","independent structural/graph mismatch"):assert x["repeat_diagnostics"] is not None and any(not f["equal"] for f in x["repeat_diagnostics"]["fields"].values())
