@@ -7,6 +7,13 @@ POLICY=BASE+"/TargetPolicy.json"
 WASM_PATH="crates/wang-core/assets/wang_wasm.wasm"
 EXTRAS=("scripts/install.sh","scripts/install.ps1","LICENSE")
 STATIC=(POLICY,BASE+"/Freeze.py",BASE+"/Collect.py",".github/workflows/package-1.1.0.yml","Cargo.toml","Cargo.lock","scripts/stage-release-wasm-input.ps1","scripts/build-msi.ps1","deploy/wang.msi.wxs","scripts/package-windows-embed-sdk.ps1","examples/embed/wang_embed.h",WASM_PATH,*EXTRAS)
+# Signed ARM64 metadata outside the full crates/wang-aot provider tree.
+# The four paths are exact ordinary checkout inputs; historical commits and
+# their frozen artifacts are not altered.
+STATIC+=(BASE+"/WindowsArm64SignedBase214Imports.txt",
+         BASE+"/WindowsArm64SignedBase214Materialization.json",
+         BASE+"/WindowsArm64SignedSecure223Imports.txt",
+         BASE+"/WindowsArm64SignedSecure223Materialization.json")
 ROWS={
 "x86_64-unknown-linux-musl":("ubuntu-24.04","Linux","X64","x86_64-unknown-linux-gnu"),
 "aarch64-unknown-linux-musl":("ubuntu-24.04-arm","Linux","ARM64","aarch64-unknown-linux-gnu"),

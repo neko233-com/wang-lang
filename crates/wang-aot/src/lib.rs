@@ -94,6 +94,7 @@ mod fallible_inline_result_tests;
 mod logging;
 mod ordinary_task;
 mod scoped_resource;
+mod fallible_domain;
 mod ordinary_control;
 mod thread_yield;
 mod ordered;
@@ -1247,6 +1248,7 @@ enum TaskLaunch<'a> {
     CheckedLeaf,
     Scoped,
     Fallible,
+    Arm64Fallible { target: &'a Expr, channel: wang_core::ast::ExprId },
 }
 
 // The checked result can be an interface even for an explicit class cast
@@ -1302,6 +1304,7 @@ struct FnState {
     arm64_resource_constructor:Option<wang_core::ast::ExprId>,
     arm64_resource_block_depth:usize,
     arm64_resource_bindings:HashMap<String,Variable>,
+    arm64_domain_function: Option<String>,
     ready_await: Option<(u32, Value)>,
     ready_wide_alternate: bool,
     packed_local: [Option<packed_local::PackedLocalSlot>; wang_core::ir::PackedRecordLayout::PLACES_PER_FRAME],
@@ -1361,6 +1364,7 @@ impl FnState {
             arm64_resource_constructor:None,
             arm64_resource_block_depth:0,
             arm64_resource_bindings:HashMap::new(),
+            arm64_domain_function: None,
             ready_await: None,
             ready_wide_alternate: false,
             packed_local: [None; wang_core::ir::PackedRecordLayout::PLACES_PER_FRAME],
@@ -1387,6 +1391,9 @@ impl FnState {
         }
     }
 
+    fn arm64_domain_key(&self) -> &str {
+        self.arm64_domain_function.as_deref().unwrap_or("")
+    }
     fn arm64_resource_receiver(&self,expr:&Expr)->bool{
         matches!(&expr.kind,ExprKind::Ident(name) if self.arm64_resource_bindings.get(name).copied().is_some_and(|v|self.lookup(name)==Some(v)))
     }
@@ -1528,6 +1535,7 @@ struct AotCompiler<'a> {
     trap_labels: Vec<String>,
     checked_leaf_workers: HashSet<&'a str>,
     checked_leaf_frames: HashSet<&'a str>,
+    arm64_fallible_domain: fallible_domain::Proof,
     root_plan: Option<checked_root::RootPlan>,
     typed_plan: Option<typed_root::Plan>,
     #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -1805,6 +1813,7 @@ impl<'a> AotCompiler<'a> {
             }).collect(),
             checked_leaf_workers,
             checked_leaf_frames,
+            arm64_fallible_domain: fallible_domain::Proof::default(),
             hosted_win64_leaf,
             self_link_win64: in_tree_win64,
             stock_no_external_ffi: stock_arm64,
@@ -1854,6 +1863,9 @@ impl<'a> AotCompiler<'a> {
         }
         compiler.reachable = compiler.retained_by.keys()
             .map(|key| program.functions[key].clone()).collect();
+        if stock_arm64 {
+            compiler.arm64_fallible_domain = fallible_domain::Proof::checked(program, &compiler.reachable, &compiler.test_entries)?;
+        }
         if compiler.has_typed_owner() && (!compiler.self_link_win64 || compiler.reachable.len() != 2
             || compiler.runtime.plugin.is_some() || !compiler.pruned_modules.is_empty())
         {
@@ -2153,6 +2165,7 @@ impl<'a> AotCompiler<'a> {
             self.scalar_register_plan(f, &builder.func.signature, resume.is_some())
         };
         state.source_module = Some(f.module);
+        state.arm64_domain_function = self.module.stock_arm64().then(|| f.key.clone());
         if has_class_move&&!matches!(state.typed_phase,typed_root::Phase::Outside){return Err("AOT checked class move requires ordinary source lowering".into());}
         if resume.is_none() && self.runtime.plugin.is_none()
             && self.module.target_config().pointer_type()==types::I64
@@ -2767,10 +2780,23 @@ impl<'a> AotCompiler<'a> {
             state.arm64_resource_constructor=prior_constructor;
             if !is_terminated(builder){self.finish_heap_class_temps(builder,state,heap_from);}
             let before_resource=state.drops.len();
-            self.track_scoped_resource(state, block, position);
+            // A captured domain Channel cannot use channel_local_drop: it
+            // remains borrowed by the worker until the root physical drain.
+            let domain_root = arm64_root.as_ref().is_some_and(|(_, id)|
+                self.arm64_fallible_domain.domain_constructor(state.arm64_domain_key(), *id));
+            if !domain_root { self.track_scoped_resource(state, block, position); }
             if let Some((name,_))=arm64_root{
                 let var=state.lookup(&name).ok_or("missing ARM64 checked local resource binding")?;
-                if state.drops.len()!=before_resource+1||!matches!(state.drops.last(),Some(Cleanup::ScopedResource{variable,..}) if *variable==var)||state.arm64_resource_bindings.insert(name,var).is_some(){return Err("ARM64 resource root does not have exact lexical retirement".into());}
+                let retirement = if domain_root {
+                    state.drops.len()==before_resource
+                } else {
+                    state.drops.len()==before_resource+1 &&
+                    matches!(state.drops.last(),Some(Cleanup::ScopedResource{variable,..}) if *variable==var)
+                };
+                if !retirement || state.arm64_resource_bindings.insert(name,var).is_some(){
+                    return Err(if domain_root {"ARM64 resource root does not have exact domain retirement"}
+                        else {"ARM64 resource root does not have exact lexical retirement"}.into());
+                }
             }
         }
         if !is_terminated(builder) { self.cleanup(builder, state, start); }
@@ -3266,20 +3292,34 @@ impl<'a> AotCompiler<'a> {
 
         let project = self.program;
         let arm64=self.module.stock_arm64();
-        if arm64&&(!self.module.stock_arm64_ordinary_task()||!matches!(launch,TaskLaunch::Ordinary(Some(_)))||token.is_some()){
+        let arm64_fallible = matches!(launch, TaskLaunch::Arm64Fallible { .. });
+        if arm64 && (!self.module.stock_arm64_ordinary_task() || token.is_some()
+            || !matches!(launch, TaskLaunch::Ordinary(Some(_)) | TaskLaunch::Arm64Fallible { .. })) {
             return Err("ARM64 native tasks require exact owned ordinary scalar launch".into());
+        }
+        if arm64_fallible && !arm64 {
+            return Err("ARM64 fallible domain proof is target-specific".into());
         }
         let plan = ordinary_task::InvocationPlan::checked(
             project, key, args, launch, targets::is_win64_msvc(self.module.isa().triple())||arm64,
         )?;
-        if arm64&&(!state.ordinary_invocation_rollback||!plan.has_exact_ordinary_captures()||!plan.slots().all(|(_,ty,owner)|owner==Some(CaptureOwner::Scalar)&&matches!(ty,Type::Bool|Type::Int(wang_core::types::IntTy::I64)|Type::UInt(wang_core::types::UIntTy::U64)|Type::Float(wang_core::types::FloatTy::F64)))){
-            return Err("ARM64 native tasks require exact scalar capture ownership proof".into());
+        if arm64 {
+            let exact = if arm64_fallible {
+                self.module.stock_arm64_local_i64_channel() && plan.has_exact_arm64_fallible_captures()
+            } else {
+                plan.has_exact_ordinary_captures() && plan.slots().all(|(_,ty,owner)|
+                    owner==Some(CaptureOwner::Scalar)&&matches!(ty,Type::Bool|Type::Int(wang_core::types::IntTy::I64)|Type::UInt(wang_core::types::UIntTy::U64)|Type::Float(wang_core::types::FloatTy::F64)))
+            };
+            if !state.ordinary_invocation_rollback || !exact {
+                return Err("ARM64 native tasks require exact capture ownership proof".into());
+            }
         }
         let rollback = state.ordinary_invocation_rollback
             && token.is_none()
-            && plan.has_exact_ordinary_captures();
+            && (plan.has_exact_ordinary_captures() || arm64_fallible && plan.has_exact_arm64_fallible_captures());
         let staged_from = state.drops.len();
         let mut values = Vec::with_capacity(args.len());
+        let mut domain_handles = Vec::new();
         for (arg, ty, owner) in plan.slots() {
             if ty.contains_simd128() || self.expr_type(arg.id)?.contains_simd128() {
                 return Err("AOT cannot pass int32x4 through task slots".into());
@@ -3297,13 +3337,14 @@ impl<'a> AotCompiler<'a> {
                 None if drop_op(ty).is_some() => {
                     return Err("AOT does not support non-Arc handles in a worker".into());
                 }
-                Some(CaptureOwner::Scalar) | None => None,
+                Some(CaptureOwner::Scalar | CaptureOwner::BorrowDomainChannel) | None => None,
             };
             if let Some(strong) = strong {
                 if rollback {
                     // A later operand exit sees only claims acquired so far.
                     state.drops.push(Cleanup::Fixed(strong, 222));
                 }
+                if arm64_fallible { domain_handles.push(strong); }
                 values.push(strong);
                 continue;
             }
@@ -3315,9 +3356,32 @@ impl<'a> AotCompiler<'a> {
                 types::F64 => builder.ins().bitcast(types::I64, MemFlagsData::new(), value),
                 _ => return Err(format!("AOT task slot does not support {ty}")),
             };
+            if owner==Some(CaptureOwner::BorrowDomainChannel) { domain_handles.push(slot); }
             values.push(slot);
         }
         let zero = builder.ins().iconst(types::I64, 0);
+        // A failed Channel allocation or Arc retain is not a transferable
+        // handle. Return the existing refusal sentinel before allocating
+        // a context or creating a worker, retiring only staged Arc claims.
+        let domain_handoff = if arm64_fallible {
+            let (first, rest)=domain_handles.split_first().ok_or("missing ARM64 domain capture")?;
+            if !rollback { return Err("missing ARM64 domain rollback".into()); }
+            let mut valid=builder.ins().icmp_imm_s(IntCC::NotEqual,*first,0);
+            for &handle in rest {
+                let present=builder.ins().icmp_imm_s(IntCC::NotEqual,handle,0);
+                valid=builder.ins().band(valid,present);
+            }
+            let prepare=builder.create_block();
+            let invalid=builder.create_block();
+            let done=builder.create_block();
+            builder.append_block_param(done,types::I64);
+            builder.ins().brif(valid,prepare,&[],invalid,&[]);
+            builder.switch_to_block(invalid);
+            self.cleanup(builder,state,staged_from);
+            builder.ins().jump(done,&[BlockArg::Value(zero)]);
+            builder.switch_to_block(prepare);
+            Some(done)
+        } else { None };
         let mut ctx_args = vec![builder.ins().iconst(types::I64, values.len() as i64)];
         for i in 0..4 {
             ctx_args.push(*values.get(i).unwrap_or(&zero));
@@ -3328,8 +3392,11 @@ impl<'a> AotCompiler<'a> {
         let handoff = if rollback {
             let allocated = builder.create_block();
             let missing = builder.create_block();
-            let done = builder.create_block();
-            builder.append_block_param(done, types::I64);
+            let done = domain_handoff.unwrap_or_else(|| {
+                let block=builder.create_block();
+                builder.append_block_param(block,types::I64);
+                block
+            });
             let present = builder.ins().icmp_imm_s(IntCC::NotEqual, ctx, 0);
             builder.ins().brif(present, allocated, &[], missing, &[]);
             builder.switch_to_block(missing);
@@ -3356,7 +3423,7 @@ impl<'a> AotCompiler<'a> {
             TaskLaunch::Ordinary(_) => (self.runtime.task_spawn, vec![entry, ctx, token]),
             TaskLaunch::CheckedLeaf => (self.runtime.task_spawn_checked_leaf, vec![entry, ctx]),
             TaskLaunch::Scoped => (self.runtime.task_spawn_scoped, vec![entry, ctx, token]),
-            TaskLaunch::Fallible => (self.runtime.task_spawn_fallible, vec![entry, ctx, token]),
+            TaskLaunch::Fallible | TaskLaunch::Arm64Fallible { .. } => (self.runtime.task_spawn_fallible, vec![entry, ctx, token]),
         };
         let task = self.call_runtime(builder, id, &spawn_args)
             .ok_or_else(|| "AOT task spawn returned no handle".to_string())?;
@@ -6102,8 +6169,21 @@ impl<'a> AotCompiler<'a> {
                         if recv_ty!=Type::Task||!self.module.stock_arm64_ordinary_task()||!state.arm64_resource_receiver(base)||!matches!(name,"Join"|"IsDone"|"IsCompleted"|"Cancel"|"IsCancelled"|"IsFailed")||!args.is_empty(){return Err("ARM64 native Task receiver is outside exact lexical ordinary scope".into());}
                     }
                     if let Type::Channel(element)=&recv_ty{
-                        if **element!=Type::Int(wang_core::types::IntTy::I64)||!self.module.stock_arm64_local_i64_channel()||!state.arm64_resource_receiver(base){return Err("ARM64 native Channel requires exact local int64 root".into());}
+                        let domain_receiver = self.arm64_fallible_domain.receiver(state.arm64_domain_key(), base.id);
+                        if **element!=Type::Int(wang_core::types::IntTy::I64)||!self.module.stock_arm64_local_i64_channel()||!(state.arm64_resource_receiver(base)||domain_receiver){return Err("ARM64 native Channel requires exact local int64 root".into());}
                         if name=="Capacity"&&args.is_empty(){let receiver=self.expr(builder,state,base)?;return self.channel_method(builder,state,name,receiver,args);}
+                        // Send is the existing blocking typed operation; the
+                        // nonblocking ChannelTransferCall vocabulary excludes it.
+                        // Only an exact domain receiver with one checked i64
+                        // operand and void result may use this path.
+                        if domain_receiver && name=="Send" {
+                            if args.len()!=1 || self.expr_type(args[0].id)?!=Type::Int(wang_core::types::IntTy::I64)
+                                || self.expr_type(call_expr.id)?!=Type::Void {
+                                return Err("ARM64 domain Channel Send requires exact int64 operand".into());
+                            }
+                            let receiver=self.expr(builder,state,base)?;
+                            return self.channel_method(builder,state,name,receiver,args);
+                        }
                         if !matches!(name,"TrySend"|"ReceiveOr"|"Close"|"IsClosed"|"Len"){return Err("ARM64 local int64 Channel method is not qualified".into());}
                         let transfer=wang_core::ir::ChannelTransferCall::checked(plan,&self.program.types,self.program.types.get(call_expr.id as usize))?.ok_or("missing ARM64 checked Channel transfer")?;
                         if transfer.word()!=Some(wang_core::ir::ChannelTransferWord::Signed64)||!transfer.is_native_word()||transfer.args.iter().any(|arg|self.program.types.get(arg.id as usize)!=Some(&Type::Int(wang_core::types::IntTy::I64))){return Err("ARM64 Channel operand is not exact int64".into());}
@@ -8219,6 +8299,7 @@ fn map_method(
             if name.starts_with("Task."){
                 match name{
                     "Task.Launch" if self.module.stock_arm64_ordinary_task()&&state.arm64_resource_constructor==Some(call_id)&&self.program.checked_task_leaf(call_id).is_none()&&self.expr_type(call_id)?==Type::Task=>{},
+                    "Task.LaunchFallible" if self.module.stock_arm64_ordinary_task() && self.module.stock_arm64_local_i64_channel() && state.arm64_resource_constructor==Some(call_id) && self.program.checked_task_leaf(call_id).is_none() && self.expr_type(call_id)?==Type::Task && self.arm64_fallible_domain.launch(state.arm64_domain_key(), call_id).is_some()=>{},
                     "Task.Join" if self.module.stock_arm64_ordinary_task()&&args.len()==1&&state.arm64_resource_receiver(&args[0])&&self.expr_type(args[0].id)?==Type::Task=>{},
                     _=>return Err("ARM64 native Task operation is outside exact owned ordinary scope".into()),
                 }
@@ -9508,6 +9589,14 @@ fn map_method(
             };
             let launch = match name {
                 "Task.LaunchScoped" | "Task.LaunchScopedWith" => TaskLaunch::Scoped,
+                "Task.LaunchFallible" if self.module.stock_arm64() => {
+                    let channel = self.arm64_fallible_domain.launch(state.arm64_domain_key(), call_id)
+                        .ok_or("ARM64 fallible Task requires exact domain capture proof")?;
+                    if !args[fn_pos+1..].iter().any(|arg| arg.id==channel && state.arm64_resource_receiver(arg)) {
+                        return Err("ARM64 fallible Task domain root is not live at launch".into());
+                    }
+                    TaskLaunch::Arm64Fallible { target: fn_arg, channel }
+                }
                 "Task.LaunchFallible" => TaskLaunch::Fallible,
                 "Task.Launch" => TaskLaunch::Ordinary(Some(fn_arg)),
                 _ => TaskLaunch::Ordinary(None),

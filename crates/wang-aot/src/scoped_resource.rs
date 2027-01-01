@@ -83,8 +83,17 @@ impl AotCompiler<'_> {
         let instructions=body.executable_prefix();
         let Statement::Bind{name,init}=&instructions[position].op else{return Ok(None);};
         let Some(Res::Builtin{name:builtin})=self.program.resolutions.get(init.id as usize) else{return Ok(None);};
-        if !matches!(builtin.as_str(),"Task.Launch"|"Channel.Create"|"Channel.Buffered"){return Ok(None);}
+        let domain = self.arm64_fallible_domain.domain_constructor(state.arm64_domain_key(), init.id);
+        let fallible = self.arm64_fallible_domain.launch(state.arm64_domain_key(), init.id).is_some();
+        if domain && !matches!(builtin.as_str(),"Channel.Create"|"Channel.Buffered")
+            || fallible && builtin!="Task.LaunchFallible" {
+            return Err("ARM64 resource proof constructor mismatch".into());
+        }
+        if !matches!(builtin.as_str(),"Task.Launch"|"Channel.Create"|"Channel.Buffered") && !fallible{return Ok(None);}
         if state.arm64_resource_block_depth!=1||!state.loops.is_empty()||state.lookup(name).is_some(){return Err("ARM64 resource requires fresh outer direct local binding".into());}
+        // The independent domain proof covers all uses including the single
+        // checked worker transfer. This root never receives lexical cleanup.
+        if domain { return Ok(Some((name.clone(),init.id))); }
         let proof=BorrowOnly{program:self.program,names:HashSet::from([name.clone()])};
         for ins in &instructions[position+1..]{
             match &ins.op{

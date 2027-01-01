@@ -13,6 +13,7 @@ pub(super) enum CaptureOwner {
     Scalar,
     RetainArc,
     MoveArcResult,
+    BorrowDomainChannel,
 }
 
 const MAX_ARGS: usize = 4;
@@ -47,13 +48,20 @@ impl<'a> InvocationPlan<'a> {
             TaskLaunch::Ordinary(Some(target)) if win64_msvc => {
                 ordinary_owners(project, target, key, worker, args)?
             }
+            TaskLaunch::Arm64Fallible { target, channel } if win64_msvc => {
+                arm64_fallible_owners(project, target, *channel, key, worker, args)?
+            }
             _ => None,
         };
         Ok(Self { launch, worker, args, owners })
     }
 
     pub(super) fn has_exact_ordinary_captures(&self) -> bool {
-        self.owners.is_some()
+        matches!(self.launch, TaskLaunch::Ordinary(Some(_))) && self.owners.is_some()
+    }
+
+    pub(super) fn has_exact_arm64_fallible_captures(&self) -> bool {
+        matches!(self.launch, TaskLaunch::Arm64Fallible { .. }) && self.owners.is_some()
     }
 
     pub(super) fn slots(&self) -> impl Iterator<Item = (&'a Expr, &'a Type, Option<CaptureOwner>)> + '_ {
@@ -132,6 +140,63 @@ fn ordinary_owners(
         }
     }
     Ok(exact.then_some(owners))
+}
+
+/// A named ARM64 fallible launch may borrow exactly one pre-proved domain
+/// Channel. The caller supplies its checked operand ID only after the separate
+/// whole-domain proof. All other ownership remains exact, not inferred from ABI.
+fn arm64_fallible_owners(
+    project: &CheckedProject,
+    target: &Expr,
+    channel: ExprId,
+    key: &str,
+    worker: &FnDef,
+    args: &[Expr],
+) -> Result<Option<[CaptureOwner; MAX_ARGS]>, String> {
+    let Some(Res::FnRef { module, name }) = project.resolutions.get(target.id as usize) else {
+        return Ok(None);
+    };
+    if worker.key != key || *module != worker.module || *name != worker.name {
+        return Err("AOT checked fallible task target mismatch".into());
+    }
+    if !ordinary_wang(worker) || worker.ret != Type::Void || args.is_empty() {
+        return Ok(None);
+    }
+    let Some(Type::Fn(params, ret)) = project.types.get(target.id as usize) else {
+        return Err("AOT missing checked fallible task target signature".into());
+    };
+    if **ret != worker.ret || params.iter().ne(worker.params.iter().map(|(_, ty)| ty)) {
+        return Err("AOT checked fallible task target signature mismatch".into());
+    }
+    let mut owners = [CaptureOwner::Scalar; MAX_ARGS];
+    let mut seen_channel = false;
+    let mut seen_arc = false;
+    for ((slot, arg), (_, formal)) in owners.iter_mut().zip(args).zip(&worker.params) {
+        let actual = project.types.get(arg.id as usize)
+            .ok_or("AOT missing checked fallible capture type")?;
+        let resolution = project.resolutions.get(arg.id as usize)
+            .ok_or("AOT missing checked fallible capture resolution")?;
+        if actual != formal || !matches!(resolution, Res::None) {
+            return Ok(None);
+        }
+        match formal {
+            Type::Channel(inner) if **inner == Type::Int(IntTy::I64)
+                && arg.id == channel && !seen_channel && matches!(arg.kind, ExprKind::Ident(_)) => {
+                *slot = CaptureOwner::BorrowDomainChannel;
+                seen_channel = true;
+            }
+            Type::Arc(inner) if **inner == Type::Int(IntTy::I64)
+                && !seen_arc && matches!(arg.kind, ExprKind::Ident(_)) => {
+                *slot = CaptureOwner::RetainArc;
+                seen_arc = true;
+            }
+            Type::Bool | Type::Int(IntTy::I64) | Type::UInt(wang_core::types::UIntTy::U64)
+                | Type::Float(wang_core::types::FloatTy::F64)
+                if arg.id != channel && matches!(arg.kind, ExprKind::Ident(_) | ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Float(_)) => {},
+            _ => return Ok(None),
+        }
+    }
+    Ok(seen_channel.then_some(owners))
 }
 
 fn ordinary_wang(function: &FnDef) -> bool {
@@ -546,5 +611,203 @@ mod tests {
         let (target, args, key) = launch(&project, "job");
         assert_eq!(InvocationPlan::checked(&project, &key, args, TaskLaunch::Ordinary(Some(target)), true)
             .err().as_deref(), Some("AOT checked task target signature mismatch"));
+    }
+}
+
+
+#[cfg(test)]
+mod arm64_fallible_capture_tests {
+    use super::*;
+    use wang_core::driver::build_sources;
+
+    #[test]
+    fn exact_fallible_slots_are_staged_without_claiming_channel_ownership() {
+        let source = r#"
+            fn worker(owner: Arc<int64>, trace: Channel<int64>) {
+                trace.TrySend(owner.Get());
+            }
+            fn main() {
+                const owner: Arc<int64> = Arc.New(7 as int64);
+                const trace: Channel<int64> = Channel.Create(1);
+                const task = Task.LaunchFallible(worker, owner, trace);
+                task.Join();
+            }
+        "#;
+        let project = build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();
+        let main = &project.functions[&format!("m{}::main", project.entry)];
+        let body = executable_body(&project, main).unwrap().unwrap();
+        let init = body.executable_prefix().iter().find_map(|instruction| match &instruction.op {
+            Statement::Bind { name, init } if name == "task" => Some(init),
+            _ => None,
+        }).unwrap();
+        let call = Call::lower(init, &project.resolutions[init.id as usize]).unwrap();
+        assert!(matches!(call.target, CallTarget::Builtin("Task.LaunchFallible")));
+        let (target, args) = call.arguments().split_first().unwrap();
+        let Res::FnRef { module, name } = &project.resolutions[target.id as usize] else {
+            panic!("expected exact named worker");
+        };
+        let key = format!("m{module}::{name}");
+        let plan = InvocationPlan::checked(&project, &key, args,
+            TaskLaunch::Arm64Fallible { target, channel: args[1].id }, true).unwrap();
+        assert!(!plan.has_exact_ordinary_captures());
+        assert!(plan.has_exact_arm64_fallible_captures());
+        assert_eq!(plan.slots().map(|(arg, _, owner)| (arg.id, owner)).collect::<Vec<_>>(),
+            vec![(args[0].id, Some(CaptureOwner::RetainArc)),
+                 (args[1].id, Some(CaptureOwner::BorrowDomainChannel))]);
+        for channel in [args[0].id, u32::MAX] {
+            let rejected = InvocationPlan::checked(&project, &key, args,
+                TaskLaunch::Arm64Fallible { target, channel }, true).unwrap();
+            assert!(!rejected.has_exact_arm64_fallible_captures());
+            assert!(rejected.slots().all(|(_, _, owner)| owner.is_none()));
+        }
+        let legacy = InvocationPlan::checked(&project, &key, args, TaskLaunch::Fallible, true).unwrap();
+        assert!(!legacy.has_exact_arm64_fallible_captures());
+        let wrong_target = InvocationPlan::checked(&project, &key, args,
+            TaskLaunch::Arm64Fallible { target, channel: args[1].id }, false).unwrap();
+        assert!(!wrong_target.has_exact_arm64_fallible_captures());
+    }
+}
+
+
+// Cross-host, test-only inspection of the real ARM64 caller CLIF, before the
+// currently unqualified fallible runtime imports can enter a machine object.
+#[cfg(test)]
+mod arm64_fallible_rollback_tests {
+    use crate::*;
+    use cranelift_codegen::ir::{ExternalName, Function, Inst, InstructionData, Opcode, ValueDef};
+
+    fn calls(body:&Function, inst:Inst, target:FuncId)->bool {
+        let InstructionData::Call {func_ref,..}=&body.dfg.insts[inst] else{return false;};
+        let ExternalName::User(name)=&body.dfg.ext_funcs[*func_ref].name else{return false;};
+        let name=&body.params.user_named_funcs()[*name];
+        name.namespace==0 && name.index==target.as_u32()
+    }
+    fn arg(body:&Function, inst:Inst, slot:usize)->Value {
+        body.dfg.resolve_aliases(body.dfg.inst_args(inst)[slot])
+    }
+    fn result(body:&Function, inst:Inst)->Value {
+        body.dfg.resolve_aliases(body.dfg.inst_results(inst)[0])
+    }
+    fn immediate(body:&Function, value:Value)->Option<i64> {
+        let ValueDef::Result(inst,_)=body.dfg.value_def(value) else{return None;};
+        let InstructionData::UnaryImm{opcode:Opcode::Iconst,imm}=&body.dfg.insts[inst] else{return None;};
+        Some(imm.bits())
+    }
+    fn edges(body:&Function, block:Block)->Vec<Block> {
+        let tail=body.layout.last_inst(block).unwrap();
+        body.dfg.insts[tail].branch_destination(&body.dfg.jump_tables,&body.dfg.exception_tables)
+            .iter().map(|edge|edge.block(&body.dfg.value_lists)).collect()
+    }
+    fn nonzero(body:&Function, block:Block, input:Value)->(Block,Block) {
+        let tail=body.layout.last_inst(block).unwrap();
+        assert_eq!(body.dfg.insts[tail].opcode(),Opcode::Brif);
+        let ValueDef::Result(cmp,_)=body.dfg.value_def(arg(body,tail,0)) else{panic!("{body}");};
+        assert!(matches!(&body.dfg.insts[cmp],InstructionData::IntCompare{opcode:Opcode::Icmp,cond:IntCC::NotEqual,..}));
+        assert_eq!(arg(body,cmp,0),input);
+        assert_eq!(immediate(body,arg(body,cmp,1)),Some(0));
+        let e=edges(body,block);
+        let [yes,no]=e.as_slice() else{panic!("{body}");};
+        (*yes,*no)
+    }
+    fn import(c:&AotCompiler<'_>,name:&str)->FuncId {
+        c.runtime.imports.iter().find(|entry|entry.name==name)
+            .and_then(|entry|entry.bound).unwrap_or_else(||panic!("missing runtime import {name}"))
+    }
+
+    #[test]
+    fn arm64_domain_capture_rollback_clif_retains_only_arc_until_transfer() {
+        let build=crate::tests::in_memory_build(include_str!("../../../tests/FallibleCheckedStatements.test.wang"));
+        let mut c=AotCompiler::with_source_symbols_mode(&build,false,Some("aarch64-pc-windows-msvc"),
+            Vec::new(),false,&BTreeSet::new(),None,private_symbols::Policy::Preserve,true).unwrap();
+        c.check_register_storage().unwrap();
+        let key="m0::fallible_closure_ignores_only_the_guaranteed_dead_suffix";
+        let f=c.program.functions[key].clone();
+        let (id,sig)=c.funcs[key].clone();
+        let mut body=Function::with_name_signature(UserFuncName::user(0,id.as_u32()),sig);
+        let mut context=FunctionBuilderContext::new();
+        {
+            let mut builder=FunctionBuilder::new(&mut body,&mut context);
+            c.compile_function_body(&mut builder,&mut FnState::new(),&f,None).unwrap();
+            builder.seal_all_blocks();
+            builder.finalize(c.module.target_config());
+        }
+        cranelift_codegen::verify_function(&body,c.module.isa()).unwrap();
+        let all:Vec<_>=body.layout.blocks().flat_map(|b|body.layout.block_insts(b)).collect();
+        let find=|target| {
+            let hits:Vec<_>=all.iter().copied().filter(|&i|calls(&body,i,target)).collect();
+            let [one]=hits.as_slice() else{panic!("expected unique call {target:?}: {body}");};
+            *one
+        };
+        let own=import(&c,"wang_ownership");
+        let allocate=find(import(&c,"wang_task_ctx_new"));
+        let spawn=find(import(&c,"wang_task_spawn_fallible"));
+        let raw_free=import(&c,"wang_rt_free");
+        let free=find(raw_free);
+        let ticket=result(&body,allocate);
+        let retained=arg(&body,allocate,1);
+        let channel=arg(&body,allocate,2);
+        assert_eq!(immediate(&body,arg(&body,allocate,0)),Some(2));
+        assert_eq!(arg(&body,spawn,1),ticket);
+        assert_eq!(immediate(&body,arg(&body,spawn,2)),Some(0));
+        assert_eq!(arg(&body,free,0),ticket);
+        let ValueDef::Result(retain_call,_)=body.dfg.value_def(retained) else{panic!("{body}");};
+        assert!(calls(&body,retain_call,own));
+        assert_eq!(immediate(&body,arg(&body,retain_call,0)),Some(221));
+        assert_eq!(result(&body,find(import(&c,"wang_channel_create"))),channel);
+        let block=|inst|body.layout.inst_block(inst).unwrap();
+        let (have_ctx,no_ctx)=nonzero(&body,block(allocate),ticket);
+        assert_eq!(have_ctx,block(spawn));
+        let (accepted,refused)=nonzero(&body,have_ctx,result(&body,spawn));
+        assert_eq!(block(free),refused);
+        let releases=|b|body.layout.block_insts(b).filter(|&i|calls(&body,i,own)
+            && immediate(&body,arg(&body,i,0))==Some(222)).collect::<Vec<_>>();
+        let prepare=block(allocate);
+        let guards:Vec<_>=body.layout.blocks().filter(|&b|
+            body.layout.last_inst(b).is_some_and(|i|body.dfg.insts[i].opcode()==Opcode::Brif)
+            && edges(&body,b).first()==Some(&prepare)).collect();
+        let [guard]=guards.as_slice() else{panic!("expected exact capture guard: {body}");};
+        let branch=body.layout.last_inst(*guard).unwrap();
+        let ValueDef::Result(and,_)=body.dfg.value_def(arg(&body,branch,0)) else{panic!("{body}");};
+        assert_eq!(body.dfg.insts[and].opcode(),Opcode::Band);
+        let mut guarded=HashSet::new();
+        for index in 0..2 {
+            let ValueDef::Result(cmp,_)=body.dfg.value_def(arg(&body,and,index)) else{panic!("{body}");};
+            assert!(matches!(&body.dfg.insts[cmp],InstructionData::IntCompare{opcode:Opcode::Icmp,cond:IntCC::NotEqual,..}));
+            assert_eq!(immediate(&body,arg(&body,cmp,1)),Some(0));
+            guarded.insert(arg(&body,cmp,0));
+        }
+        assert_eq!(guarded,HashSet::from([retained,channel]));
+        let invalid=edges(&body,*guard)[1];
+        assert!(!body.layout.block_insts(invalid).any(|i|calls(&body,i,raw_free)));
+        for b in [invalid,no_ctx,refused] {
+            let rs=releases(b);
+            assert_eq!(rs.len(),1);
+            assert_eq!(arg(&body,rs[0],1),retained);
+            assert_eq!(edges(&body,b),[accepted]);
+        }
+        assert!(!all.iter().any(|&i|calls(&body,i,own)
+            && immediate(&body,arg(&body,i,0))==Some(222) && arg(&body,i,1)==channel));
+        assert!(c.runtime.imports.iter().find(|entry|entry.name=="wang_channel_local_drop")
+            .expect("channel local-drop declaration").bound.is_none());
+        let mut pending=vec![accepted];let mut seen=HashSet::new();
+        while let Some(b)=pending.pop(){
+            if !seen.insert(b){continue;}
+            assert!(!releases(b).iter().any(|&i|arg(&body,i,1)==retained));
+            assert!(!body.layout.block_insts(b).any(|i|calls(&body,i,raw_free)));
+            pending.extend(edges(&body,b));
+        }
+        // Verify the actual root tail uses a physical worker drain before
+        // task and channel domain retirement, without inventing a new release.
+        let mut tail=Function::with_name_signature(UserFuncName::user(0,0),c.module.make_signature());
+        let mut context=FunctionBuilderContext::new();
+        let mut builder=FunctionBuilder::new(&mut tail,&mut context);
+        let entry=builder.create_block();builder.switch_to_block(entry);
+        c.drain_workers(&mut builder);c.retire_resource_domains(&mut builder);
+        builder.ins().return_(&[]);builder.seal_all_blocks();builder.finalize(c.module.target_config());
+        let names=["wang_task_drain","wang_task_domain_drop","wang_channel_domain_drop"];
+        let ids=names.map(|name|import(&c,name));
+        let calls_in_order:Vec<_>=tail.layout.block_insts(entry).filter_map(|i|
+            ids.iter().position(|&id|calls(&tail,i,id))).collect();
+        assert_eq!(calls_in_order,[0,1,2]);
     }
 }

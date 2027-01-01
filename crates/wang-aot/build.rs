@@ -28,6 +28,10 @@ mod apple_font_secure_stock_asset;
 mod secure_stock_asset;
 #[path = "build_support/win_arm64_base_asset.rs"]
 mod win_arm64_base_asset;
+#[path = "build_support/win_arm64_signed_base214_asset.rs"]
+mod win_arm64_signed_base214_asset;
+#[path = "build_support/win_arm64_signed_secure223_asset.rs"]
+mod win_arm64_signed_secure223_asset;
 #[path = "build_support/win_arm64_secure_asset.rs"]
 mod win_arm64_secure_asset;
 #[path = "build_support/win_ed_stock_asset.rs"]
@@ -140,6 +144,28 @@ fn main() {
     ]{
         let value=if win_arm64_error.is_none(){format!("Some({mac}!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/{path}\")))")}else{"None".into()};
         generated.push_str(&format!("pub const WIN_ARM64_BASE_{symbol}: Option<{ty}> = {value};\n"));
+    }
+    let signed_base_error=win_arm64_signed_base214_asset::validate(&package).err();
+    generated.push_str(&format!("pub const WIN_ARM64_SIGNED_BASE214_VALIDATION_ERROR: Option<&str> = {:?};\n",signed_base_error.as_deref()));
+    for (symbol,path,ty,mac) in [
+        ("TEMPLATE","assets/runtime-arm64-windows-signed-base214.exe","&[u8]","include_bytes"),
+        ("EXPORTS","src/win_arm64_signed_base214_exports.txt","&str","include_str"),
+        ("IMPORTS","../../scripts/package-1.1.0/WindowsArm64SignedBase214Imports.txt","&str","include_str"),
+        ("NOTICES","assets/stock-windows-arm64-signed-base214-NOTICES.txt","&[u8]","include_bytes"),
+    ]{
+        let value=if signed_base_error.is_none(){format!("Some({mac}!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/{path}\")))")}else{"None".into()};
+        generated.push_str(&format!("pub const WIN_ARM64_SIGNED_BASE214_{symbol}: Option<{ty}> = {value};\n"));
+    }
+    let signed_secure_error=win_arm64_signed_secure223_asset::validate(&package).err();
+    generated.push_str(&format!("pub const WIN_ARM64_SIGNED_SECURE223_VALIDATION_ERROR: Option<&str> = {:?};\n",signed_secure_error.as_deref()));
+    for (symbol,path,ty,mac) in [
+        ("TEMPLATE","assets/runtime-arm64-windows-signed-secure223.exe","&[u8]","include_bytes"),
+        ("EXPORTS","src/win_arm64_signed_secure223_exports.txt","&str","include_str"),
+        ("IMPORTS","../../scripts/package-1.1.0/WindowsArm64SignedSecure223Imports.txt","&str","include_str"),
+        ("NOTICES","assets/stock-windows-arm64-signed-secure223-NOTICES.txt","&[u8]","include_bytes"),
+    ]{
+        let value=if signed_secure_error.is_none(){format!("Some({mac}!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/{path}\")))")}else{"None".into()};
+        generated.push_str(&format!("pub const WIN_ARM64_SIGNED_SECURE223_{symbol}: Option<{ty}> = {value};\n"));
     }
     let win_arm64_secure_error=win_arm64_secure_asset::validate(&package).err();
     generated.push_str(&format!("pub const WIN_ARM64_SECURE_VALIDATION_ERROR: Option<&str> = {:?};\n",win_arm64_secure_error.as_deref()));

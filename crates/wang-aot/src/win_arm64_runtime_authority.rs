@@ -36,6 +36,13 @@ const LOCAL_I64_CHANNEL: &[&str] = &[
     "wang_channel_local_drop","wang_channel_domain_drop",
 ];
 
+const SIGNED_FALLIBLE: &[(&str,usize)] = &[
+    ("wang_channel_send",2),
+    ("wang_task_failure_pending",0),
+    ("wang_task_record_panic",2),
+    ("wang_task_spawn_fallible",3),
+];
+
 pub(super) struct StockArm64RuntimeAuthority {
     signatures:BTreeMap<String,Signature>,
     ordinary_task:bool,
@@ -45,9 +52,26 @@ impl StockArm64RuntimeAuthority {
     /// Must run only with the immutable qualified provider's exact export
     /// map after source/asset/OS-import/ABI validation. Compiler catalog
     /// authority and provider address ownership are independent checks.
-    pub(super) fn from_checked_profile(exports:&BTreeSet<String>)->Result<Self,String>{Self::checked_profile(exports,false)}
-    pub(super) fn from_checked_secure_profile(exports:&BTreeSet<String>)->Result<Self,String>{Self::checked_profile(exports,true)}
-    fn checked_profile(exports:&BTreeSet<String>,secure:bool)->Result<Self,String>{
+    pub(super) fn from_checked_profile(exports:&BTreeSet<String>)->Result<Self,String>{Self::checked_profile(exports,false,false)}
+    pub(super) fn from_checked_secure_profile(exports:&BTreeSet<String>)->Result<Self,String>{Self::checked_profile(exports,true,false)}
+    pub(super) fn from_checked_signed_base_profile(exports:&BTreeSet<String>)->Result<Self,String>{
+        if exports.len()!=214||!SIGNED_FALLIBLE.iter().all(|(n,_)|exports.contains(*n)){
+            return Err("incomplete exact signed BASE214 fallible cohort".into());
+        }
+        Self::checked_profile(exports,false,true)
+    }
+    // Separate signed SECURE223 exact typed authority after source/archive/PE/notice custody.
+    pub(super) fn from_checked_signed_secure_profile(
+        exports:&BTreeSet<String>,
+        _permit:super::win_arm64_stock::signed_metadata::ReviewedSignedSecurePermit,
+    )->Result<Self,String>{
+        if exports.len()!=223||!SIGNED_FALLIBLE.iter().all(|(n,_)|exports.contains(*n))||
+           !super::secure_stock_abi::declarations().all(|(n,_)|exports.contains(n)){
+            return Err("incomplete exact signed SECURE223 typed cohort".into());
+        }
+        Self::checked_profile(exports,true,true)
+    }
+    fn checked_profile(exports:&BTreeSet<String>,secure:bool,signed_fallible:bool)->Result<Self,String>{
         let ordinary_task=exports.contains("wang_rt_free")&&ORDINARY_TASK.iter().all(|n|exports.contains(*n));
         let local_i64_channel=LOCAL_I64_CHANNEL.iter().all(|n|exports.contains(*n));
         if ORDINARY_TASK.iter().any(|n|exports.contains(*n))&&!ordinary_task{return Err("incomplete exact ARM64 ordinary task profile".into());}
@@ -62,6 +86,17 @@ impl StockArm64RuntimeAuthority {
             sig.returns.push(AbiParam::new(types::I64));
             if allowed.insert(n.to_owned(),sig).is_some(){return Err(format!("duplicate exact Windows ARM64 runtime declaration {n}"));}
         }
+        if signed_fallible {
+            if !ordinary_task||!local_i64_channel{return Err("incomplete signed BASE214 owned task/channel cohort".into());}
+            for &(n,arity) in SIGNED_FALLIBLE {
+                let mut sig=Signature::new(CallConv::WindowsFastcall);
+                sig.params.resize(arity,AbiParam::new(types::I64));
+                sig.returns.push(AbiParam::new(types::I64));
+                if let Some(previous)=allowed.insert(n.to_owned(),sig.clone()){
+                    if previous!=sig{return Err(format!("signed BASE214 typed declaration disagrees for {n}"));}
+                }
+            }
+        }
         if secure {
             // The nine checked ABI rows, never the raw Rust proof symbols.
             for (n,arity) in super::secure_stock_abi::declarations(){
@@ -73,8 +108,8 @@ impl StockArm64RuntimeAuthority {
             }
         }
         if exports.is_empty()||exports.iter().any(|n|
-            (n.starts_with("wang_task_")&&(!ordinary_task||!ORDINARY_TASK.contains(&n.as_str())))||
-            (n.starts_with("wang_channel_")&&(!local_i64_channel||!LOCAL_I64_CHANNEL.contains(&n.as_str())))||
+            (n.starts_with("wang_task_")&&(!ordinary_task||!ORDINARY_TASK.contains(&n.as_str())&&! (signed_fallible&&SIGNED_FALLIBLE.iter().any(|(name,_)|*name==n.as_str()))))||
+            (n.starts_with("wang_channel_")&&(!local_i64_channel||!LOCAL_I64_CHANNEL.contains(&n.as_str())&&! (signed_fallible&&SIGNED_FALLIBLE.iter().any(|(name,_)|*name==n.as_str()))))||
             n.starts_with("wang_token_")||n.starts_with("wang_ptr_")||n.starts_with("wang_plugin")||n.starts_with("wang_ffi_resolve")){
             return Err("unsupported Windows ARM64 checked runtime map".into());
         }

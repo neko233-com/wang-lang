@@ -5,6 +5,9 @@ use object::{
 };
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+#[path = "win_arm64_signed_metadata.rs"]
+pub(super) mod signed_metadata;
+use signed_metadata::MetadataSelection;
 const MAX: usize = 16 * 1024 * 1024;
 // One bounded section vector, no per-relocated-byte tree. Charge both
 // records in a page pair before processing the section. At most 16 MiB
@@ -105,6 +108,9 @@ struct Pe<'a> {
 }
 impl<'a> Pe<'a> {
     fn parse(b: &'a [u8]) -> Result<Self, String> {
+        Self::parse_selected(b, MetadataSelection::HistoricalV1)
+    }
+    fn parse_selected(b: &'a [u8], selection: MetadataSelection) -> Result<Self, String> {
         if b.len() > MAX || rng(b, 0, 2)? != b"MZ" {
             return Err(bad("DOS header"));
         }
@@ -195,12 +201,15 @@ impl<'a> Pe<'a> {
             base,
             sections,
         };
-        for i in [0, 2, 4, 6, 7, 8, 10, 11, 13, 14, 15] {
+        // Selection is compiler-owned; only signed BASE214 is now sealed.
+        // Historical directory policy remains unchanged.
+        let (required, forbidden) = selection.historical_directory_sets();
+        for &i in forbidden {
             if out.dir(i)? != (0, 0) {
                 return Err(bad("unexpected PE directory"));
             }
         }
-        for i in [1, 3, 5, 9, 12] {
+        for &i in required {
             let (r, n) = out.dir(i)?;
             if r == 0 || n == 0 {
                 return Err(bad("missing required PE directory"));
@@ -242,6 +251,13 @@ impl<'a> Pe<'a> {
             u32at(self.b, self.opt + 112 + 8 * i)?,
             u32at(self.b, self.opt + 116 + 8 * i)?,
         ))
+    }
+    fn signed_regions(&self)->Vec<signed_metadata::Region<'_>>{
+        self.sections.iter().map(|s|signed_metadata::Region{name:&s.name,rva:s.va,virtual_bytes:s.virtual_len,
+            raw_offset:s.raw,raw_bytes:s.len,characteristics:s.ch}).collect()
+    }
+    fn signed_dirs(&self)->Result<[(usize,usize);6],String>{
+        Ok([self.dir(1)?,self.dir(3)?,self.dir(5)?,self.dir(9)?,self.dir(10)?,self.dir(12)?])
     }
     fn imports(&self) -> Result<BTreeSet<String>, String> {
         let (r, n) = self.dir(1)?;
@@ -500,6 +516,9 @@ fn validate_user_unwind_codes(codes:&[u8])->Result<(),String>{
 
 use super::win_arm64_unwind_adapter::QualifiedUnwind;
 fn validate_profile<'a>(profile:&Profile<'a>,public_imports:&BTreeSet<String>)->Result<(Pe<'a>,BTreeMap<&'a str,usize>),String>{
+    validate_profile_selected(profile,public_imports,MetadataSelection::HistoricalV1)
+}
+fn validate_profile_selected<'a>(profile:&Profile<'a>,public_imports:&BTreeSet<String>,selection:MetadataSelection)->Result<(Pe<'a>,BTreeMap<&'a str,usize>),String>{
     let template = profile.template;
     let capacity = profile.capacity;
     if capacity > 4 * 1024 * 1024
@@ -513,7 +532,7 @@ fn validate_profile<'a>(profile:&Profile<'a>,public_imports:&BTreeSet<String>)->
     if format!("{:x}", Sha256::digest(template)) != profile.sha.trim() {
         return Err(bad("template digest mismatch"));
     }
-    let p = Pe::parse(template)?;
+    let p = Pe::parse_selected(template,selection)?;
     let allowed: BTreeSet<_> = profile.imports.lines().map(str::to_owned).collect();
     if allowed.len()!=profile.imports.lines().count()||allowed.contains("")||p.imports()? != allowed {
         return Err(bad("OS named import allowlist mismatch"));
@@ -534,6 +553,15 @@ fn validate_profile<'a>(profile:&Profile<'a>,public_imports:&BTreeSet<String>)->
     let text = p.sec(".text")?;
     if text.ch&0xe0000000!=0x60000000{return Err(bad("runtime text must be RX"));}
     let fixes=p.relocs()?;
+    if let MetadataSelection::SignedBaseV2(permit)=selection {
+        let (r,n)=p.dir(5)?;
+        permit.validate_template(template,&p.signed_regions(),p.base,u32at(template,p.opt+56)?,
+            u16at(template,p.opt+70)?,p.signed_dirs()?,&fixes,rng(template,p.off(r,n)?,n)?)?;
+    } else if let MetadataSelection::SignedSecureV2(permit)=selection {
+        let (r,n)=p.dir(5)?;
+        permit.validate_template(template,&p.signed_regions(),p.base,u32at(template,p.opt+56)?,
+            u16at(template,p.opt+70)?,p.signed_dirs()?,&fixes,rng(template,p.off(r,n)?,n)?)?;
+    }
     let mut exports = BTreeMap::new();let mut addresses=BTreeSet::new();
     for (i, n) in names.iter().enumerate() {
         let row=add(map.va,16+8*i)?;
@@ -570,7 +598,8 @@ fn validate_profile<'a>(profile:&Profile<'a>,public_imports:&BTreeSet<String>)->
     validate_arm64_pdata(&p,&BTreeSet::new())?;
     Ok((p,exports))
 }
-fn checked_base()->Result<(Profile<'static>,super::win_arm64_runtime_authority::StockArm64RuntimeAuthority),String>{
+#[cfg(test)]
+fn checked_historical_base()->Result<(Profile<'static>,super::win_arm64_runtime_authority::StockArm64RuntimeAuthority),String>{
     use super::linker;
     if let Some(error)=linker::WIN_ARM64_BASE_VALIDATION_ERROR{return Err(bad(format!("base runtime release asset invalid: {error}")));}
     let profile=Profile{
@@ -586,7 +615,30 @@ fn checked_base()->Result<(Profile<'static>,super::win_arm64_runtime_authority::
     validate_profile(&profile,&authority.linked_names())?;
     Ok((profile,authority))
 }
-fn checked_secure()->Result<(Profile<'static>,super::win_arm64_runtime_authority::StockArm64RuntimeAuthority),String>{
+fn checked_base()->Result<(Profile<'static>,super::win_arm64_runtime_authority::StockArm64RuntimeAuthority,MetadataSelection),String>{
+    use super::linker;
+    if let Some(error)=linker::WIN_ARM64_SIGNED_BASE214_VALIDATION_ERROR{
+        return Err(bad(format!("signed BASE214 runtime release asset invalid: {error}")));
+    }
+    // Current signed cohort is explicit. Never fall back to historical
+    // bytes or choose metadata mode by inspecting a user PE directory.
+    let profile=Profile {
+        template:linker::WIN_ARM64_SIGNED_BASE214_TEMPLATE.ok_or_else(||bad("missing signed BASE214 template"))?,
+        sha:"0bce8cc78119a35052af4f23be7917e581b2fa96e2b4ef8e3ad4a59b8ca7fab6",
+        exports:linker::WIN_ARM64_SIGNED_BASE214_EXPORTS.ok_or_else(||bad("missing signed BASE214 exports"))?,
+        imports:linker::WIN_ARM64_SIGNED_BASE214_IMPORTS.ok_or_else(||bad("missing signed BASE214 imports"))?,
+        notices:linker::WIN_ARM64_SIGNED_BASE214_NOTICES.ok_or_else(||bad("missing signed BASE214 notices"))?,
+        capacity:SLOT,seed:PAGE,scalable:true,
+    };
+    let permit=signed_metadata::ReviewedSignedBasePermit::from_exact_embedded(profile.template,profile.exports,profile.imports,profile.notices)?;
+    let names=profile.exports.lines().map(str::to_owned).collect();
+    let authority=super::win_arm64_runtime_authority::StockArm64RuntimeAuthority::from_checked_signed_base_profile(&names)?;
+    let selection=MetadataSelection::SignedBaseV2(permit);
+    validate_profile_selected(&profile,&authority.linked_names(),selection)?;
+    Ok((profile,authority,selection))
+}
+#[cfg(test)]
+fn checked_historical_secure()->Result<(Profile<'static>,super::win_arm64_runtime_authority::StockArm64RuntimeAuthority),String>{
     use super::linker;
     if let Some(error)=linker::WIN_ARM64_SECURE_VALIDATION_ERROR{return Err(bad(format!("secure runtime release asset invalid: {error}")));}
     let profile=Profile{
@@ -604,8 +656,32 @@ fn checked_secure()->Result<(Profile<'static>,super::win_arm64_runtime_authority
     let authority=super::win_arm64_runtime_authority::StockArm64RuntimeAuthority::from_checked_secure_profile(&names)?;
     validate_profile(&profile,&authority.linked_names())?;Ok((profile,authority))
 }
+// Explicit additive signed SECURE223; historical assets never used as fallback.
+fn checked_secure()->Result<(Profile<'static>,super::win_arm64_runtime_authority::StockArm64RuntimeAuthority,MetadataSelection),String>{
+    use super::linker;
+    if let Some(error)=linker::WIN_ARM64_SIGNED_SECURE223_VALIDATION_ERROR{
+        return Err(bad(format!("signed SECURE223 runtime release asset invalid: {error}")));
+    }
+    let profile=Profile{
+        template:linker::WIN_ARM64_SIGNED_SECURE223_TEMPLATE.ok_or_else(||bad("missing signed SECURE223 template"))?,
+        sha:"7439fa421ba5d5dc50c7d47f760c7043ba260fa5cca9e517229c81f49cd6c19a",
+        exports:linker::WIN_ARM64_SIGNED_SECURE223_EXPORTS.ok_or_else(||bad("missing signed SECURE223 exports"))?,
+        imports:linker::WIN_ARM64_SIGNED_SECURE223_IMPORTS.ok_or_else(||bad("missing signed SECURE223 imports"))?,
+        notices:linker::WIN_ARM64_SIGNED_SECURE223_NOTICES.ok_or_else(||bad("missing signed SECURE223 notices"))?,
+        capacity:SLOT,seed:PAGE,scalable:true,
+    };
+    let permit=signed_metadata::ReviewedSignedSecurePermit::from_exact_embedded(profile.template,profile.exports,profile.imports,profile.notices)?;
+    let names:BTreeSet<String>=profile.exports.lines().map(str::to_owned).collect();
+    let base:BTreeSet<String>=linker::WIN_ARM64_SIGNED_BASE214_EXPORTS.ok_or_else(||bad("missing validated signed BASE214 authority"))?.lines().map(str::to_owned).collect();
+    let delta:BTreeSet<String>=super::secure_stock_abi::declarations().map(|(n,_)|n.to_owned()).collect();
+    if !base.is_disjoint(&delta)||names!=base.union(&delta).cloned().collect(){return Err(bad("signed secure ARM64 map must be exact validated BASE214 plus nine dispatchers"));}
+    let authority=super::win_arm64_runtime_authority::StockArm64RuntimeAuthority::from_checked_signed_secure_profile(&names,permit)?;
+    let selection=MetadataSelection::SignedSecureV2(permit);
+    validate_profile_selected(&profile,&authority.linked_names(),selection)?;
+    Ok((profile,authority,selection))
+}
 pub(super) fn secure_ready()->Result<(),String>{checked_secure().map(|_|())}
-pub(super) fn selected_authority(secure:bool)->Result<super::win_arm64_runtime_authority::StockArm64RuntimeAuthority,String>{if secure{checked_secure().map(|(_,a)|a)}else{base_authority()}}
+pub(super) fn selected_authority(secure:bool)->Result<super::win_arm64_runtime_authority::StockArm64RuntimeAuthority,String>{if secure{checked_secure().map(|(_,a,_)|a)}else{base_authority()}}
 pub(super) fn secure_requested(bytes:&[u8])->Result<bool,String>{
     let file=object::File::parse(bytes).map_err(|e|bad(e.to_string()))?;
     if file.architecture()!=Architecture::Aarch64 || file.format()!=BinaryFormat::Coff || file.kind()!=ObjectKind::Relocatable{return Err(bad("secure selection requires native ARM64 COFF"));}
@@ -616,14 +692,17 @@ pub(super) fn secure_requested(bytes:&[u8])->Result<bool,String>{
 }
 pub(super) fn prepare_selected(bytes:&[u8],proof:&QualifiedUnwind,secure:bool)->Result<Vec<u8>,String>{
     if secure_requested(bytes)?!=secure{return Err(bad("checked ARM64 source/provider selection differs from actual COFF imports"));}
-    if secure{let(profile,authority)=checked_secure()?;prepare_profile(profile,bytes,proof,&authority.linked_names())}else{prepare_base(bytes,proof)}
+    if secure{let(profile,authority,selection)=checked_secure()?;prepare_profile_selected(profile,bytes,proof,&authority.linked_names(),selection)}else{prepare_base(bytes,proof)}
 }
 pub(super) fn base_ready()->Result<(),String>{checked_base().map(|_|())}
-pub(super) fn base_authority()->Result<super::win_arm64_runtime_authority::StockArm64RuntimeAuthority,String>{checked_base().map(|(_,a)|a)}
-pub(super) fn prepare_base(bytes:&[u8],proof:&QualifiedUnwind)->Result<Vec<u8>,String>{let(profile,authority)=checked_base()?;prepare_profile(profile,bytes,proof,&authority.linked_names())}
+pub(super) fn base_authority()->Result<super::win_arm64_runtime_authority::StockArm64RuntimeAuthority,String>{checked_base().map(|(_,a,_)|a)}
+pub(super) fn prepare_base(bytes:&[u8],proof:&QualifiedUnwind)->Result<Vec<u8>,String>{let(profile,authority,selection)=checked_base()?;prepare_profile_selected(profile,bytes,proof,&authority.linked_names(),selection)}
 fn prepare_profile(profile: Profile<'_>, bytes: &[u8], qualification:&QualifiedUnwind,public_imports:&BTreeSet<String>) -> Result<Vec<u8>, String> {
+    prepare_profile_selected(profile,bytes,qualification,public_imports,MetadataSelection::HistoricalV1)
+}
+fn prepare_profile_selected(profile: Profile<'_>, bytes: &[u8], qualification:&QualifiedUnwind,public_imports:&BTreeSet<String>,selection:MetadataSelection) -> Result<Vec<u8>, String> {
     if !qualification.matches(bytes){return Err(bad("unqualified ARM64 object unwind proof"));}
-    let (p,exports)=validate_profile(&profile,public_imports)?;
+    let (p,exports)=validate_profile_selected(&profile,public_imports,selection)?;
     let template=profile.template;let capacity=profile.capacity;
     let allowed:BTreeSet<_>=profile.imports.lines().map(str::to_owned).collect();
     let slots=[p.sec(".wangrx")?,p.sec(".wangro")?,p.sec(".wangrw")?];
@@ -736,6 +815,7 @@ fn prepare_profile(profile: Profile<'_>, bytes: &[u8], qualification:&QualifiedU
     }
     if &function_names!=qualification.names(){return Err(bad("unwind proof function identity mismatch"))}
     let mut fixes=p.relocs()?;
+    let original_fixes=if matches!(selection,MetadataSelection::SignedBaseV2(_)|MetadataSelection::SignedSecureV2(_)){Some(fixes.clone())}else{None};
     let mut count=0usize;
     for sec in f.sections(){
         let place=*layouts.get(&sec.index()).ok_or_else(||bad("missing layout"))?;
@@ -864,10 +944,19 @@ fn prepare_profile(profile: Profile<'_>, bytes: &[u8], qualification:&QualifiedU
     p32(&mut out, p.opt + 112 + 8 * 5, dest.va)?;
     p32(&mut out, p.opt + 116 + 8 * 5, table.len())?;
     p32(&mut out, p.opt + 64, 0)?;
-    let q = Pe::parse(&out)?;
+    let q = Pe::parse_selected(&out,selection)?;
     validate_arm64_pdata(&q,&function_starts)?;
     if q.imports()? != allowed || q.relocs()? != fixes {
         return Err(bad("final PE import/relocation mismatch"));
+    }
+    if let MetadataSelection::SignedBaseV2(permit)=selection {
+        permit.validate_final(template,&p.signed_regions(),&out,&q.signed_regions(),q.base,
+            u32at(&out,q.opt+56)?,u16at(&out,q.opt+70)?,q.signed_dirs()?,original_fixes.as_ref().ok_or_else(||bad("missing signed original DIR64 custody"))?,&fixes,
+            &[(slots[0].va,payloads[0].len()),(slots[1].va,payloads[1].len()),(slots[2].va,payloads[2].len())])?;
+    } else if let MetadataSelection::SignedSecureV2(permit)=selection {
+        permit.validate_final(template,&p.signed_regions(),&out,&q.signed_regions(),q.base,
+            u32at(&out,q.opt+56)?,u16at(&out,q.opt+70)?,q.signed_dirs()?,original_fixes.as_ref().ok_or_else(||bad("missing signed SECURE original DIR64 custody"))?,&fixes,
+            &[(slots[0].va,payloads[0].len()),(slots[1].va,payloads[1].len()),(slots[2].va,payloads[2].len())])?;
     }
     for i in [1, 9, 12] {
         let (r, n) = p.dir(i)?;
@@ -896,7 +985,7 @@ mod real_stock_tests{
     use super::*;
     #[test]
     fn arm64_profile_requires_unique_aligned_relocated_exports_and_exact_import_end(){
-        let (profile,authority)=checked_base().expect("actual validated ARM64 source profile required");
+        let (profile,authority)=checked_historical_base().expect("actual validated historical ARM64 source profile required");
         let names=authority.linked_names();let (p,_)=validate_profile(&profile,&names).unwrap();
         let map=p.sec(".wangmap").unwrap();assert!(map.virtual_len>=32);
         let first=u64at(profile.template,map.raw+16).unwrap();
@@ -915,12 +1004,46 @@ mod real_stock_tests{
         }
     }
     #[test]
+    fn signed_base214_exact_cohort_keeps_historical_dir10_refusal(){
+        let (profile,authority,selection)=checked_base().expect("actual signed BASE214 custody");
+        assert!(matches!(selection,MetadataSelection::SignedBaseV2(_)));
+        let (p,exports)=validate_profile_selected(&profile,&authority.linked_names(),selection).unwrap();
+        assert_eq!(exports.len(),214);assert_eq!(p.imports().unwrap().len(),149);
+        assert_eq!(p.dir(10).unwrap(),(231080,312));
+        assert!(Pe::parse(profile.template).is_err());
+        let mut altered=profile.template.to_vec();altered[p.off(231080,312).unwrap()+144]^=1;
+        assert!(signed_metadata::ReviewedSignedBasePermit::from_exact_embedded(&altered,profile.exports,profile.imports,profile.notices).is_err());
+        assert!(signed_metadata::ReviewedSignedBasePermit::from_exact_embedded(profile.template,profile.exports,profile.imports,b"wrong notice").is_err());
+        let names=profile.exports.lines().map(str::to_owned).collect();
+        assert!(super::super::win_arm64_runtime_authority::StockArm64RuntimeAuthority::from_checked_profile(&names).is_err());
+    }
+    #[test]
+    fn signed_secure223_exact_custody_and_single_eh_relocation(){
+        let (profile,authority,selection)=checked_secure().expect("actual signed SECURE223 custody");
+        let MetadataSelection::SignedSecureV2(permit)=selection else{panic!("exact signed SECURE223 selection")};
+        let (p,exports)=validate_profile_selected(&profile,&authority.linked_names(),selection).unwrap();
+        assert_eq!(exports.len(),223);assert_eq!(p.imports().unwrap().len(),209);
+        assert_eq!(p.dir(10).unwrap(),(2970616,312));assert!(Pe::parse(profile.template).is_err());
+        let fixes=p.relocs().unwrap();assert_eq!(fixes.values().map(|s|s.len()).sum::<usize>(),9251);
+        let odd:Vec<_>=fixes.iter().flat_map(|(&page,rows)|rows.iter().map(move |&off|page+off)).filter(|r|r%8!=0).collect();
+        assert_eq!(odd,vec![3252252]);
+        let mut forged=fixes.clone();let r=3252252usize;
+        assert!(forged.get_mut(&(r/PAGE*PAGE)).unwrap().remove(&(r%PAGE)));
+        assert!(forged.get_mut(&(r/PAGE*PAGE)).unwrap().insert((r+4)%PAGE));
+        let (rr,n)=p.dir(5).unwrap();
+        assert!(permit.validate_template(profile.template,&p.signed_regions(),p.base,u32at(profile.template,p.opt+56).unwrap(),
+            u16at(profile.template,p.opt+70).unwrap(),p.signed_dirs().unwrap(),&forged,rng(profile.template,p.off(rr,n).unwrap(),n).unwrap()).is_err());
+        let mut altered=profile.template.to_vec();altered[p.off(r,8).unwrap()]^=1;
+        assert!(signed_metadata::ReviewedSignedSecurePermit::from_exact_embedded(&altered,profile.exports,profile.imports,profile.notices).is_err());
+        assert!(signed_metadata::ReviewedSignedSecurePermit::from_exact_embedded(profile.template,profile.exports,profile.imports,b"wrong notice").is_err());
+    }
+    #[test]
     fn arm64_base_provider_genuine_wang_object_and_pe(){
         base_ready().expect("actual validated AA64 base asset is mandatory for this target qualification");
         let build=crate::tests::in_memory_build("fn Helper()->int64{return 7;}fn main(){Io.Println(Helper());}");
         let compiler=crate::AotCompiler::with_source_symbols_mode(&build,false,Some("aarch64-pc-windows-msvc"),Vec::new(),false,&BTreeSet::new(),None,crate::private_symbols::Policy::Preserve,true).unwrap();
         let (bytes,_,_,proof)=compiler.compile_with_leaf_cache(None).unwrap();let proof=proof.unwrap();
-        let image=prepare_base(&bytes,&proof).unwrap();let profile=checked_base().unwrap().0;let notice=std::str::from_utf8(profile.notices).unwrap().replace("\r\n","\n");let executable=image.strip_suffix(notice.as_bytes()).expect("exact notice suffix");let parsed=Pe::parse(executable).unwrap();assert!(parsed.imports().is_ok());
+        let image=prepare_base(&bytes,&proof).unwrap();let (profile,_,selection)=checked_base().unwrap();let notice=std::str::from_utf8(profile.notices).unwrap().replace("\r\n","\n");let executable=image.strip_suffix(notice.as_bytes()).expect("exact notice suffix");let parsed=Pe::parse_selected(executable,selection).unwrap();assert!(parsed.imports().is_ok());
         let mut forged=bytes.clone();forged[0]^=1;assert!(prepare_base(&forged,&proof).is_err());
     }
     #[test]
