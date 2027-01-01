@@ -1,0 +1,248 @@
+name: Wang Apple Mach-O numeric capacity diagnostic witness
+on:
+  workflow_dispatch:
+    inputs:
+      base: {description: Exact reviewed tooling main commit, required: true, type: string}
+      base_tree: {description: Exact reviewed tooling main tree, required: true, type: string}
+      candidate: {description: Exact reviewed one-path capacity diagnostic candidate, required: true, type: string}
+      tree: {description: Exact reviewed transient source tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: wang-native-apple-macho-capacity-diagnostic
+  cancel-in-progress: false
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 48
+    defaults:
+      run:
+        shell: bash
+    env:
+      CWANG: '0'
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+      CARGO_PROFILE_DEV_OPT_LEVEL: '0'
+      CARGO_PROFILE_TEST_OPT_LEVEL: '0'
+      BASE: ${{ inputs.base }}
+      BASE_TREE: ${{ inputs.base_tree }}
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+    steps:
+      - name: Verify exact public main and transient diagnostic reference
+        id: authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$BASE"
+          test "$GITHUB_WORKFLOW_SHA" = "$BASE"
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          python3 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1],encoding="utf-8"))["repository"]
+          assert r["id"]==1485867597 and r["full_name"]=="neko233-com/wang-lang" and r["private"] is False and r["default_branch"]=="main"
+          PY
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE_TREE" =~ ^[0-9a-f]{40}$ && "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          test "$BASE" != "$CANDIDATE"
+          remote=https://github.com/neko233-com/wang-lang.git
+          ref="refs/tags/validation-native-apple-macho-capacity-diagnostic-${CANDIDATE:0:8}"
+          test "$(git ls-remote --heads "$remote" refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$BASE")"
+          test "$(git ls-remote --tags --refs "$remote" "$ref")" = "$(printf '%s\t%s' "$CANDIDATE" "$ref")"
+          printf 'validation_ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+          test -n "$RUNNER_TEMP"
+          root="$RUNNER_TEMP/wang-native-apple-macho-capacity-diagnostic-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$root" && test ! -L "$root"
+          mkdir -m 700 "$root"
+          mkdir -m 700 "$root/tmp"
+          printf 'WITNESS_ROOT=%s\nCARGO_TARGET_DIR=%s\nCARGO_HOME=%s\nTMPDIR=%s\nTEMP=%s\nTMP=%s\n' "$root" "$root/target" "$root/cargo" "$root/tmp" "$root/tmp" "$root/tmp" >> "$GITHUB_ENV"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 8388608
+      - name: Checkout exact advertised validation reference
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.authority.outputs.validation_ref }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Verify exact one-path diagnostic and unchanged signed assets
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test "$(git rev-parse "$BASE^{tree}")" = "$BASE_TREE"
+          test "$(git rev-list --parents -n1 HEAD)" = "$CANDIDATE $BASE"
+          test -z "$(git status --porcelain)"
+          expected=$(printf 'M\tcrates/wang-aot/src/macho_stock.rs\n')
+          test "$(git diff --no-renames --name-status "$BASE" HEAD | LC_ALL=C sort)" = "$expected"
+          workflow=.github/workflows/native-apple-macho-capacity-diagnostic-witness.yml
+          test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          test "$(git rev-parse "$BASE:$workflow")" = "$(git rev-parse "HEAD:$workflow")"
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/macho_stock.rs")" = db185a7de51506406714672aa504793af5d05a78
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/macho_stock.rs")" = 052d7ea4c22bb13687c69ad8d7bcfd497f3eae91
+          test "$(sha256sum "crates/wang-aot/src/macho_stock.rs" | cut -d' ' -f1)" = 0c16d6ee7332c17d50ff5e46d560e8a8b67ec9e893f2a82ec3a0d92081b9a874
+          test "$(wc -c < "crates/wang-aot/src/macho_stock.rs" | tr -d '[:space:]')" = 57982
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/lib.rs")" = b59ce3a0ec8d93cabd733a6fa1f312952ceff761
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/lib.rs")" = b59ce3a0ec8d93cabd733a6fa1f312952ceff761
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/targets.rs")" = 0ba2874fd28a37fbb575df6684a25c5760c5353d
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/targets.rs")" = 0ba2874fd28a37fbb575df6684a25c5760c5353d
+          test "$(git rev-parse "$BASE:crates/wang-aot/Cargo.toml")" = 6de65c9336e5fdc52f711b81c36836953b4ae7e0
+          test "$(git rev-parse "HEAD:crates/wang-aot/Cargo.toml")" = 6de65c9336e5fdc52f711b81c36836953b4ae7e0
+          test "$(git rev-parse "$BASE:Cargo.toml")" = 27d0a1727ff3905327580135983b32732d64259a
+          test "$(git rev-parse "HEAD:Cargo.toml")" = 27d0a1727ff3905327580135983b32732d64259a
+          test "$(git rev-parse "$BASE:Cargo.lock")" = f24c1c4650929f8521541e3dc273a9550eb8da67
+          test "$(git rev-parse "HEAD:Cargo.lock")" = f24c1c4650929f8521541e3dc273a9550eb8da67
+          test "$(git rev-parse "$BASE:.cargo/config.toml")" = 91e7e944e65d2afa6e797bdcc514f8725d49fdab
+          test "$(git rev-parse "HEAD:.cargo/config.toml")" = 91e7e944e65d2afa6e797bdcc514f8725d49fdab
+          test "$(git rev-parse "$BASE:rust-toolchain.toml")" = f74a3f3008c00049c757e878f81fa11090364710
+          test "$(git rev-parse "HEAD:rust-toolchain.toml")" = f74a3f3008c00049c757e878f81fa11090364710
+          test "$(git rev-parse "$BASE:AGENTS.md")" = 53822ad41d5bc8e5abc17e6274db2648872bed6a
+          test "$(git rev-parse "HEAD:AGENTS.md")" = 53822ad41d5bc8e5abc17e6274db2648872bed6a
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/apple_stock_slots.S")" = 2047b2fc0557eb30ceaf246704dadb1b493870c4
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/apple_stock_slots.S")" = 2047b2fc0557eb30ceaf246704dadb1b493870c4
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-arm64-macos-window.sha256")" = 8ff2307e66524ac24b514fb6f1bacf6bf1f942bd
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-window.sha256")" = 8ff2307e66524ac24b514fb6f1bacf6bf1f942bd
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/stock-apple-window-NOTICES.txt")" = d0728ca328ac22704d5410920b10217bf091e131
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/stock-apple-window-NOTICES.txt")" = d0728ca328ac22704d5410920b10217bf091e131
+          test "$(git rev-parse "$BASE:.gitattributes")" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+          test "$(git rev-parse "HEAD:.gitattributes")" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+          test "$(git rev-parse "$BASE:crates/wang-core/Cargo.toml")" = fa83020771a77cd239f9e066e134bf1ed1018bc2
+          test "$(git rev-parse "HEAD:crates/wang-core/Cargo.toml")" = fa83020771a77cd239f9e066e134bf1ed1018bc2
+          test "$(git rev-parse "$BASE:crates/wang-aot/build.rs")" = f104b942a85aaa615e2cefa3bd3e8dd12304f481
+          test "$(git rev-parse "HEAD:crates/wang-aot/build.rs")" = f104b942a85aaa615e2cefa3bd3e8dd12304f481
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-arm64-macos.sha256")" = d309472f1c5029bc04a1c286a22d32550fe9fa71
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos.sha256")" = d309472f1c5029bc04a1c286a22d32550fe9fa71
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/stock-apple-NOTICES.txt")" = 1768dc844fd3d66bef71a9c7a4ff629621fb8211
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/stock-apple-NOTICES.txt")" = 1768dc844fd3d66bef71a9c7a4ff629621fb8211
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-arm64-macos-gui.sha256")" = 0ffe1660605176f33363e5c776df84621c3d7025
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-gui.sha256")" = 0ffe1660605176f33363e5c776df84621c3d7025
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/stock-apple-gui-NOTICES.txt")" = 0a56e2411b9baeddc09f426f97e3c5b1e4d9feb8
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/stock-apple-gui-NOTICES.txt")" = 0a56e2411b9baeddc09f426f97e3c5b1e4d9feb8
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-arm64-macos-secure.sha256")" = 8efd5900a2da3a7aa47a65fd8ff8de9e699ff054
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-secure.sha256")" = 8efd5900a2da3a7aa47a65fd8ff8de9e699ff054
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/stock-apple-secure-NOTICES.txt")" = c6b49422d2e1b0f23f1303a223e2d4a6b76055ac
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/stock-apple-secure-NOTICES.txt")" = c6b49422d2e1b0f23f1303a223e2d4a6b76055ac
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-arm64-macos-gui-secure.sha256")" = e06f07a348b9f418757167e754cc0f4c8e6f3897
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-gui-secure.sha256")" = e06f07a348b9f418757167e754cc0f4c8e6f3897
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/stock-apple-gui-secure-NOTICES.txt")" = 09a8fad7311b9a442ef89b3c07a05fcb6027e47e
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/stock-apple-gui-secure-NOTICES.txt")" = 09a8fad7311b9a442ef89b3c07a05fcb6027e47e
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-arm64-macos-font.sha256")" = d2fea1c2abddcaeba7ce73d57742fd3f96d6f800
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-font.sha256")" = d2fea1c2abddcaeba7ce73d57742fd3f96d6f800
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/stock-apple-font-NOTICES.txt")" = ab22341a8193fe313856a54ae637853dfa193ef4
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/stock-apple-font-NOTICES.txt")" = ab22341a8193fe313856a54ae637853dfa193ef4
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-arm64-macos-gui-font.sha256")" = b6623f83918fbe6a74a84862db364deaa956f04d
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-gui-font.sha256")" = b6623f83918fbe6a74a84862db364deaa956f04d
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/stock-apple-gui-font-NOTICES.txt")" = 50fc298e73e33cca7b28e11b0c85063cdca6908e
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/stock-apple-gui-font-NOTICES.txt")" = 50fc298e73e33cca7b28e11b0c85063cdca6908e
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-arm64-macos-font-secure.sha256")" = e96f078f17f2cd8d9b922dac29d03881bb2bba2b
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-font-secure.sha256")" = e96f078f17f2cd8d9b922dac29d03881bb2bba2b
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/stock-apple-font-secure-NOTICES.txt")" = 926ac081d52f22a770a77b5ba6c791ca1132ed8d
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/stock-apple-font-secure-NOTICES.txt")" = 926ac081d52f22a770a77b5ba6c791ca1132ed8d
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-arm64-macos-gui-font-secure.sha256")" = c72a06c3de422b7253eb1752469a40ae0571a2d2
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-gui-font-secure.sha256")" = c72a06c3de422b7253eb1752469a40ae0571a2d2
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/stock-apple-gui-font-secure-NOTICES.txt")" = 881a04d55fccad9d65e272e6b4fcca36b544d013
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/stock-apple-gui-font-secure-NOTICES.txt")" = 881a04d55fccad9d65e272e6b4fcca36b544d013
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-arm64-macos-font-secure.macho")" = 12d57a11b34405316d1a9673c71f7a7cfd57732c
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-font-secure.macho")" = 12d57a11b34405316d1a9673c71f7a7cfd57732c
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-arm64-macos-font.macho")" = 2d7ce439b82cb2c076cc4742a8898ccda3d1c91d
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-font.macho")" = 2d7ce439b82cb2c076cc4742a8898ccda3d1c91d
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-arm64-macos-gui-font-secure.macho")" = 151a931944d25c98d8da2e9e1dcd81d99c69a74d
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-gui-font-secure.macho")" = 151a931944d25c98d8da2e9e1dcd81d99c69a74d
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-arm64-macos-gui-font.macho")" = a43e8703d93650d2412688d60fa43de405307cc3
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-gui-font.macho")" = a43e8703d93650d2412688d60fa43de405307cc3
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-arm64-macos-gui-secure.macho")" = 3742351625e438b40cd38204afab0fe3e081eca6
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-gui-secure.macho")" = 3742351625e438b40cd38204afab0fe3e081eca6
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-arm64-macos-gui.macho")" = bfe61602a69a12b585d71637f7038e8556544f72
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-gui.macho")" = bfe61602a69a12b585d71637f7038e8556544f72
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-arm64-macos-secure.macho")" = e6322ea189c14a563c8973e68d8af47d24b65930
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-secure.macho")" = e6322ea189c14a563c8973e68d8af47d24b65930
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-arm64-macos-window.macho")" = 5bfb35b84092d130026d78ab73c963c0c8c722d7
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos-window.macho")" = 5bfb35b84092d130026d78ab73c963c0c8c722d7
+          test "$(git rev-parse "$BASE:crates/wang-aot/assets/runtime-arm64-macos.macho")" = 3d00b73c38167c7b43136ec6e3b3ddae37dc140c
+          test "$(git rev-parse "HEAD:crates/wang-aot/assets/runtime-arm64-macos.macho")" = 3d00b73c38167c7b43136ec6e3b3ddae37dc140c
+      - name: Prepare exact locked Rust dependencies
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          rustc +1.97.0 -vV | tee "$WITNESS_ROOT/rustc.txt"
+          grep -Fx 'host: x86_64-unknown-linux-gnu' "$WITNESS_ROOT/rustc.txt"
+          grep -Fx 'commit-hash: 2d8144b7880597b6e6d3dfd63a9a9efae3f533d3' "$WITNESS_ROOT/rustc.txt"
+          cargo +1.97.0 fetch --locked --target x86_64-unknown-linux-gnu
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 6291456
+      - name: Compile and execute exactly one numeric Rust capacity unit
+        timeout-minutes: 42
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+          python3 -I -B - "$WITNESS_ROOT" <<'PY'
+          import hashlib,json,os,pathlib,re,selectors,shutil,subprocess,sys
+          root=pathlib.Path(sys.argv[1]);repo=pathlib.Path.cwd()
+          cap=16*1024*1024
+          def sha(data):return hashlib.sha256(data).hexdigest()
+          def run(label,argv,cwd,env,limit,allow_diagnostic=False):
+              paths={1:root/(label+".out"),2:root/(label+".err")}
+              counts={1:0,2:0};overflow=False
+              with paths[1].open("xb") as out,paths[2].open("xb") as err:
+                  p=subprocess.Popen(["/usr/bin/timeout","--kill-after=5s",limit,*map(str,argv)],cwd=cwd,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+                  with selectors.DefaultSelector() as sel:
+                      sel.register(p.stdout,selectors.EVENT_READ,(1,out))
+                      sel.register(p.stderr,selectors.EVENT_READ,(2,err))
+                      while sel.get_map():
+                          for key,_ in sel.select():
+                              data=os.read(key.fileobj.fileno(),65536)
+                              if not data:sel.unregister(key.fileobj);continue
+                              number,sink=key.data;kept=data[:cap-counts[number]]
+                              sink.write(kept);counts[number]+=len(kept)
+                              if len(kept)!=len(data):overflow=True
+                  status=p.wait()
+              stdout=paths[1].read_bytes();stderr=paths[2].read_bytes()
+              print(label,"exit",status,"stdout",len(stdout),sha(stdout),"stderr",len(stderr),sha(stderr),flush=True)
+              if status!=0 or overflow:
+                  sys.stdout.buffer.write(stdout[-8192:]);sys.stdout.buffer.write(stderr[-16384:]);sys.stdout.flush()
+                  if overflow or not (allow_diagnostic and 0<status<124):
+                      raise RuntimeError(label+" failed or exceeded retained-output bound")
+              return status,stdout,stderr
+          # This unconditional Mach-O module is built on the Linux host.
+          # The unit uses only tiny synthetic numeric section metadata.
+          # No Apple object, provider link/sign, native target or application is executed.
+          unit=["cargo","+1.97.0","test","--offline","--locked","--target","x86_64-unknown-linux-gnu","-p","wang-aot","--lib","macho_stock::tests::apple_stock_capacity_diagnostic_exact_cohorts_without_large_allocation","--","--test-threads=1","--exact"]
+          unit_status,out,err=run("capacity-unit",unit,repo,dict(os.environ),"30m",True)
+          def unit_passed(status,output):
+              if status!=0:return False
+              try: lines=output.decode("utf8").splitlines()
+              except UnicodeError:return False
+              running=[line for line in lines if line.startswith("running ")]
+              summaries=[line for line in lines if line.startswith("test result:")]
+              cases=[line for line in lines if line.startswith("test ") and not line.startswith("test result:")]
+              return running==["running 1 test"] and cases==["test macho_stock::tests::apple_stock_capacity_diagnostic_exact_cohorts_without_large_allocation ... ok"] and len(summaries)==1 and re.fullmatch(r"test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured; \d+ filtered out; finished in [0-9.]+s",summaries[0]) is not None
+          good=b"running 1 test\ntest macho_stock::tests::apple_stock_capacity_diagnostic_exact_cohorts_without_large_allocation ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 729 filtered out; finished in 0.00s\n"
+          assert unit_passed(0,good)
+          assert all(not unit_passed(status,data) for status,data in [(101,good),(-9,good),(0,good+b"running 2 tests\n"),(0,good+b"running 1 test\n"),(0,good+b"test foreign ... FAILED\n"),(0,good+b"test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 729 filtered out; finished in 0.00s\n"),(0,good.replace(b" ... ok",b" ... FAILED")),(0,good+b"\xff")])
+          unit_ok=unit_passed(unit_status,out)
+          print("APPLE_MACHO_CAPACITY_NUMERIC_UNIT",unit_status,"pass" if unit_ok else "not-passed",flush=True)
+          assert unit_ok
+          PY
+          test -z "$(git status --porcelain)"
+      - name: Remove only owned diagnostic scratch
+        if: always()
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/wang-native-apple-macho-capacity-diagnostic-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if [ -d "$root" ] && [ ! -L "$root" ] && [ "${WITNESS_ROOT:-}" = "$root" ]; then
+            rm -rf -- "$root"
+            test ! -e "$root"
+          fi
