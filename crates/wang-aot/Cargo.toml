@@ -7,6 +7,8 @@ repository.workspace = true
 authors.workspace = true
 
 [features]
+# Nondefault libtest object-only qualification; no production route.
+private-graphics-object-witness = ["wang-core/private-graphics-object-witness"]
 # Optional compiler-owned HTTP-only Linux x64 asset metadata; no selector yet.
 linux-x64-stock-http-local = []
 # Internal libtest bridge only. No normal compiler or CLI route uses it.

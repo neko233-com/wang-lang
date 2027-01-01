@@ -64,6 +64,8 @@ mod win_d3d12_stock;
 mod win_cpu_window_stock;
 mod secure_stock_abi;
 mod gui_stock_abi;
+#[cfg(all(test,feature="private-graphics-object-witness"))]
+mod graphics_checked_witness;
 mod font_stock_abi;
 mod msi_stock_abi;
 #[cfg(test)]
@@ -1592,6 +1594,8 @@ struct AotCompiler<'a> {
     hosted_win64_leaf: bool,
     self_link_win64: bool,
     stock_no_external_ffi: bool,
+    #[cfg(all(test,feature="private-graphics-object-witness"))]
+    graphics_object_witness:bool,
     reachable_prelinked_secure: bool,
     pruned_names: HashSet<String>,
     prune_implicit_json_defaults: bool,
@@ -1881,6 +1885,8 @@ impl<'a> AotCompiler<'a> {
             hosted_win64_leaf,
             self_link_win64: in_tree_win64,
             stock_no_external_ffi: stock_arm64,
+            #[cfg(all(test,feature="private-graphics-object-witness"))]
+            graphics_object_witness:false,
             reachable_prelinked_secure: false,
             root_plan: None,
             typed_plan,
@@ -2527,6 +2533,12 @@ impl<'a> AotCompiler<'a> {
     }
 
     fn hosted_import(&mut self, symbol: &str, params: &[ClType], returns: &[ClType]) -> Result<RuntimeId, String> {
+        #[cfg(all(test,feature="private-graphics-object-witness"))]
+        if symbol.starts_with("wang_graphics_") {
+            if !self.graphics_object_witness || !graphics_checked_witness::import_shape(symbol,params,returns) {
+                return Err("E_GRAPHICS_WITNESS_DISABLED: exact private checked graphics import required".into());
+            }
+        }
         if secure_stock_abi::expected_arity(symbol).is_some() && !secure_stock_abi::matches_physical(symbol,params,returns) {
             return Err(format!("official secure provider ABI signature mismatch: {symbol}"));
         }
@@ -9085,6 +9097,30 @@ fn map_method(
             let entry=self.hosted_import("wang_msi_authoring_database",&[types::I64;2],&[types::I64])?;
             return self.call_runtime(builder,entry,&values).ok_or_else(||"invalid MSI provider result".into());
         }
+        #[cfg(all(test,feature="private-graphics-object-witness"))]
+        if let Some(op)=graphics_checked_witness::lookup(name){
+            use graphics_checked_witness::Logical;
+            use wang_core::types::{InlineSum,SumPayload,SumWidth,IntTy};
+            if !self.graphics_object_witness{return Err("E_GRAPHICS_WITNESS_DISABLED: private object route not selected".into());}
+            if !self.stock_no_external_ffi||!targets::is_stock_apple(self.module.isa().triple()){
+                return Err("E_GRAPHICS_UNSUPPORTED_TARGET: private Apple arm64 stock object only".into());
+            }
+            if args.len()!=op.args.len(){return Err("E_GRAPHICS_WITNESS_TYPE: exact argument count".into());}
+            for(arg,expected)in args.iter().zip(op.args){
+                let ty=match expected {Logical::I32=>Type::Int(IntTy::I32),Logical::I64=>Type::Int(IntTy::I64),
+                    Logical::Bytes=>Type::Bytes,Logical::Bool=>Type::Bool};
+                if self.expr_type(arg.id)?!=ty{return Err("E_GRAPHICS_WITNESS_TYPE: exact argument".into());}
+            }
+            let payload=match op.success{Logical::I64=>SumPayload::Signed(SumWidth::W64),Logical::Bool=>SumPayload::Bool,
+                Logical::Bytes=>SumPayload::OwnedBytes,Logical::I32=>return Err("E_GRAPHICS_WITNESS_TYPE: result".into())};
+            if self.expr_type(call_id)?!=Type::InlineSum(InlineSum::Result(payload,SumPayload::OwnedStr)){
+                return Err("E_GRAPHICS_WITNESS_TYPE: exact result".into());
+            }
+            let values=self.eval_args(builder,state,args)?;
+            let operands=values.into_iter().map(|value|self.coerce_sig_arg(builder,value,types::I64)).collect::<Vec<_>>();
+            let entry=self.hosted_import(op.symbol,&vec![types::I64;args.len()],&[types::I64])?;
+            return self.call_runtime(builder,entry,&operands).ok_or_else(||"E_GRAPHICS_WITNESS_TYPE: missing result".into());
+        }
         if let Some(op) = wang_core::native_provider::lookup(name) {
             use wang_core::native_provider::{Arg, Family};
             let target = self.module.isa().triple();
@@ -11456,6 +11492,8 @@ fn require_font_native_target(program:&CheckedProject,stock_apple:bool)->Result<
     if !stock_apple&&program.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if name.starts_with("Sys.FontFace"))){return Err(AotError::unsupported(FONT_NATIVE_UNSUPPORTED));}Ok(())
 }
 fn require_stock_official_provider(object:&[u8],stock_linux:bool,stock_linux_arm64:bool,stock_apple:bool,stock_win:bool,stock_win_arm64:bool)->Result<(),AotError>{
+    #[cfg(all(test,feature="private-graphics-object-witness"))]
+    graphics_checked_witness::deny_before_legacy(object,stock_apple).map_err(AotError::unsupported)?;
     let font=font_stock_abi::provider_imports(object).map_err(AotError::unsupported)?;
     if font {
         if !stock_apple{return Err(AotError::unsupported(FONT_NATIVE_UNSUPPORTED));}

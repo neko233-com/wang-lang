@@ -20,6 +20,11 @@ pub mod formatter;
 pub mod hybrid;
 pub mod host;
 pub mod native_provider;
+#[cfg(feature="private-graphics-object-witness")]
+mod native_graphics_v1;
+#[cfg(feature="private-graphics-object-witness")]
+#[doc(hidden)]
+pub mod private_graphics_witness;
 mod hot_schema;
 pub mod interp;
 mod packed_storage;

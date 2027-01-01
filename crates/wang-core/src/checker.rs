@@ -8551,6 +8551,33 @@ impl Checker {
                     }if valid{Type::InlineSum(InlineSum::Result(payload,SumPayload::OwnedStr))}else{Type::Error}
                 }
             }
+            #[cfg(feature="private-graphics-object-witness")]
+            name if crate::private_graphics_witness::active() && crate::native_graphics_v1::lookup(name).is_some() => {
+                use crate::native_graphics_v1::Logical;
+                let op=crate::native_graphics_v1::lookup(name).expect("exact graphics operation");
+                let expected:Vec<Type>=op.args.iter().map(|arg|match arg{
+                    Logical::I32=>Type::Int(IntTy::I32),Logical::I64=>Type::Int(IntTy::I64),
+                    Logical::Bytes=>Type::Bytes,Logical::Bool=>Type::Bool,
+                }).collect();
+                let payload=match op.success {
+                    Logical::I64=>SumPayload::Signed(SumWidth::W64),
+                    Logical::Bool=>SumPayload::Bool,Logical::Bytes=>SumPayload::OwnedBytes,
+                    Logical::I32=>unreachable!("graphics v1 result"),
+                };
+                if args.len()!=expected.len(){simple(self,args,&expected,Type::Error)}else{
+                    let mut valid=true;
+                    for(arg,ty)in args.iter().zip(expected){
+                        let actual=self.check_expr(arg,None);
+                        if matches!(ty,Type::Int(_))&&matches!(&actual,Type::LitInt(_)){
+                            valid &= !self.coerce(arg,actual,&ty).is_error();
+                        }else if actual!=ty{
+                            if !actual.is_error(){self.error_code(module,arg.span,"E_GRAPHICS_WITNESS_TYPE","fixed typed graphics fixture requires exact integer and owned byte carriers");}
+                            valid=false;
+                        }
+                    }
+                    if valid{Type::InlineSum(InlineSum::Result(payload,SumPayload::OwnedStr))}else{Type::Error}
+                }
+            }
             "Sys.FsOpenByteReader" | "Sys.FsByteReaderSize" | "Sys.FsReadByteReaderRange" | "Sys.FsCloseByteReader" | "Sys.FsByteReaderValidatePrivate" | "Sys.FsReadPrivateByteReader" | "Sys.FsReadPrivateSessionToken" => {
                 let i64ty = Type::Int(IntTy::I64);
                 let (expected, payload) = match name {
