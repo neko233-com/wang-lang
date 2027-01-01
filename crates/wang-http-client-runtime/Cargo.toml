@@ -6,21 +6,32 @@ license = "MIT"
 publish = false
 description = "Shared canonical Wang HTTP client runtime"
 
+[features]
+default = ["host-client"]
+# Preserve the exact prior host graph and protocol behavior.
+host-client = [
+    "reqwest/http2", "reqwest/rustls", "rustls/tls12",
+    "dep:base64", "dep:brotli", "dep:bytes", "dep:flate2",
+    "dep:h3", "dep:h3-quinn", "dep:http", "dep:ring",
+    "dep:tokio", "dep:webpki-roots",
+]
+# Separate private signed-provider build graph, no ambient/default provider.
+stock-local-client = ["reqwest/rustls-no-provider"]
+
 [dependencies]
-base64 = "0.22"
-brotli = "8"
-bytes = "1"
-flate2 = "1"
-h3 = "0.0.9"
-h3-quinn = "0.0.12"
-http = "1"
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "http2", "rustls"] }
-ring = "=0.17.14"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+base64 = { version = "0.22", optional = true }
+brotli = { version = "8", optional = true }
+bytes = { version = "1", optional = true }
+flate2 = { version = "1", optional = true }
+h3 = { version = "0.0.9", optional = true }
+h3-quinn = { version = "0.0.12", optional = true }
+http = { version = "1", optional = true }
+reqwest = { version = "0.13", default-features = false, features = ["blocking"] }
+ring = { version = "=0.17.14", optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 serde_json = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "io-util", "macros", "fs"] }
-webpki-roots = "0.26"
-wang_tls_static_proof = { path = "../wang-tls-runtime", default-features = false, features = ["host-domain"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "io-util", "macros", "fs"], optional = true }
+webpki-roots = { version = "0.26", optional = true }
 
 [workspace]
 resolver = "2"

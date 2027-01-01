@@ -10,7 +10,6 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
-use wang_tls_static_proof::{build_explicit_client_config, TlsProtocol};
 
 const BODY_MAX: usize = 4 * 1024 * 1024;
 const REQUEST_MAX: usize = 1024 * 1024;
@@ -106,6 +105,22 @@ impl Resolve for OnlyLocalResolver {
         Box::pin(std::future::ready(result))
     }
 }
+// Private H1-only explicit trust profile. The prior signed TLS crate remains
+// byte-identical to its existing asset source manifests; this uses the same
+// locked rustls/ring configuration and exact approved record policy.
+fn explicit_http1_config(ca_der: &[u8]) -> Result<rustls::ClientConfig, StartError> {
+    if ca_der.is_empty() || ca_der.len() > 16384 { return Err(StartError::Invalid); }
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(rustls::pki_types::CertificateDer::from(ca_der.to_vec()))
+        .map_err(|_| StartError::Invalid)?;
+    let builder = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|_| StartError::Internal)?;
+    let mut config = builder.with_root_certificates(roots).with_no_client_auth();
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    config.enable_early_data = false;
+    Ok(config)
+}
 struct Prepared { client: Client, request: Request }
 fn prepare(req: &HttpRequest, route: LocalRoute<'_>) -> Result<Prepared, StartError> {
     if req.proto != Proto::Http11 || req.ca_pem.is_some() { return Err(StartError::Unsupported); }
@@ -143,11 +158,9 @@ fn prepare(req: &HttpRequest, route: LocalRoute<'_>) -> Result<Prepared, StartEr
             if let Ok(ip) = trusted_name.parse::<IpAddr>() {
                 if ip != IpAddr::V4(*endpoint.ip()) { return Err(StartError::Invalid); }
             }
-            // Exact same explicit DER, ring, TLS1.3, ALPN and disabled early
-            // data config factory as the existing signed TLS source. This is
-            // a version-matched Rust prototype, not a signed provider asset.
-            let config = build_explicit_client_config(ca_der, TlsProtocol::Http1)
-                .map_err(|_| StartError::Invalid)?;
+            // Exact same H1 DER/ring/TLS1.3 policy, without changing the
+            // immutable signed provider's source closure or using its assets.
+            let config = explicit_http1_config(ca_der).map_err(|_| StartError::Invalid)?;
             builder = builder.https_only(true)
                 .dns_resolver(Arc::new(OnlyLocalResolver { name: Some(trusted_name.to_owned()), endpoint }))
                 .tls_backend_preconfigured(config);

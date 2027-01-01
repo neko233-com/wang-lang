@@ -7,13 +7,12 @@
 //! 不做透明降级：调用方指定 `Http3` 而网络/服务器不支持时直接返回错误；
 //! `Auto` 只在 h1/h2 的 TLS ALPN 内协商，不做 h3 alt-svc 升级（后续缓存层负责）。
 
-use std::net::SocketAddr;
-use std::sync::Arc;
-use std::time::Duration;
+#[cfg(all(feature = "host-client", feature = "stock-local-client"))]
+compile_error!("host-client and stock-local-client are mutually exclusive build profiles");
+#[cfg(not(any(feature = "host-client", feature = "stock-local-client")))]
+compile_error!("select exactly one HTTP client runtime build profile");
 
-use bytes::Bytes;
-use h3_quinn::quinn;
-use serde_json::Value as JsonValue;
+use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Proto {
@@ -96,6 +95,14 @@ impl From<reqwest::Error> for HttpError {
         Self(format!("http1/2 transport: {e}"))
     }
 }
+
+#[cfg(feature = "host-client")]
+mod host {
+use super::{HttpError, HttpRequest, HttpResponse, Proto};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
+use bytes::Bytes;
+use h3_quinn::quinn;
+use serde_json::Value as JsonValue;
 
 pub fn send(req: &HttpRequest) -> Result<HttpResponse, HttpError> {
     match req.proto {
@@ -548,6 +555,10 @@ pub fn request_from_json(url: String, opts: &JsonValue) -> Result<HttpRequest, H
     Ok(req)
 }
 
+}
+
+#[cfg(feature = "host-client")]
+pub use host::{fetch, quic_exchange, request_from_json, send};
 
 /// Internal explicit local-only provider prototype; no public language ABI.
 pub mod stock_local_http1;
