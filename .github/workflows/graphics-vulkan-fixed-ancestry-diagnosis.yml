@@ -1,0 +1,165 @@
+name: Wang Vulkan fixed system ancestry diagnosis only
+on:
+  workflow_dispatch:
+    inputs:
+      expected_head:
+        description: Exact reviewed workflow main commit
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: wang-vulkan-fixed-system-ancestry-diagnosis
+  cancel-in-progress: false
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    env:
+      EXPECTED_HEAD: ${{ inputs.expected_head }}
+    steps:
+      - name: Identify first failed fixed metadata predicate only
+        shell: bash
+        run: |
+          set -euo pipefail
+          hold() { printf '%s\n' 'VULKAN_ANCESTRY_ONLY_HOLD_AUTHORITY_OR_RUNNER'; exit 1; }
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch &&
+             "$GITHUB_REPOSITORY" == neko233-com/wang-lang &&
+             "$GITHUB_REPOSITORY_ID" == 1485867597 &&
+             "$GITHUB_REF" == refs/heads/main &&
+             "$GITHUB_WORKFLOW_REF" == neko233-com/wang-lang/.github/workflows/graphics-vulkan-fixed-ancestry-diagnosis.yml@refs/heads/main &&
+             "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ &&
+             "$GITHUB_SHA" == "$EXPECTED_HEAD" &&
+             "$GITHUB_WORKFLOW_SHA" == "$EXPECTED_HEAD" &&
+             "$GITHUB_RUN_ATTEMPT" == 1 &&
+             "$RUNNER_ENVIRONMENT" == github-hosted &&
+             "$RUNNER_OS" == Linux &&
+             "$RUNNER_ARCH" == X64 &&
+             "${ImageOS:-}" == ubuntu24 &&
+             "${ImageVersion:-}" == 20261129.29.1 ]] || hold
+          # No checkout, network, external utility, package tool or scratch.
+          # These Bash builtins reject obvious path identity drift before Python starts.
+          for directory in / /usr /usr/bin; do
+            [[ -d "$directory" && ! -L "$directory" ]] || hold
+          done
+          python=/usr/bin/python3.12
+          [[ -f "$python" && ! -L "$python" && -x "$python" ]] || hold
+          exec "$python" -I -B -S - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import PurePosixPath
+          import stat
+          import sys
+
+          PYTHON = "/usr/bin/python3.12"
+          PYTHON_BYTES = 8020928
+          PYTHON_SHA = "e50d468e8b0adfb05733f5b87b3cff34829c4a8c1aea50c865aa8bdfe4bb150f"
+          FIXED = (
+              "/usr/bin/dpkg-query",
+              "/usr/bin/dpkg",
+              "/usr/bin/gpg",
+              "/usr/bin/gpgv",
+              "/usr/bin/apt-get",
+              "/usr/bin/apt-config",
+              "/usr/lib/apt/methods/file",
+              "/usr/lib/apt/methods/copy",
+              "/usr/lib/apt/methods/gpgv",
+              "/usr/share/keyrings/ubuntu-archive-keyring.gpg",
+              "/etc/ssl/certs/ca-certificates.crt",
+              PYTHON,
+          )
+
+          def hold_identity():
+              print("VULKAN_ANCESTRY_ONLY_HOLD_PYTHON_IDENTITY", flush=True)
+              raise SystemExit(1)
+
+          def predicate(s, wanted, guard):
+              # Exactly Stage A's original short-circuit predicate order.
+              if not wanted(s.st_mode):
+                  return guard + ":TYPE"
+              if s.st_uid != 0:
+                  return guard + ":OWNER"
+              if s.st_mode & 0o022:
+                  return guard + ":WRITABLE"
+              return None
+
+          def file_type(s):
+              for check, name in ((stat.S_ISDIR, "directory"), (stat.S_ISREG, "regular"),
+                                  (stat.S_ISLNK, "symlink"), (stat.S_ISCHR, "char"),
+                                  (stat.S_ISBLK, "block"), (stat.S_ISFIFO, "fifo"),
+                                  (stat.S_ISSOCK, "socket")):
+                  if check(s.st_mode):
+                      return name
+              return "other"
+
+          def check(path, wanted, guard):
+              # Only literal paths from FIXED and their lexical ancestors.
+              try:
+                  s = os.lstat(path)
+              except OSError:
+                  return {"path": str(path), "type": "unavailable",
+                          "uid": None, "mode": None, "predicate": guard + ":LSTAT"}
+              bad = predicate(s, wanted, guard)
+              if bad is None:
+                  return None
+              return {"path": str(path), "type": file_type(s), "uid": s.st_uid,
+                      "mode": format(stat.S_IMODE(s.st_mode), "04o"), "predicate": bad}
+
+          def identity(s):
+              return (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_size,
+                      s.st_mtime_ns, s.st_ctime_ns)
+
+          def python_identity():
+              # Post-start identity check only; not independent interpreter attestation.
+              # Same pinned hosted image and known stock executable from prior actual run.
+              if (sys.version_info[:2] != (3, 12) or sys.executable != PYTHON
+                      or sys.base_prefix != "/usr" or os.geteuid() == 0
+                      or os.uname().sysname != "Linux" or os.uname().machine != "x86_64"):
+                  hold_identity()
+              try:
+                  for parent in reversed(PurePosixPath(PYTHON).parents):
+                      if check(parent, stat.S_ISDIR, "TOOL_ANCESTRY") is not None:
+                          hold_identity()
+                  before = os.lstat(PYTHON)
+                  if predicate(before, stat.S_ISREG, "TOOL_FILE") is not None or before.st_size != PYTHON_BYTES:
+                      hold_identity()
+                  h = hashlib.sha256()
+                  fd = os.open(PYTHON, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+                  with os.fdopen(fd, "rb") as f:
+                      if identity(before) != identity(os.fstat(f.fileno())):
+                          hold_identity()
+                      remaining = PYTHON_BYTES
+                      while remaining:
+                          block = f.read(min(1024 * 1024, remaining))
+                          if not block:
+                              hold_identity()
+                          h.update(block)
+                          remaining -= len(block)
+                      if f.read(1) or identity(before) != identity(os.fstat(f.fileno())):
+                          hold_identity()
+                  if identity(before) != identity(os.lstat(PYTHON)) or h.hexdigest() != PYTHON_SHA:
+                      hold_identity()
+              except OSError:
+                  hold_identity()
+
+          def first_failure():
+              for path in FIXED:
+                  p = PurePosixPath(path)
+                  for parent in reversed(p.parents):
+                      row = check(parent, stat.S_ISDIR, "TOOL_ANCESTRY")
+                      if row is not None:
+                          return row
+                  row = check(p, stat.S_ISREG, "TOOL_FILE")
+                  if row is not None:
+                      return row
+              return None
+
+          python_identity()
+          failure = first_failure()
+          python_identity()
+          if failure is not None:
+              print("VULKAN_ANCESTRY_ONLY_HOLD",
+                    json.dumps(failure, sort_keys=True, separators=(",", ":")), flush=True)
+              raise SystemExit(1)
+          print("VULKAN_ANCESTRY_ONLY_FIXED_PATHS_MATCH_NOT_CUSTODY", flush=True)
+          PY
