@@ -1,0 +1,928 @@
+name: Linux owned-process-group internal witness
+on:
+  workflow_dispatch:
+    inputs:
+      expected_head:
+        description: Exact reviewed public main workflow commit
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: wang-linux-owned-process-group-private-witness
+  cancel-in-progress: false
+jobs:
+  exact-group-cohort:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      EXPECTED_HEAD: ${{ inputs.expected_head }}
+      CWANG: '0'
+      CARGO_BUILD_JOBS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+    steps:
+      - name: Verify trusted exact authority
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$EXPECTED_HEAD"
+          test "$GITHUB_WORKFLOW_SHA" = "$EXPECTED_HEAD"
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          python3 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1],encoding="utf-8"))["repository"]
+          assert r["id"]==1485867597 and r["full_name"]=="neko233-com/wang-lang" and r["private"] is False and r["default_branch"]=="main"
+          PY
+      - name: Checkout trusted exact main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Exact test-only overlay and owned scratch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          root="$(mktemp -d "$RUNNER_TEMP/wang-process-group.XXXXXXXX")"
+          test -d "$root"
+          printf '%s\n' "$EXPECTED_HEAD" > "$root/owner"
+          trap 'rm -rf -- "$root"' EXIT
+          mkdir "$root/target" "$root/cargo" "$root/tmp"
+          printf 'WITNESS_ROOT=%s\nCARGO_TARGET_DIR=%s\nCARGO_HOME=%s\nTMPDIR=%s\nTEMP=%s\nTMP=%s\n' "$root" "$root/target" "$root/cargo" "$root/tmp" "$root/tmp" "$root/tmp" >> "$GITHUB_ENV"
+          trap - EXIT
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 8388608
+          python3 -I -B - <<'PY'
+          import hashlib,json,pathlib,subprocess
+          pins=json.loads(r'''{"crates/wang-core/src/lib.rs":"2d66b76e593b5eb057b536b0f3266befc9149394","crates/wang-core/Cargo.toml":"fa83020771a77cd239f9e066e134bf1ed1018bc2","Cargo.lock":"f24c1c4650929f8521541e3dc273a9550eb8da67","Cargo.toml":"27d0a1727ff3905327580135983b32732d64259a","rust-toolchain.toml":"f74a3f3008c00049c757e878f81fa11090364710",".cargo/config.toml":"91e7e944e65d2afa6e797bdcc514f8725d49fdab",".gitattributes":"a2063f23a3aca42ad9d319eaa9b6c689169fbc71","AGENTS.md":"53822ad41d5bc8e5abc17e6274db2648872bed6a"}''')
+          for name,expected in pins.items():
+              b=pathlib.Path(name).read_bytes()
+              assert subprocess.check_output(["git","rev-parse","HEAD:"+name],text=True).strip()==expected
+              assert hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()==expected
+          new=pathlib.Path("crates/wang-core/src/process_direct.rs")
+          assert not new.exists()
+          p=pathlib.Path("crates/wang-core/src/lib.rs")
+          a=b"pub mod builtins;\n"
+          b=a+b"#[cfg(test)]\nmod process_direct;\n"
+          old=p.read_bytes();assert old.count(a)==1
+          v=old.replace(a,b,1)
+          assert len(v)==2116 and hashlib.sha256(v).hexdigest()=="305a5ed266c70ae7032429809063d4c9cfa5861447d97aa4922c32dd062d6d93"
+          assert hashlib.sha1(b"blob "+str(len(v)).encode()+b"\0"+v).hexdigest()=="c34f3629dc986b250d90e069c84a169337e948ce"
+          p.write_bytes(v)
+          PY
+          cat > crates/wang-core/src/process_direct.rs <<'WANG_PROCESS_DIRECT_SOURCE'
+          //! Private staged Linux host proof for direct trusted executables only.
+          //! No public builtin, no native/WBC lowering, no shell or PATH lookup.
+          //! A pidfd binds signals and reaping to the owned direct child. This is not
+          //! a process-tree sandbox: descendants, hostile executable mutation, external
+          //! reapers, and kernel-blocked spawn/filesystem operations are not admitted
+          //! production guarantees. A cleanup/custody failure poisons future launches.
+          
+          use std::path::PathBuf;
+          use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+          use std::time::Duration;
+          
+          const MAX_ARGS: usize = 64;
+          const MAX_ARG_BYTES: usize = 4096;
+          const MAX_TOTAL_ARG_BYTES: usize = 16384;
+          const MAX_PATH_BYTES: usize = 4096;
+          const MAX_CAPTURE: usize = 1024 * 1024;
+          const MAX_OWNERS: usize = 4;
+          const MAX_TIMEOUT_MS: u64 = 60_000;
+          static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+          static POISONED: AtomicBool = AtomicBool::new(false);
+          
+          #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+          pub(crate) enum State {
+              Exited, Signaled, InvalidRequest, Unsupported, Busy, Poisoned,
+              SpawnFailed, TimedOut, Cancelled, StdoutLimit, StderrLimit,
+              CaptureFailed, CleanupFailed,
+          }
+          #[derive(Debug)]
+          pub(crate) struct Outcome {
+              pub state: State,
+              pub exit_code: Option<i32>,
+              pub signal: Option<i32>,
+              pub stdout: Vec<u8>,
+              pub stderr: Vec<u8>,
+              pub direct_child_reaped: bool,
+          }
+          impl Outcome {
+              fn refusal(state: State) -> Self {
+                  Self { state, exit_code: None, signal: None, stdout: Vec::new(),
+                      stderr: Vec::new(), direct_child_reaped: false }
+              }
+          }
+          pub(crate) struct Request {
+              pub executable: PathBuf,
+              pub args: Vec<String>,
+              pub cwd: PathBuf,
+              pub timeout_ms: u64,
+              pub stdout_max: usize,
+              pub stderr_max: usize,
+          }
+          fn valid_request(r: &Request) -> bool {
+              fn path(p: &std::path::Path) -> bool {
+                  p.is_absolute() && p.to_str().is_some_and(|s|
+                      !s.is_empty() && s.len() <= MAX_PATH_BYTES && !s.as_bytes().contains(&0))
+              }
+              if !path(&r.executable) || !path(&r.cwd) || r.args.len() > MAX_ARGS ||
+                  !(1..=MAX_TIMEOUT_MS).contains(&r.timeout_ms) ||
+                  r.stdout_max > MAX_CAPTURE || r.stderr_max > MAX_CAPTURE {
+                  return false;
+              }
+              let mut total = 0usize;
+              for arg in &r.args {
+                  if arg.len() > MAX_ARG_BYTES || arg.as_bytes().contains(&0) { return false; }
+                  total += arg.len() + 1;
+                  if total > MAX_TOTAL_ARG_BYTES { return false; }
+              }
+              true
+          }
+          struct Permit;
+          impl Permit {
+              fn acquire() -> Result<Self, State> {
+                  if POISONED.load(Ordering::Acquire) { return Err(State::Poisoned); }
+                  ACTIVE.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n|
+                      (n < MAX_OWNERS).then_some(n + 1)).map_err(|_| State::Busy)?;
+                  // Close the admission race if another concurrent owner becomes uncertain.
+                  if POISONED.load(Ordering::Acquire) {
+                      ACTIVE.fetch_sub(1, Ordering::AcqRel); return Err(State::Poisoned);
+                  }
+                  Ok(Self)
+              }
+          }
+          impl Drop for Permit {
+              fn drop(&mut self) { ACTIVE.fetch_sub(1, Ordering::AcqRel); }
+          }
+          pub(crate) fn run(request: Request, cancelled: impl Fn() -> bool) -> Outcome {
+              if !valid_request(&request) { return Outcome::refusal(State::InvalidRequest); }
+              if cancelled() { return Outcome::refusal(State::Cancelled); }
+              #[cfg(target_os = "linux")]
+              {
+                  let _permit = match Permit::acquire() { Ok(p) => p, Err(s) => return Outcome::refusal(s) };
+                  linux::run(request, cancelled)
+              }
+              #[cfg(not(target_os = "linux"))]
+              {
+                  let _ = request;
+                  Outcome::refusal(State::Unsupported)
+              }
+          }
+          
+          #[cfg(target_os = "linux")]
+          mod linux {
+              use super::*;
+              use std::io::{self, Read};
+              use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+              use std::os::unix::fs::PermissionsExt;
+              use std::process::{Child, Command, Stdio};
+              use std::time::Instant;
+          
+              const CLEANUP_GRACE: Duration = Duration::from_secs(1);
+              const POLL: Duration = Duration::from_millis(2);
+              #[derive(Clone, Copy)]
+              enum Exit { Code(i32), Signal(i32) }
+          
+              // A stock Linux host must have pidfd and default, non-auto-reaping
+              // SIGCHLD. Sole direct-child ownership is a precondition of this internal
+              // cohort; arbitrary embedding applications with external reapers are not.
+              fn pidfd(pid: libc::pid_t) -> io::Result<OwnedFd> {
+                  let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0u32) };
+                  if fd < 0 { Err(io::Error::last_os_error()) }
+                  else { Ok(unsafe { OwnedFd::from_raw_fd(fd as i32) }) }
+              }
+              fn signal(fd: &OwnedFd, sig: i32) -> io::Result<()> {
+                  let rc = unsafe { libc::syscall(libc::SYS_pidfd_send_signal, fd.as_raw_fd(), sig,
+                      std::ptr::null::<libc::siginfo_t>(), 0u32) };
+                  if rc == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+              }
+              fn available() -> bool {
+                  let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+                  if unsafe { libc::sigaction(libc::SIGCHLD, std::ptr::null(), &mut action) } != 0 ||
+                      action.sa_sigaction != libc::SIG_DFL || action.sa_flags & libc::SA_NOCLDWAIT != 0 {
+                      return false;
+                  }
+                  // Signal 0 only checks whether the exact self pidfd permits signaling;
+                  // no signal is delivered and no unrelated PID is accessed.
+                  let Ok(fd) = pidfd(unsafe { libc::getpid() }) else { return false; };
+                  if signal(&fd, 0).is_err() { return false; }
+                  // pidfd_open is available on Linux 5.3 but P_PIDFD waitid only on
+                  // 5.4+. The self identity is not our child: require ECHILD as the
+                  // proof this kernel understands P_PIDFD before launching any child.
+                  let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+                  let rc = unsafe { libc::waitid(libc::P_PIDFD, fd.as_raw_fd() as libc::id_t,
+                      &mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) };
+                  rc == -1 && io::Error::last_os_error().raw_os_error() == Some(libc::ECHILD)
+              }
+              fn status(fd: &OwnedFd, pid: libc::pid_t, reap: bool) -> io::Result<Option<Exit>> {
+                  let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+                  let mut flags = libc::WEXITED | libc::WNOHANG;
+                  if !reap { flags |= libc::WNOWAIT; }
+                  loop {
+                      let rc = unsafe { libc::waitid(libc::P_PIDFD, fd.as_raw_fd() as libc::id_t,
+                          &mut info, flags) };
+                      if rc == 0 { break; }
+                      let e = io::Error::last_os_error();
+                      if e.kind() != io::ErrorKind::Interrupted { return Err(e); }
+                  }
+                  let found = unsafe { info.si_pid() };
+                  if found == 0 { return Ok(None); }
+                  if found != pid { return Err(io::Error::other("direct child identity mismatch")); }
+                  let value = unsafe { info.si_status() };
+                  match info.si_code {
+                      libc::CLD_EXITED => Ok(Some(Exit::Code(value))),
+                      libc::CLD_KILLED | libc::CLD_DUMPED => Ok(Some(Exit::Signal(value))),
+                      _ => Err(io::Error::other("unexpected direct child status")),
+                  }
+              }
+              fn nonblocking(f: &impl AsRawFd) -> io::Result<()> {
+                  let fd = f.as_raw_fd();
+                  let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+                  if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+                      return Err(io::Error::last_os_error());
+                  }
+                  Ok(())
+              }
+              enum ReadState { Idle, Data, End, Limit }
+              fn read_once(f: &mut dyn Read, buf: &mut Vec<u8>, cap: usize) -> io::Result<ReadState> {
+                  let mut block = [0u8; 8192];
+                  match f.read(&mut block) {
+                      Ok(0) => Ok(ReadState::End),
+                      Ok(n) => {
+                          if n > cap.saturating_sub(buf.len()) { return Ok(ReadState::Limit); }
+                          buf.extend_from_slice(&block[..n]); Ok(ReadState::Data)
+                      }
+                      Err(e) if matches!(e.kind(), io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock) => Ok(ReadState::Idle),
+                      Err(e) => Err(e),
+                  }
+              }
+              struct Owner {
+                  child: Child,
+                  identity: OwnedFd,
+                  pid: libc::pid_t,
+                  cleanup_attempted: bool,
+              }
+              impl Owner {
+                  fn finish(&mut self, complete: bool) -> io::Result<Exit> {
+                      if self.cleanup_attempted { return Err(io::Error::other("cleanup already attempted")); }
+                      self.cleanup_attempted = true;
+                      let result = self.finish_once(complete);
+                      if result.is_err() { POISONED.store(true, Ordering::Release); }
+                      result
+                  }
+                  fn finish_once(&self, complete: bool) -> io::Result<Exit> {
+                      let observed = status(&self.identity, self.pid, false)?;
+                      if observed.is_none() {
+                          if complete { return Err(io::Error::other("unobserved normal exit")); }
+                          // One exact pidfd signal, never a numeric PID or group fallback.
+                          if let Err(e) = signal(&self.identity, libc::SIGKILL) {
+                              // ESRCH can race natural completion; accept only an
+                              // independently observed final status of this same pidfd.
+                              if e.raw_os_error() != Some(libc::ESRCH) ||
+                                  status(&self.identity, self.pid, false)?.is_none() {
+                                  return Err(e);
+                              }
+                          }
+                      }
+                      let deadline = Instant::now() + CLEANUP_GRACE;
+                      loop {
+                          if let Some(exit) = status(&self.identity, self.pid, true)? { return Ok(exit); }
+                          if Instant::now() >= deadline { return Err(io::Error::other("direct child retirement deadline")); }
+                          std::thread::sleep(POLL);
+                      }
+                  }
+              }
+              impl Drop for Owner {
+                  fn drop(&mut self) {
+                      if !self.cleanup_attempted { let _ = self.finish(false); }
+                  }
+              }
+              fn trusted_paths(r: &Request) -> bool {
+                  let Ok(e) = std::fs::canonicalize(&r.executable) else { return false; };
+                  let Ok(d) = std::fs::canonicalize(&r.cwd) else { return false; };
+                  if e != r.executable || d != r.cwd { return false; }
+                  let Ok(m) = std::fs::symlink_metadata(&e) else { return false; };
+                  let Ok(cwd) = std::fs::symlink_metadata(&d) else { return false; };
+                  let mode = m.permissions().mode();
+                  m.file_type().is_file() && cwd.file_type().is_dir() &&
+                      mode & 0o111 != 0 && mode & 0o6000 == 0
+              }
+              pub(super) fn run(r: Request, cancelled: impl Fn() -> bool) -> Outcome {
+                  if !available() { return Outcome::refusal(State::Unsupported); }
+                  if !trusted_paths(&r) { return Outcome::refusal(State::InvalidRequest); }
+                  if cancelled() { return Outcome::refusal(State::Cancelled); }
+                  let deadline = Instant::now() + Duration::from_millis(r.timeout_ms);
+                  let child = Command::new(&r.executable).args(&r.args).current_dir(&r.cwd)
+                      .env_clear().stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
+                  let Ok(child) = child else { return Outcome::refusal(State::SpawnFailed); };
+                  let pid = match libc::pid_t::try_from(child.id()) {
+                      Ok(n) if n > 0 => n,
+                      _ => { POISONED.store(true, Ordering::Release); return Outcome::refusal(State::CleanupFailed); }
+                  };
+                  let identity = match pidfd(pid) {
+                      Ok(fd) => fd,
+                      Err(_) => {
+                          // No safe fd identity: do not signal a numeric PID. Deny all
+                          // subsequent launches in this host; ownership is uncertain.
+                          POISONED.store(true, Ordering::Release);
+                          return Outcome::refusal(State::CleanupFailed);
+                      }
+                  };
+                  let mut owner = Owner { child, identity, pid, cleanup_attempted: false };
+                  // Verify the exact pidfd is waitable as our child before any signal.
+                  if status(&owner.identity, owner.pid, false).is_err() {
+                      owner.cleanup_attempted = true;
+                      POISONED.store(true, Ordering::Release);
+                      return Outcome::refusal(State::CleanupFailed);
+                  }
+                  let (Some(mut stdout), Some(mut stderr)) =
+                      (owner.child.stdout.take(), owner.child.stderr.take()) else {
+                          return failed(&mut owner, State::CaptureFailed);
+                      };
+                  if nonblocking(&stdout).is_err() || nonblocking(&stderr).is_err() {
+                      drop(stdout); drop(stderr);
+                      return failed(&mut owner, State::CaptureFailed);
+                  }
+                  let (mut out, mut err) = (Vec::new(), Vec::new());
+                  let (mut out_end, mut err_end) = (false, false);
+                  let terminal = 'capture: loop {
+                      if cancelled() { break State::Cancelled; }
+                      if Instant::now() >= deadline { break State::TimedOut; }
+                      let mut progressed = false;
+                      for (f, buf, end, cap, limit) in [
+                          (&mut stdout as &mut dyn Read, &mut out, &mut out_end, r.stdout_max, State::StdoutLimit),
+                          (&mut stderr as &mut dyn Read, &mut err, &mut err_end, r.stderr_max, State::StderrLimit),
+                      ] {
+                          if *end { continue; }
+                          match read_once(f, buf, cap) {
+                              Ok(ReadState::Idle) => {},
+                              Ok(ReadState::Data) => progressed = true,
+                              Ok(ReadState::End) => *end = true,
+                              Ok(ReadState::Limit) => break 'capture limit,
+                              Err(_) => break 'capture State::CaptureFailed,
+                          }
+                      }
+                      match status(&owner.identity, owner.pid, false) {
+                          Ok(Some(Exit::Code(_))) if out_end && err_end => break State::Exited,
+                          Ok(Some(Exit::Signal(_))) if out_end && err_end => break State::Signaled,
+                          Ok(_) => {},
+                          Err(_) => break State::CaptureFailed,
+                      }
+                      if !progressed { std::thread::sleep(POLL); }
+                  };
+                  drop(stdout); drop(stderr);
+                  if !matches!(terminal, State::Exited | State::Signaled) {
+                      return failed(&mut owner, terminal);
+                  }
+                  match owner.finish(true) {
+                      Ok(Exit::Code(code)) => Outcome { state: State::Exited, exit_code: Some(code), signal: None,
+                          stdout: out, stderr: err, direct_child_reaped: true },
+                      Ok(Exit::Signal(sig)) => Outcome { state: State::Signaled, exit_code: None, signal: Some(sig),
+                          stdout: out, stderr: err, direct_child_reaped: true },
+                      Err(_) => Outcome::refusal(State::CleanupFailed),
+                  }
+              }
+              fn failed(owner: &mut Owner, state: State) -> Outcome {
+                  match owner.finish(false) {
+                      Ok(_) => Outcome { direct_child_reaped: true, ..Outcome::refusal(state) },
+                      Err(_) => Outcome::refusal(State::CleanupFailed),
+                  }
+              }
+          
+              // Linux-only private group experiment. No public host/runtime dispatch.
+              #[cfg(test)]
+              mod owned_group {
+                  use super::*;
+                  use std::os::unix::process::CommandExt;
+          
+                  // Linux v6.9 include/uapi/linux/pidfd.h: PIDFD_SIGNAL_PROCESS_GROUP
+                  // resolves PIDTYPE_PGID through the pidfd's exact struct pid, not a
+                  // reusable numeric PGID. No numeric kill or fallback is admitted.
+                  const GROUP_SCOPE: u32 = 1 << 2;
+                  const GROUP_GRACE: Duration = Duration::from_secs(3);
+                  fn group_signal(fd: &OwnedFd, sig: i32) -> io::Result<()> {
+                      let rc = unsafe { libc::syscall(libc::SYS_pidfd_send_signal,
+                          fd.as_raw_fd(), sig, std::ptr::null::<libc::siginfo_t>(), GROUP_SCOPE) };
+                      if rc == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+                  }
+                  fn group_available() -> bool {
+                      if !available() { return false; }
+                      let Ok(fd) = pidfd(unsafe { libc::getpid() }) else { return false; };
+                      match group_signal(&fd, 0) {
+                          Ok(()) => true,
+                          // A process which is not its own group leader need not have
+                          // an associated PGID. ESRCH confirms the scope flag is known.
+                          Err(e) => e.raw_os_error() == Some(libc::ESRCH),
+                      }
+                  }
+                  fn dedicated_subreaper() -> bool {
+                      let mut enabled: libc::c_int = 0;
+                      if unsafe { libc::prctl(libc::PR_GET_CHILD_SUBREAPER, &mut enabled as *mut libc::c_int,
+                          0usize, 0usize, 0usize) } != 0 || enabled != 1 { return false; }
+                      // Do not consume an existing child's status during preflight;
+                      // require a dedicated worker with no other child ownership.
+                      let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+                      let rc = unsafe { libc::waitid(libc::P_ALL, 0, &mut info,
+                          libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) };
+                      rc == -1 && io::Error::last_os_error().raw_os_error() == Some(libc::ECHILD)
+                  }
+                  struct GroupResult {
+                      outcome: Outcome,
+                      group_empty: bool,
+                      anchor_reaped: bool,
+                      adopted_reaped: usize,
+                  }
+                  impl GroupResult {
+                      fn refusal(s: State) -> Self {
+                          Self { outcome: Outcome::refusal(s), group_empty: false,
+                              anchor_reaped: false, adopted_reaped: 0 }
+                      }
+                  }
+                  struct GroupOwner {
+                      anchor: Child,
+                      group_fd: OwnedFd,
+                      pgid: libc::pid_t,
+                      leader: Option<(Child, OwnedFd, libc::pid_t)>,
+                      cleanup_attempted: bool,
+                  }
+                  struct Retired {
+                      observed: Option<Exit>,
+                      anchor_reaped: bool,
+                      leader_reaped: bool,
+                      adopted_reaped: usize,
+                  }
+                  fn reap_exact(fd: &OwnedFd, pid: libc::pid_t, deadline: Instant) -> io::Result<Exit> {
+                      loop {
+                          if let Some(exit) = status(fd, pid, true)? { return Ok(exit); }
+                          if Instant::now() >= deadline { return Err(io::Error::other("group direct reap deadline")); }
+                          std::thread::sleep(POLL);
+                      }
+                  }
+                  fn group_absent(fd: &OwnedFd) -> io::Result<bool> {
+                      match group_signal(fd, 0) {
+                          Ok(()) => Ok(false),
+                          Err(e) if e.raw_os_error() == Some(libc::ESRCH) => Ok(true),
+                          Err(e) => Err(e),
+                      }
+                  }
+                  impl GroupOwner {
+                      fn finish(&mut self, require_natural: bool) -> io::Result<Retired> {
+                          if self.cleanup_attempted { return Err(io::Error::other("group cleanup already attempted")); }
+                          self.cleanup_attempted = true;
+                          let result = self.finish_once(require_natural);
+                          if result.is_err() { POISONED.store(true, Ordering::Release); }
+                          result
+                      }
+                      fn finish_once(&mut self, require_natural: bool) -> io::Result<Retired> {
+                          // On normal completion retain the leader's exact pre-kill
+                          // status. The live anchor keeps the owned group identity
+                          // available even after the direct leader naturally exits.
+                          let observed = match &self.leader {
+                              Some((_, fd, pid)) => status(fd, *pid, false),
+                              None => Ok(None),
+                          };
+                          let anchor_live = matches!(status(&self.group_fd, self.pgid, false), Ok(None));
+                          let group_kill = group_signal(&self.group_fd, libc::SIGKILL);
+                          // Never substitute kill(-pgid), taskkill, or another PID.
+                          // Even if the anchor unexpectedly exited, its retained pidfd
+                          // still identifies only this original group on Linux; attempt
+                          // one cleanup, but refuse the result regardless.
+                          let deadline = Instant::now() + GROUP_GRACE;
+                          let anchor_exit = reap_exact(&self.group_fd, self.pgid, deadline);
+                          // Holding stdin until after the group kill/anchor reap is
+                          // deliberate; the trusted anchor only reads this pipe.
+                          self.anchor.stdin.take();
+                          let leader_exit = match &self.leader {
+                              Some((_, fd, pid)) => reap_exact(fd, *pid, deadline).map(Some),
+                              None => Ok(None),
+                          };
+                          // This is only a dedicated subreaper fixture which admitted
+                          // no previous children and spawns no new process during cleanup.
+                          // waitpid is a child *reap*, never a signal; after reaping the
+                          // exact direct pidfds, it can only reap adopted owned members
+                          // in this group. No host-global subreaper is enabled.
+                          let mut adopted = 0usize;
+                          loop {
+                              let mut st = 0;
+                              let got = unsafe { libc::waitpid(-self.pgid, &mut st, libc::WNOHANG) };
+                              let mut no_waitable_children = false;
+                              if got > 0 {
+                                  adopted += 1;
+                                  if adopted > 64 { return Err(io::Error::other("group adopted bound")); }
+                              } else if got < 0 {
+                                  let e = io::Error::last_os_error();
+                                  match e.raw_os_error() {
+                                      Some(libc::ECHILD) => no_waitable_children = true,
+                                      Some(libc::EINTR) => {},
+                                      _ => return Err(e),
+                                  }
+                              }
+                              // Probe using the retained exact old-group pidfd, even
+                              // after anchor reap. ESRCH means no member of that exact
+                              // group; no numeric-PGID reuse can authorize a signal.
+                              if no_waitable_children && group_absent(&self.group_fd)? { break; }
+                              if Instant::now() >= deadline { return Err(io::Error::other("group retirement deadline")); }
+                              std::thread::sleep(POLL);
+                          }
+                          let seen = observed?;
+                          if !anchor_live || group_kill.is_err() ||
+                              !matches!(anchor_exit, Ok(Exit::Signal(libc::SIGKILL))) ||
+                              leader_exit.is_err() || (require_natural && seen.is_none()) {
+                              return Err(io::Error::other("group custody or natural-exit proof"));
+                          }
+                          Ok(Retired { observed: seen, anchor_reaped: true,
+                              leader_reaped: leader_exit.unwrap().is_some(), adopted_reaped: adopted })
+                      }
+                  }
+                  impl Drop for GroupOwner {
+                      fn drop(&mut self) {
+                          if !self.cleanup_attempted { let _ = self.finish(false); }
+                      }
+                  }
+                  fn finish_failure(owner: &mut GroupOwner, s: State) -> GroupResult {
+                      match owner.finish(false) {
+                          Ok(r) => GroupResult { outcome: Outcome { direct_child_reaped: r.leader_reaped,
+                              ..Outcome::refusal(s) }, group_empty: true,
+                              anchor_reaped: r.anchor_reaped, adopted_reaped: r.adopted_reaped },
+                          Err(_) => GroupResult::refusal(State::CleanupFailed),
+                      }
+                  }
+                  fn anchor_command() -> io::Result<Command> {
+                      let exe = std::fs::canonicalize(std::env::current_exe()?)?;
+                      let mut c = Command::new(exe);
+                      c.args(["--exact", "process_direct::linux::owned_group::tests::anchor_fixture",
+                          "--ignored", "--nocapture", "--test-threads=1"])
+                          .env_clear().stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+                      c.process_group(0);
+                      Ok(c)
+                  }
+                  fn run_group(r: Request, cancelled: impl Fn() -> bool) -> GroupResult {
+                      if !valid_request(&r) || !trusted_paths(&r) { return GroupResult::refusal(State::InvalidRequest); }
+                      if cancelled() { return GroupResult::refusal(State::Cancelled); }
+                      let _permit = match Permit::acquire() { Ok(p) => p, Err(s) => return GroupResult::refusal(s) };
+                      if !group_available() || !dedicated_subreaper() { return GroupResult::refusal(State::Unsupported); }
+                      let deadline = Instant::now() + Duration::from_millis(r.timeout_ms);
+                      let Ok(mut ac) = anchor_command() else { return GroupResult::refusal(State::SpawnFailed); };
+                      let Ok(mut anchor) = ac.spawn() else { return GroupResult::refusal(State::SpawnFailed); };
+                      let pgid = match libc::pid_t::try_from(anchor.id()) {
+                          Ok(x) if x > 0 => x,
+                          _ => { anchor.stdin.take(); POISONED.store(true, Ordering::Release);
+                              return GroupResult::refusal(State::CleanupFailed); }
+                      };
+                      let group_fd = match pidfd(pgid) {
+                          Ok(fd) => fd,
+                          Err(_) => { anchor.stdin.take(); POISONED.store(true, Ordering::Release);
+                              return GroupResult::refusal(State::CleanupFailed); }
+                      };
+                      let mut owner = GroupOwner { anchor, group_fd, pgid, leader: None, cleanup_attempted: false };
+                      if !matches!(status(&owner.group_fd, pgid, false), Ok(None)) ||
+                          group_signal(&owner.group_fd, 0).is_err() {
+                          return finish_failure(&mut owner, State::CleanupFailed);
+                      }
+                      if cancelled() { return finish_failure(&mut owner, State::Cancelled); }
+                      if Instant::now() >= deadline { return finish_failure(&mut owner, State::TimedOut); }
+                      let mut command = Command::new(&r.executable);
+                      command.args(&r.args).current_dir(&r.cwd).env_clear().stdin(Stdio::null())
+                          .stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(pgid);
+                      let Ok(child) = command.spawn() else { return finish_failure(&mut owner, State::SpawnFailed); };
+                      let pid = match libc::pid_t::try_from(child.id()) {
+                          Ok(x) if x > 0 => x,
+                          _ => { let _=owner.finish(false); POISONED.store(true, Ordering::Release);
+                              return GroupResult::refusal(State::CleanupFailed); }
+                      };
+                      let fd = match pidfd(pid) {
+                          Ok(fd) => fd,
+                          Err(_) => { let _=owner.finish(false); POISONED.store(true, Ordering::Release);
+                              return GroupResult::refusal(State::CleanupFailed); }
+                      };
+                      owner.leader = Some((child, fd, pid));
+                      let (child, _, _) = owner.leader.as_mut().unwrap();
+                      let (Some(mut stdout), Some(mut stderr)) = (child.stdout.take(), child.stderr.take()) else {
+                          return finish_failure(&mut owner, State::CaptureFailed);
+                      };
+                      if nonblocking(&stdout).is_err() || nonblocking(&stderr).is_err() {
+                          drop(stdout); drop(stderr); return finish_failure(&mut owner, State::CaptureFailed);
+                      }
+                      let (mut out, mut err) = (Vec::new(),Vec::new());
+                      let (mut out_end, mut err_end) = (false,false);
+                      let terminal = 'capture: loop {
+                          if cancelled() { break State::Cancelled; }
+                          if Instant::now() >= deadline { break State::TimedOut; }
+                          let mut progressed = false;
+                          for (f, buf, end, cap, limit) in [
+                              (&mut stdout as &mut dyn Read, &mut out, &mut out_end, r.stdout_max, State::StdoutLimit),
+                              (&mut stderr as &mut dyn Read, &mut err, &mut err_end, r.stderr_max, State::StderrLimit),
+                          ] {
+                              if *end { continue; }
+                              match read_once(f, buf, cap) {
+                                  Ok(ReadState::Idle) => {},
+                                  Ok(ReadState::Data) => progressed = true,
+                                  Ok(ReadState::End) => *end = true,
+                                  Ok(ReadState::Limit) => break 'capture limit,
+                                  Err(_) => break 'capture State::CaptureFailed,
+                              }
+                          }
+                          let (_, fd, pid) = owner.leader.as_ref().unwrap();
+                          match status(fd,*pid,false) {
+                              Ok(Some(Exit::Code(_))) if out_end && err_end => break State::Exited,
+                              Ok(Some(Exit::Signal(_))) if out_end && err_end => break State::Signaled,
+                              Ok(_) => {},
+                              Err(_) => break State::CaptureFailed,
+                          }
+                          if !progressed { std::thread::sleep(POLL); }
+                      };
+                      drop(stdout);drop(stderr);
+                      if !matches!(terminal,State::Exited|State::Signaled) {
+                          return finish_failure(&mut owner,terminal);
+                      }
+                      match owner.finish(true) {
+                          Ok(retired) => {
+                              let outcome = match retired.observed {
+                                  Some(Exit::Code(code)) => Outcome { state: State::Exited, exit_code:Some(code),
+                                      signal:None,stdout:out,stderr:err,direct_child_reaped:retired.leader_reaped },
+                                  Some(Exit::Signal(sig)) => Outcome { state:State::Signaled, exit_code:None,
+                                      signal:Some(sig),stdout:out,stderr:err,direct_child_reaped:retired.leader_reaped },
+                                  None => return GroupResult::refusal(State::CleanupFailed),
+                              };
+                              GroupResult { outcome, group_empty:true, anchor_reaped:retired.anchor_reaped,
+                                  adopted_reaped:retired.adopted_reaped }
+                          }
+                          Err(_) => GroupResult::refusal(State::CleanupFailed),
+                      }
+                  }
+          
+                  mod tests {
+                      use super::*;
+                      const PREFIX: &str = "process_direct::linux::owned_group::tests::";
+                      fn fixture_args(case: &str) -> Vec<String> {
+                          vec!["--exact".into(), format!("{PREFIX}{case}"), "--ignored".into(),
+                              "--nocapture".into(), "--test-threads=1".into()]
+                      }
+                      fn request(case: &str, timeout_ms: u64, stdout_max: usize) -> Request {
+                          Request { executable: std::fs::canonicalize(std::env::current_exe().unwrap()).unwrap(),
+                              cwd: std::fs::canonicalize(std::env::current_dir().unwrap()).unwrap(),
+                              args: fixture_args(case), timeout_ms,stdout_max,stderr_max:4096 }
+                      }
+                      #[test]
+                      #[ignore = "dedicated owned anchor, held stdin until group retirement"]
+                      fn anchor_fixture() {
+                          use std::io::Read;
+                          assert_eq!(std::io::stdin().read(&mut [0u8;1]).unwrap(),0);
+                      }
+                      #[test]
+                      #[ignore = "finite trusted group descendant"]
+                      fn descendant_fixture() { std::thread::sleep(Duration::from_secs(4)); }
+                      fn spawn_descendant() {
+                          let exe = std::fs::canonicalize(std::env::current_exe().unwrap()).unwrap();
+                          let _ = Command::new(exe).args(fixture_args("descendant_fixture"))
+                              .env_clear().stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+                              .spawn().unwrap();
+                      }
+                      #[test]
+                      #[ignore = "natural leader exit while trusted group child remains"]
+                      fn normal_tree() { spawn_descendant(); println!("owned-tree-leader"); }
+                      #[test]
+                      #[ignore = "finite leader/descendant fallback for timeout and cancel"]
+                      fn hanging_tree() { spawn_descendant(); std::thread::sleep(Duration::from_secs(4)); }
+                      #[test]
+                      #[ignore = "owned output cap after descendant spawn"]
+                      fn loud_tree() {
+                          use std::io::Write;
+                          spawn_descendant();
+                          std::io::stdout().write_all(&[b'x';4096]).unwrap();
+                      }
+                      fn check(r: GroupResult, s: State) {
+                          assert_eq!(r.outcome.state,s);
+                          assert!(r.group_empty && r.anchor_reaped && r.outcome.direct_child_reaped);
+                          assert_eq!(r.adopted_reaped,1);
+                          if s==State::Exited {
+                              assert_eq!(r.outcome.exit_code,Some(0));
+                              assert!(r.outcome.stdout.windows(b"owned-tree-leader".len())
+                                  .any(|x|x==b"owned-tree-leader"));
+                          } else { assert!(r.outcome.stdout.is_empty() && r.outcome.stderr.is_empty()); }
+                      }
+                      #[test]
+                      #[ignore = "dedicated subreaper process, never set on general host"]
+                      fn supervisor_fixture() {
+                          // Only this separately launched controlled test fixture enables
+                          // the process-wide setting. It owns every subsequent child.
+                          assert_eq!(unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER,1usize,
+                              0usize,0usize,0usize) },0);
+                          assert!(dedicated_subreaper() && group_available());
+                          check(run_group(request("normal_tree",3000,4096),||false),State::Exited);
+                          check(run_group(request("hanging_tree",1000,4096),||false),State::TimedOut);
+                          let t=Instant::now();
+                          check(run_group(request("hanging_tree",3000,4096),
+                              ||t.elapsed()>=Duration::from_millis(1000)),State::Cancelled);
+                          check(run_group(request("loud_tree",3000,1024),||false),State::StdoutLimit);
+                          assert!(dedicated_subreaper());
+                          println!("owned-group-four-cases");
+                      }
+                      #[test]
+                      fn exact_owned_group_cohort() {
+                          let r=crate::process_direct::run(request("supervisor_fixture",20000,4096),||false);
+                          assert_eq!(r.state,State::Exited);assert_eq!(r.exit_code,Some(0));
+                          assert!(r.direct_child_reaped);
+                          assert!(r.stdout.windows(b"owned-group-four-cases".len())
+                              .any(|x|x==b"owned-group-four-cases"));
+                      }
+                  }
+              }
+          }
+          
+          #[cfg(test)]
+          mod tests {
+              use super::*;
+              #[test]
+              fn invalid_before_spawn() {
+                  let r = Request { executable: "relative".into(), args: vec![], cwd: "/".into(),
+                      timeout_ms: 100, stdout_max: 64, stderr_max: 64 };
+                  assert_eq!(run(r, || false).state, State::InvalidRequest);
+              }
+              #[cfg(target_os = "linux")]
+              fn self_request(case: &str, timeout_ms: u64, stdout_max: usize, stderr_max: usize) -> Request {
+                  let executable = std::fs::canonicalize(std::env::current_exe().unwrap()).unwrap();
+                  let cwd = std::fs::canonicalize(std::env::current_dir().unwrap()).unwrap();
+                  Request { executable, cwd, args: vec!["--exact".into(), format!("process_direct::tests::{case}"),
+                      "--ignored".into(), "--nocapture".into(), "--test-threads=1".into()],
+                      timeout_ms, stdout_max, stderr_max }
+              }
+              #[cfg(target_os = "linux")]
+              #[test]
+              #[ignore = "owned direct child fixture, selected explicitly by parent"]
+              fn finite_child() {
+                  assert!(std::env::var_os("PATH").is_none() && std::env::var_os("HOME").is_none());
+                  println!("owned-finite"); eprintln!("owned-stderr");
+              }
+              #[cfg(target_os = "linux")]
+              #[test]
+              #[ignore = "owned direct child fixture, actual nonzero exit"]
+              fn nonzero_child() { println!("owned-nonzero"); std::process::exit(7); }
+              #[cfg(target_os = "linux")]
+              #[test]
+              #[ignore = "owned direct child fixture, finite independent fallback"]
+              fn sleeping_child() { std::thread::sleep(Duration::from_millis(500)); }
+              #[cfg(target_os = "linux")]
+              #[test]
+              #[ignore = "owned direct child fixture, exact small overflow"]
+              fn noisy_child() {
+                  use std::io::Write;
+                  std::io::stderr().write_all(&[b'x'; 2048]).unwrap();
+              }
+              #[cfg(target_os = "linux")]
+              #[test]
+              #[ignore = "owned direct child fixture, independent stdout overflow"]
+              fn noisy_stdout_child() {
+                  use std::io::Write;
+                  std::io::stdout().write_all(&[b'x'; 2048]).unwrap();
+              }
+              #[cfg(target_os = "linux")]
+              #[test]
+              fn direct_child_exit_timeout_cancel_and_output_cap() {
+                  use std::time::Instant;
+                  let done = run(self_request("finite_child", 3000, 4096, 4096), || false);
+                  assert_eq!(done.state, State::Exited); assert_eq!(done.exit_code, Some(0));
+                  assert!(done.direct_child_reaped);
+                  assert!(done.stdout.windows(b"owned-finite".len()).any(|v|v==b"owned-finite"));
+                  assert!(done.stderr.windows(b"owned-stderr".len()).any(|v|v==b"owned-stderr"));
+                  let nonzero = run(self_request("nonzero_child", 3000, 4096, 4096), || false);
+                  assert_eq!(nonzero.state, State::Exited); assert_eq!(nonzero.exit_code, Some(7));
+                  assert!(nonzero.direct_child_reaped);
+                  let timed = run(self_request("sleeping_child", 30, 4096, 4096), || false);
+                  assert_eq!(timed.state, State::TimedOut); assert!(timed.direct_child_reaped);
+                  assert!(timed.stdout.is_empty() && timed.stderr.is_empty());
+                  let t = Instant::now();
+                  let cancelled = run(self_request("sleeping_child", 3000, 4096, 4096),
+                      || t.elapsed() >= Duration::from_millis(30));
+                  assert_eq!(cancelled.state, State::Cancelled); assert!(cancelled.direct_child_reaped);
+                  assert!(cancelled.stdout.is_empty() && cancelled.stderr.is_empty());
+                  let overflow = run(self_request("noisy_child", 3000, 4096, 64), || false);
+                  assert_eq!(overflow.state, State::StderrLimit); assert!(overflow.direct_child_reaped);
+                  assert!(overflow.stdout.is_empty() && overflow.stderr.is_empty());
+                  let stdout_overflow = run(self_request("noisy_stdout_child", 3000, 64, 4096), || false);
+                  assert_eq!(stdout_overflow.state, State::StdoutLimit); assert!(stdout_overflow.direct_child_reaped);
+                  assert!(stdout_overflow.stdout.is_empty() && stdout_overflow.stderr.is_empty());
+              }
+          }
+          WANG_PROCESS_DIRECT_SOURCE
+          python3 -I -B - <<'PY'
+          import hashlib,pathlib,subprocess
+          p=pathlib.Path("crates/wang-core/src/process_direct.rs");b=p.read_bytes()
+          assert len(b)==37528 and hashlib.sha256(b).hexdigest()=="b8f1fe539ea995f96328d4fee87a99d2bd5759c2c8972a2589cdc4e2ce5a81f1"
+          assert hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()=="a5c2b519e67525b49c11b6e2104ff492b0fc468d"
+          rows=subprocess.check_output(["git","status","--porcelain","--untracked-files=all"],text=True).splitlines()
+          assert sorted(rows)==sorted([" M crates/wang-core/src/lib.rs","?? crates/wang-core/src/process_direct.rs"])
+          PY
+          printf 'overlay-ready\n' > "$root/stage"
+      - name: Exact Rust and locked fetch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f "$WITNESS_ROOT/owner" && test "$(cat "$WITNESS_ROOT/owner")" = "$EXPECTED_HEAD"
+          printf 'toolchain\n' > "$WITNESS_ROOT/stage"
+          if ! rustup toolchain list | grep -Eq '^1\.97\.0-x86_64-unknown-linux-gnu([[:space:]]|$)'; then
+            mkdir "$WITNESS_ROOT/rustup"
+            export RUSTUP_HOME="$WITNESS_ROOT/rustup"
+            printf 'RUSTUP_HOME=%s\n' "$RUSTUP_HOME" >> "$GITHUB_ENV"
+            timeout --kill-after=5s 3m rustup toolchain install 1.97.0 --profile minimal --no-self-update > "$WITNESS_ROOT/rustup.out" 2> "$WITNESS_ROOT/rustup.err"
+          fi
+          test "$(rustc +1.97.0 --version | cut -d' ' -f2)" = 1.97.0
+          printf 'fetch\n' > "$WITNESS_ROOT/stage"
+          timeout --kill-after=5s 3m cargo +1.97.0 fetch --locked --target x86_64-unknown-linux-gnu > "$WITNESS_ROOT/fetch.out" 2> "$WITNESS_ROOT/fetch.err"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 6291456
+      - name: Offline compile then only one group parent test
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'compile\n' > "$WITNESS_ROOT/stage"
+          timeout --kill-after=5s 15m cargo +1.97.0 test -j1 -p wang-core --lib --locked --offline --target x86_64-unknown-linux-gnu --no-run --message-format=json > "$WITNESS_ROOT/build.out" 2> "$WITNESS_ROOT/build.err"
+          test "$(du -sk "$WITNESS_ROOT" | cut -f1)" -le 6291456
+          python3 -I -B - "$WITNESS_ROOT" <<'PY'
+          import json,pathlib,sys,os
+          root=pathlib.Path(sys.argv[1]).resolve()
+          log=root/"build.out";assert log.stat().st_size <= 16*1024*1024
+          executables=[]
+          with log.open() as f:
+              for line in f:
+                  o=json.loads(line)
+                  if o.get("reason")=="compiler-artifact" and o.get("target",{}).get("name")=="wang_core" and o.get("profile",{}).get("test") and o.get("executable"):
+                      p=pathlib.Path(o["executable"])
+                      assert p.is_file() and not p.is_symlink() and p.resolve().is_relative_to(root/"target") and os.access(p,os.X_OK)
+                      executables.append(str(p.resolve()))
+          assert len(executables)==1, "selected one core test binary"
+          (root/"exe").write_text(executables[0],encoding="utf-8")
+          PY
+          printf 'selected-tests\n' > "$WITNESS_ROOT/stage"
+          exe="$(cat "$WITNESS_ROOT/exe")"
+          timeout --kill-after=5s 45s "$exe" 'process_direct::linux::owned_group::tests::' --test-threads=1 > "$WITNESS_ROOT/test.out" 2> "$WITNESS_ROOT/test.err"
+          python3 -I -B - "$WITNESS_ROOT" <<'PY'
+          import pathlib,re,sys
+          p=pathlib.Path(sys.argv[1]);out=p/"test.out";err=p/"test.err"
+          assert out.stat().st_size<=65536 and err.stat().st_size<=65536
+          s=out.read_text(encoding="utf-8")
+          assert re.search(r"^test process_direct::linux::owned_group::tests::exact_owned_group_cohort \.\.\. ok$",s,re.M)
+          assert re.search(r"^test result: ok\. 1 passed; 0 failed; 6 ignored;",s,re.M)
+          PY
+          test "$(git rev-parse HEAD:Cargo.lock)" = "$(git hash-object Cargo.lock)"
+          printf 'selected-green\n' > "$WITNESS_ROOT/stage"
+      - name: Retain compact evidence and remove exact owned scratch
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${WITNESS_ROOT:-}" ]]; then exit 0; fi
+          [[ "$WITNESS_ROOT" == "$RUNNER_TEMP"/wang-process-group.* && -d "$WITNESS_ROOT" && -f "$WITNESS_ROOT/owner" ]]
+          test "$(cat "$WITNESS_ROOT/owner")" = "$EXPECTED_HEAD"
+          trap 'rm -rf -- "$WITNESS_ROOT"' EXIT
+          python3 -I -B - "$WITNESS_ROOT" "$RUNNER_TEMP/wang-process-group-receipt.json" "$EXPECTED_HEAD" <<'PY'
+          import hashlib,json,pathlib,os,sys
+          root=pathlib.Path(sys.argv[1]);p=pathlib.Path(sys.argv[2]);assert not p.exists()
+          stage=(root/"stage").read_text().strip() if (root/"stage").is_file() else "overlay"
+          assert stage in {"overlay","overlay-ready","toolchain","fetch","compile","selected-tests","selected-green"}
+          data={"format":"wang-linux-owned-process-group-private-witness/1","run_id":os.environ["GITHUB_RUN_ID"],"attempt":os.environ["GITHUB_RUN_ATTEMPT"],"workflow_sha":sys.argv[3],"runner":"ubuntu-24.04-x64","kernel_release":os.uname().release,"stage":stage,"selected_group_green":stage=="selected-green","test_only":True,"public_api":False,"descendants_guaranteed":False,"source_git":"a5c2b519e67525b49c11b6e2104ff492b0fc468d","lib_git":"c34f3629dc986b250d90e069c84a169337e948ce","logs":{}}
+          for name in ("rustup.out","rustup.err","fetch.out","fetch.err","build.out","build.err","test.out","test.err"):
+              q=root/name
+              if not q.is_file():continue
+              if q.stat().st_size>64*1024*1024:
+                  data["logs"][name]={"bytes":q.stat().st_size,"sha256":None,"over_receipt_limit":True};continue
+              h=hashlib.sha256();n=0
+              with q.open("rb") as f:
+                  while b:=f.read(65536):
+                      n+=len(b);assert n<=64*1024*1024;h.update(b)
+              data["logs"][name]={"bytes":n,"sha256":h.hexdigest()}
+          # Only fixed expected success lines, never raw stdout/stderr.
+          if data["selected_group_green"]:
+              data["selected"]=["process_direct::linux::owned_group::tests::exact_owned_group_cohort"]
+              data["ignored_owned_group_fixtures"]=6
+              data["cohort"]=["natural-leader-exit","timeout","cancellation","stdout-cap"]
+              data["retirement_scope"]="trusted retained process group, exact pidfd absence after dedicated worker adoption/reap; no escaping descendants guarantee"
+          p.write_text(json.dumps(data,separators=(",",":")),encoding="utf-8")
+          PY
+          rm -rf -- "$WITNESS_ROOT"
+          test ! -e "$WITNESS_ROOT"
+          trap - EXIT
+          python3 -I -B - "$RUNNER_TEMP/wang-process-group-receipt.json" <<'PY'
+          import pathlib,json,sys
+          p=pathlib.Path(sys.argv[1]);d=json.loads(p.read_text());d["scratch_removed"]=True
+          p.write_text(json.dumps(d,separators=(",",":")),encoding="utf-8");assert p.stat().st_size<=16384
+          PY
+      - name: Upload only compact test receipt
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wang-linux-owned-process-group-private-witness
+          path: ${{ runner.temp }}/wang-process-group-receipt.json
+          if-no-files-found: ignore
+          retention-days: 7
