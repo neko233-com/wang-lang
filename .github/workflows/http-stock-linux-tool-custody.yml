@@ -89,9 +89,9 @@ jobs:
           test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
           test "$(git rev-parse "$BASE:$workflow")" = "$(git rev-parse "HEAD:$workflow")"
           if git cat-file -e "$BASE:scripts/maintainer-linux-http-stock-tool-custody.py" 2>/dev/null; then exit 1; fi
-          test "$(git rev-parse "HEAD:scripts/maintainer-linux-http-stock-tool-custody.py")" = 3a6cf5fb78abf0ac27a766b0d3ccc414fbe8f5e8
-          test "$(sha256sum "scripts/maintainer-linux-http-stock-tool-custody.py" | cut -d' ' -f1)" = 60e8143e2a62fd832f54a340ea7e96cd6237ff1e5e53e0ba4a688d9a448e8479
-          test "$(wc -c < "scripts/maintainer-linux-http-stock-tool-custody.py")" = 22354
+          test "$(git rev-parse "HEAD:scripts/maintainer-linux-http-stock-tool-custody.py")" = 483518c10717d908d24fa360a912cb5511a9a075
+          test "$(sha256sum "scripts/maintainer-linux-http-stock-tool-custody.py" | cut -d' ' -f1)" = 4b150232d885506a58c473732c52df70583bcbc3f133f2aa67847fc0ad8c9b91
+          test "$(wc -c < "scripts/maintainer-linux-http-stock-tool-custody.py")" = 23478
           test "$(git rev-parse "$BASE:scripts/maintainer-arm64-authenticated-secure-archive.py")" = 841433f96d2d1b11f75e1fe4c43046e94d4a8a9d
           test "$(git rev-parse "HEAD:scripts/maintainer-arm64-authenticated-secure-archive.py")" = 841433f96d2d1b11f75e1fe4c43046e94d4a8a9d
           test "$(git rev-parse "$BASE:scripts/maintainer-arm64-authenticated-base214.py")" = 75d234f9ca1185c58a25525fbd571d18d3a59596
