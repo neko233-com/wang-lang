@@ -1,0 +1,238 @@
+name: Wang original Apple stock OpenSpine capacity sizing, metadata only
+on:
+  workflow_dispatch:
+    inputs:
+      source: {description: Exact reviewed public tooling main commit, required: true, type: string}
+      tree: {description: Exact reviewed tooling main tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: wang-stock-macho-openspine-sizing
+  cancel-in-progress: false
+jobs:
+  sizing:
+    runs-on: macos-26
+    timeout-minutes: 65
+    defaults:
+      run:
+        shell: bash
+    env:
+      SOURCE: ${{ inputs.source }}
+      TREE: ${{ inputs.tree }}
+      WORKFLOW_SHA: ${{ inputs.workflow_sha256 }}
+      CWANG: '0'
+    steps:
+      - name: Verify exact public immutable workflow authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$SOURCE"
+          test "$GITHUB_WORKFLOW_SHA" = "$SOURCE"
+          test "$RUNNER_ARCH" = ARM64
+          test "$(uname -m)" = arm64
+          [[ "$SOURCE" =~ ^[0-9a-f]{40}$ && "$TREE" =~ ^[0-9a-f]{40}$ && "$WORKFLOW_SHA" =~ ^[0-9a-f]{64}$ ]]
+          python3 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1],encoding="utf-8"))["repository"]
+          assert r["id"]==1485867597 and r["full_name"]=="neko233-com/wang-lang" and r["private"] is False and r["default_branch"]=="main"
+          PY
+      - name: Checkout exact diagnostic-only reviewed tooling main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.source }}
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Freeze exact tooling and diagnostic source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          test -z "$(git status --porcelain)"
+          workflow=.github/workflows/native-apple-macho-openspine-sizing-witness.yml
+          test "$(shasum -a 256 "$workflow" | cut -d' ' -f1)" = "$WORKFLOW_SHA"
+          test "$(git rev-parse HEAD:crates/wang-aot/src/macho_stock.rs)" = 052d7ea4c22bb13687c69ad8d7bcfd497f3eae91
+          test "$(shasum -a 256 crates/wang-aot/src/macho_stock.rs | cut -d' ' -f1)" = 0c16d6ee7332c17d50ff5e46d560e8a8b67ec9e893f2a82ec3a0d92081b9a874
+          test "$(git rev-parse HEAD:.github/workflows/git-closure-macos-parity-witness.yml)" = 30982aca0cacf12cca1b06dfd43fd7a147104b74
+      - name: One original baseline compiler and exact headless capacity observation
+        timeout-minutes: 60
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY'
+          import os,sys,pathlib,subprocess,hashlib,json,shutil,stat,re,platform,time,urllib.request,ssl,tomllib
+          P=pathlib.Path
+          REPOS={"wang-lang":1485867597,"OpenSpine":1515440970,"wang-gui-style-apple":1515993866,"wang-gui":1495289028,"wang-av":1505211134,"wang-bytes":1505154841,"wang-json":1505154190,"wang-deflate":1505240859,"wang-crc":1505186068,"wang-image":1505127670}
+          PINS=[["Apple","wang-gui-style-apple","f2fa951e265b5723a523fa62a8728261cd1b02f0",""],["Gui","wang-gui","cb86c5af4fd1cae878ac7fc9d0466a6e9d8be2cd",""],["Av","wang-av","4cac3997b17d9862e779b0392f14752e440ae10b",""],["ByteCodec","wang-bytes","e5fda831df8bcdfb8f518cdf58fb2223ad042fce",""],["WangJson","wang-json","773cb30ac82968053c8108b3193bffce6f522b84",""],["Deflate","wang-deflate","0a5b91b310934a78c3777cf46f2e45b4d746c65a",""],["Crc","wang-crc","59e6b5d38eb1f73e8bf82d0866f1750c420e6df6",""],["Image","wang-image","f02c46cc901e5100945ace36faab9d0788e0c2ef",""],["Input","wang-gui","cb86c5af4fd1cae878ac7fc9d0466a6e9d8be2cd","input"],["Presentation","wang-gui","cb86c5af4fd1cae878ac7fc9d0466a6e9d8be2cd","presentation"]]
+          BASE="a6eaeb61f8f780cecf22120eb6aa56d0643beba7"; BASE_TREE="037ca1303d3b0b908d11d827dafff36f9c8f2e3b"
+          APP="4c1f9e49324ce01560463dccaf39eeffef94fb34"; APP_TREE="a235dae719213db6fbaa9ffafa1655ec9476a486"
+          LOCK_SHA="8df96a5db5ba7e69b6313ff03bbd064f0622b81937f73e24ab2d30d039bae16c"
+          D0_PATH="crates/wang-aot/src/macho_stock.rs";D0_OLD="db185a7de51506406714672aa504793af5d05a78";D0_NEW="052d7ea4c22bb13687c69ad8d7bcfd497f3eae91";D0_SHA="0c16d6ee7332c17d50ff5e46d560e8a8b67ec9e893f2a82ec3a0d92081b9a874"
+          WATCHDOG="import os, re, selectors, signal, subprocess, sys, time\nmatch = re.fullmatch(r\"([1-9][0-9]*)([sm])\", sys.argv[1])\nif match is None or len(sys.argv) < 3:\n    raise SystemExit(125)\nseconds = int(match[1]) * (60 if match[2] == \"m\" else 1)\nif (seconds > 2400 or signal.getsignal(signal.SIGCHLD) != signal.SIG_DFL\n        or not all(hasattr(os, name) for name in (\"waitid\", \"P_PID\", \"WEXITED\",\n                                                 \"WNOHANG\", \"WNOWAIT\", \"killpg\"))):\n    raise SystemExit(125)\ncap = 16 * 1024 * 1024\ndeadline = time.monotonic() + seconds\ncounts = {1: 0, 2: 0}\n\ndef diagnostic(stage, errno=0):\n    # Fixed stage and numeric errno only, bounded within retained stderr.\n    row = (\"watchdog \" + stage + \" errno=\" + str(errno) + \"\\n\").encode(\"ascii\")\n    retained = row[:cap-counts[2]]\n    if retained:\n        sys.stderr.buffer.write(retained)\n        sys.stderr.buffer.flush()\n        counts[2] += len(retained)\n\ndef observe(proc):\n    info = os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)\n    if info is not None and info.si_pid != proc.pid:\n        raise RuntimeError(\"unexpected child identity\")\n    return info\n\nimport stat\npath = \"/bin/cat\"\nm = os.lstat(path)\nif (not stat.S_ISREG(m.st_mode) or m.st_uid != 0 or m.st_mode & 0o022\n        or not m.st_mode & 0o111 or os.path.realpath(path) != path):\n    diagnostic(\"anchor-custody\")\n    raise SystemExit(125)\nanchor = subprocess.Popen([path], env={}, stdin=subprocess.PIPE,\n                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,\n                          process_group=0)\nchild = None\n\ndef verify_anchor():\n    if observe(anchor) is not None or os.getpgid(anchor.pid) != anchor.pid:\n        raise RuntimeError(\"anchor not live and owned\")\n\ndef verify_child():\n    if observe(child) is not None:\n        return\n    try:\n        same = os.getpgid(child.pid) == anchor.pid\n    except ProcessLookupError:\n        same = False\n    if not same and observe(child) is None:\n        raise RuntimeError(\"child group mismatch\")\n\ndef reap(proc, phase):\n    try:\n        return proc.wait(timeout=3)\n    except (OSError, subprocess.TimeoutExpired) as error:\n        diagnostic(phase, getattr(error, \"errno\", 0) or 0)\n        return None\n\ndef retire_group():\n    killed = False\n    try:\n        verify_anchor()\n        os.killpg(anchor.pid, signal.SIGKILL)\n        killed = True\n    except (OSError, RuntimeError) as error:\n        diagnostic(\"anchor-retire\", getattr(error, \"errno\", 0) or 0)\n    finally:\n        anchor.stdin.close()  # The pipe was never written.\n    status = reap(anchor, \"anchor-reap\")\n    return killed and status == -signal.SIGKILL\n\ntry:\n    verify_anchor()\n    child = subprocess.Popen(sys.argv[2:], stdout=subprocess.PIPE,\n                             stderr=subprocess.PIPE, process_group=anchor.pid)\nexcept (OSError, RuntimeError) as error:\n    diagnostic(\"child-spawn\", getattr(error, \"errno\", 0) or 0)\n    retire_group()\n    raise SystemExit(125)\nreason = None\ntry:\n    with selectors.DefaultSelector() as ready:\n        ready.register(child.stdout, selectors.EVENT_READ, 1)\n        ready.register(child.stderr, selectors.EVENT_READ, 2)\n        while ready.get_map():\n            remaining = deadline - time.monotonic()\n            if remaining <= 0:\n                reason = 124\n                break\n            for key, _ in ready.select(remaining):\n                part = os.read(key.fileobj.fileno(), 65536)\n                if not part:\n                    ready.unregister(key.fileobj)\n                    continue\n                fd = key.data\n                available = cap - counts[fd]\n                retained = part[:available]\n                if retained:\n                    sink = sys.stdout.buffer if fd == 1 else sys.stderr.buffer\n                    sink.write(retained)\n                    sink.flush()\n                    counts[fd] += len(retained)\n                if len(part) > available:\n                    reason = 123\n                    break\n            if reason is not None:\n                break\nexcept Exception as error:\n    diagnostic(\"stream-read\", getattr(error, \"errno\", 0) or 0)\n    reason = 125\nif reason is None:\n    try:\n        while True:\n            verify_anchor()\n            verify_child()\n            if observe(child) is not None:\n                break\n            remaining = deadline - time.monotonic()\n            if remaining <= 0:\n                reason = 124\n                break\n            time.sleep(min(0.05, remaining))\n    except (OSError, RuntimeError) as error:\n        diagnostic(\"child-observe\", getattr(error, \"errno\", 0) or 0)\n        reason = 125\n\nenrolled = False\ntry:\n    verify_child()\n    enrolled = True\nexcept (OSError, RuntimeError) as error:\n    diagnostic(\"child-identity\", getattr(error, \"errno\", 0) or 0)\nretired = retire_group()\nif not enrolled or not retired:\n    reason = 125\n    # Best effort only on our still-owned direct child, never another group.\n    try:\n        if observe(child) is None:\n            child.kill()\n    except (OSError, RuntimeError) as error:\n        diagnostic(\"child-cleanup\", getattr(error, \"errno\", 0) or 0)\nstatus = reap(child, \"child-reap\")\nif status is None:\n    raise SystemExit(125)\nif reason is not None:\n    raise SystemExit(reason)\nraise SystemExit(status if status >= 0 else 128 - status)\n"
+          def need(x):
+              if not x:raise ValueError("guard")
+          def digest(data):return hashlib.sha256(data).hexdigest()
+          def row(path):
+              need(path.is_file() and not path.is_symlink())
+              with path.open("rb") as f:return {"bytes":path.stat().st_size,"sha256":hashlib.file_digest(f,"sha256").hexdigest()}
+          def oid(data):return hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()
+          parent=P(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+          root=parent/("wang-stock-macho-editor-sizing-"+os.environ["GITHUB_RUN_ID"]+"-"+os.environ["GITHUB_RUN_ATTEMPT"])
+          need(re.fullmatch("wang-stock-macho-editor-sizing-[0-9]+-[0-9]+",root.name) and not root.exists() and not root.is_symlink())
+          need(platform.system()=="Darwin" and platform.machine()=="arm64" and os.environ["RUNNER_ARCH"]=="ARM64")
+          need(shutil.disk_usage(parent).free>=12<<30)
+          source=P(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
+          stage="scratch";result={"commands":[],"targetExecuted":False,"artifactUploaded":False,"providerActivated":False,"stockPackageClaim":False}
+          owned=False;success=False
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):raise ValueError("redirect")
+          def public_repo(name,identity):
+              url="https://api.github.com/repos/neko233-com/"+name
+              op=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect(),urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+              with op.open(urllib.request.Request(url,headers={"User-Agent":"Wang-D0-metadata-only/1","Accept":"application/vnd.github+json","Accept-Encoding":"identity"}),timeout=20) as response:
+                  need(response.status==200 and response.geturl()==url)
+                  raw=response.read((1<<20)+1);need(len(raw)<=1<<20)
+                  d=json.loads(raw)
+              need(d["id"]==identity and d["full_name"]=="neko233-com/"+name and d["private"] is False and d["default_branch"]=="main" and d["archived"] is False)
+          def disk():
+              total=0;entries=0
+              for path,dirs,files in os.walk(root,followlinks=False):
+                  for n in files:
+                      s=(P(path)/n).lstat();entries+=1
+                      if stat.S_ISREG(s.st_mode):total+=s.st_size
+                      need(entries<=500000 and total<=12<<30)
+              result["peakObservedScratchBytes"]=max(total,result.get("peakObservedScratchBytes",0))
+          def invoke(label,args,cwd,env,seconds,allowed=(0,),check_disk=False):
+              need(0<seconds<=2100)
+              p=subprocess.run([sys.executable,"-I","-B",str(root/"deadline.py"),str(seconds)+"s",*map(str,args)],cwd=cwd,env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=seconds+30)
+              result["commands"].append({"stage":label,"exit":p.returncode,"stdoutBytes":len(p.stdout),"stdoutSha256":digest(p.stdout),"stderrBytes":len(p.stderr),"stderrSha256":digest(p.stderr)})
+              need(p.returncode in allowed and 0<=len(p.stdout)<=16<<20 and 0<=len(p.stderr)<=16<<20)
+              if check_disk:disk()
+              return p
+          def git(cwd,env,*args):
+              return invoke("git-read",["/usr/bin/git","-C",cwd,*args],root,env,30).stdout.decode("utf8").strip()
+          def checkout(name,commit,tree,dest,env):
+              dest.mkdir(mode=0o700)
+              url="https://github.com/neko233-com/"+name
+              invoke("git-init",["/usr/bin/git","init","-q",dest],root,env,30)
+              invoke("git-origin",["/usr/bin/git","-C",dest,"remote","add","origin",url],root,env,30)
+              invoke("git-exact-fetch",["/usr/bin/git","-C",dest,"fetch","--no-tags","--depth=1","origin",commit],root,env,300,check_disk=True)
+              invoke("git-exact-checkout",["/usr/bin/git","-C",dest,"checkout","-q","--detach","FETCH_HEAD"],root,env,120,check_disk=True)
+              need(git(dest,env,"rev-parse","HEAD")==commit and git(dest,env,"rev-parse","HEAD^{tree}")==tree and git(dest,env,"status","--porcelain")=="" and git(dest,env,"config","--get","remote.origin.url")==url)
+          def cache(home,env):
+              expected=set()
+              for alias,repo,commit,subdir in PINS:
+                  url="https://github.com/neko233-com/"+repo;u=url.encode()
+                  slot="selector-v2-"+digest(b"wang-git-selector-v2"+b"b"+len(u).to_bytes(8,"little")+u+b"main")
+                  gen=digest(b"wang-git-generation-v1\0"+slot.encode()+commit.encode())
+                  expected.add(gen)
+                  p=home/"pkg"/"installed-v1"/gen/"repo"
+                  need(p.is_dir() and not p.is_symlink() and not p.parent.is_symlink())
+                  need(git(p,env,"rev-parse","HEAD")==commit and git(p,env,"status","--porcelain")=="" and git(p,env,"config","--get","remote.origin.url")==url)
+                  need((p/subdir).is_dir() and not (p/subdir).is_symlink())
+              actual={p.name for p in (home/"pkg"/"installed-v1").iterdir()}
+              need(actual==expected)
+              return {"aliases":len(PINS),"physical":len(expected),"pinSha256":digest(json.dumps(PINS,separators=(",",":")).encode())}
+          def parse_diagnostic(raw):
+              text=raw.decode("utf8");lines=text.splitlines()
+              need(len(lines)==2 and lines[1]=="  hint: use `--backend vm` only if you want an interpreter bundle")
+              m=re.fullmatch(r"native AOT backend failed: stock Apple Mach-O: slot capacity exceeded; profile=(ordinary|window|gui|secure|gui-secure|font|gui-font|font-secure|gui-font-secure); stage=(raw_end|page_round); failed_slot=(RX|RO|RW); max_slot_bytes=4194304; page_bytes=16384; object_image_limit_bytes=16777216(.*)",lines[0])
+              need(m is not None)
+              profile,phase,failed,tail=m.groups();parts=tail.split("; ");need(parts[0]=="" and len(parts)==4)
+              rows={}
+              for tag,line in zip(("RX","RO","RW"),parts[1:]):
+                  k=re.fullmatch(r"(RX|RO|RW): present=(true|false), raw_bytes=([0-9]+), alignment_log2=([0-9]+), start_bytes=([0-9]+), aligned_end_bytes=([0-9]+), trampoline_bytes=([0-9]+), notice_bytes=([0-9]+), notice_nul_bytes=([0-9]+), rounded_bytes=([0-9]+)",line)
+                  need(k is not None and k[1]==tag)
+                  present=k[2]=="true";rawsize,alignment,start,end,tramp,notice,nul,rounded=map(int,k.groups()[2:])
+                  need(0<=rawsize<=16777216 and 0<=alignment<=14 and tramp==(16 if tag=="RX" else 0))
+                  if not present:need(rawsize==0 and alignment==0)
+                  need(start==((tramp+(1<<alignment)-1)&~((1<<alignment)-1)) and end==start+rawsize and nul==(1 if tag=="RO" else 0))
+                  need(notice==(notice_sizes[profile] if tag=="RO" else 0))
+                  need(rounded==max(16384,((end+notice+nul+16383)//16384)*16384))
+                  rows[tag]={"present":present,"rawBytes":rawsize,"alignmentLog2":alignment,"startBytes":start,"alignedEndBytes":end,"trampolineBytes":tramp,"noticeBytes":notice,"noticeNulBytes":nul,"roundedBytes":rounded}
+              need(rows["RX"]["present"])
+              if phase=="raw_end":need(rows[failed]["alignedEndBytes"]>4194304)
+              else:need(all(v["alignedEndBytes"]<=4194304 for v in rows.values()) and rows[failed]["roundedBytes"]>4194304)
+              return {"profile":profile,"phase":phase,"failedSlot":failed,"maxSlotBytes":4194304,"pageBytes":16384,"objectImageLimitBytes":16777216,"sections":rows}
+          try:
+              root.mkdir(mode=0o700);owned=True
+              (root/"deadline.py").write_text(WATCHDOG)
+              for name in ("home","tmp","cargo","rustup","wang-home"):(root/name).mkdir(mode=0o700)
+              stage="watchdog-preflight"
+              env={}  # explicit process-local inputs; no token, proxy or ambient codegen overrides
+              rustup=shutil.which("rustup",path=os.environ["PATH"]);need(rustup is not None)
+              env.update(PATH=str(P(rustup).parent)+":/usr/bin:/bin:/usr/sbin:/sbin",HOME=str(root/"home"),TMPDIR=str(root/"tmp"),TEMP=str(root/"tmp"),TMP=str(root/"tmp"),CARGO_HOME=str(root/"cargo"),RUSTUP_HOME=str(root/"rustup"),CARGO_TARGET_DIR=str(root/"target"),CARGO_INCREMENTAL="0",CARGO_TERM_COLOR="never",CWANG="0",WANG_HOME=str(root/"wang-home"),GIT_CONFIG_GLOBAL="/dev/null",GIT_CONFIG_SYSTEM="/dev/null",GIT_CONFIG_NOSYSTEM="1",GIT_TERMINAL_PROMPT="0",GIT_ASKPASS="/usr/bin/false",GIT_CONFIG_COUNT="2",GIT_CONFIG_KEY_0="core.autocrlf",GIT_CONFIG_VALUE_0="false",GIT_CONFIG_KEY_1="core.eol",GIT_CONFIG_VALUE_1="lf",LC_ALL="C",LANG="C")
+              q=invoke("watchdog-normal",[sys.executable,"-I","-B","-c",'import sys;print("out");print("err",file=sys.stderr)'],root,env,3);need(q.stdout==b"out\n" and q.stderr==b"err\n")
+              q=invoke("watchdog-timeout",[sys.executable,"-I","-B","-c","import time;time.sleep(30)"],root,env,1,(124,));need(not q.stdout and not q.stderr)
+              q=invoke("watchdog-cap",[sys.executable,"-I","-B","-c",'import sys;x=b"x"*65536;[sys.stdout.buffer.write(x) for _ in range(257)];sys.stdout.buffer.flush()'],root,env,10,(123,));need(len(q.stdout)==16777216 and not q.stderr);del q
+              stage="public-repository-authority"
+              for name,identity in REPOS.items():public_repo(name,identity)
+              stage="exact-original-baseline"
+              baseline=root/"wang-baseline";checkout("wang-lang",BASE,BASE_TREE,baseline,env)
+              d0=(source/D0_PATH).read_bytes();need(len(d0)==57982 and digest(d0)==D0_SHA and oid(d0)==D0_NEW)
+              target=baseline/D0_PATH;need(target.is_file() and not target.is_symlink() and oid(target.read_bytes())==D0_OLD)
+              target.write_bytes(d0)
+              need(git(baseline,env,"diff","--name-status","HEAD")=="M\t"+D0_PATH and git(baseline,env,"status","--porcelain")=="M "+D0_PATH)
+              need(oid((baseline/"Cargo.lock").read_bytes())=="ef603288088b02706e7cb44f7869d82c9f7bee05")
+              need(oid((baseline/"crates/wang-core/assets/wang_wasm.wasm").read_bytes())=="d9a24774de04469ed19a461086db474592e35abb")
+              notice_sizes={profile:(baseline/"crates/wang-aot/assets"/("stock-apple"+("" if profile=="ordinary" else "-"+profile)+"-NOTICES.txt")).stat().st_size for profile in ("ordinary","window","gui","secure","gui-secure","font","gui-font","font-secure","gui-font-secure")}
+              stage="exact-public-openspine"
+              app=root/"openspine";checkout("OpenSpine",APP,APP_TREE,app,env)
+              lock=(app/"wang.lock").read_bytes();need(digest(lock)==LOCK_SHA)
+              lockrows=tomllib.loads(lock.decode())["packages"];need(len(lockrows)==len(PINS))
+              for row0,pin in zip(lockrows,PINS):
+                  alias,repo,commit,subdir=pin
+                  need(row0["name"]==alias and row0["git"]=="https://github.com/neko233-com/"+repo and row0["selector"]=="branch" and row0["tag"]=="main" and row0["commit"]==commit and row0.get("subdir","")==subdir)
+              stage="exact-rust-toolchain"
+              tool="1.97.0-aarch64-apple-darwin";invoke("rustup-install",[rustup,"toolchain","install",tool,"--profile","minimal","--no-self-update"],baseline,env,300,check_disk=True)
+              rv=invoke("rustc-version",[rustup,"run",tool,"rustc","-vV"],baseline,env,30).stdout.decode().splitlines()
+              need({"host: aarch64-apple-darwin","release: 1.97.0","commit-hash: 2d8144b7880597b6e6d3dfd63a9a9efae3f533d3"}<=set(rv))
+              cargo=[rustup,"run",tool,"cargo"]
+              stage="locked-rust-dependencies";invoke("cargo-fetch",cargo+["fetch","--locked","--target","aarch64-apple-darwin"],baseline,env,600,check_disk=True)
+              stage="one-instrumented-compiler-build";invoke("compiler-build",cargo+["build","--locked","--offline","--release","-p","wang-cli","--bin","wang","--target","aarch64-apple-darwin","-j2"],baseline,env,2100,check_disk=True)
+              compiler=root/"target/aarch64-apple-darwin/release/wang";result["instrumentedCompiler"]=row(compiler)
+              with compiler.open("rb") as f:need(f.read(8)==bytes.fromhex("cffaedfe0c000001"))
+              need(invoke("compiler-version",[compiler,"--version"],baseline,env,30).stdout==b"wang 1.1.0\n")
+              need(git(baseline,env,"status","--porcelain")=="M "+D0_PATH and oid(target.read_bytes())==D0_NEW)
+              stage="exact-public-locked-package-acquisition"
+              args=[compiler,"get",".","--reachable"]
+              for alias,repo,commit,subdir in PINS:args.extend(["--install",alias,"--commit",commit])
+              invoke("wang-exact-get",args,app,env,600,check_disk=True)
+              result["packages"]=cache(root/"wang-home",env)
+              need((app/"wang.lock").read_bytes()==lock and git(app,env,"status","--porcelain")=="")
+              stage="one-original-source-editor-invocation"
+              out=root/"editor-output";out.mkdir(mode=0o700)
+              p=invoke("editor-macho-sizing",[compiler,"build-bin","src/EditorMain.wang","--mode","server","--no-plugins","-o",out],app,env,180,(0,1),check_disk=True)
+              need(git(baseline,env,"status","--porcelain")=="M "+D0_PATH and oid(target.read_bytes())==D0_NEW and (app/"wang.lock").read_bytes()==lock and git(app,env,"status","--porcelain")=="")
+              need(cache(root/"wang-home",env)==result["packages"])
+              if p.returncode==0:
+                  stage="unexpected-success-no-execution"
+                  # No target run or publication. Any resulting image is removed.
+              else:
+                  stage="exact-capacity-diagnostic-parse";need(not p.stdout)
+                  result["diagnostic"]=parse_diagnostic(p.stderr)
+                  need(not (out/"openspine").exists())
+                  success=True
+          except Exception:
+              pass
+          finally:
+              cleaned=False
+              if owned:
+                  need(root.is_dir() and not root.is_symlink() and root.parent==parent)
+                  shutil.rmtree(root);cleaned=not root.exists() and not root.is_symlink()
+              receipt={"format":"wang-stock-macho-editor-sizing/1","status":"ObservedCapacityRefusal" if success and cleaned else "Refused","stage":"complete" if success and cleaned else stage,"cleanup":cleaned,"originalBaseline":BASE,"baselineTree":BASE_TREE,"d0Git":D0_NEW,"openspine":APP,"openspineTree":APP_TREE,"lockSha256":LOCK_SHA,"rustRelease":"1.97.0","rustCommit":"2d8144b7880597b6e6d3dfd63a9a9efae3f533d3","compilerCohort":"instrumented original source, not bit-identical official package","result":result}
+              encoded=json.dumps(receipt,separators=(",",":"),sort_keys=True).encode()
+              need(len(encoded)<=65536);print(encoded.decode(),flush=True)
+          sys.exit(0 if success and cleaned else 1)
+          PY
+      - name: Reject any mutated tooling checkout
+        if: always()
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test -z "$(git status --porcelain)"
+          root="$RUNNER_TEMP/wang-stock-macho-editor-sizing-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$root" && test ! -L "$root"
