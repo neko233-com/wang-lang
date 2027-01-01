@@ -107,7 +107,35 @@ const MAX_SLOT:usize=4*1024*1024;
 const SLOT_NAMES:[(&str,&str);3]=[("__WANG_RX","__wangrx"),("__WANG_RO","__wangro"),("__WANG_RW","__wangrw")];
 fn slots<'a>(t:&'a Mach<'_>)->Result<[&'a Section;3],String>{Ok([t.section(SLOT_NAMES[0].0,SLOT_NAMES[0].1)?,t.section(SLOT_NAMES[1].0,SLOT_NAMES[1].1)?,t.section(SLOT_NAMES[2].0,SLOT_NAMES[2].1)?])}
 fn kind(s:&Section)->Result<usize,String>{match(s.seg.as_str(),s.name.as_str()){("__TEXT","__text")=>Ok(0),("__TEXT","__const")=>Ok(1),("__DATA","__data")=>Ok(2),_=>Err(bad(format!("unsupported object section {}/{}",s.seg,s.name)))}}
-fn required_sizes_profile(o:&Mach<'_>,profile:Profile)->Result<[usize;3],String>{let mut cursor=[16,0,0];let mut seen=BTreeSet::new();for s in &o.sections{let k=kind(s)?;ensure(seen.insert(k)&&s.flags==[0x80000400,0,0][k]&&s.alignment<=14,"duplicate/unsupported object section flags/alignment")?;let end=add(align(cursor[k],1usize<<s.alignment)?,s.size)?;ensure(end<=MAX_SLOT,"slot capacity exceeded")?;cursor[k]=end;}ensure(seen.contains(&0),"generated text missing")?;cursor[1]=add(add(cursor[1],1)?,profile.notices().len())?;let mut sizes=[0;3];for i in 0..3{sizes[i]=align(cursor[i],PAGE)?.max(PAGE);ensure(sizes[i]<=MAX_SLOT,"slot capacity exceeded")?;}Ok(sizes)}
+// Failure-only bounded metadata. The existing allocation and admission path
+// remains authoritative; later malformed section metadata cannot replace
+// the original capacity failure or expose source/symbol bytes.
+fn slot_capacity_diagnostic(o:&Mach<'_>,profile:Profile,failed:usize,stage:&str)->String{
+ let name=match profile{Profile::Ordinary=>"ordinary",Profile::Window=>"window",Profile::Gui=>"gui",Profile::Secure=>"secure",Profile::Combined=>"gui-secure",Profile::Font=>"font",Profile::GuiFont=>"gui-font",Profile::FontSecure=>"font-secure",Profile::GuiFontSecure=>"gui-font-secure"};
+ let kinds=["RX","RO","RW"];let initial=[16usize,0,0];
+ let summary=format!("slot capacity exceeded; profile={name}; stage={stage}; failed_slot={}; max_slot_bytes={MAX_SLOT}; page_bytes={PAGE}; object_image_limit_bytes={LIMIT}",kinds[failed]);
+ let details=(||->Result<String,String>{
+  let mut present=[false;3];let mut raw=[0usize;3];let mut alignment=[0u32;3];
+  let mut start=initial;let mut end=initial;
+  for s in &o.sections{
+   let k=kind(s)?;
+   ensure(!present[k]&&s.flags==[0x80000400,0,0][k]&&s.alignment<=14,"invalid diagnostic section metadata")?;
+   present[k]=true;raw[k]=s.size;alignment[k]=s.alignment;
+   start[k]=align(initial[k],1usize<<s.alignment)?;end[k]=add(start[k],s.size)?;
+  }
+  ensure(present[0],"diagnostic missing text")?;
+  let notice=[0usize,profile.notices().len(),0];let nul=[0usize,1,0];
+  let mut detail=String::new();
+  for k in 0..3{
+   let payload=add(add(end[k],nul[k])?,notice[k])?;
+   let rounded=align(payload,PAGE)?.max(PAGE);
+   detail.push_str(&format!("; {}: present={}, raw_bytes={}, alignment_log2={}, start_bytes={}, aligned_end_bytes={}, trampoline_bytes={}, notice_bytes={}, notice_nul_bytes={}, rounded_bytes={}",kinds[k],present[k],raw[k],alignment[k],start[k],end[k],initial[k],notice[k],nul[k],rounded));
+  }
+  Ok(detail)
+ })();
+ match details{Ok(detail)=>bad(format!("{summary}{detail}")),Err(_)=>bad(format!("{summary}; section_details=unavailable"))}
+}
+fn required_sizes_profile(o:&Mach<'_>,profile:Profile)->Result<[usize;3],String>{let mut cursor=[16,0,0];let mut seen=BTreeSet::new();for s in &o.sections{let k=kind(s)?;ensure(seen.insert(k)&&s.flags==[0x80000400,0,0][k]&&s.alignment<=14,"duplicate/unsupported object section flags/alignment")?;let end=add(align(cursor[k],1usize<<s.alignment)?,s.size)?;if end>MAX_SLOT{return Err(slot_capacity_diagnostic(o,profile,k,"raw_end"));}cursor[k]=end;}ensure(seen.contains(&0),"generated text missing")?;cursor[1]=add(add(cursor[1],1)?,profile.notices().len())?;let mut sizes=[0;3];for i in 0..3{sizes[i]=align(cursor[i],PAGE)?.max(PAGE);if sizes[i]>MAX_SLOT{return Err(slot_capacity_diagnostic(o,profile,i,"page_round"));}}Ok(sizes)}
 fn validate_template_profile(t:&Mach<'_>,original:bool,profile:Profile)->Result<(),String>{
  ensure(t.flags&0x200000!=0&&t.flags&0x20000==0,"PIE/NX stack required")?;let build=t.command(0x32)?;ensure(build.size>=24&&u32at(t.raw,build.off+8)?==1&&u32at(t.raw,build.off+12)?==super::targets::APPLE_STOCK_MINIMUM_BUILD_VERSION&&u32at(t.raw,build.off+16)?>=super::targets::APPLE_STOCK_MINIMUM_BUILD_VERSION&&add(24,mul(u32at(t.raw,build.off+20)? as usize,8)?)?==build.size,"unexpected Apple deployment load command")?;ensure(t.dylibs()?.iter().map(String::as_str).eq(profile.dylibs().iter().copied()),"unexpected system dylib import profile")?;ensure(!t.commands.iter().any(|c|c.cmd==0x8000001c),"unexpected rpath")?;
  let dy=t.command(0xe)?;let off=u32at(t.raw,dy.off+8)? as usize;ensure(off>=12&&off<dy.size&&cstr(t.raw,add(dy.off,off)?,add(dy.off,dy.size)?)?=="/usr/lib/dyld","unexpected system interpreter")?;
@@ -353,6 +381,33 @@ mod tests {
    let mut forged=obj.clone();let newstroff=forged.len();forged.extend_from_slice(slice(&obj,oldstroff,oldstrsize).unwrap());forged.extend_from_slice(name.as_bytes());forged.push(0);set32(&mut forged,symcmd.off+16,newstroff).unwrap();set32(&mut forged,symcmd.off+20,oldstrsize+name.len()+1).unwrap();set32(&mut forged,symoff+import*16,oldstrsize).unwrap();assert!(prepare(&forged).unwrap_err().contains("unsupported runtime symbol"),"{name}");
   }
   for name in ["_wang_tls_op","_wang_gui_surface_open","_wang_font_face_shape"]{assert!(!public.contains(name),"nonselected provider {name}");}
+ }
+ #[test]fn apple_stock_capacity_diagnostic_exact_cohorts_without_large_allocation(){
+  // Only numeric section metadata is varied. No large object, template
+  // allocation, linking, signing, target execution or asset modification.
+  fn section(k:usize,size:usize,alignment:u32)->Section{
+   let (seg,name)=[("__TEXT","__text"),("__TEXT","__const"),("__DATA","__data")][k];
+   Section{name:name.into(),seg:seg.into(),va:0,size,off:0,alignment,rel:0,nrel:0,flags:[0x80000400,0,0][k],segment:0}
+  }
+  fn object(sections:Vec<Section>)->Mach<'static>{Mach{raw:&[],flags:0,segments:vec![],sections,symbols:vec![],commands:vec![]}}
+  let small=object(vec![section(0,4,2)]);assert_eq!(required_sizes_profile(&small,Profile::Window).unwrap(),[PAGE,align(1+WINDOW_NOTICES.len(),PAGE).unwrap().max(PAGE),PAGE]);
+  let rx=object(vec![section(0,MAX_SLOT-15,2),section(1,7,2),section(2,8,3)]);
+  let err=required_sizes_profile(&rx,Profile::Window).unwrap_err();
+  assert!(err.starts_with("stock Apple Mach-O: slot capacity exceeded; profile=window; stage=raw_end; failed_slot=RX; max_slot_bytes=4194304; page_bytes=16384; object_image_limit_bytes=16777216"));
+  assert!(err.contains("RX: present=true, raw_bytes=4194289, alignment_log2=2, start_bytes=16, aligned_end_bytes=4194305, trampoline_bytes=16, notice_bytes=0, notice_nul_bytes=0, rounded_bytes=4210688"));
+  assert!(err.contains("RO: present=true, raw_bytes=7, alignment_log2=2, start_bytes=0, aligned_end_bytes=7, trampoline_bytes=0, notice_bytes="));
+  assert!(err.contains("RW: present=true, raw_bytes=8, alignment_log2=3, start_bytes=0, aligned_end_bytes=8, trampoline_bytes=0, notice_bytes=0, notice_nul_bytes=0, rounded_bytes=16384"));
+  let ro=object(vec![section(0,4,2),section(1,MAX_SLOT-WINDOW_NOTICES.len(),0)]);
+  let err=required_sizes_profile(&ro,Profile::Window).unwrap_err();assert!(err.contains("stage=page_round; failed_slot=RO"));
+  assert!(err.contains(&format!("RO: present=true, raw_bytes={}, alignment_log2=0, start_bytes=0, aligned_end_bytes={}, trampoline_bytes=0, notice_bytes={}, notice_nul_bytes=1, rounded_bytes=4210688",MAX_SLOT-WINDOW_NOTICES.len(),MAX_SLOT-WINDOW_NOTICES.len(),WINDOW_NOTICES.len())));
+  let rw=object(vec![section(0,4,2),section(2,MAX_SLOT+1,0)]);
+  let err=required_sizes_profile(&rw,Profile::Ordinary).unwrap_err();assert!(err.contains("profile=ordinary; stage=raw_end; failed_slot=RW"));
+  assert!(err.contains("RW: present=true, raw_bytes=4194305, alignment_log2=0, start_bytes=0, aligned_end_bytes=4194305, trampoline_bytes=0, notice_bytes=0, notice_nul_bytes=0, rounded_bytes=4210688"));
+  let edge=object(vec![section(0,MAX_SLOT-16,2)]);assert_eq!(required_sizes_profile(&edge,Profile::Window).unwrap()[0],MAX_SLOT);
+  let invalid=object(vec![section(0,MAX_SLOT-15,2),section(0,4,2)]);
+  let err=required_sizes_profile(&invalid,Profile::Window).unwrap_err();assert!(err.contains("stage=raw_end; failed_slot=RX")&&err.ends_with("section_details=unavailable"));
+  let invalid_first=object(vec![section(0,4,15)]);
+  assert!(required_sizes_profile(&invalid_first,Profile::Window).unwrap_err().ends_with("duplicate/unsupported object section flags/alignment"));
  }
  #[test]fn apple_stock_capacity_and_template_hash_wx_reject(){let obj=object("fn main(){}");assert!(prepare_with(&TEMPLATE[..32],&obj).is_err());let t=Mach::parse(TEMPLATE,2).unwrap();let rx=t.section("__WANG_RX","__wangrx").unwrap();let mut tamper=TEMPLATE.to_vec();tamper[rx.off+16]^=1;assert!(prepare_with(&tamper,&obj).unwrap_err().contains("CodeDirectory"));let mut wx=TEMPLATE.to_vec();let cmd=t.commands.iter().find(|c|c.cmd==0x19&&str_fixed(TEMPLATE,c.off+8).unwrap()=="__WANG_RX").unwrap();put(&mut wx,cmd.off+56,&7u32.to_le_bytes()).unwrap();assert!(prepare_with(&wx,&obj).unwrap_err().contains("W+X"));let mut o=Mach::parse(&obj,1).unwrap();o.sections.iter_mut().find(|s|s.name=="__text").unwrap().size=MAX_SLOT+1;assert!(required_sizes(&o).unwrap_err().contains("capacity"));}
  #[test]fn apple_stock_actual_large_cranelift_ro_grows_without_padding(){let small=object("fn main(){Io.Println(\"x\");}");let large=object(&format!("fn main(){{Io.Println(\"{}\");}}","a".repeat(5*PAGE+1)));let small=prepare(&small).unwrap();let large=prepare(&large).unwrap();let a=Mach::parse(&small,2).unwrap();let b=Mach::parse(&large,2).unwrap();let ar=slots(&a).unwrap();let br=slots(&b).unwrap();assert_eq!(ar[0].va,br[0].va);assert_eq!(ar[1].va,br[1].va);assert_eq!(ar[2].va,br[2].va);assert!(br[1].size>4*PAGE);assert!(large.len()>small.len()&&large.len()<small.len()+10*PAGE);signature_data(&b).unwrap();}
