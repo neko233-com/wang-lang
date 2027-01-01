@@ -1,0 +1,270 @@
+name: Wang ABI2 Linux x64 authenticated tool custody A1 metadata only
+on:
+  workflow_dispatch:
+    inputs:
+      source: {description: Reviewed exact canonical workflow main commit, required: true, type: string}
+      tree: {description: Reviewed exact canonical workflow main tree, required: true, type: string}
+      workflow_sha256: {description: Reviewed exact workflow raw SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: wang-abi2-ephemeral-tool-a1
+  cancel-in-progress: false
+jobs:
+  custody:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    defaults:
+      run:
+        shell: bash
+    env:
+      SOURCE: ${{ inputs.source }}
+      TREE: ${{ inputs.tree }}
+      WORKFLOW_SHA: ${{ inputs.workflow_sha256 }}
+      CWANG: '0'
+    steps:
+      - name: Hosted runner bootstrap identity (not verifier custody)
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$SOURCE"
+          test "$GITHUB_WORKFLOW_SHA" = "$SOURCE"
+          test "$RUNNER_ARCH" = X64
+          [[ "$SOURCE" =~ ^[0-9a-f]{40}$ && "$TREE" =~ ^[0-9a-f]{40}$ && "$WORKFLOW_SHA" =~ ^[0-9a-f]{64}$ ]]
+          /usr/bin/python3 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1],encoding="utf-8"))["repository"]
+          assert r["id"]==1485867597 and r["full_name"]=="neko233-com/wang-lang" and r["private"] is False and r["default_branch"]=="main"
+          PY
+      - name: Checkout exact reviewed tooling source (hosted bootstrap)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.source }}
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Freeze exact workflow and signed source boundaries
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          test -z "$(git status --porcelain)"
+          /usr/bin/python3 -I -B - "$WORKFLOW_SHA" <<'PY'
+          import hashlib,sys
+          from pathlib import Path
+          expected={
+              "scripts/maintainer-arm64-authenticated-base214.py":"75d234f9ca1185c58a25525fbd571d18d3a59596",
+              "scripts/maintainer-linux-http-stock-tool-custody.py":"d24384fcebd089dc2dc904f80f7b7d0427eb0ca2",
+              "scripts/maintainer-arm64-provenance-probe.py":"a96769326a475aef887ba858c75a4f7e10e0a814",
+              "crates/wang-aot/src/ownership_runtime.inc":"a1841be52ae982d7929f2bf7747d977b8b0dd013",
+              "crates/wang-aot/src/ownership_runtime_v2.inc":"8368eac60255283b3563334f615ca83b2aa388d7",
+          }
+          for k,h in expected.items():
+              p=Path(k);assert p.is_file() and not p.is_symlink()
+              b=p.read_bytes();assert hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()==h
+          p=Path(".github/workflows/wang-abi2-ephemeral-tool-a1.yml")
+          assert p.is_file() and not p.is_symlink() and hashlib.sha256(p.read_bytes()).hexdigest()==sys.argv[1]
+          PY
+      - name: Exact host gate then signed tool acquisition and after-cleanup compact receipt
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -I -B - "$GITHUB_WORKSPACE" <<'PY'
+          import hashlib, json, os, re, stat, sys, subprocess, time, signal, urllib.request, ssl, shutil, resource, importlib.util, tomllib, base64, lzma, tarfile, io
+          from pathlib import Path as P
+          assert sys.flags.isolated and sys.flags.dont_write_bytecode and __debug__
+          PIN=json.loads("{\"host\":{\"priorRun\":53128384610,\"priorJob\":164519084523,\"priorReceiptRawSha256\":\"da67d888f397d06ec92d136aa1a453dfbae4e133522267bd06ba5621a9f99bde\",\"host\":\"Ubuntu24.04 x86_64\",\"toolRows\":{\"python\":{\"file\":{\"bytes\":8020928,\"sha256\":\"e50d468e8b0adfb05733f5b87b3cff34829c4a8c1aea50c865aa8bdfe4bb150f\"},\"maps\":{\"/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2\":{\"bytes\":236616,\"sha256\":\"5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f\"},\"/usr/lib/x86_64-linux-gnu/libc.so.6\":{\"bytes\":2129424,\"sha256\":\"755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a\"},\"/usr/lib/x86_64-linux-gnu/libexpat.so.1.9.1\":{\"bytes\":190728,\"sha256\":\"072ae554df205fdea5da6491ad04d431253b6c311610a039a9293e8c3c50f717\"},\"/usr/lib/x86_64-linux-gnu/libm.so.6\":{\"bytes\":952616,\"sha256\":\"5dcc4d25466e29ca390ed6fabb371c69b65dff6fa4e91c34561057a020d6994a\"},\"/usr/lib/x86_64-linux-gnu/libz.so.1.3\":{\"bytes\":113000,\"sha256\":\"f61677c7bdb7c2aa2a243ea781bfd16afcb361cede7b4ef76127a9d8eb9a5242\"}}},\"bash\":{\"file\":{\"bytes\":1446024,\"sha256\":\"bc5945feb8bd26203ebfafea5ce1878bb2e32cb8fb50ab7ae395cfb1e1aaaef1\"},\"maps\":{\"/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2\":{\"bytes\":236616,\"sha256\":\"5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f\"},\"/usr/lib/x86_64-linux-gnu/libc.so.6\":{\"bytes\":2129424,\"sha256\":\"755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a\"},\"/usr/lib/x86_64-linux-gnu/libtinfo.so.6.4\":{\"bytes\":208328,\"sha256\":\"e6089d7bb95eee5b545f3770dd69095b0bca47d26701cad145af429561d16306\"}}},\"sh\":{\"file\":{\"bytes\":129784,\"sha256\":\"86d31f6fb799e91fa21bad341484564510ca287703a16e9e46c53338776f4f42\"},\"maps\":{\"/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2\":{\"bytes\":236616,\"sha256\":\"5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f\"},\"/usr/lib/x86_64-linux-gnu/libc.so.6\":{\"bytes\":2129424,\"sha256\":\"755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a\"}}},\"gpg\":{\"file\":{\"bytes\":1147800,\"sha256\":\"403e04c779ad9fab3895c405f8c53d35ab59fa8e3b8bbe3437f61bc41f468dd4\"},\"maps\":{\"/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2\":{\"bytes\":236616,\"sha256\":\"5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f\"},\"/usr/lib/x86_64-linux-gnu/libassuan.so.0.8.6\":{\"bytes\":80176,\"sha256\":\"ae80d8e06d17cd95d654da3dd52f3a63ad241ea5fc001fa2f52ada5e640cfdd8\"},\"/usr/lib/x86_64-linux-gnu/libbz2.so.1.0.4\":{\"bytes\":78944,\"sha256\":\"cc08c9f50a8009ffd6391e0116a100369b11ca9238fa52392c019e6645b122a1\"},\"/usr/lib/x86_64-linux-gnu/libc.so.6\":{\"bytes\":2129424,\"sha256\":\"755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a\"},\"/usr/lib/x86_64-linux-gnu/libgcrypt.so.20.4.3\":{\"bytes\":1345072,\"sha256\":\"6ad6d7007ee1ad8319eb18ba9a512cf09dda49396a303774c68b47477020bad4\"},\"/usr/lib/x86_64-linux-gnu/libgpg-error.so.0.34.0\":{\"bytes\":149760,\"sha256\":\"6cb18a007bfcb623029f4528a36b46578fea7dc34c2b505b8e6e0d99e6348cd1\"},\"/usr/lib/x86_64-linux-gnu/libm.so.6\":{\"bytes\":952616,\"sha256\":\"5dcc4d25466e29ca390ed6fabb371c69b65dff6fa4e91c34561057a020d6994a\"},\"/usr/lib/x86_64-linux-gnu/libnpth.so.0.1.2\":{\"bytes\":23040,\"sha256\":\"d5d934c9382c733e43edecf6d9ed446d9b9985591ee1c638413f4879c7f57f6a\"},\"/usr/lib/x86_64-linux-gnu/libreadline.so.8.2\":{\"bytes\":344096,\"sha256\":\"0a079f958147699f7bb5bf228406a5d878dc2387fe9cdc5cce6f3e35e20380fc\"},\"/usr/lib/x86_64-linux-gnu/libsqlite3.so.0.8.6\":{\"bytes\":1468440,\"sha256\":\"cd3e4e63e95dad04bbfb8e4ad5cc632eda97a8ed61bef8ab7fb945a5bf3e722a\"},\"/usr/lib/x86_64-linux-gnu/libtinfo.so.6.4\":{\"bytes\":208328,\"sha256\":\"e6089d7bb95eee5b545f3770dd69095b0bca47d26701cad145af429561d16306\"},\"/usr/lib/x86_64-linux-gnu/libz.so.1.3\":{\"bytes\":113000,\"sha256\":\"f61677c7bdb7c2aa2a243ea781bfd16afcb361cede7b4ef76127a9d8eb9a5242\"}}},\"dpkg\":{\"file\":{\"bytes\":318176,\"sha256\":\"567180a568ad6af680314fdcb4d963246985e682b28a9e8fafed8b09abbd50af\"},\"maps\":{\"/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2\":{\"bytes\":236616,\"sha256\":\"5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f\"},\"/usr/lib/x86_64-linux-gnu/libc.so.6\":{\"bytes\":2129424,\"sha256\":\"755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a\"},\"/usr/lib/x86_64-linux-gnu/libmd.so.0.1.0\":{\"bytes\":55536,\"sha256\":\"423e18586b6ea740f4465afd64f7a9a4cb7264ed979c8e7256f9085af5345fef\"},\"/usr/lib/x86_64-linux-gnu/libpcre2-8.so.0.11.2\":{\"bytes\":625344,\"sha256\":\"6075a70c30fd7216b9214ae50f2def0ce835092b034088ed9bd64c6a376c740f\"},\"/usr/lib/x86_64-linux-gnu/libselinux.so.1\":{\"bytes\":174472,\"sha256\":\"0ec0843463f90e227b0e138e1f379774f50b5514bd7f5dbd4c8a87aca0aa6670\"}}},\"dpkg_deb\":{\"file\":{\"bytes\":146000,\"sha256\":\"fc9dde782ca8309b65ab92e61d13318bf463cd1aa71daa8967b87b81b48b63d2\"},\"maps\":{\"/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2\":{\"bytes\":236616,\"sha256\":\"5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f\"},\"/usr/lib/x86_64-linux-gnu/libbz2.so.1.0.4\":{\"bytes\":78944,\"sha256\":\"cc08c9f50a8009ffd6391e0116a100369b11ca9238fa52392c019e6645b122a1\"},\"/usr/lib/x86_64-linux-gnu/libc.so.6\":{\"bytes\":2129424,\"sha256\":\"755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a\"},\"/usr/lib/x86_64-linux-gnu/liblzma.so.5.4.5\":{\"bytes\":202904,\"sha256\":\"26b37d25f7ca2a2d348de8ecabacda12e921cd933b21fa069a179760db77219d\"},\"/usr/lib/x86_64-linux-gnu/libmd.so.0.1.0\":{\"bytes\":55536,\"sha256\":\"423e18586b6ea740f4465afd64f7a9a4cb7264ed979c8e7256f9085af5345fef\"},\"/usr/lib/x86_64-linux-gnu/libz.so.1.3\":{\"bytes\":113000,\"sha256\":\"f61677c7bdb7c2aa2a243ea781bfd16afcb361cede7b4ef76127a9d8eb9a5242\"},\"/usr/lib/x86_64-linux-gnu/libzstd.so.1.5.5\":{\"bytes\":755864,\"sha256\":\"0a2128bc10841fb29e76d08d945864dfb0b6a66da5df6df5d8299197439e54bb\"}}},\"dpkg_query\":{\"file\":{\"bytes\":137792,\"sha256\":\"cc2a19017c37132e4ad46c1fbddea6472262d0a62a0b8585c383706c20005ea1\"},\"maps\":{\"/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2\":{\"bytes\":236616,\"sha256\":\"5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f\"},\"/usr/lib/x86_64-linux-gnu/libc.so.6\":{\"bytes\":2129424,\"sha256\":\"755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a\"},\"/usr/lib/x86_64-linux-gnu/libmd.so.0.1.0\":{\"bytes\":55536,\"sha256\":\"423e18586b6ea740f4465afd64f7a9a4cb7264ed979c8e7256f9085af5345fef\"}}},\"minisign\":{\"file\":{\"bytes\":38936,\"sha256\":\"fd190d37f0305e02f55542f1882a4cb2482f904a804a351eda8e4c628bf1f6b6\"},\"maps\":{\"/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2\":{\"bytes\":236616,\"sha256\":\"5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f\"},\"/usr/lib/x86_64-linux-gnu/libc.so.6\":{\"bytes\":2129424,\"sha256\":\"755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a\"},\"/usr/lib/x86_64-linux-gnu/libsodium.so.23.3.0\":{\"bytes\":355040,\"sha256\":\"fe00408090ea084504d7cb0130af56a22554fe299034b864551b65a64ca8a7b5\"}}},\"strace\":{\"file\":{\"bytes\":2087432,\"sha256\":\"28f957c227012de0b18d1bd7fff2d396cb693ea60ed8013be68de071e84b5001\"},\"maps\":{\"/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2\":{\"bytes\":236616,\"sha256\":\"5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f\"},\"/usr/lib/x86_64-linux-gnu/libc.so.6\":{\"bytes\":2129424,\"sha256\":\"755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a\"},\"/usr/lib/x86_64-linux-gnu/liblzma.so.5.4.5\":{\"bytes\":202904,\"sha256\":\"26b37d25f7ca2a2d348de8ecabacda12e921cd933b21fa069a179760db77219d\"},\"/usr/lib/x86_64-linux-gnu/libunwind-ptrace.so.0.0.0\":{\"bytes\":18656,\"sha256\":\"ec993e45c024b66ea0f17085be1333001428dc714bd9f0520f44a0cde18b921b\"},\"/usr/lib/x86_64-linux-gnu/libunwind-x86_64.so.8.0.1\":{\"bytes\":67672,\"sha256\":\"70a88c376a1aced719ca7bdcd5cdd6c5d3bdce44b99f5ab2037fdad096bbf03d\"},\"/usr/lib/x86_64-linux-gnu/libunwind.so.8.0.1\":{\"bytes\":63776,\"sha256\":\"28e77a498f2f17f8cb883c91303f9901343ea0d8e34959d138dd462fcc9b201f\"}}},\"readelf\":{\"file\":{\"bytes\":789280,\"sha256\":\"b48f244581a13e9dc20f2a4760a3e4236e9752e251553b6b33e566809fd469c9\"},\"maps\":{\"/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2\":{\"bytes\":236616,\"sha256\":\"5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f\"},\"/usr/lib/x86_64-linux-gnu/libc.so.6\":{\"bytes\":2129424,\"sha256\":\"755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a\"},\"/usr/lib/x86_64-linux-gnu/libctf-nobfd.so.0.0.0\":{\"bytes\":216096,\"sha256\":\"2d11be4bd24e751319d351b2f63cbe76a54db2114be6e1c76e6f3166a5664a50\"},\"/usr/lib/x86_64-linux-gnu/libsframe.so.1.0.0\":{\"bytes\":35168,\"sha256\":\"04316913dd14232610b146aaf9c0c06508673448ad697a058f776ed8316a2360\"},\"/usr/lib/x86_64-linux-gnu/libz.so.1.3\":{\"bytes\":113000,\"sha256\":\"f61677c7bdb7c2aa2a243ea781bfd16afcb361cede7b4ef76127a9d8eb9a5242\"},\"/usr/lib/x86_64-linux-gnu/libzstd.so.1.5.5\":{\"bytes\":755864,\"sha256\":\"0a2128bc10841fb29e76d08d945864dfb0b6a66da5df6df5d8299197439e54bb\"}}}},\"ubuntuVerifier\":{\"signed-ubuntu-extraction\":{\"inrelease\":{\"bytes\":255850,\"sha256\":\"cdb2f31d809f589719a53c6ad15f255b27569c4059542ada282aaa21b8e164b0\"},\"keyring\":{\"bytes\":3607,\"sha256\":\"80a36b0a6de2f69f49d2df75ef473ccde121e9e190b9ea01d20a4f63778d5c31\"},\"release\":{\"bytes\":254968,\"sha256\":\"26758a13cecfaff9ff274d31ea9a4633674a999bd130c09f6ecd66a4b8071184\"},\"signer\":\"F6ECB3762474EDA9D21B7022871920D1991BC93C\",\"tools\":{\"minisign\":{\"arch\":\"amd64\",\"deb\":{\"bytes\":18142,\"sha256\":\"854c5f9dddaa99a02915f8cacd41e03442cb6cda25f7bbc53c0a3d297bcd064f\"},\"executable\":{\"bytes\":38936,\"sha256\":\"fd190d37f0305e02f55542f1882a4cb2482f904a804a351eda8e4c628bf1f6b6\"},\"index_sha256\":\"ba9057fa1b91438cc8a1d26808d00c85389fe101d0c1496254df97236405599a\",\"signed_filename\":\"pool/universe/m/minisign/minisign_0.11-1_amd64.deb\",\"version\":\"0.11-1\"}}},\"strace\":{\"file\":{\"bytes\":2087432,\"sha256\":\"28f957c227012de0b18d1bd7fff2d396cb693ea60ed8013be68de071e84b5001\"},\"kind\":\"installed-runner-package\",\"package\":\"strace\\t6.8-0ubuntu2\"}},\"policy\":\"Exact prior independently authenticated raw host tool and loaded library identities, not current runner claim. Any mismatch or missing ownership fails before acquisition; no apt install, no implicit alternate.\"},\"metadata\":{\"host\":{\"kind\":\"Dot private cloud\",\"os\":\"Debian 13.7 trixie\",\"machine\":\"x86_64\",\"freeKiB\":19200148,\"toolsPresent\":[\"python3\",\"gpg\",\"strace\",\"readelf\",\"dpkg-deb\",\"curl\"],\"missing\":[\"zig\",\"rust-lld\",\"rustc\",\"cargo\",\"minisign\"],\"noUbuntuKeyring\":true},\"zig\":{\"url\":\"https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz\",\"bytes\":49086504,\"sha256\":\"24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c\",\"signature\":{\"url\":\"https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz.minisig\",\"bytes\":325,\"sha256\":\"f5b669cc8449c815afaae4ac6b3d7ec77d50ec819cc42b46122ef9e5db35aa4c\",\"pub\":\"RWSGOq2NVecA2UPNdBUZykf1CCb147pkmdtYxgb3Ti+JO/wCYvhbAb/U\",\"keyId\":\"863aad8d55e700d9\",\"trustedFile\":\"zig-x86_64-linux-0.14.1.tar.xz\"},\"priorRun\":53128384610,\"tool\":{\"bytes\":164675136,\"sha256\":\"9df4f1d2eaa7c6ee7649d0e13853ad40deed5d94e643e9ff2a2bab52ffd9feee\"},\"tree\":{\"files\":14671,\"aliases\":0,\"bytes\":310173222,\"map_sha256\":\"0160bd0badd275b9fd49833e04b9f391c3e180f37cc54d78679395d5f44ffc3f\"}},\"verifier\":{\"url\":\"https://archive.ubuntu.com/ubuntu/pool/universe/m/minisign/minisign_0.11-1_amd64.deb\",\"bytes\":18142,\"sha256\":\"854c5f9dddaa99a02915f8cacd41e03442cb6cda25f7bbc53c0a3d297bcd064f\",\"executable\":{\"bytes\":38936,\"sha256\":\"fd190d37f0305e02f55542f1882a4cb2482f904a804a351eda8e4c628bf1f6b6\"},\"priorSignedUbuntu\":{\"run\":53128384610,\"signer\":\"F6ECB3762474EDA9D21B7022871920D1991BC93C\",\"inreleaseSha256\":\"cdb2f31d809f589719a53c6ad15f255b27569c4059542ada282aaa21b8e164b0\",\"indexSha256\":\"ba9057fa1b91438cc8a1d26808d00c85389fe101d0c1496254df97236405599a\"}},\"rust\":{\"release\":\"1.100.1\",\"sourceCommit\":\"20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\",\"llvmCommit\":\"0a5579eb649d3634a9c30ac873300cc2944fa070\",\"expectedLldVersion\":\"LLD 23.1.5\",\"manifest\":{\"url\":\"https://static.rust-lang.org/dist/channel-rust-1.100.1.toml\",\"bytes\":893976,\"sha256\":\"5b7037aed7436905b9c8ebc5af92554df9e045408a294a8f08f216ff7687d273\"},\"checksum\":{\"url\":\"https://static.rust-lang.org/dist/channel-rust-1.100.1.toml.sha256\",\"bytes\":92,\"sha256\":\"753fc34bc4b9e3d9aae7e75e2d6fb988b37408dd29e40e6abe854d7038f7009a\"},\"signature\":{\"url\":\"https://static.rust-lang.org/dist/channel-rust-1.100.1.toml.asc\",\"bytes\":801,\"sha256\":\"b100f300f29edd54e4d4382497eb260f92ac4c6cc84beabceb1a6867dfa8cdca\"},\"key\":{\"url\":\"https://static.rust-lang.org/rust-key.gpg.ascii\",\"bytes\":5326,\"sha256\":\"e54b09a439647e006b4831eec9785cbaaf3e07ab371c3a6ee6a68e1bdb9fbc6b\",\"git\":\"93e2282c7ad3cdab6812a51118103ceb85c29e5c\",\"fingerprint\":\"108F66205EAEB0AAA8DD5E1C85AB96E6FA1BE5FE\"},\"archive\":{\"url\":\"https://static.rust-lang.org/dist/2026-11-27/rustc-1.100.1-x86_64-unknown-linux-gnu.tar.xz\",\"bytesByHead\":84930740,\"sha256\":\"e8e8f0a79da23a7526aea34f2da59e96ea8f51e4ef5e5a3831f71f41e63a495e\"},\"manifestDate\":\"2026-11-27\",\"actualSignatureVerified\":false,\"actualLinuxLldVersionVerified\":false,\"metadataOnly\":true},\"original\":{\"zigVersion\":\"0.14.1\",\"lldVersion\":\"23.1.5\",\"oldMacLldSha256\":\"46bde9e42657f742f3d7fae9f261057ad0bfd2b3055ba37ae02089a80c2200fc\",\"priorLinuxR7LldVersion\":\"22.1.6\",\"hostBinaryIdentical\":false},\"bounds\":{\"wireBytes\":157286400,\"extractedBytes\":1610612736,\"ownedTotalBytes\":4294967296,\"minimumFreeBytes\":8589934592,\"perArchiveTimeoutSec\":180,\"totalAcquisitionDeadlineSec\":900,\"maxMemberCount\":50000}},\"oldLldMaps\":{\"/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2\":{\"bytes\":236616,\"sha256\":\"5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f\"},\"/usr/lib/x86_64-linux-gnu/libc.so.6\":{\"bytes\":2129424,\"sha256\":\"755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a\"},\"/usr/lib/x86_64-linux-gnu/libdl.so.2\":{\"bytes\":14408,\"sha256\":\"4dbcca3c01ca84d092b5b7b2610f5835b55fc70a0288dd9d766b40ac9386e2d9\"},\"/usr/lib/x86_64-linux-gnu/libgcc_s.so.1\":{\"bytes\":183024,\"sha256\":\"d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb\"},\"/usr/lib/x86_64-linux-gnu/libm.so.6\":{\"bytes\":952616,\"sha256\":\"5dcc4d25466e29ca390ed6fabb371c69b65dff6fa4e91c34561057a020d6994a\"},\"/usr/lib/x86_64-linux-gnu/libpthread.so.0\":{\"bytes\":14408,\"sha256\":\"cd34f895c9d2aa669d5d2654bed6b71210fc9003c3a1e96bb5311a40feb86039\"},\"/usr/lib/x86_64-linux-gnu/librt.so.1\":{\"bytes\":14624,\"sha256\":\"5a00236da5864e8d1123d74e616713110708d6e3e604188f4f256dab4c6941d4\"},\"/usr/lib/x86_64-linux-gnu/libz.so.1.3\":{\"bytes\":113000,\"sha256\":\"f61677c7bdb7c2aa2a243ea781bfd16afcb361cede7b4ef76127a9d8eb9a5242\"},\"tools/prefix/lib/libLLVM.so.22.1-rust-1.97.0-stable\":{\"bytes\":199473872,\"sha256\":\"e0fb4933d61e8c27e45796a91a0774bcff8379d414b33f898b1a95b9a9c05fb2\"}},\"oldZigMaps\":{}}")
+          M=PIN["metadata"]; H=PIN["host"]["toolRows"]
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def canon(v):return json.dumps(v,sort_keys=True,separators=(",",":")).encode()
+          def need(x): 
+           if not x: raise ValueError("guard")
+          def row(p):
+           need(p.is_file() and not p.is_symlink() and 0<p.stat().st_size<=512<<20)
+           h=hashlib.sha256()
+           with p.open("rb") as f:
+            for b in iter(lambda:f.read(1<<20),b""):h.update(b)
+           return {"bytes":p.stat().st_size,"sha256":h.hexdigest()}
+          def oid(p):
+           b=p.read_bytes();return hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()
+          repo=P(sys.argv[1]).resolve(strict=True)
+          parent=P(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+          root=parent/("wang-abi2-tool-a1-"+os.environ["GITHUB_RUN_ID"]+"-"+os.environ["GITHUB_RUN_ATTEMPT"])
+          need(re.fullmatch(r"wang-abi2-tool-a1-[0-9]+-[0-9]+",root.name) and not root.exists() and not root.is_symlink())
+          need(shutil.disk_usage(parent).free>=8<<30)
+          stage="owned-scratch"; result={}; success=False; owned=False; deadline=time.monotonic()+900
+          def module(name,rel,g):
+           p=repo/rel;need(p.is_file() and not p.is_symlink() and p.stat().st_size<=1<<20 and oid(p)==g)
+           s=importlib.util.spec_from_file_location(name,p);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);return m
+          def guarded():
+           global stage
+           stage="bootstrap-identity"
+           need(os.uname().machine=="x86_64")
+           need('VERSION_ID="24.04"' in P("/etc/os-release").read_text().splitlines() and "ID=ubuntu" in P("/etc/os-release").read_text().splitlines())
+           roles={"python":sys.executable,"bash":"/bin/bash","sh":"/bin/sh","gpg":"/usr/bin/gpg","dpkg":"/usr/bin/dpkg","dpkg_query":"/usr/bin/dpkg-query","dpkg_deb":"/usr/bin/dpkg-deb","readelf":"/usr/bin/readelf","strace":"/usr/bin/strace"}
+           paths={k:P(v).resolve(strict=True) for k,v in roles.items()}
+           need(paths["python"]==P("/usr/bin/python3").resolve(strict=True))
+           hostlibs={}
+           for k,p in paths.items():
+            need(row(p)==H[k]["file"])
+           for m in [*(h["maps"] for h in H.values()),PIN["oldLldMaps"]]:
+            for k,v in m.items():
+             if k.startswith("/"):
+              need(k not in hostlibs or hostlibs[k]==v)
+              hostlibs[k]=v
+           for k,v in hostlibs.items():need(row(P(k))==v)
+           loader=P("/lib64/ld-linux-x86-64.so.2").resolve(strict=True)
+           need(str(loader) in hostlibs)
+           env={"PATH":"/usr/bin:/bin","HOME":str(root/"home"),"TMPDIR":str(root/"tmp"),"LANG":"C","LC_ALL":"C","TZ":"UTC"}
+           for d in ("home","tmp","gnupg"): (root/d).mkdir(mode=0o700)
+           def invoke(args, timeout=30, trace=False):
+            need(time.monotonic()<deadline)
+            args=[str(x) for x in args];tmp=root/"trace"
+            if trace:
+             need(not tmp.exists())
+             actual=[str(paths["strace"]),"-f","-qq","-s","4096","-e","trace=execve,execveat","-o",str(tmp),*args]
+            else:actual=args
+            # Bound outputs before allocation; this invocation is one short tool.
+            with (root/"stdout").open("wb") as a,(root/"stderr").open("wb") as b:
+             def limits():resource.setrlimit(resource.RLIMIT_FSIZE,(1<<20,1<<20))
+             p=subprocess.Popen(actual,env=env,cwd=root,stdout=a,stderr=b,preexec_fn=limits,start_new_session=True)
+             try: p.wait(timeout=min(timeout,max(1,deadline-time.monotonic())))
+             except subprocess.TimeoutExpired:
+              os.killpg(p.pid,signal.SIGKILL);p.wait(timeout=10);raise
+            need(p.returncode==0)
+            if trace:
+             lines=tmp.read_text(encoding="utf-8").splitlines();need(len(lines)==1 and re.fullmatch(r'(?:[0-9]+ +)?execve\('+re.escape(json.dumps(args[0]))+r', .*\) += 0',lines[0]) is not None)
+             tmp.unlink()
+            return (root/"stdout").read_bytes()
+           def maps(p, extra=None):
+            listing=invoke([loader,"--list",p]).decode("ascii"); d={}
+            for l in listing.splitlines():
+             l=l.strip()
+             if re.fullmatch(r"linux-vdso\.so\.1 \(0x[0-9a-f]+\)",l):continue
+             a=re.fullmatch(r"(?:\S+ => )?(/\S+) \(0x[0-9a-f]+\)",l);need(a)
+             q=P(a[1]).resolve(strict=True);v=row(q)
+             if q.is_relative_to(root):
+              need(extra is not None and str(q.relative_to(root)) in extra and extra[str(q.relative_to(root))]==v)
+              k=str(q.relative_to(root))
+             else:
+              k=str(q);need(hostlibs.get(k)==v)
+             need(k not in d);d[k]=v
+            return d
+           stage="exact-host-verifier-maps"
+           for k,p in paths.items():need(maps(p)==H[k]["maps"])
+           # Package ownership is a current corroboration, not the source of trust.
+           stage="exact-host-package-ownership"
+           for p in set(paths.values())|{P(x) for x in hostlibs}:
+            # Ubuntu usrmerge database can record either canonical or /lib path.
+            names=[str(p)]
+            if str(p).startswith("/usr/"):names.append(str(p)[4:])
+            valid=False
+            for name in names:
+             # No subprocess except already pinned dpkg-query.
+             with (root/"stdout").open("wb") as a,(root/"stderr").open("wb") as b:
+              q=subprocess.run([str(paths["dpkg_query"]),"-S",name],env=env,cwd=root,stdout=a,stderr=b,timeout=10)
+             if q.returncode==0:
+              s=(root/"stdout").read_text(encoding="utf-8").strip()
+              need(len(s)<=4096 and s.endswith(": "+name));valid=True;break
+             need(q.returncode==1)
+            need(valid)
+           result["hostMapsSha256"]=sha(canon(H))
+           result["priorReceiptSha256"]=PIN["host"]["priorReceiptRawSha256"]
+           base=module("a1_base","scripts/maintainer-arm64-authenticated-base214.py","75d234f9ca1185c58a25525fbd571d18d3a59596")
+           helper=module("a1_old","scripts/maintainer-linux-http-stock-tool-custody.py","d24384fcebd089dc2dc904f80f7b7d0427eb0ca2")
+           r4=module("a1_r4","scripts/maintainer-arm64-provenance-probe.py","a96769326a475aef887ba858c75a4f7e10e0a814")
+           wire=0
+           def fetch(spec,name):
+            nonlocal wire
+            n=spec.get("bytes",spec.get("bytesByHead"));need(type(n) is int and n>0 and wire+n<=150<<20)
+            url=spec["url"];need(url.startswith(("https://static.rust-lang.org/","https://ziglang.org/","https://archive.ubuntu.com/ubuntu/")))
+            path=root/name; need(not path.exists())
+            req=urllib.request.Request(url,headers={"User-Agent":"Wang-ABI2-metadata-only-A1/1","Accept-Encoding":"identity"})
+            op=urllib.request.build_opener(base.NoRedirect(),urllib.request.ProxyHandler({}),urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+            h=hashlib.sha256();total=0;end=min(deadline,time.monotonic()+180)
+            with op.open(req,timeout=20) as a,path.open("xb") as f:
+             need(a.status==200 and a.geturl()==url and a.headers.get("Content-Encoding","identity")=="identity")
+             if a.headers.get("Content-Length") is not None:need(a.headers["Content-Length"]==str(n))
+             while True:
+              need(time.monotonic()<end);b=a.read(1<<20)
+              if not b:break
+              total+=len(b);need(total<=n);f.write(b);h.update(b)
+            need(total==n and h.hexdigest()==spec["sha256"]);wire+=n;return path
+           stage="minisign-prior-signed-package"
+           mini=P("/usr/bin/minisign")
+           if mini.exists() or mini.is_symlink():
+            mini=mini.resolve(strict=True);need(row(mini)==H["minisign"]["file"])
+           else:
+            # Exact prior independently GPG-authenticated .deb SHA; no new package or apt.
+            d=fetch(M["verifier"],"minisign.deb").read_bytes()
+            need(d[:8]==b"!<arch>\n");i=8;member={}
+            while i<len(d):
+             h=d[i:i+60];need(len(h)==60 and h[58:]==b"`\n");n=int(h[48:58]);name=h[:16].decode().strip().rstrip("/")
+             i+=60;need(n>=0 and i+n<=len(d) and name not in member);member[name]=d[i:i+n];i+=n
+             if n%2:need(d[i:i+1]==b"\n");i+=1
+            need(i==len(d) and set(member)=={"debian-binary","control.tar.xz","data.tar.xz"} and member["debian-binary"]==b"2.0\n")
+            dec=lzma.LZMADecompressor(memlimit=64<<20);raw=dec.decompress(member["data.tar.xz"],max_length=1<<20)
+            need(dec.eof and not dec.unused_data)
+            with tarfile.open(fileobj=io.BytesIO(raw),mode="r:") as t:
+             ms=[m for m in t if m.name in ("./usr/bin/minisign","usr/bin/minisign")];need(len(ms)==1 and ms[0].isfile() and ms[0].size==H["minisign"]["file"]["bytes"])
+             mini=root/"minisign";mini.write_bytes(t.extractfile(ms[0]).read());mini.chmod(0o700)
+           need(row(mini)==H["minisign"]["file"] and maps(mini)==H["minisign"]["maps"])
+           stage="rust-signed-manifest"
+           r=M["rust"];manifest=fetch(r["manifest"],"Manifest.toml");sig=fetch(r["signature"],"Manifest.asc");sumfile=fetch(r["checksum"],"Manifest.sha256");key=fetch(r["key"],"RustKey.asc")
+           need(sumfile.read_text().split()[0]==r["manifest"]["sha256"] and oid(key)==r["key"]["git"])
+           gp=[paths["gpg"],"--no-options","--batch","--no-autostart","--homedir",root/"gnupg","--no-default-keyring","--no-auto-key-retrieve","--no-auto-check-trustdb"]
+           ring=root/"RustKey.gpg"
+           invoke(gp+["--output",ring,"--dearmor",key],trace=True)
+           need(row(ring)=={"bytes":3860,"sha256":"97e694f136f8c106e8f94fdadf593d2fc10de3ff3f558536c41469aa5be7f635"})
+           status=invoke(gp+["--keyring",ring,"--status-fd","1","--verify",sig,manifest],trace=True).decode("utf-8").splitlines()
+           vs=[s.split() for s in status if s.startswith("[GNUPG:] VALIDSIG ")]
+           need(len(vs)==1 and len(vs[0])==12 and vs[0][2]==vs[0][-1]==r["key"]["fingerprint"] and vs[0][3]==r["manifestDate"])
+           need(sum(s.startswith("[GNUPG:] GOODSIG ") for s in status)==1 and not any(any(s.startswith("[GNUPG:] "+k+" ") for k in ("BADSIG","ERRSIG","REVKEYSIG","EXPKEYSIG","EXPSIG","KEYEXPIRED","NO_PUBKEY")) for s in status))
+           doc=tomllib.loads(manifest.read_text());rr=doc["pkg"]["rustc"];rrr=rr["target"]["x86_64-unknown-linux-gnu"]
+           need(doc["manifest-version"]=="2" and doc["date"]==r["manifestDate"] and rr["version"]=="1.100.1 (20ddd0171 2026-11-25)" and rrr["available"] is True and rrr["xz_url"]==r["archive"]["url"] and rrr["xz_hash"]==r["archive"]["sha256"])
+           result["rustSignedManifestSha256"]=sha(manifest.read_bytes())
+           stage="rust-signed-extraction"
+           raw=fetch(r["archive"],"rust.tar.xz");rust=root/"rust"
+           ri=base.tool_unpack(raw,rust,"rustc-1.100.1-x86_64-unknown-linux-gnu","rust",r4,base.MAX_TOOL_EXPANDED)
+           base.tool_tree_identity(rust,ri);raw.unlink()
+           lld=rust/base.RUST_LLD;rusttree,rf,ra=helper.full_tree(rust,True)
+           ext={"rust/"+k:v for k,v in rf.items()}
+           env["LD_LIBRARY_PATH"]=str(rust/"rustc/lib")
+           stage="rust-lld-host-map"
+           lm=maps(lld,ext);need(any(k.startswith("rust/") for k in lm))
+           version=invoke([lld,"-flavor","gnu","--version"],trace=True).decode("ascii").strip()
+           need(version=="LLD 23.1.5 (/checkout/src/llvm-project/llvm "+r["llvmCommit"]+") (compatible with GNU linkers)")
+           result.update({"lld":row(lld),"lldVersion":r["expectedLldVersion"],"llvmCommit":r["llvmCommit"],"rustComponentSourceCommit":r["sourceCommit"],"rustTree":rusttree,"lldMapSha256":sha(canon(lm))})
+           del env["LD_LIBRARY_PATH"]
+           stage="zig-signed-archive"
+           z=M["zig"];zs=fetch(z["signature"],"zig.minisig");za=fetch(z,"zig.tar.xz")
+           lines=zs.read_text(encoding="ascii").splitlines()
+           pk=base64.b64decode(z["signature"]["pub"],validate=True);s=base64.b64decode(lines[1],validate=True)
+           need(len(lines)==4 and len(pk)==42 and pk[:2]==b"Ed" and len(s)==74 and s[:2]==b"ED" and s[2:10]==pk[2:10] and pk[2:10].hex()==z["signature"]["keyId"] and lines[2].startswith("trusted comment: ") and [x for x in lines[2].split("\t") if x.startswith("file:")]==["file:"+z["signature"]["trustedFile"]])
+           invoke([mini,"-V","-H","-m",za,"-x",zs,"-P",z["signature"]["pub"]],trace=True)
+           stage="zig-signed-extraction"
+           zigroot=root/"zig";zi=base.tool_unpack(za,zigroot,"zig-x86_64-linux-0.14.1","zig",r4,min(base.MAX_TOOL_EXPANDED,(1536<<20)-ri["expanded_regular_bytes"]))
+           base.tool_tree_identity(zigroot,zi);za.unlink()
+           need(helper.full_tree(zigroot)==z["tree"] and row(zigroot/"zig")==z["tool"])
+           # Prior exact Zig executable is statically linked, no host loader dependencies.
+           stage="zig-version"
+           need(invoke([zigroot/"zig","version"],trace=True)==b"0.14.1\n")
+           need(helper.full_tree(zigroot)==z["tree"] and helper.full_tree(rust)==rusttree)
+           need(time.monotonic()<=deadline)
+           result.update({"zig":z["tool"],"zigTree":z["tree"],"zigVersion":"0.14.1","zigArchiveSha256":z["sha256"],"wireBytes":wire,"expandedBytes":ri["expanded_regular_bytes"]+zi["expanded_regular_bytes"]})
+          try:
+           root.mkdir(mode=0o700);owned=True
+           guarded();success=True
+          except Exception:
+           pass
+          finally:
+           cleaned=False
+           if owned:
+            need(root.is_dir() and not root.is_symlink() and root.parent==parent)
+            shutil.rmtree(root);cleaned=not root.exists() and not root.is_symlink()
+           receipt={"format":"wang-abi2-ephemeral-tool-a1/1","status":"Verified" if success and cleaned else "Refused","stage":"complete" if success and cleaned else stage,"cleanup":cleaned,"targetExecuted":False,"artifactUploaded":False,"providerActivated":False,"data":result}
+           print(json.dumps(receipt,sort_keys=True,separators=(",",":")),flush=True)
+          sys.exit(0 if success and cleaned else 1)
+          PY
