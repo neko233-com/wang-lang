@@ -77,6 +77,10 @@ Synchronous SIMD and checked standard-library copies can borrow fresh local byte
 
 ### AOT 临时缓冲回收 / Temporary buffer lifetimes
 
+本轮新增 [AotResultObserverProbe.wang](tests/AotResultObserverProbe.wang)。AOT 在读取直接调用或匹配产生的 Option、Result 后释放临时所有权。提前求值的备用表达式即使清空源列表，也必须保留先前读取的格子直到取出结果。局部变量继续持有其值，仅复制实际选中的载荷。对已证明新建且不会逃逸的文本，映射键、打印和文件属性查询可在读取后释放。文件属性的 kind 和 path 与常量比较仍在原来的控制流执行。
+
+在 macOS ARM64 原生进程中用 `CWANG=0` 执行 1,024 次 64 KiB 范围读取，同时检查失败句柄、已保存的结果和映射键。在加入清空列表的独立反例前，对照 `f7f08aaa` 与开发版峰值 RSS 分别为 87.08 和 2.29 MB。新增反例在修复前返回错误结果，修复后整组通过。该探针只覆盖上述临时对象，应用仍需分开记录每轮存活分配和 RSS。
+
 仅在编译器能证明不逃逸时回收本地新建字节缓冲，借用只读匹配载荷，并将只读取固定标量字段的文件查询缩短到本次调用。保留别名、未知调用、动态路径等既有通用路径。未更改语言或运行时 ABI，已有二进制需重新构建才能受益。
 
 在 macOS arm64 以 `CWANG=0` 构建并执行 [AotBufferLifetimeProbe.wang](tests/AotBufferLifetimeProbe.wang)。每个模式独立运行一次，循环期间不换进程。使用隔离的 HOME 和临时目录，空工具搜索路径，按 `/usr/bin/time -l` 的最大 RSS 计十进制 MB。探针格式及严格所有权通过，`wang-aot` 本地缓冲、匹配载荷和文件标量的定向单元测试 12/12。对应编译器 SHA-256 为已发布对照 `dc88d44c4058109838ec7199960cabbd9400c867af90cddc46ca29cb2a273070` 与基于 `6c8aa1e7` 的开发构建 `db460830b4b1e27a4a639a8e7743a3de8992baf98afb8b8ca7aab94ac9e5dbe2`。

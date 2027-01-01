@@ -2,42 +2,81 @@
 //! No key, JSON cell, path, number box or untyped value may escape.
 use super::*;
 
+enum Projection {
+    Boolean,
+    Integer,
+    TextTest { literal: String, negate: bool },
+}
+
 struct Uses<'a> {
     program: &'a CheckedProject,
     name: &'a str,
     stat: bool,
-    reads: Vec<(u32, String, bool)>,
+    reads: Vec<(u32, String, Projection)>,
 }
 impl Uses<'_> {
     fn builtin(&self, e: &Expr, expected: &str) -> bool {
         matches!(self.program.resolutions.get(e.id as usize),Some(Res::Builtin{name}) if name==expected)
     }
-    fn read(&mut self, e: &Expr, args: &[Expr]) -> bool {
-        let [get] = args else { return false };
+    fn field(&self, args: &[Expr]) -> Option<String> {
+        let [get] = args else { return None };
         let ExprKind::Call { args: fields, .. } = &get.kind else {
-            return false;
+            return None;
         };
         let [doc, path] = fields.as_slice() else {
-            return false;
+            return None;
         };
         if !matches!(&doc.kind,ExprKind::Ident(n) if n==self.name) || !self.builtin(get, "Json.Get")
         {
-            return false;
+            return None;
         }
-        let Some(path) = literal_string(path) else {
+        literal_string(path)
+    }
+    fn read(&mut self, e: &Expr, args: &[Expr]) -> bool {
+        let Some(path) = self.field(args) else {
             return false;
         };
-        let boolean = match path.as_str() {
-            "ok" => true,
-            "value" if !self.stat => true,
-            "value.is_file" | "value.is_dir" | "value.is_symlink" if self.stat => true,
-            "value.size" | "value.modified" | "value.permissions" if self.stat => false,
+        let (op, projection) = match path.as_str() {
+            "ok" => ("Json.AsBool", Projection::Boolean),
+            "value" if !self.stat => ("Json.AsBool", Projection::Boolean),
+            "value.is_file" | "value.is_dir" | "value.is_symlink" if self.stat => {
+                ("Json.AsBool", Projection::Boolean)
+            }
+            "value.size" | "value.modified" | "value.permissions" if self.stat => {
+                ("Json.AsI64", Projection::Integer)
+            }
             _ => return false,
         };
-        if !self.builtin(e, if boolean { "Json.AsBool" } else { "Json.AsI64" }) {
+        if !self.builtin(e, op) {
             return false;
         }
-        self.reads.push((e.id, path, boolean));
+        self.reads.push((e.id, path, projection));
+        true
+    }
+    fn text_test(&mut self, id: u32, op: BinOp, text: &Expr, other: &Expr) -> bool {
+        let ExprKind::Call { args, .. } = &text.kind else {
+            return false;
+        };
+        if !self.builtin(text, "Json.AsString") {
+            return false;
+        }
+        let Some(path) = self.field(args) else {
+            return false;
+        };
+        if !matches!(path.as_str(), "kind" | "path") {
+            return false;
+        }
+        let Some(literal) = literal_string(other) else {
+            return false;
+        };
+        self.reads.push((
+            id,
+            path,
+            Projection::TextTest {
+                literal,
+                negate: op == BinOp::Ne,
+            },
+        ));
         true
     }
     fn expr(&mut self, e: &Expr) -> bool {
@@ -49,7 +88,12 @@ impl Uses<'_> {
             ExprKind::Field { base, .. } => self.expr(base),
             ExprKind::Index { base, index } => self.expr(base) && self.expr(index),
             ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. } => self.expr(expr),
-            ExprKind::Binary { left, right, .. } => self.expr(left) && self.expr(right),
+            ExprKind::Binary { op, left, right } => {
+                (matches!(op, BinOp::Eq | BinOp::Ne)
+                    && (self.text_test(e.id, *op, left, right)
+                        || self.text_test(e.id, *op, right, left)))
+                    || (self.expr(left) && self.expr(right))
+            }
             ExprKind::Str(parts) => parts.iter().all(|p| match p {
                 StrSeg::Expr(x) => self.expr(x),
                 _ => true,
@@ -128,12 +172,12 @@ impl AotCompiler<'_> {
         let raw = self.builtin_call(b, state, init, op, args, None)?;
         state.current_span = previous;
         let mut fields = HashMap::new();
-        for (id, path, boolean) in uses.reads {
+        for (id, path, projection) in uses.reads {
             let value = if let Some(v) = fields.get(&path) {
                 *v
             } else {
                 let key = self.make_string(b, path.as_bytes())?;
-                // Every admitted projection is a scalar or null on failure.
+                // Only immutable leaves. Failure can leave a null metadata field.
                 let leaf = self
                     .call_runtime(b, self.runtime.json_get_path, &[raw, key])
                     .ok_or("missing file fact")?;
@@ -141,7 +185,31 @@ impl AotCompiler<'_> {
                 fields.insert(path, leaf);
                 leaf
             };
-            state.file_facts.insert(id, (value, boolean));
+            let fact = match projection {
+                Projection::Boolean => (value, true),
+                Projection::Integer => (value, false),
+                Projection::TextTest { literal, negate } => {
+                    // t_env_map always owns a string for kind and path, even
+                    // on failure. Compare it while it is still live. Only the
+                    // immediate JSON boolean survives the envelope cleanup.
+                    let expected = self.make_string(b, literal.as_bytes())?;
+                    let equal = self
+                        .call_runtime(b, self.runtime.str_eq, &[value, expected])
+                        .ok_or("missing file text comparison")?;
+                    self.free_rt(b, expected);
+                    let result = if negate {
+                        let different = b.ins().icmp_imm_s(IntCC::Equal, equal, 0);
+                        self.bool_widen(b, different)
+                    } else {
+                        equal
+                    };
+                    let leaf = self
+                        .call_runtime(b, self.runtime.json_from_bool, &[result])
+                        .ok_or("missing file text fact")?;
+                    (leaf, true)
+                }
+            };
+            state.file_facts.insert(id, fact);
         }
         // Same compiler-owned layout as secure_win_read_buffer. Both map
         // constructors insert fresh keys with owned_key=0. No field order
@@ -189,18 +257,26 @@ mod tests {
         let mut body = Function::with_name_signature(UserFuncName::user(0, id.as_u32()), sig);
         let mut context = FunctionBuilderContext::new();
         let mut b = FunctionBuilder::new(&mut body, &mut context);
-        compiler.compile_function_body(&mut b, &mut FnState::new(), &main, None).unwrap();
+        compiler
+            .compile_function_body(&mut b, &mut FnState::new(), &main, None)
+            .unwrap();
         b.seal_all_blocks();
         b.finalize(compiler.module.target_config());
         let mut checked = vec![];
         let mut freed = false;
         for block in body.layout.blocks() {
             for inst in body.layout.block_insts(block) {
-                let InstructionData::Call { func_ref, .. } = &body.dfg.insts[inst] else { continue };
-                let ExternalName::User(name) = &body.dfg.ext_funcs[*func_ref].name else { continue };
+                let InstructionData::Call { func_ref, .. } = &body.dfg.insts[inst] else {
+                    continue;
+                };
+                let ExternalName::User(name) = &body.dfg.ext_funcs[*func_ref].name else {
+                    continue;
+                };
                 let index = body.params.user_named_funcs()[*name].index;
                 for entry in &compiler.runtime.imports {
-                    if !entry.bound.is_some_and(|f| f.as_u32() == index) { continue; }
+                    if !entry.bound.is_some_and(|f| f.as_u32() == index) {
+                        continue;
+                    }
                     match entry.name.as_str() {
                         "wang_map_free" => freed = true,
                         "wang_json_as_i64" | "wang_json_as_bool" => panic!("unchecked conversion"),
@@ -218,21 +294,25 @@ mod tests {
 
     #[test]
     fn missing_file_unguarded_size_keeps_null_trap() {
-        let calls = checked_calls(r#"fn main(){
+        let calls = checked_calls(
+            r#"fn main(){
             const s=Sys.FsStat("missing",false);
             Io.Println(Json.AsI64(Json.Get(s,"value.size")));
-        }"#);
+        }"#,
+        );
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].0, "wang_json_checked_i64");
     }
 
     #[test]
     fn missing_file_guard_precedes_size_conversion() {
-        let calls = checked_calls(r#"fn main(){
+        let calls = checked_calls(
+            r#"fn main(){
             const s=Sys.FsStat("missing",false);
             if(!Json.AsBool(Json.Get(s,"ok"))){return;}
             Io.Println(Json.AsI64(Json.Get(s,"value.size")));
-        }"#);
+        }"#,
+        );
         assert_eq!(calls.len(), 2);
         assert_eq!(calls[0].0, "wang_json_checked_bool");
         assert_eq!(calls[1].0, "wang_json_checked_i64");
@@ -260,6 +340,49 @@ mod tests {
         assert!(frees(
             r#"fn main(){const s=Sys.FsExists("a");Io.Println(Json.AsBool(Json.Get(s,"value")));}"#
         ));
+    }
+    #[test]
+    fn compare_owned_metadata_text_before_releasing_the_root() {
+        let calls = checked_calls(
+            r#"fn main(){
+            const s=Sys.FsStat("missing",false);
+            if(!Json.AsBool(Json.Get(s,"ok"))){
+                if(Json.AsString(Json.Get(s,"kind"))=="NotFound"){
+                    Io.Println("missing"!=Json.AsString(Json.Get(s,"path")));
+                }
+                Io.Println(Json.AsString(Json.Get(s,"kind"))!="PermissionDenied");
+                return;
+            }
+            if(Json.AsBool(Json.Get(s,"value.is_symlink"))){return;}
+            Io.Println(Json.AsI64(Json.Get(s,"value.size")));
+        }"#,
+        );
+        assert_eq!(calls.len(), 6);
+        assert!(calls[..5]
+            .iter()
+            .all(|(name, _)| name == "wang_json_checked_bool"));
+        assert_eq!(calls[5].0, "wang_json_checked_i64");
+        assert!(frees(
+            r#"fn main(){
+            const s=Sys.FsExists("a");
+            Io.Println(Json.AsString(Json.Get(s,"kind"))!="NotFound");
+        }"#
+        ));
+    }
+    #[test]
+    fn no_metadata_release_when_comparison_is_not_provably_local() {
+        for example in [
+            r#"const text=Json.AsString(Json.Get(s,"kind"));Io.Println(text=="NotFound");"#,
+            r#"const key="kind";Io.Println(Json.AsString(Json.Get(s,key))=="NotFound");"#,
+            r#"const missing="NotFound";Io.Println(Json.AsString(Json.Get(s,"kind"))==missing);"#,
+            r#"Io.Println(Json.AsString(Json.Get(s,"value"))=="NotFound");"#,
+            r#"Io.Println(Json.AsString(Json.Get(s,"kind"))=="NotFound");const t=s;Io.Println(Json.Stringify(t));"#,
+            r#"Json.Set(s,"kind",Json.FromString("NotFound"));Io.Println(Json.AsString(Json.Get(s,"kind"))=="NotFound");"#,
+        ] {
+            assert!(!frees(&format!(
+                r#"fn main(){{const s=Sys.FsStat("a",false);Io.Println(Json.AsBool(Json.Get(s,"ok")));{example}}}"#
+            )));
+        }
     }
     #[test]
     fn aliases_mutation_and_dynamic_paths_keep_the_original_root() {

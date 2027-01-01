@@ -128,6 +128,11 @@ mod dense_list;
 mod local_arena;
 mod local_bytes;
 mod file_facts;
+mod text_call;
+#[cfg(test)]
+mod result_observer_tests;
+#[cfg(test)]
+mod text_call_tests;
 mod local_strong;
 mod numeric_pow;
 mod fma32;
@@ -502,6 +507,17 @@ fn owned_sum_drop(ty: &Type) -> Option<i64> {
     ty.direct_inline_sum()
         .filter(|layout| layout.has_owned_payload())
         .and_then(|_| drop_op(ty))
+}
+
+// Result and Option cells obey the same transfer rule as a local binding.
+// A local, field or subscript borrows its cell. Text SSA temporaries carry no
+// evidence about a boxed sum, even when both use the same register width.
+fn observed_box_drop(ty: &Type, expr: &Expr) -> Option<i64> {
+    if matches!(expr.kind, ExprKind::Call { .. } | ExprKind::Match { .. }) {
+        owned_sum_drop(ty)
+    } else {
+        None
+    }
 }
 
 fn cl_type(ty: &Type) -> Result<Option<ClTy>, String> {
@@ -3624,7 +3640,7 @@ impl<'a> AotCompiler<'a> {
                     (value, true)
                 } else {
                     let value = self.assignment_value(builder, state, store)?;
-                    (value, state.temps.contains(&value))
+                    (value, state.temps.remove(&value))
                 };
                 let value = Self::normalize_number(builder, value, &store.ty);
                 let value = self.coerce(builder, value, target_ct);
@@ -3954,7 +3970,10 @@ impl<'a> AotCompiler<'a> {
                 }
                 if matches!(ty, Type::Str) {
                     state.unique_strings.insert(var.as_u32(), builder.declare_var(types::I8));
-                    state.mark_unique(builder, var, state.temps.contains(&value));
+                    // The local now owns the receipt. A later use_var may
+                    // return this very SSA value, but it is only borrowed.
+                    let unique = state.temps.remove(&value);
+                    state.mark_unique(builder, var, unique);
                 }
             }
             Statement::PropagateResult { success, operand, plan } => {
@@ -4907,7 +4926,11 @@ impl<'a> AotCompiler<'a> {
                         return Ok(Self::lower_const_scalar(builder, folded));
                     }
                 }
-                self.call(builder, state, expr)
+                let value = self.call(builder, state, expr)?;
+                if text_call::fresh(self.program, expr) {
+                    state.temps.insert(value);
+                }
+                Ok(value)
             }
             ExprKind::Match { .. } => {
                 let plan = MatchPlan::checked(expr, &self.program.resolutions).expect("checked match expression");
@@ -7470,7 +7493,21 @@ fn map_method(
         recv_ty: &Type,
         args: &[Expr],
     ) -> Result<Value, String> {
-        let vals = self.eval_args(builder, state, args)?;
+        // GetOr borrows its key, Set copies it. Protect an already
+        // evaluated key while evaluating the second argument, including
+        // the failure edge. Never release a value stored into the map.
+        let mut temporary_key = None;
+        let vals = if matches!(name, "Set" | "GetOr") && args.len()==2
+            && self.heap_collection_kind(recv_ty)!=Some(2)
+            && self.expr_type(args[0].id)? == Type::Str
+        {
+            let key = self.expr(builder, state, &args[0])?;
+            temporary_key = self.take_materialized_text(state, &args[0], key).then_some(key);
+            let second = self.eval_after_text(builder, state, &args[1], temporary_key)?;
+            vec![key, second]
+        } else {
+            self.eval_args(builder, state, args)?
+        };
         let zero = builder.ins().iconst(types::I64, 0);
         let tag = builder.ins().iconst(types::I64, Self::coll_key_tag(recv_ty));
         let (key_ty, value_ty) = match recv_ty {
@@ -7542,7 +7579,7 @@ fn map_method(
             if key_temporary { self.free_rt(builder, vals[0]); }
             return Ok(result);
         }
-        match name {
+        let result = match name {
             "IsEmpty" => {
                 let len = self.call_runtime(builder, self.runtime.map_len, &[receiver])
                     .ok_or_else(|| "AOT map_len returned no value".to_string())?;
@@ -7631,7 +7668,11 @@ fn map_method(
                 .call_runtime(builder, self.runtime.map_has, &[receiver, key, tag])
                 .ok_or_else(|| "AOT map_has returned no value".to_string()),
             other => Err(format!("AOT does not support `Map.{}` yet", other)),
+        }?;
+        if let Some(key) = temporary_key {
+            self.free_rt(builder, key);
         }
+        Ok(result)
     }
 
     fn set_method(
@@ -8085,21 +8126,22 @@ fn map_method(
         }
         let value = self.expr(builder, state, next)?;
         if let Some(earlier) = earlier {
-            if state.drops.len() != start + 1
-                || !matches!(state.drops.pop(), Some(Cleanup::TemporaryText(saved)) if saved == earlier)
-            {
+            // The later operand may establish independent cleanup edges.
+            if !matches!(state.drops.get(start), Some(Cleanup::TemporaryText(saved)) if *saved == earlier) {
                 return Err("invalid native text cleanup stack".into());
             }
+            state.drops.remove(start);
         }
         Ok(value)
     }
 
     fn take_materialized_text(&self, state: &mut FnState, expr: &Expr, value: Value) -> bool {
-        TextPlan::materializes_temporary(self.program, expr) && state.temps.remove(&value)
+        (TextPlan::materializes_temporary(self.program, expr) || text_call::fresh(self.program, expr))
+            && state.temps.remove(&value)
     }
 
     /// Only after a discard or non-retaining scalar read. Never chase aliases
-    /// through a variable, conversion, field or call, even if it reused SSA.
+    /// through a variable, field or passthrough call, even if it reused SSA.
     fn release_scalar_text_input(
         &mut self,
         builder: &mut FunctionBuilder,
@@ -8129,8 +8171,8 @@ fn map_method(
         let borrows_text_argument = matches!(name, "Contains" | "StartsWith" | "EndsWith" | "IndexOf");
         let vals = if borrows_text_argument {
             let [arg] = args else { return Err(format!("AOT string.{name} requires one argument")); };
-            let receiver_cleanup = (TextPlan::materializes_temporary(self.program, base)
-                && state.temps.contains(&receiver)).then_some(receiver);
+            let receiver_cleanup = ((TextPlan::materializes_temporary(self.program, base)
+                || text_call::fresh(self.program, base)) && state.temps.contains(&receiver)).then_some(receiver);
             vec![self.eval_after_text(builder, state, arg, receiver_cleanup)?]
         } else {
             self.eval_args(builder, state, args)?
@@ -8398,7 +8440,7 @@ fn map_method(
                 .register_type(&Type::InlineSum(output))?
                 .ok_or("AOT `Result.ToOption` has no output register")?;
             let rv = self.expr(builder, state, r)?;
-            let release_rv = state.temps.contains(&rv);
+            let release_rv = observed_box_drop(&rty, r);
             let owned = input.has_owned_payload();
             let matched = if owned {
                 self.result_matches(builder, input, rv, InlineVariant::Ok)?
@@ -8433,8 +8475,8 @@ fn map_method(
             builder.ins().jump(done, &[BlockArg::Value(none)]);
             builder.switch_to_block(done);
             let result = builder.block_params(done)[0];
-            if release_rv {
-                self.own(builder, drop_op(&rty).unwrap_or(0), rv, None);
+            if let Some(op) = release_rv {
+                self.own(builder, op, rv, None);
             }
             return Ok(result);
         }
@@ -8468,7 +8510,18 @@ fn map_method(
                     format!("AOT `{name}` expects a fallback operand")
                 })?),
             };
-            let release_rv = state.temps.contains(&rv);
+            let mut release_rv = observed_box_drop(&rty, r);
+            // A fallback can overwrite a field or global, or clear the list
+            // that owns a subscript. Pin the original cell across evaluation.
+            // Direct calls already transfer a claim, and plain locals keep
+            // their own owner until the statement has completed.
+            let local = matches!(&r.kind, ExprKind::Ident(n) if state.lookup(n).is_some());
+            if fallback.is_some() && !local && release_rv.is_none() {
+                if let Some(op) = owned_sum_drop(&rty) {
+                    self.own(builder, 240, rv, None);
+                    release_rv = Some(op);
+                }
+            }
             let out = match name {
                 "Result.IsOk" | "Result.IsErr" | "Option.IsSome" | "Option.IsNone" => {
                     let want = match name {
@@ -8488,8 +8541,18 @@ fn map_method(
                         _ => InlineVariant::Err,
                     };
                     let fb_expr = fallback.unwrap();
+                    // A failing eager fallback must also retire the receiver.
+                    let pending = state.drops.len();
+                    if let Some(op) = release_rv {
+                        state.drops.push(Cleanup::Fixed(rv, op));
+                    }
                     let fb_raw = self.expr(builder, state, fb_expr)?;
-                    let fb_temp = state.temps.contains(&fb_raw);
+                    if release_rv.is_some() {
+                        if !matches!(state.drops.get(pending), Some(Cleanup::Fixed(v, _)) if *v == rv) {
+                            return Err("invalid native observer cleanup stack".into());
+                        }
+                        state.drops.remove(pending);
+                    }
                     let (payload, codec) = if owned {
                         self.result_payload_typed(builder, layout, rv, want)?
                     } else {
@@ -8500,25 +8563,21 @@ fn map_method(
                     } else {
                         inline_sum::is_variant(builder, layout, rv, want)
                     };
-                    let payload = if codec.is_owned() {
-                        let zero = builder.ins().iconst(types::I64, 0);
-                        let live = builder.ins().select(want_match, payload, zero);
-                        self.call_runtime(builder, self.runtime.result_clone_payload, &[live])
-                            .ok_or("AOT Result fallback payload clone failed")?
-                    } else { payload };
-                    let fv = if codec.is_owned() {
-                        self.call_runtime(builder, self.runtime.result_clone_payload, &[fb_raw])
-                            .ok_or("AOT Result fallback clone failed")?
-                    } else { fb_raw };
-                    if fb_temp && codec.is_owned() {
-                        self.free_rt(builder, fb_raw);
-                    }
-                    builder.ins().select(want_match, payload, fv)
+                    // Both expressions are evaluated, but only the selected
+                    // payload may be cloned. A scalar in an inactive arm is
+                    // never interpreted as a string or byte pointer.
+                    let selected = builder.ins().select(want_match, payload, fb_raw);
+                    if codec.is_owned() {
+                        let copy = self.call_runtime(builder, self.runtime.result_clone_payload, &[selected])
+                            .ok_or("AOT Result fallback clone failed")?;
+                        self.release_scalar_text_input(builder, state, fb_expr, fb_raw)?;
+                        copy
+                    } else { selected }
                 }
                 _ => unreachable!(),
             };
-            if release_rv {
-                self.own(builder, drop_op(&rty).unwrap_or(0), rv, None);
+            if let Some(op) = release_rv {
+                self.own(builder, op, rv, None);
             }
             return Ok(out);
         }
@@ -9169,6 +9228,10 @@ fn map_method(
                     slots[2],
                 ])
                 .ok_or_else(|| format!("AOT `{name}` returned no value"))?;
+            // Both dispatchers copy the path into the receipt.
+            if matches!(name, "Sys.FsStat" | "Sys.FsExists") {
+                self.release_scalar_text_input(builder, state, &args[0], slots[0])?;
+            }
             return Ok(if name == "Fs.Exists" { self.as_bool(builder, result) } else { result });
         }
         if name == "Sys.OsArgs" || name == "Os.Args" {
@@ -9833,8 +9896,10 @@ fn map_method(
         };
         let callee = self.runtime_ref(func, builder.func);
         builder.ins().call(callee, &[value]);
-        if ty == Type::Int32x4 || owned_text {
+        if ty == Type::Int32x4 || owned_text || ty == Type::Json {
             self.free_rt(builder, value);
+        } else if ty == Type::Str {
+            self.release_scalar_text_input(builder, state, &args[0], value)?;
         }
         Ok(builder.ins().iconst(types::I64, 0))
     }

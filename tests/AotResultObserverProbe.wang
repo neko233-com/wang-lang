@@ -1,0 +1,53 @@
+// Allocation witness for direct observation and eager fallback evaluation.
+// Build and run natively in a private directory with a checked stock backend.
+import FileSystem;
+fn ReadSize(file:int64)->Result<int64,string>{return FileSystem.byte_reader_size(file);}
+var evaluated:int32=0;
+fn Fallback(n:int32)->string{Assert(n>=0);evaluated+=1;return "unused";}
+fn Label(n:int32,name:string)->string{return ToString(n)+":"+name;}
+var items:List<Result<string,int32>> = List.New();
+fn Clear()->string{
+    items.Clear();
+    return "fallback";
+}
+fn main(){
+    items.Add(Result.Ok("held"));
+    AssertEq(Result.UnwrapOr(items[0],Clear()),"held");
+    AssertEq(items.Len(),0);
+    const root=FileSystem.temp_dir("result-observer");
+    const path=root+"/input";
+    const bytes=Bytes.New(65536);bytes[37]=193;
+    Assert(Json.AsBool(Json.Get(Sys.FsWriteByteBufNewAtomic(path,bytes),"ok")));
+    const h=Result.UnwrapOr(FileSystem.open_byte_reader(path),0 as int64);
+    Assert(h>0);
+    const saved=Sys.FsReadByteReaderRange(h,0,65536);
+    for i in 0..1024{
+        AssertEq(Result.UnwrapOr(ReadSize(h),-1 as int64),65536);
+        Assert(Result.IsOk(Sys.FsReadByteReaderRange(h,0,65536)));
+        Assert(Result.IsErr(Sys.FsReadByteReaderRange(-1,0,1)));
+        Assert(Option.IsSome(Result.ToOption(ReadSize(h))));
+        Assert(Result.IsOk(saved));
+    }
+    AssertEq(Result.ErrorOr(ReadSize(h),Fallback(0)),"unused");
+    AssertEq(Result.ErrorOr(ReadSize(-1),"fallback"),"InvalidHandle");
+    AssertEq(evaluated,1);
+    const snapshot=Result.UnwrapOr(saved,b"");
+    AssertEq(snapshot[37],193);
+    Assert(Result.IsOk(saved));
+    Assert(Result.UnwrapOr(FileSystem.close_byte_reader(h),false));
+    FileSystem.grant("delete");
+    FileSystem.remove(path);
+    FileSystem.remove(root);
+    FileSystem.revoke("delete");
+    const key=Label(42,"slot");
+    var names:Map<string,int32> = Map.New();
+    names.Set(Label(42,"slot"),193);
+    for i in 0..1024{
+        AssertEq(names.GetOr(Label(42,"slot"),-1),193);
+        AssertEq(names.GetOr("missing",0),0);
+    }
+    const row=key+"/v";
+    AssertEq(row,"42:slot/v");
+    AssertEq(names.GetOr(key,-1),193);
+    AssertEq(key,"42:slot");
+}
