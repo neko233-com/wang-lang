@@ -375,6 +375,34 @@ impl PinnedCheckout {
             |repo, args| self.git_read(repo, args)).map(|oid| oid.is_some())
     }
 
+    /// Read a manifest/lock for a bounded, transport-free closure plan.
+    /// The old general loader remains unchanged. Limit the immutable blob
+    /// before materializing it and cap the live worktree read independently.
+    pub(crate) fn read_bounded_text(&self, root:&Path, file:&Path, cap:usize)->Result<Option<String>,String>{
+        use std::io::Read;
+        if cap==0||cap>1024*1024{return Err("E_GIT_CLOSURE_BOUND: invalid metadata limit".into());}
+        let relative=installed_relative(root,file)?;
+        let oid=pinned_regular_oid_with(root,&self.commit,&relative,|repo,args|self.git_read(repo,args))?;
+        let present=installed_input_present(root,file)?;
+        let Some(oid)=oid else{
+            return if present{Err("E_GIT_CLOSURE_PATH: unexpected untracked metadata".into())}else{Ok(None)};
+        };
+        if !present{return Err("E_GIT_CLOSURE_PATH: missing tracked metadata".into());}
+        let size=self.git_read(root,&["cat-file","-s",&oid])?;
+        let size=std::str::from_utf8(&size).ok().and_then(|s|s.trim_end().parse::<usize>().ok())
+            .filter(|&n|n<=cap).ok_or("E_GIT_CLOSURE_BOUND: exact metadata blob exceeds limit")?;
+        let expected=self.git_read(root,&["cat-file","blob",&oid])?;
+        if expected.len()!=size{return Err("E_GIT_CLOSURE_PATH: exact metadata blob length changed".into());}
+        let live_cap=cap.checked_mul(2).and_then(|n|n.checked_add(1)).ok_or("E_GIT_CLOSURE_BOUND: live metadata extent")?;
+        let mut observed=Vec::new();
+        std::fs::File::open(file).and_then(|f|f.take(live_cap as u64).read_to_end(&mut observed))
+            .map_err(|_|"E_GIT_CLOSURE_PATH: cannot read bounded pinned metadata")?;
+        if observed.len()>=live_cap||(expected!=observed&&!windows_checkout_rendering(&expected,&observed)){
+            return Err("E_GIT_CLOSURE_PATH: pinned metadata does not match its exact Git blob".into());
+        }
+        String::from_utf8(expected).map(Some).map_err(|_|"E_GIT_CLOSURE_PATH: invalid metadata UTF-8".into())
+    }
+
     /// Every admitted path still reads and compares its own live bytes. Only
     /// the original Git blob is memoized; the watcher hashes the same read.
     pub(crate) fn read_text(

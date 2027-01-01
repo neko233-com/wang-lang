@@ -10,6 +10,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
+mod closure_plan;
+pub(super) fn plan_exact_closure(project:&Path,requested:&[(&str,&str)],reachable:bool)->Result<serde_json::Value,String>{
+    closure_plan::plan(project,requested,reachable)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Load,

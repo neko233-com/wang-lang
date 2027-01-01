@@ -75,6 +75,16 @@ impl ExactSource {
         hex::encode(hasher.finalize())
     }
 
+    // Read-only planner: absence is a missing source, not permission to
+    // create the configured cache or use a legacy checkout.
+    pub(super) fn lookup_for_plan(&self,name:&str)->Result<Option<PathBuf>,String>{
+        match fs::symlink_metadata(wang_home().join("pkg")){
+            Err(e) if e.kind()==ErrorKind::NotFound=>Ok(None),
+            Ok(m) if m.is_dir()&&!m.file_type().is_symlink()=>self.lookup(name),
+            _=>Err("E_GIT_CLOSURE_PATH: invalid configured Git cache".into()),
+        }
+    }
+
     pub(super) fn lookup(&self, name: &str) -> Result<Option<PathBuf>, String> {
         let pkg = LocalWorkspaceRoot::open(&wang_home().join("pkg"))
             .map_err(|_| "E_GIT_INSTALL_PATH: invalid configured Git cache")?;

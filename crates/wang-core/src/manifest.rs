@@ -1077,6 +1077,13 @@ pub fn install_git_sources(project: &Project, requested: &[(&str, &str)], reacha
     graph::collect_install_sources(project, requested, reachable)
 }
 
+/// Inspect exact named Git dependency closure using only existing immutable
+/// snapshots. No acquisition, cache creation or lock publication.
+pub fn plan_git_source_closure(project:&Path,requested:&[(&str,&str)],reachable:bool)->Result<serde_json::Value,String>{
+    for (alias,_) in requested{crate::loader::check_declared_dependency_name(alias)?;}
+    graph::plan_exact_closure(project,requested,reachable)
+}
+
 #[cfg(test)]
 mod git_isolation_tests {
     use super::*;

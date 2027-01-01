@@ -648,6 +648,9 @@ enum Command {
         /// Explicitly admit an exact historical ancestor of the named branch (bounded depth 512).
         #[arg(long, requires_all = ["install", "commit"], conflicts_with = "update")]
         reachable: bool,
+        /// Read-only exact installed-snapshot closure plan; never downloads or writes locks/cache.
+        #[arg(long, requires_all = ["install", "commit"], conflicts_with = "update")]
+        closure_plan: bool,
     },
     /// Add a git tag dependency to wang.toml.
     Add {
@@ -1097,8 +1100,14 @@ fn main() {
         Command::New { path, lib, template } => cmd_new(&path, lib, template.as_deref()),
         Command::Init { path, lib, template } => cmd_init(&path, lib, template.as_deref()),
         Command::Targets { json } => cmd_targets(json),
-        Command::Get { path, update, install, commit, reachable } => {
-            if install.is_empty() && commit.is_empty() { cmd_get(&path, update) }
+        Command::Get { path, update, install, commit, reachable, closure_plan } => {
+            if closure_plan {
+                if install.is_empty() || install.len() != commit.len() {
+                    Err("--closure-plan requires matching --install and --commit pairs".into())
+                } else {
+                    cmd_plan_git_closure(&path, &install, &commit, reachable)
+                }
+            } else if install.is_empty() && commit.is_empty() { cmd_get(&path, update) }
             else if install.len() == commit.len() { cmd_install_git_sources(&path, &install, &commit, reachable) }
             else { Err("--install and --commit must have the same number of ordered pairs".into()) }
         },
@@ -3396,6 +3405,13 @@ fn cmd_install_git_sources(path: &Path, aliases: &[String], commits: &[String], 
     let project = Project::discover(path)?;
     let requested = aliases.iter().zip(commits).map(|(alias, commit)| (alias.as_str(), commit.as_str())).collect::<Vec<_>>();
     print_git_resolution(manifest::install_git_sources(&project, &requested, reachable)?);
+    Ok(())
+}
+
+fn cmd_plan_git_closure(path: &Path, aliases: &[String], commits: &[String], reachable: bool) -> Result<(), String> {
+    let requested = aliases.iter().zip(commits).map(|(alias, commit)| (alias.as_str(), commit.as_str())).collect::<Vec<_>>();
+    let plan = manifest::plan_git_source_closure(path, &requested, reachable)?;
+    println!("{}", serde_json::to_string_pretty(&plan).map_err(|e| e.to_string())?);
     Ok(())
 }
 

@@ -231,6 +231,16 @@ wang check . --affected --changed shared/src/lib.wang
 
 报告根 `wang.project.toml` 或成员 `wang.toml` 变更时，选中所有声明入口。锁或任务文件变更、已删除的输入会被拒绝；否则本可成功的检查，若没有读取某个报告的源码也拒绝。`may_skip_unlisted` 和 `production_full_gate` 始终为 `false`：不得据此跳过发布验证。命令不生成构建产物，不证明模块级代码生成或缓存复用。
 
+### 2.4 Read-only exact Git closure inventory
+
+```text
+wang get . --install Parent --commit <full-commit-id> --closure-plan
+```
+
+This opt-in command requires an explicit package root directory and 1–32 ordered, distinct direct alias/commit pairs. Existing named exact lock rows can supply the remaining declared edges. A version requirement is accepted only with an existing compatible exact named tag row. Conflicting pins, unlocked descendants, local/path owners and unnamed selectors are refused, not resolved by fetching. The legacy direct install and ordinary get commands retain their existing behavior.
+
+The bounded JSON `wang-git-closure-plan/1` inventory records exact source tuples, package member coordinates, declaring edges and pin origins, and the root manifest and lock digests. Missing snapshots are a known frontier: `complete=false` does not describe dependencies hidden behind that frontier. Installed snapshots are checked locally against their exact named identity and regular tracked metadata; no fallback to legacy cache slots. This command does not acquire sources, create cache directories, write locks, execute package code, or grant transport authority. It is an inventory, not a successful install or a build/validation receipt. Cold recursive acquisition and mixed local/Git owners remain separate work.
+
 ## 3. `wang.lock`
 
 ### 3.1 结构
