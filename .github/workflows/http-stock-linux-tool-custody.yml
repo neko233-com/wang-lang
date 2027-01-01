@@ -89,9 +89,9 @@ jobs:
           test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
           test "$(git rev-parse "$BASE:$workflow")" = "$(git rev-parse "HEAD:$workflow")"
           if git cat-file -e "$BASE:scripts/maintainer-linux-http-stock-tool-custody.py" 2>/dev/null; then exit 1; fi
-          test "$(git rev-parse "HEAD:scripts/maintainer-linux-http-stock-tool-custody.py")" = f50cc59264145de5d55683ef593d7def027b2129
-          test "$(sha256sum "scripts/maintainer-linux-http-stock-tool-custody.py" | cut -d' ' -f1)" = 55b62d01a0a136c7d17d6dd9aa8d58eb73f308020d37c99f2e7ec5b9decca475
-          test "$(wc -c < "scripts/maintainer-linux-http-stock-tool-custody.py")" = 24812
+          test "$(git rev-parse "HEAD:scripts/maintainer-linux-http-stock-tool-custody.py")" = 598302cf365d21e5cef06afed829cf05bcb34458
+          test "$(sha256sum "scripts/maintainer-linux-http-stock-tool-custody.py" | cut -d' ' -f1)" = b429e1979ca9b8b6478392e2c550771ab632fadbee1a51fc83d416bbc9c68ad8
+          test "$(wc -c < "scripts/maintainer-linux-http-stock-tool-custody.py")" = 26392
           test "$(git rev-parse "$BASE:scripts/maintainer-arm64-authenticated-secure-archive.py")" = 841433f96d2d1b11f75e1fe4c43046e94d4a8a9d
           test "$(git rev-parse "HEAD:scripts/maintainer-arm64-authenticated-secure-archive.py")" = 841433f96d2d1b11f75e1fe4c43046e94d4a8a9d
           test "$(git rev-parse "$BASE:scripts/maintainer-arm64-authenticated-base214.py")" = 75d234f9ca1185c58a25525fbd571d18d3a59596
@@ -157,6 +157,9 @@ jobs:
               def digest(row):assert set(row)=={"bytes","sha256"} and isinstance(row["bytes"],int) and row["bytes"]>0 and re.fullmatch("[0-9a-f]{64}",row["sha256"])
               for row in x["native_inputs"].values():digest(row["file"])
               assert all(re.fullmatch("[0-9a-f]{64}",x[k]) for k in ("link_argv_sha256","probe_sha256"))
+              ti=x["link_trace_identity"];assert set(ti)=={"source","exec_count","lld_count","selected_count","verbose_exact_count","trace_sha256","argv_sha256"}
+              assert ti["source"]=="signed-zig-successful-execve" and ti["selected_count"]==1 and type(ti["exec_count"]) is int and type(ti["lld_count"]) is int and 1<=ti["lld_count"]<=ti["exec_count"]<=4096 and type(ti["verbose_exact_count"]) is int and 0<=ti["verbose_exact_count"]<=4096
+              assert ti["argv_sha256"]==x["link_argv_sha256"] and re.fullmatch("[0-9a-f]{64}",ti["trace_sha256"])
               assert x["zig_auth"]["trusted_file"]=="zig-x86_64-linux-0.14.1.tar.xz"
               assert x["rust_full_tree"]["files"]>0 and x["zig_full_tree"]["files"]>0
           else:raise AssertionError("unapproved receipt leaf")
