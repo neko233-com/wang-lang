@@ -98,9 +98,9 @@ jobs:
           test "$(sha256sum "crates/wang-aot/src/http_stock_local_abi.txt" | cut -d' ' -f1)" = dbc013e52e3730dbc424def7051f53fae4710093f16ecf5dbecc5dd627e103cc
           test "$(wc -c < "crates/wang-aot/src/http_stock_local_abi.txt" | tr -d '[:space:]')" = 265
           if git cat-file -e "$BASE:scripts/maintainer-linux-http-stock-tool-custody.py" 2>/dev/null; then exit 1; fi
-          test "$(git rev-parse "HEAD:scripts/maintainer-linux-http-stock-tool-custody.py")" = 3cf76219394f39ee123ead15f0b693759fe5a488
-          test "$(sha256sum "scripts/maintainer-linux-http-stock-tool-custody.py" | cut -d' ' -f1)" = 1cc55e5c33af947815c1d90495982f4c14de4604393fac986c7a9f59980a4985
-          test "$(wc -c < "scripts/maintainer-linux-http-stock-tool-custody.py" | tr -d '[:space:]')" = 48061
+          test "$(git rev-parse "HEAD:scripts/maintainer-linux-http-stock-tool-custody.py")" = eabbbc8868afd823dee4e1df6b891f0e22cd76f2
+          test "$(sha256sum "scripts/maintainer-linux-http-stock-tool-custody.py" | cut -d' ' -f1)" = 374323f5b0d38bfdb972ae1a637336a1246362cde684ab4e2d1b301dfaa1902b
+          test "$(wc -c < "scripts/maintainer-linux-http-stock-tool-custody.py" | tr -d '[:space:]')" = 48070
           test "$(git rev-parse "$BASE:crates/wang-aot/src/bytes_runtime.inc")" = 305bf298a537ce396a83706dc201257e91178ea2
           test "$(git rev-parse "HEAD:crates/wang-aot/src/bytes_runtime.inc")" = 305bf298a537ce396a83706dc201257e91178ea2
           test "$(git rev-parse "$BASE:crates/wang-aot/src/clock_us.h")" = 79ea54a7b958294ceb439e058574fd6ab9b3046e
