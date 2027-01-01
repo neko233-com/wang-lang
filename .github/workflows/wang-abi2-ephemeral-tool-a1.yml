@@ -192,25 +192,32 @@ jobs:
               if not b:break
               total+=len(b);need(total<=n);f.write(b);h.update(b)
             need(total==n and h.hexdigest()==spec["sha256"]);wire+=n;return path
-           stage="minisign-prior-signed-package"
+           stage="minisign-installed-identity"
            mini=P("/usr/bin/minisign")
            if mini.exists() or mini.is_symlink():
             mini=mini.resolve(strict=True);need(row(mini)==H["minisign"]["file"])
            else:
             # Exact prior independently GPG-authenticated .deb SHA; no new package or apt.
-            d=fetch(M["verifier"],"minisign.deb").read_bytes()
-            need(d[:8]==b"!<arch>\n");i=8;member={}
-            while i<len(d):
-             h=d[i:i+60];need(len(h)==60 and h[58:]==b"`\n");n=int(h[48:58]);name=h[:16].decode().strip().rstrip("/")
-             i+=60;need(n>=0 and i+n<=len(d) and name not in member);member[name]=d[i:i+n];i+=n
-             if n%2:need(d[i:i+1]==b"\n");i+=1
-            need(i==len(d) and set(member)=={"debian-binary","control.tar.xz","data.tar.xz"} and member["debian-binary"]==b"2.0\n")
-            dec=lzma.LZMADecompressor(memlimit=64<<20);raw=dec.decompress(member["data.tar.xz"],max_length=1<<20)
-            need(dec.eof and not dec.unused_data)
+            stage="minisign-exact-deb-fetch"
+            deb=fetch(M["verifier"],"minisign.deb")
+            # Same previously successful bounded extraction operation. The exact
+            # dpkg-deb executable and loader map were verified before acquisition.
+            stage="minisign-pinned-dpkg-deb"
+            raw=invoke([paths["dpkg_deb"],"--fsys-tarfile",deb],trace=True)
+            need(0<len(raw)<=1<<20)
+            stage="minisign-exact-executable-member"
             with tarfile.open(fileobj=io.BytesIO(raw),mode="r:") as t:
-             ms=[m for m in t if m.name in ("./usr/bin/minisign","usr/bin/minisign")];need(len(ms)==1 and ms[0].isfile() and ms[0].size==H["minisign"]["file"]["bytes"])
-             mini=root/"minisign";mini.write_bytes(t.extractfile(ms[0]).read());mini.chmod(0o700)
-           need(row(mini)==H["minisign"]["file"] and maps(mini)==H["minisign"]["maps"])
+             ms=[m for m in t if m.name in ("./usr/bin/minisign","usr/bin/minisign")]
+             need(len(ms)==1 and ms[0].isfile() and ms[0].mode&0o111 and ms[0].size==H["minisign"]["file"]["bytes"])
+             f=t.extractfile(ms[0]);need(f is not None)
+             b=f.read(ms[0].size+1);need(len(b)==ms[0].size)
+             mini=root/"minisign"
+             with mini.open("xb") as out:out.write(b)
+             mini.chmod(0o700)
+           stage="minisign-exact-executable-hash"
+           need(row(mini)==H["minisign"]["file"])
+           stage="minisign-exact-loader-map"
+           need(maps(mini)==H["minisign"]["maps"])
            stage="rust-signed-manifest"
            r=M["rust"];manifest=fetch(r["manifest"],"Manifest.toml");sig=fetch(r["signature"],"Manifest.asc");sumfile=fetch(r["checksum"],"Manifest.sha256");key=fetch(r["key"],"RustKey.asc")
            need(sumfile.read_text().split()[0]==r["manifest"]["sha256"] and oid(key)==r["key"]["git"])
