@@ -1,0 +1,19 @@
+[package]
+name = "wang_http_stock_runtime"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+resolver = "2"
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+wang_http_client_runtime = { path = "../wang-http-client-runtime", default-features = false, features = ["stock-local-client"] }
+
+[dev-dependencies]
+rcgen = "=0.13.2"
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }
+serde_json = "=1.0.154"
