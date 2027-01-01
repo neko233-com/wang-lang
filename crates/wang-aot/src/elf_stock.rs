@@ -234,12 +234,39 @@ pub(super) fn public_runtime_imports()->Result<BTreeSet<String>,String>{
 struct RuntimeSymbol {address:u64,size:u64,executable:bool}
 fn prepare_with(template:&[u8], bytes:&[u8])->Result<Vec<u8>,String> {prepare_with_notices(template,bytes,NOTICES,None)}
 fn prepare_with_notices(template:&[u8], bytes:&[u8], notices:&[u8],allowed:Option<&BTreeSet<String>>)->Result<Vec<u8>,String> {
+    prepare_with_notices_profile(template,bytes,notices,allowed,false)
+}
+#[cfg(all(test,target_os="linux",target_arch="x86_64"))]
+pub(super) fn prepare_http_fixture(template:&[u8],bytes:&[u8],notices:&[u8])->Result<Vec<u8>,String>{
+    use super::http_stock_fixture::IMPORT;
+    if official_provider_imports(bytes)? {return Err(bad("mixed secure and private HTTP profile"));}
+    if super::font_stock_abi::provider_imports(bytes)?||super::gui_stock_abi::provider_imports(bytes)?||super::msi_stock_abi::provider_imports(bytes)? {
+        return Err(bad("mixed stock and private HTTP profiles"));
+    }
+    let f=bounded_file(bytes,1)?;let mut requested=false;
+    for sym in f.symbols().filter(|s|s.is_undefined()){
+        let name=sym.name().map_err(|_|bad("invalid private HTTP symbol"))?;
+        if name==IMPORT {if requested{return Err(bad("duplicate private HTTP dispatcher"));}requested=true;}
+        else if name.starts_with("wang_http_")&&name!="wang_http_response"{return Err(bad("unknown private HTTP dispatcher"));}
+    }
+    if !requested{return Err(bad("missing private HTTP dispatcher"));}
+    let base=bounded_file(TEMPLATE,3)?;let mut allowed=BTreeSet::new();
+    if format!("{:x}",Sha256::digest(TEMPLATE))!=SHA.trim() || super::linker::LINUX_STOCK_VALIDATION_ERROR.is_some(){return Err(bad("ordinary signed base invalid"));}
+    for sym in base.symbols().filter(|s|s.is_definition()&&s.is_global()){allowed.insert(sym.name().map_err(|_|bad("invalid base runtime symbol"))?.to_owned());}
+    allowed.insert(IMPORT.to_owned());
+    prepare_with_notices_profile(template,bytes,notices,Some(&allowed),true)
+}
+fn prepare_with_notices_profile(template:&[u8], bytes:&[u8], notices:&[u8],allowed:Option<&BTreeSet<String>>,private_http:bool)->Result<Vec<u8>,String> {
     let tf=bounded_file(template,3)?;
     let ph=headers(template)?;
     let mut dm=dynamic_map(template,&ph,false)?;
     let old_relative=dm.relative.len();
     let f=bounded_file(bytes,1)?;
-    let public=public_runtime_imports()?;
+    let mut public=public_runtime_imports()?;
+    if private_http {
+        if !cfg!(all(test,target_os="linux",target_arch="x86_64")){return Err(bad("private HTTP profile is test-only"));}
+        public.insert("wang_http_fetch_h1_checked".to_owned());
+    }
     let mut runtime=BTreeMap::new();
     for s in tf.symbols().filter(|s|s.is_definition() && s.is_global()) {
         let name=s.name().map_err(|_|bad("invalid runtime symbol name"))?;
