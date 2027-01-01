@@ -1,0 +1,412 @@
+name: Windows ARM64 signed base214 structural repeat
+on:
+  workflow_dispatch:
+    inputs:
+      candidate: {description: Exact reviewed tooling main commit, required: true, type: string}
+      tree: {description: Exact reviewed tooling main tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: win-arm64-signed-base214-structural
+  cancel-in-progress: false
+jobs:
+  diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    defaults:
+      run:
+        shell: bash
+    env:
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+      SCRIPT_SHA: 9db23db1843dccac357583fe8ce4095e5b7dc903410c8b6fe04fa672cb19bc70
+    steps:
+      - name: Verify exact manual public runner authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REPOSITORY_ID" = 1485867597
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$CANDIDATE"
+          test "$GITHUB_WORKFLOW_SHA" = "$CANDIDATE"
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          python3 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1],encoding="utf-8"))["repository"]
+          assert r["full_name"]=="neko233-com/wang-lang" and r["id"]==1485867597 and r["private"] is False and r["default_branch"]=="main"
+          PY
+          test "$(git ls-remote --heads https://github.com/neko233-com/wang-lang.git refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$CANDIDATE")"
+      - name: Checkout exact frozen tooling and source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.candidate }}
+          persist-credentials: false
+          submodules: false
+          lfs: false
+          fetch-depth: 1
+      - name: Freeze exact script and preserve historical producer and signed custody guards
+        id: prepare
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test -z "$(git status --porcelain)"
+          workflow=.github/workflows/arm64-maintainer-signed-base214.yml
+          script=scripts/maintainer-arm64-signed-provider.py
+          test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          test "$(sha256sum "$script" | cut -d' ' -f1)" = "$SCRIPT_SHA"
+          test "$(git rev-parse "HEAD:$script")" = cad28b0dcad5b3fb9f144527b8036f9e37a52285
+          test "$(git rev-parse HEAD:scripts/maintainer-arm64-signed-profile-pe.py)" = 10575231221f9a27032482568c1dc389bac04ad4
+          test "$(sha256sum scripts/maintainer-arm64-signed-profile-pe.py | cut -d' ' -f1)" = cfad4d81f831ff61063386b10ed33b4f44c65ae04803df3ed990d5f5b9b24510
+          test "$(git rev-parse HEAD:scripts/maintainer-arm64-authenticated-base214.py)" = 75d234f9ca1185c58a25525fbd571d18d3a59596
+          test "$(git rev-parse HEAD:.github/workflows/arm64-maintainer-authenticated-base214.yml)" = 8507ad6e695ee1b441b0cf15a109d834be6ab9ee
+          test "$(git rev-parse HEAD:scripts/maintainer-arm64-provenance-probe.py)" = a96769326a475aef887ba858c75a4f7e10e0a814
+          test "$(git rev-parse HEAD:.github/workflows/arm64-maintainer-provenance-probe.yml)" = 032178ee80a2f192fe6306c69f6374264ec2d4b1
+          test "$(git rev-parse HEAD:.gitattributes)" = a2063f23a3aca42ad9d319eaa9b6c689169fbc71
+          test "$(git rev-parse HEAD:scripts/build-aot-windows-arm64-base-stock.py)" = 50e7c95a294b2ade921d23387b64758db7b1d447
+          test "$(git rev-parse HEAD:scripts/maintainer-arm64-msys2-input-custody.py)" = faa7142c20f8c83441c177cb17fee1180af9bcb6
+          test "$(git rev-parse HEAD:.github/workflows/arm64-maintainer-msys2-input-custody.yml)" = 926ad1b2d5abc0bf9730ca08611d4f98a1c72727
+          test "$(git rev-parse HEAD:crates/wang-aot/src/win_arm64_base_exports.txt)" = 9012d163782b76a3d7a452785bde1ad577c01ebb
+          test "$(git rev-parse HEAD:crates/wang-aot/src/win_arm64_base_map.inc)" = 3d709314662d7c47e824a77e18668a0f4a0c14c5
+          test "$(git rev-parse HEAD:crates/wang-aot/src/win_arm64_base_imports.txt)" = dd667f90f5175c2955fd5a06eca543e09322fb94
+          test -x /usr/bin/gpg && test -x /usr/bin/zstd && test -x /usr/bin/readelf
+          python3 -I -B -c 'import sys; assert sys.version_info >= (3,12)'
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 2097152
+          test -n "$RUNNER_TEMP"
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$owned" && test ! -L "$owned"
+          mkdir -m 700 "$owned"
+          printf '%s\n' "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$CANDIDATE" > "$owned/OWNER"
+          mkdir -m 700 "$owned/evidence"
+          printf '%s\n' "scope=signed base214 structural repeat; no PE execution, provider release, secure223 claim or vendor archive redistribution" "commit=$CANDIDATE" "tree=$EXPECTED_TREE" "script_sha256=$SCRIPT_SHA" "workflow_sha256=$EXPECTED_WORKFLOW" > "$owned/evidence/authority.txt"
+      - name: Authenticate inputs and perform two independent same-path compile and link diagnostics
+        timeout-minutes: 27
+        run: |
+          set -euo pipefail
+          umask 077
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test "$(sha256sum scripts/maintainer-arm64-signed-provider.py | cut -d' ' -f1)" = "$SCRIPT_SHA"
+          python3 -I -B scripts/maintainer-arm64-signed-provider.py "$(pwd -P)" "$owned" "$owned/evidence"
+          test -f "$owned/evidence/Base214Inspection.json"
+          test ! -f "$owned/evidence/Failure.json"
+          test -z "$(git status --porcelain)"
+      - name: Verify only compact allowed identity and structural metadata may leave the runner
+        id: scope
+        if: always() && steps.prepare.outcome == 'success'
+        run: |
+          set -euo pipefail
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python3 -I -B - "$owned/evidence" <<'PY'
+          import pathlib,stat,sys,json,hashlib
+          p=pathlib.Path(sys.argv[1])
+          roles={'crt','headers','compiler-rt'}
+          allowed={'authority.txt','Keyring.json','CustodyInspection.json','Failure.json','RustAuthority.json','ToolInputs.json','CompilerIncludeProbe.json','RawPeObserved1.json','RawPeObserved2.json','BaseObserved1.json','BaseObserved2.json','BasePass1.json','BasePass2.json','BaseRepeatObserved.json','Base214Inspection.json'} | {r+s for r in roles for s in ('.json','-auth.json','-observed.json')}
+          loader_labels={'rust-lld','zig','rust-lld-repeat','zig-repeat'}
+          allowed |= {'Loader-'+label+'.json' for label in loader_labels}
+          allowed |= {name+str(i)+'.json' for name in ('SecurityRoots','SecurityPeObserved','SelectedTrace') for i in (1,2)}
+          units=('win_arm64_base_runtime.c','win_arm64_base_slots.S','runtime_types.c','sync_runtime.c','log_runtime.c')
+          allowed |= {'CompilerUnit-'+str(i)+'-'+u+'.json' for i in (1,2) for u in units}
+          assert p.is_dir() and not p.is_symlink()
+          sizes={}
+          records={}
+          for f in p.iterdir():
+              assert f.name in allowed and not f.is_symlink() and stat.S_ISREG(f.lstat().st_mode)
+              n=f.stat().st_size
+              assert 0<n<=524288
+              if f.suffix=='.json':
+                  records[f.name]=json.loads(f.read_text(encoding='utf-8'))
+              sizes[f.name]=n
+          assert 'authority.txt' in sizes and sum(sizes.values())<=4194304
+          assert not ('Base214Inspection.json' in sizes and 'Failure.json' in sizes)
+          for label in loader_labels:
+              name='Loader-'+label+'.json'
+              if name in records:
+                  assert 'RustAuthority.json' in records
+                  row=records[name]
+                  assert set(row)=={'scope','label','bytes','sha256','raw_hex'} and row['label']==label
+                  b=bytes.fromhex(row['raw_hex'])
+                  assert row['raw_hex']==b.hex() and row['bytes']==len(b) and 0<len(b)<=16384
+                  assert all(x in (9,10,13) or 32<=x<=126 for x in b)
+                  assert row['sha256']==hashlib.sha256(b).hexdigest()
+                  assert row['scope']=='observed host loader listing before identity admission; no tool launch or provider proof'
+          if 'CompilerIncludeProbe.json' in records:
+              assert 'ToolInputs.json' in records
+              row=records['CompilerIncludeProbe.json']
+              assert set(row)=={'scope','source_sha256','argv','bytes','sha256','raw_hex'}
+              assert row['scope']=='synthetic preprocessor-only include and macro observation; no provider output'
+              assert row['source_sha256']=='5bb918ce2e804922218b2b5228034d4b7b9f4bc0c2865e42bdebaf9764b4d641'
+              t=p.parent/'tools'
+              probe=t/'compiler-include-probe'
+              expected=[str(t/'zig'/'zig'),'cc','-target','aarch64-windows-gnu','-g0','-nostdinc','-nostdlib',
+                        '-D__MSVCRT_VERSION__=0xE00','-D_WIN32_WINNT=0x0a00',
+                        '-I',str(probe/'src'),'-isystem',str(t/'zig'/'lib'/'include'),'-isystem',str(probe/'headers'),
+                        '-ffile-prefix-map='+str(probe)+'=/wang/build','-O2','-std=c11','-ffreestanding',
+                        '-fno-builtin','-fno-stack-protector','-ffunction-sections','-fdata-sections',
+                        '-DWANG_FREESTANDING','-Werror=implicit-function-declaration','-fms-extensions',
+                        '-v','-E',str(probe/'src'/'include-probe.c')]
+              assert row['argv']==expected
+              b=bytes.fromhex(row['raw_hex'])
+              assert row['raw_hex']==b.hex() and row['bytes']==len(b) and 0<len(b)<=65536
+              assert all(x in (9,10,13) or 32<=x<=126 for x in b)
+              assert row['sha256']==hashlib.sha256(b).hexdigest()
+          for i in (1,2):
+              for u in units:
+                  name='CompilerUnit-'+str(i)+'-'+u+'.json'
+                  if name not in records: continue
+                  assert 'CompilerIncludeProbe.json' in records
+                  row=records[name]
+                  assert set(row)=={'scope','unit','ordinal','argv','object','depfile','log','slot_raw_sha256','slot_raw_hex'}
+                  assert row['scope']=='compiler unit command and file metadata only; no object or dependency bytes'
+                  assert row['unit']==u and row['ordinal']==i
+                  t=p.parent/'tools'
+                  root=p.parent/'rebuild'
+                  expected=[str(t/'zig'/'zig'),'cc','-target','aarch64-windows-gnu','-g0','-nostdinc','-nostdlib',
+                            '-D__MSVCRT_VERSION__=0xE00','-D_WIN32_WINNT=0x0a00',
+                            '-I',str(root/'src'),'-isystem',str(t/'zig'/'lib'/'include'),'-isystem',str(root/'clangarm64'/'include'),
+                            '-ffile-prefix-map='+str(root)+'=/wang/build']
+                  slot=u=='win_arm64_base_slots.S'
+                  if slot:
+                      expected+=['-x','assembler-with-cpp']
+                  else:
+                      expected+=['-O2','-std=c11','-ffreestanding','-fno-builtin','-fno-stack-protector','-ffunction-sections','-fdata-sections',
+                                 '-DWANG_FREESTANDING','-Werror=implicit-function-declaration','-fms-extensions']
+                      if u=='runtime_types.c': expected+=['-include','stddef.h']
+                  expected+=['-v','-MD','-MF',str(root/(u+'.d')),'-c',str(root/'src'/u),'-o',str(root/(u+'.obj'))]
+                  assert row['argv']==expected
+                  for field,cap in (('object',17*1024*1024 if slot else 16*1024*1024),('depfile',4*1024*1024),('log',4*1024*1024)):
+                      item=row[field]
+                      assert set(item)=={'kind','bytes','sha256'} and item['kind'] in {'absent','regular','symlink','other'}
+                      if item['kind']=='absent':
+                          assert item['bytes'] is None and item['sha256'] is None
+                      else:
+                          assert type(item['bytes']) is int and item['bytes']>=0
+                          hashed=item['kind']=='regular' and 0<item['bytes']<=cap
+                          if hashed:
+                              assert isinstance(item['sha256'],str) and len(item['sha256'])==64 and all(c in '0123456789abcdef' for c in item['sha256'])
+                          else: assert item['sha256'] is None
+                  if slot and row['log']['kind']=='regular' and 0<row['log']['bytes']<=65536:
+                      b=bytes.fromhex(row['slot_raw_hex'])
+                      assert b.hex()==row['slot_raw_hex'] and len(b)==row['log']['bytes']
+                      assert all(x in (9,10,13) or 32<=x<=126 for x in b)
+                      assert hashlib.sha256(b).hexdigest()==row['slot_raw_sha256']==row['log']['sha256']
+                  else:
+                      assert row['slot_raw_hex'] is None and row['slot_raw_sha256'] is None
+          for i in (1,2):
+              name='RawPeObserved'+str(i)+'.json'
+              if name not in records: continue
+              assert {'ToolInputs.json','CompilerIncludeProbe.json'} | {'CompilerUnit-'+str(i)+'-'+u+'.json' for u in units} <= set(sizes)
+              row=records[name]
+              assert set(row)=={'scope','ordinal','raw_pe','raw_map','raw_link_log','header','sections','directories'}
+              assert row['scope']=='raw PE metadata observed before historical admission; no provider proof' and row['ordinal']==i
+              for field,cap in (('raw_pe',32*1024*1024),('raw_map',16*1024*1024),('raw_link_log',4*1024*1024)):
+                  info=row[field]
+                  assert set(info)=={'bytes','sha256'} and type(info['bytes']) is int and 0<info['bytes']<=cap
+                  assert isinstance(info['sha256'],str) and len(info['sha256'])==64 and all(c in '0123456789abcdef' for c in info['sha256'])
+              h=row['header']; secs=row['sections']; dirs=row['directories']; n=row['raw_pe']['bytes']
+              assert set(h)=={'pe_offset','machine','timestamp','symbol_pointer','symbol_count','optional_size','coff_flags','magic','entry_rva','image_base','section_alignment','file_alignment','image_size','header_size','subsystem','dll_flags','section_count','directory_count'}
+              assert all(type(v) is int and 0<=v<=0xffffffff for k,v in h.items() if k!='image_base')
+              assert type(h['image_base']) is int and 0<=h['image_base']<=0xffffffffffffffff
+              assert h['magic']==0x20b and h['section_count']==len(secs)<=32 and h['directory_count']==len(dirs)<=16
+              assert 112+8*len(dirs)<=h['optional_size'] and h['pe_offset']+24+h['optional_size']+40*len(secs)<=n
+              def u32(x): return type(x) is int and 0<=x<=0xffffffff
+              for j,x in enumerate(secs):
+                  assert set(x)=={'index','name_hex','virtual_size','rva','raw_size','raw_offset','raw_range_in_file','reloc_pointer','line_pointer','reloc_count','line_count','flags'}
+                  assert x['index']==j and isinstance(x['name_hex'],str) and len(x['name_hex'])==16 and all(c in '0123456789abcdef' for c in x['name_hex'])
+                  assert all(u32(v) for k,v in x.items() if k not in ('name_hex','raw_range_in_file'))
+                  assert type(x['raw_range_in_file']) is bool and x['raw_range_in_file']==(x['raw_offset']+x['raw_size']<=n)
+              for j,x in enumerate(dirs):
+                  assert set(x)=={'index','rva_or_certificate_offset','size','present','raw_section_matches','raw_file_offsets'} and x['index']==j
+                  r=x['rva_or_certificate_offset']; size=x['size']
+                  assert u32(r) and u32(size) and type(x['present']) is bool and x['present']==(r>0 and size>0)
+                  matches=[s for s in secs if j!=4 and r>0 and size>0 and s['rva']<=r and r+size<=s['rva']+s['raw_size'] and s['raw_range_in_file']]
+                  assert x['raw_section_matches']==[s['index'] for s in matches]
+                  assert x['raw_file_offsets']==[s['raw_offset']+r-s['rva'] for s in matches]
+              if 'BaseObserved'+str(i)+'.json' in records:
+                  assert all(records['BaseObserved'+str(i)+'.json'][k]==row[k] for k in ('raw_pe','raw_map','raw_link_log'))
+          for i in (1,2):
+              name='SelectedTrace'+str(i)+'.json'
+              if name not in records:continue
+              rawname='RawPeObserved'+str(i)+'.json'
+              assert rawname in records and sizes[name]<=131072
+              row=records[name]
+              assert set(row)=={'scope','ordinal','raw_log','line_count','selection_count','selection_bytes','complete','rows'}
+              assert row['scope']=='bounded actual authenticated linker selection trace; no PE execution or archive bytes' and row['ordinal']==i
+              assert row['raw_log']==records[rawname]['raw_link_log'] and type(row['complete']) is bool
+              assert all(type(row[k]) is int and 0<=row[k]<=row['raw_log']['bytes'] for k in ('line_count','selection_count','selection_bytes'))
+              assert row['selection_count']<=row['line_count']
+              if not row['complete']:
+                  assert row['rows'] is None
+              else:
+                  rr=row['rows'];assert isinstance(rr,list) and len(rr)==row['selection_count']<=1024
+                  assert sum(len(v['raw_ascii'].encode('ascii')) for v in rr)==row['selection_bytes']<=65536
+                  assert [v['line'] for v in rr]==sorted({v['line'] for v in rr})
+                  for v in rr:
+                      assert set(v)=={'line','raw_ascii'} and type(v['line']) is int and 1<=v['line']<=row['line_count']
+                      raw=v['raw_ascii'];plain=raw.rstrip('\r\n')
+                      assert raw.startswith(('rust-lld: Reading ','rust-lld: Loaded ')) and 0<len(plain)<=1024 and all(32<=ord(c)<=126 for c in plain)
+                      assert raw[len(plain):] in ('','\n','\r\n')
+          # R9 bounded signed root identities and PE metadata only; no archive/PE bytes.
+          roots_expected={
+              'clangarm64/lib/libmingw32.a':('_tls_used',['_tls_used','_tls_start','_tls_end','_tls_index','__xl_a','__xl_z'],'b0b93c663bb1254fbe6e533072f7537dbc0c9a155611235269a8c90d434d680b',50462),
+              'clangarm64/lib/libmingwex.a':('_load_config_used',['_load_config_used'],'1a4bb27e3a5f4cc051f3d916cc50dde5bdfa68d361fb5ced006ecb9e3d9eb21e',474522)}
+          load_names=["Size","TimeDateStamp","MajorVersion","MinorVersion","GlobalFlagsClear","GlobalFlagsSet","CriticalSectionDefaultTimeout","DeCommitFreeBlockThreshold","DeCommitTotalFreeThreshold","LockPrefixTable","MaximumAllocationSize","VirtualMemoryThreshold","ProcessAffinityMask","ProcessHeapFlags","CSDVersion","DependentLoadFlags","EditList","SecurityCookie","SEHandlerTable","SEHandlerCount","GuardCFCheckFunctionPointer","GuardCFDispatchFunctionPointer","GuardCFFunctionTable","GuardCFFunctionCount","GuardFlags","CodeIntegrityFlags","CodeIntegrityCatalog","CodeIntegrityCatalogOffset","CodeIntegrityReserved","GuardAddressTakenIatEntryTable","GuardAddressTakenIatEntryCount","GuardLongJumpTargetTable","GuardLongJumpTargetCount","DynamicValueRelocTable","CHPEMetadataPointer","GuardRFFailureRoutine","GuardRFFailureRoutineFunctionPointer","DynamicValueRelocTableOffset","DynamicValueRelocTableSection","Reserved2","GuardRFVerifyStackPointerFunctionPointer","HotPatchTableOffset","Reserved3","EnclaveConfigurationPointer","VolatileMetadataPointer","GuardEHContinuationTable","GuardEHContinuationCount","GuardXFGCheckFunctionPointer","GuardXFGDispatchFunctionPointer","GuardXFGTableDispatchFunctionPointer","CastGuardOsDeterminedFailureMode"]
+          def hx(v,n): return isinstance(v,str) and len(v)==n and all(c in '0123456789abcdef' for c in v)
+          def ui(v): return type(v) is int and 0<=v<=0xffffffffffffffff
+          def loc(v):
+              if v is None:return
+              assert set(v)=={'section','rva','file_offset','virtual_backed','raw_backed','flags','slot'} and all(ui(v[k]) for k in ('section','rva','flags'))
+              assert v['section']<32 and (v['file_offset'] is None or ui(v['file_offset'])) and all(type(v[k]) is bool for k in ('slot','virtual_backed','raw_backed'))
+              assert v['raw_backed']==(v['file_offset'] is not None)
+          for i in (1,2):
+              name='SecurityRoots'+str(i)+'.json'
+              if name in records:
+                  assert {'ToolInputs.json','CustodyInspection.json'}<=set(sizes) and sizes[name]<=32768
+                  row=records[name]
+                  assert set(row)=={'scope','ordinal','roots'} and row['ordinal']==i
+                  assert row['scope']=='signed CRT root member identities only; no archive bytes or provider proof'
+                  assert len(row['roots'])==2 and [x['archive'] for x in row['roots']]==list(roots_expected)
+                  for x in row['roots']:
+                      assert set(x)=={'archive','archive_sha256','root_symbol','external_definitions','member','tls_sections'}
+                      symbol,defs,expected,cap=roots_expected[x['archive']]
+                      assert x['archive_sha256']==expected and x['root_symbol']==symbol and x['external_definitions']==defs
+                      m=x['member']
+                      assert set(m)=={'name','full_name','raw_header_hex','index','offset','bytes','sha256','kind'}
+                      assert m['kind']=='AA64-coff' and hx(m['sha256'],64) and hx(m['raw_header_hex'],120)
+                      assert all(ui(m[k]) for k in ('index','offset','bytes')) and 0<m['bytes']<=cap and 68<=m['offset']<=cap-m['bytes'] and m['index']<20000
+                      assert isinstance(m['name'],str) and 0<len(m['name'])<=4096 and all(c.isascii() and (c.isalnum() or c in '_.$+@~-') for c in m['name'])
+                      assert isinstance(m['full_name'],str) and 0<len(m['full_name'].encode())<=4096 and all(ord(c)>=32 for c in m['full_name'])
+                      assert pathlib.Path(m['full_name']).name==m['name']
+                      ts=x['tls_sections']
+                      assert isinstance(ts,list) and len(ts)<=32 and bool(ts)==(symbol=='_tls_used')
+                      assert len({v['index'] for v in ts})==len(ts)
+                      for v in ts:
+                          assert set(v)=={'index','name','alignment','flags','bytes','sha256'}
+                          assert all(ui(v[k]) for k in ('index','alignment','flags','bytes')) and 0<v['index']<=4096
+                          assert v['name'].startswith('.tls') and 0<len(v['name'])<=1024 and v['alignment'] in (1,2,4,8)
+                          assert v['alignment']==1<<(((v['flags']>>20)&15)-1) and 0<v['bytes']<=1048576 and hx(v['sha256'],64)
+              name='SecurityPeObserved'+str(i)+'.json'
+              if name not in records:continue
+              rawname='RawPeObserved'+str(i)+'.json'; rootname='SecurityRoots'+str(i)+'.json'
+              assert {rawname,rootname,'SelectedTrace'+str(i)+'.json'}<=set(sizes) and sizes[name]<=65536
+              assert records['SelectedTrace'+str(i)+'.json']['complete'] is True
+              row=records[name]
+              assert set(row)=={'scope','ordinal','raw_pe','relocations','selection','tls','load_config','complete'} and row['ordinal']==i
+              assert row['scope']=='observed signed CRT TLS and load-config metadata; no provider or CFG enforcement proof'
+              assert row['raw_pe']==records[rawname]['raw_pe'] and type(row['complete']) is bool
+              if row['relocations'] is not None:
+                  x=row['relocations'];assert set(x)=={'count','sha256','rows'} and ui(x['count']) and x['count']<=524288 and hx(x['sha256'],64)
+                  if x['count']>1024:assert x['rows'] is None and not row['complete']
+                  else:
+                      rr=x['rows'];assert isinstance(rr,list) and len(rr)==x['count'] and rr==sorted(rr)
+                      d=records[rawname]['directories'][5];start=d['rva_or_certificate_offset'];end=start+d['size']
+                      assert all(isinstance(a,list) and len(a)==3 and all(ui(v) for v in a) and start<=a[1]<=end-2 and a[2]>>12==10 and a[0]%4096==a[2]&4095 for a in rr)
+                      assert len({a[0] for a in rr})==len(rr)==len({a[1] for a in rr})
+              if row['selection'] is not None:
+                  x=row['selection'];assert set(x)=={'map','loaded_roots','raw_relevant_lines'}
+                  ll=x['raw_relevant_lines']
+                  assert isinstance(ll,list) and len(ll)<=64 and sum(len(v)+1 for v in ll)<=8192
+                  assert all(isinstance(v,str) and len(v)<=1024 and all(32<=ord(c)<=126 for c in v) for v in ll)
+                  expected={s:(pathlib.Path(a['archive']).name,a['member']['name']) for a in records[rootname]['roots'] for s in a['external_definitions']}
+                  assert set(x['map'])<=set(expected)
+                  assert x['loaded_roots']==sorted(set(x['loaded_roots'])) and set(x['loaded_roots'])<= {'_tls_used','_load_config_used'}
+                  for k,v in x['map'].items():
+                      assert set(v)=={'archive','member','va'} and (v['archive'],v['member'])==expected[k] and ui(v['va'])
+              if row['tls'] is not None:
+                  x=row['tls'];assert set(x)=={'rva','sha256','location','fields','callbacks','callback_anchor','index_initial','template'}
+                  if x['callback_anchor'] is not None:
+                      a=x['callback_anchor'];assert set(a)=={'location','sha256'} and hx(a['sha256'],64);loc(a['location'])
+                      assert a['location']['raw_backed']
+                  assert ui(x['rva']) and hx(x['sha256'],64);loc(x['location'])
+                  assert set(x['fields'])=={'start','end','index','callbacks','zero_fill','characteristics'}
+                  for k,v in x['fields'].items():
+                      assert ui(v['value'])
+                      if k in ('zero_fill','characteristics'):assert set(v)=={'value'}
+                      else:
+                          assert set(v)=={'value','dir64','location'} and type(v['dir64']) is bool;loc(v['location'])
+                  assert x['index_initial'] is None or ui(x['index_initial'])
+                  if x['template'] is not None:
+                      v=x['template'];assert set(v)=={'bytes','sha256','location'} and ui(v['bytes']) and 0<v['bytes']<=1024*1024 and hx(v['sha256'],64);loc(v['location'])
+                      assert v['location']['raw_backed'] and v['location']['virtual_backed'] and not v['location']['slot'] and v['bytes']==x['fields']['end']['value']-x['fields']['start']['value']
+                  assert len(x['callbacks'])<=64
+                  for v in x['callbacks']:
+                      assert set(v)=={'slot_va','value','dir64','target'} and ui(v['slot_va']) and ui(v['value']) and type(v['dir64']) is bool;loc(v['target'])
+              if row['load_config'] is not None:
+                  x=row['load_config']
+                  assert set(x) in ({'rva','sha256','location','fields','dll_guard_cf','cfg_enforcement_claim'},{'rva','sha256','location','fields','dll_guard_cf','cfg_enforcement_claim','guard_check_storage'})
+                  assert ui(x['rva']) and hx(x['sha256'],64) and type(x['dll_guard_cf']) is bool and x['cfg_enforcement_claim'] is False;loc(x['location'])
+                  assert set(x['fields'])==set(load_names)
+                  for v in x['fields'].values():
+                      assert ui(v['offset']) and v['offset']<312 and ui(v['value']) and v['role'] in ('va','scalar')
+                      if v['role']=='va':
+                          assert set(v)=={'offset','value','role','dir64','location'} and type(v['dir64']) is bool;loc(v['location'])
+                      else:assert set(v)=={'offset','value','role'}
+                  if 'guard_check_storage' in x:
+                      v=x['guard_check_storage']
+                      assert set(v)=={'location','value','dir64','target'} and ui(v['value']) and type(v['dir64']) is bool;loc(v['location']);loc(v['target'])
+              if row['complete']:
+                  assert all(row[k] is not None for k in ('relocations','selection','tls','load_config'))
+                  assert row['load_config']['dll_guard_cf'] is False
+                  assert row['tls']['fields']['characteristics']['value']==0x00400000 and row['tls']['fields']['zero_fill']['value']==0
+                  assert records[rawname]['header']['dll_flags']==0x8160 and row['tls']['callback_anchor']['sha256']==hashlib.sha256(bytes(8)).hexdigest()
+          for role in roles:
+              if role+'-observed.json' in sizes: assert role+'-auth.json' in sizes
+              if role+'.json' in sizes: assert {role+'-auth.json',role+'-observed.json'}<=set(sizes)
+          if 'CustodyInspection.json' in sizes:
+              assert {'Keyring.json'} | {r+s for r in roles for s in ('.json','-auth.json','-observed.json')} <= set(sizes)
+          for i in (1,2):
+              if 'BaseObserved'+str(i)+'.json' in sizes:
+                  assert {'RawPeObserved'+str(i)+'.json','SecurityRoots'+str(i)+'.json','SecurityPeObserved'+str(i)+'.json','SelectedTrace'+str(i)+'.json'}<=set(sizes)
+                  assert records['SecurityPeObserved'+str(i)+'.json']['complete'] is True
+                  obs=records['BaseObserved'+str(i)+'.json'];assert obs['compact_security_equal'] is True and hx(obs['compact_security_sha256'],64)
+              if 'BasePass'+str(i)+'.json' in sizes:
+                  assert {'CustodyInspection.json','RustAuthority.json','ToolInputs.json','CompilerIncludeProbe.json','RawPeObserved'+str(i)+'.json','BaseObserved'+str(i)+'.json'} | {'CompilerUnit-'+str(i)+'-'+u+'.json' for u in units} <= set(sizes)
+          if 'BaseRepeatObserved.json' in records:
+              assert {'BasePass1.json','BasePass2.json'}<=set(records)
+              repeat=records['BaseRepeatObserved.json']
+              assert set(repeat)=={'scope','repeat_raw_equal','pass_sha256','raw_pe','compact_raw','compact_security_equal','import_delta'}
+              assert repeat['repeat_raw_equal'] is True and repeat['compact_security_equal'] is True
+              assert repeat['scope']=='exact signed structural raw repeat and compact metadata; no provider or redistribution authority'
+              assert repeat['pass_sha256']==[hashlib.sha256((p/('BasePass'+str(i)+'.json')).read_bytes()).hexdigest() for i in (1,2)]
+              a,b=(records['BasePass'+str(i)+'.json'] for i in (1,2))
+              assert all(a[k]==b[k]==repeat[k] for k in ('raw_pe','compact_raw'))
+              assert repeat['import_delta']=={'historical_equal':a['historical_imports_equal'],'missing':a['historical_missing'],'extra':a['historical_extra'],'unassigned':a['member_attribution']['unassigned_pe_imports']}
+          if 'Base214Inspection.json' in sizes:
+              assert {'BasePass1.json','BasePass2.json','BaseRepeatObserved.json'}<=set(sizes)
+              r=records['Base214Inspection.json']
+              assert r['repeat_raw_equal'] is True and r['actual_compiled_source_objects']==10 and r['actual_linked_raw_pe']==2
+              assert r['actual_executed']==r['actual_tests']==0 and r['provider_release'] is False and r['redistribution_authorized'] is False
+          print('allowed metadata files=',sorted(sizes),'bytes=',sum(sizes.values()))
+          PY
+      - name: Retain compact diagnostic metadata only, never package or PE bytes
+        if: always() && steps.scope.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: win-arm64-signed-base214-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wang-arm64-msys2-custody-${{ github.run_id }}-${{ github.run_attempt }}/evidence/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 6
+          overwrite: false
+          include-hidden-files: false
+      - name: Clean only exact owned diagnostic scratch
+        if: always()
+        run: |
+          set -euo pipefail
+          owned="$RUNNER_TEMP/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test -n "$RUNNER_TEMP"
+          test ! -L "$owned"
+          test "$(realpath -m "$owned")" = "$(realpath -m "$RUNNER_TEMP")/wang-arm64-msys2-custody-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if test -d "$owned" && test -f "$owned/OWNER" && test ! -L "$owned/OWNER"; then
+            test "$(cat "$owned/OWNER")" = "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$CANDIDATE"
+            rm -rf -- "$owned"
+          fi
