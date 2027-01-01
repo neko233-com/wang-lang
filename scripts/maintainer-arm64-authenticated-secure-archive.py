@@ -198,6 +198,19 @@ def notice_text(b):
     t=b.decode("utf-8","strict")
     need(t and all(ch in "\t\n\r" or ord(ch)>=32 and ord(ch)!=127 and unicodedata.category(ch) not in ("Cc","Cf","Cs") for ch in t),"notice text controls/encoding")
     return b
+def registry_summary(lock,files,expected_count):
+    rows=[r for r in lock["package"] if "source" in r]
+    need(len(rows)==expected_count and 0<expected_count<=256,"exact registry lock population")
+    expected={}
+    for row in rows:
+        need(row["source"]=="registry+https://github.com/rust-lang/crates.io-index" and re.fullmatch("[0-9a-f]{64}",row["checksum"]),"exact registry lock identity")
+        key=row["name"]+"-"+row["version"];need(re.fullmatch(r"[A-Za-z0-9_.+-]+",key) and key not in expected,"unique lock archive name")
+        expected[key]=row["checksum"]
+    missing=sorted(set(expected)-set(files));extra=sorted(set(files)-set(expected))
+    bad=sorted(k for k in set(expected)&set(files) if files[k].get("sha256")!=expected[k] or type(files[k].get("bytes")) is not int or not 0<files[k]["bytes"]<=32<<20)
+    return {"expected_count":expected_count,"verified_count":len(files),"missing":missing,"extra":extra,"bad":bad,"complete":not(missing or extra or bad),"map_sha256":sha(canonical(files))}
+def require_seed(summary):
+    need(summary["complete"],"incomplete exact registry seed "+str(summary["verified_count"])+"/"+str(summary["expected_count"])+" missing="+",".join(summary["missing"][:12])+" extra="+",".join(summary["extra"][:12])+" bad="+",".join(summary["bad"][:12]))
 def graph_and_notices(md,home,lock,repo,prefix,packages,c):
     ids={x["id"] for x in md["resolve"]["nodes"]}
     pkgs={x["id"]:x for x in md["packages"]};need(len(ids)==69 and ids<=set(pkgs),"exact historical target graph69")
@@ -277,10 +290,11 @@ def failure_logs(root,repo):
         "signed-msys":[],
         "signed-rust":["tools/rust-key.log","tools/rust-sign.log"],
         "tool-identity":["tools/rustc-version.log","tools/cargo-version.log","tools/zig-version.log","tools/rustc-loader.log","tools/cargo-loader.log","tools/zig-loader.log"],
-        "registry-fetch":["tools/registry-fetch.log"],
+        "registry-fetch":["tools/registry-fetch.log","evidence/SecureRegistryAcquisition.json"],
     }
     for i in (1,2):
-        logmap["cargo-build-"+str(i)]=["rebuild/cargo-build.log"]
+        logmap["registry-copy-"+str(i)]=["evidence/SecureRegistryAcquisition.json"]
+        logmap["cargo-build-"+str(i)]=["evidence/SecureRegistryAcquisition.json","rebuild/cargo-build.log"]
         logmap["cargo-metadata-"+str(i)]=["rebuild/cargo-build.log","rebuild/metadata.json"]
         logmap["license-custody-"+str(i)]=["rebuild/metadata.json"]
         logmap["archive-scan-"+str(i)]=["rebuild/cargo-build.log"]
@@ -420,18 +434,21 @@ def main(repo,root):
         need(not (d/".cargo/config").exists() and not (d/".cargo/config").is_symlink() and not (d/".cargo/config.toml").exists() and not (d/".cargo/config.toml").is_symlink(),"unreviewed ancestor Cargo configuration")
     seed=root/"registry-seed";seed.mkdir(mode=0o700)
     acq=env|{"CARGO_HOME":str(seed),"RUSTC":str(rustc),"CARGO_NET_RETRY":"0","CARGO_HTTP_TIMEOUT":"30","CARGO_REGISTRIES_CRATES_IO_PROTOCOL":"sparse"}
-    stage("registry-fetch");base.run([cargo,"fetch","--locked","--target",TARGET],pkg,acq,t/"registry-fetch.log",360)
+    stage("registry-fetch");base.run([cargo,"fetch","--locked"],pkg,acq,t/"registry-fetch.log",360)
     need(not (seed/"config").exists() and not (seed/"config.toml").exists(),"no external Cargo config")
     locked=registry(lock,seed,None)
-    write(evidence/"SecureRegistryAcquisition.json",locked)
+    acquisition=registry_summary(lock,locked,83)
+    write(evidence/"SecureRegistryAcquisition.json",acquisition)
+    require_seed(acquisition)
     # Cargo resolver offline only; no claim of OS network sandbox for signed dependency build scripts.
     # Two isolated same-path passes; only index/cache copied, no extracted sources or build files reused.
     archives=[];proofs=[];notice_rows=[]
     for ordinal in (1,2):
-        active=root/"rebuild";base.fresh(active);home=active/"cargo";home.mkdir(mode=0o700)
+        stage("registry-copy-"+str(ordinal));active=root/"rebuild";base.fresh(active);home=active/"cargo";home.mkdir(mode=0o700)
         for name in ("index","cache"):
             shutil.copytree(seed/"registry"/name,home/"registry"/name,symlinks=True)
         need(not any(p.is_symlink() for p in home.rglob("*")),"registry cache symlink")
+        copied=registry(lock,home,None);require_seed(registry_summary(lock,copied,83));need(copied==locked,"independent registry cache copy mismatch")
         target=active/"target";cc=active/"cc";ar=active/"ar"
         # Signed MSYS2 header search and authenticated Zig resource; target C only.
         import shlex
@@ -440,7 +457,7 @@ def main(repo,root):
         wrapper(cc,[zig,"cc","-target","aarch64-windows-gnu","-nostdinc","-nostdlib","-D__MSVCRT_VERSION__=0xE00","-D_WIN32_WINNT=0x0a00","-isystem",zigroot/"lib/include","-isystem",packages/"clangarm64/include"])
         wrapper(ar,[zig,"ar"])
         maps=[(source_dir,"/wang/source"),(active,"/wang/build"),(home,"/wang/registry"),(prefix,"/wang/rust-toolchain")]
-        renv=base.child_env(active)|{"LD_LIBRARY_PATH":str(prefix/"lib"),"CARGO_HOME":str(home),"CARGO_NET_OFFLINE":"true","CARGO_TARGET_DIR":str(target),"RUSTC":str(rustc),
+        renv=base.child_env(active)|{"LD_LIBRARY_PATH":str(prefix/"lib"),"CARGO_HOME":str(home),"CARGO_NET_OFFLINE":"true","CARGO_REGISTRIES_CRATES_IO_PROTOCOL":"sparse","CARGO_TARGET_DIR":str(target),"RUSTC":str(rustc),
             "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER":"/usr/bin/cc",
             "CC_aarch64_pc_windows_gnullvm":str(cc),"AR_aarch64_pc_windows_gnullvm":str(ar),
             "RUSTFLAGS":" ".join("--remap-path-prefix="+str(p)+"="+v for p,v in maps),
@@ -491,7 +508,7 @@ def main(repo,root):
     out=root/"validated-archive";out.mkdir(mode=0o700)
     shutil.copyfile(archives[0],out/"libwang_secure_stock_runtime.a")
     (out/"SecureArchiveNotices.txt").write_bytes(notice_rows[0])
-    write(out/"SecureArchiveReceipt.json",{"tool_authority":auth,"tool_inputs":json.loads(raw(evidence/"SecureToolInputs.json",4<<20)),"msys2_custody_sha256":{p.name:info(p,4<<20)["sha256"] for p in sorted(evidence.glob("*.json")) if p.name in ("CustodyInspection.json","Keyring.json","crt-auth.json","crt-observed.json","headers-auth.json","headers-observed.json","compiler-rt-auth.json","compiler-rt-observed.json")},"format":"wang-win-arm64-secure-archive-custody/1","source_commit":os.environ["CANDIDATE"],"source_tree":os.environ["EXPECTED_TREE"],"workflow_commit":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"attempt":os.environ["GITHUB_RUN_ATTEMPT"],"target":TARGET,"source_hashes":{p:sha(b) for p,b in src.items()},"lock_sha256":sha(src["crates/wang-secure-stock-runtime/Cargo.lock"]),"archive_sha256":a["archive"]["sha256"],"archive_bytes":a["archive"]["bytes"],"native_AA64_members":a["native_AA64_members"],"notices_sha256":sha(notice_rows[0]),"tool_receipt_sha256":info(evidence/"SecureToolInputs.json",4<<20)["sha256"],"passes":proofs,"repeat_raw_equal":True,"provider_release":False,"redistributionAuthorized":False,"executed_PE":False})
+    write(out/"SecureArchiveReceipt.json",{"tool_authority":auth,"tool_inputs":json.loads(raw(evidence/"SecureToolInputs.json",4<<20)),"msys2_custody_sha256":{p.name:info(p,4<<20)["sha256"] for p in sorted(evidence.glob("*.json")) if p.name in ("CustodyInspection.json","Keyring.json","crt-auth.json","crt-observed.json","headers-auth.json","headers-observed.json","compiler-rt-auth.json","compiler-rt-observed.json")},"format":"wang-win-arm64-secure-archive-custody/1","source_commit":os.environ["CANDIDATE"],"source_tree":os.environ["EXPECTED_TREE"],"workflow_commit":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"attempt":os.environ["GITHUB_RUN_ATTEMPT"],"target":TARGET,"source_hashes":{p:sha(b) for p,b in src.items()},"lock_sha256":sha(src["crates/wang-secure-stock-runtime/Cargo.lock"]),"archive_sha256":a["archive"]["sha256"],"archive_bytes":a["archive"]["bytes"],"native_AA64_members":a["native_AA64_members"],"notices_sha256":sha(notice_rows[0]),"tool_receipt_sha256":info(evidence/"SecureToolInputs.json",4<<20)["sha256"],"registry_acquisition":acquisition,"passes":proofs,"repeat_raw_equal":True,"provider_release":False,"redistributionAuthorized":False,"executed_PE":False})
     print("Authenticated secure Rust archive custody only; no PE execution or provider release")
 if __name__=="__main__":
     if len(sys.argv)!=3:raise SystemExit("secure archive custody failed; see bounded diagnostic")

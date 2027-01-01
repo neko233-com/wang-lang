@@ -105,6 +105,7 @@ jobs:
           assert r["repeat_raw_equal"] is True and r["provider_release"] is False and r["redistributionAuthorized"] is False and r["executed_PE"] is False
           assert a.startswith(b"!<arch>\n") and r["archive_bytes"]==len(a) and r["archive_sha256"]==hashlib.sha256(a).hexdigest() and r["notices_sha256"]==hashlib.sha256(n).hexdigest()
           assert len(r["passes"])==2 and r["passes"][0]["archive"]==r["passes"][1]["archive"] and r["native_AA64_members"]>0
+          acq=r["registry_acquisition"];assert set(acq)=={"expected_count","verified_count","missing","extra","bad","complete","map_sha256"} and acq["expected_count"]==acq["verified_count"]==83 and acq["complete"] is True and acq["missing"]==acq["extra"]==acq["bad"]==[] and isinstance(acq["map_sha256"],str) and len(acq["map_sha256"])==64 and all(c in "0123456789abcdef" for c in acq["map_sha256"])
           PY
       - name: Retain compact structured receipt and selected notice text
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -134,9 +135,10 @@ jobs:
               x=json.loads(p.read_bytes(),object_pairs_hook=pairs)
               assert set(x)=={"scope","error_type","stage","message","actual_logs","member_diagnostics"}
               assert x["scope"]=="incomplete archive custody only; no PE execution or release" and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}",x["error_type"])
-              logs={"initial":[],"signed-msys":[],"signed-rust":["tools/rust-key.log","tools/rust-sign.log"],"signed-components":[],"zig":[],"tool-identity":["tools/rustc-version.log","tools/cargo-version.log","tools/zig-version.log","tools/rustc-loader.log","tools/cargo-loader.log","tools/zig-loader.log"],"registry-fetch":["tools/registry-fetch.log"],"repeat-compare":[]}
+              logs={"initial":[],"signed-msys":[],"signed-rust":["tools/rust-key.log","tools/rust-sign.log"],"signed-components":[],"zig":[],"tool-identity":["tools/rustc-version.log","tools/cargo-version.log","tools/zig-version.log","tools/rustc-loader.log","tools/cargo-loader.log","tools/zig-loader.log"],"registry-fetch":["tools/registry-fetch.log","evidence/SecureRegistryAcquisition.json"],"repeat-compare":[]}
               for i in (1,2):
-                  logs["cargo-build-"+str(i)]=["rebuild/cargo-build.log"]
+                  logs["registry-copy-"+str(i)]=["evidence/SecureRegistryAcquisition.json"]
+                  logs["cargo-build-"+str(i)]=["evidence/SecureRegistryAcquisition.json","rebuild/cargo-build.log"]
                   logs["cargo-metadata-"+str(i)]=["rebuild/cargo-build.log","rebuild/metadata.json"]
                   logs["license-custody-"+str(i)]=["rebuild/metadata.json"]
                   logs["archive-scan-"+str(i)]=["rebuild/cargo-build.log"]
