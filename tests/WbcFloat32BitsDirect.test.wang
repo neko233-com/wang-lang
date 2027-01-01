@@ -1,0 +1,6 @@
+@Test
+fn DirectFloatBits() {
+    Assert(Math.Float32FromBits(1065353216 as uint32)==1.0);
+    Assert(Math.Float32FromBits(3223322624 as uint32)== -2.5);
+    Assert(Math.Float32FromBits(0 as uint32)==0.0);
+}

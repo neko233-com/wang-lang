@@ -1,0 +1,32 @@
+fn WidenBits(bits:uint32)->float64 {
+    return Math.Float32FromBits(bits);
+}
+fn TypedBits(bits:uint32)->uint32 {
+    const value:float32=Math.Float32FromBits(bits);
+    return Math.Float32ToBits(value);
+}
+fn WidenThenBits(bits:uint32)->uint64 {
+    return Math.Float64ToBits(Math.Float32FromBits(bits));
+}
+@Test
+fn Binary32ExactContextualWidening() {
+    const negativeZero:uint64=9223372036854775808;
+    const positiveInfinity:uint64=9218868437227405312;
+    const negativeInfinity:uint64=18442240474082181120;
+    const quietNaN:uint64=9221120237041090560;
+    const tinySubnormal:uint64=3936146074321813504;
+    const greatestFinite:uint64=5183643170566569984;
+    Assert(Math.Float64ToBits(WidenBits(0x80000000 as uint32))==negativeZero);
+    Assert(WidenThenBits(0x80000000 as uint32)==negativeZero);
+    Assert(WidenThenBits(0x7f800000 as uint32)==positiveInfinity);
+    Assert(WidenThenBits(0xff800000 as uint32)==negativeInfinity);
+    Assert(WidenThenBits(0x7fa12345 as uint32)==quietNaN);
+    Assert(WidenThenBits(0xffa12345 as uint32)==quietNaN);
+    Assert(WidenThenBits(1 as uint32)==tinySubnormal);
+    Assert(WidenThenBits(0x7f7fffff as uint32)==greatestFinite);
+    Assert(TypedBits(0x80000000 as uint32)==0x80000000 as uint32);
+    Assert(TypedBits(0x7fa12345 as uint32)==0x7fc00000 as uint32);
+    Assert(TypedBits(1 as uint32)==1 as uint32);
+    Assert(Math.Float32FromBits(0x80000000 as uint32)== -0.0);
+    Assert(Math.Float32ToBits(-0.0)==0x80000000 as uint32);
+}

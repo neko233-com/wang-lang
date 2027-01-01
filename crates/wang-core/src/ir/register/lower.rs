@@ -3107,6 +3107,23 @@ impl Lower<'_> {
                 span,
             })?;
             Some(dst)
+        } else if self.wbc_annotations
+            && builtin == BUILTIN_FLOAT32_FROM_BITS
+            && ret == Kind::Float(crate::types::FloatTy::F32)
+            && want == Kind::Float(crate::types::FloatTy::F64)
+        {
+            // The checker may widen the builtin's result for its consumer,
+            // but the builtin must retain its checked binary32 result lane.
+            // Both lanes already share the WBC floating carrier.
+            let tmp = self.reg(ret)?;
+            self.emit(Op::Builtin {
+                dst: tmp,
+                builtin,
+                args: args.into_boxed_slice(),
+                span,
+            })?;
+            self.emit(Op::FloatWiden { dst, input: tmp })?;
+            Some(dst)
         } else if want == Kind::SIGNED64
             && ret == Kind::Integer(Integer::Signed(IntTy::I32))
         {
@@ -4814,6 +4831,20 @@ impl Lower<'_> {
                         width: Some(lane),
                         span: expr.span,
                     }
+                }
+                Inputs::Unary(UnOp::Neg, input)
+                    if self.wbc_annotations
+                        && kind == Kind::Float(crate::types::FloatTy::F32)
+                        && matches!(project.types.get(input.id as usize), Some(Type::LitFloat(_)))
+                        && matches!(&input.kind, ExprKind::Float(_)) =>
+                {
+                    // A comparison can contextualize the outer negative
+                    // literal to binary32 after its untyped child was checked.
+                    // Round the pure literal in the same exact lane as a
+                    // positive literal and flip its sign bit (including -0).
+                    // Never narrow an evaluated floating expression.
+                    let ExprKind::Float(literal) = &input.kind else { return None; };
+                    Op::Const(dst, i64::from((literal.widened_binary32() as f32).to_bits() ^ 0x8000_0000))
                 }
                 Inputs::Unary(operator, input) => Op::Unary {
                     dst,
