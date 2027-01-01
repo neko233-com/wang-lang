@@ -91,9 +91,9 @@ jobs:
           test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
           test "$(git rev-parse "$BASE:$workflow")" = "$(git rev-parse "HEAD:$workflow")"
           test "$(git rev-parse "$BASE:crates/wang-core/src/ir/shared_class_owner.rs")" = f6b31318c38ec564390a22f1eefe93a5353a2649
-          test "$(git rev-parse "HEAD:crates/wang-core/src/ir/shared_class_owner.rs")" = 8a3e1011d9069b303f5e43efdd22a5e6eb33adf8
-          test "$(sha256sum "crates/wang-core/src/ir/shared_class_owner.rs" | cut -d' ' -f1)" = 9317d5df19d891af20e60ea07b82a3f4239967dc8a60c14cd8b14bc7650f504e
-          test "$(wc -c < "crates/wang-core/src/ir/shared_class_owner.rs" | tr -d '[:space:]')" = 26968
+          test "$(git rev-parse "HEAD:crates/wang-core/src/ir/shared_class_owner.rs")" = 59e687120fffec6027496080c1ece6ffd2977b86
+          test "$(sha256sum "crates/wang-core/src/ir/shared_class_owner.rs" | cut -d' ' -f1)" = 1246ade8dbeaeb82603c2263792a7c12dd9e454ec5a4dada5eee18bc01f2b510
+          test "$(wc -c < "crates/wang-core/src/ir/shared_class_owner.rs" | tr -d '[:space:]')" = 25643
           test "$(git rev-parse "$BASE:crates/wang-core/src/checker.rs")" = b58748c1d6fc0488865f102c358f170e3a5b3380
           test "$(git rev-parse "HEAD:crates/wang-core/src/checker.rs")" = b58748c1d6fc0488865f102c358f170e3a5b3380
           test "$(git rev-parse "$BASE:crates/wang-core/src/ir/register/lower.rs")" = 94b9db50f63258630e1eac234541327a876b2f18
@@ -102,8 +102,8 @@ jobs:
           test "$(git rev-parse "HEAD:crates/wang-core/src/hybrid/vm/shared_class.rs")" = 3a3fdf21f1053f20429c8d34a3d0a6badc615d71
           test "$(git rev-parse "$BASE:crates/wang-core/tests/wbc_shared_class.rs")" = 5ed47a513d0fda123245e0249f9ccf50b1b6258d
           test "$(git rev-parse "HEAD:crates/wang-core/tests/wbc_shared_class.rs")" = 5ed47a513d0fda123245e0249f9ccf50b1b6258d
-          test "$(git rev-parse "$BASE:crates/wang-aot/src/lib.rs")" = 300376e5cb5bf9dd7ce235c6fb52bfbbbcd85866
-          test "$(git rev-parse "HEAD:crates/wang-aot/src/lib.rs")" = 300376e5cb5bf9dd7ce235c6fb52bfbbbcd85866
+          test "$(git rev-parse "$BASE:crates/wang-aot/src/lib.rs")" = 8adc426a28c101ae339a9e8cb4dd4150028af607
+          test "$(git rev-parse "HEAD:crates/wang-aot/src/lib.rs")" = 8adc426a28c101ae339a9e8cb4dd4150028af607
           test "$(git rev-parse "$BASE:crates/wang-aot/src/owned_record.rs")" = 878aa2b5fadec0c0c5b22b27f67caf042e701cb2
           test "$(git rev-parse "HEAD:crates/wang-aot/src/owned_record.rs")" = 878aa2b5fadec0c0c5b22b27f67caf042e701cb2
           test "$(git rev-parse "$BASE:crates/wang-aot/src/ownership_runtime.inc")" = a1841be52ae982d7929f2bf7747d977b8b0dd013
@@ -158,12 +158,14 @@ jobs:
           test "$(git rev-parse "HEAD:crates/wang-cli/src/wbc_test.rs")" = 88d920788f54e6d20c2602c9bbb7467351f2d701
           test "$(git rev-parse "$BASE:crates/wang-cli/Cargo.toml")" = 6c0611e6cd42755a12540e63e32ce0e44490b29c
           test "$(git rev-parse "HEAD:crates/wang-cli/Cargo.toml")" = 6c0611e6cd42755a12540e63e32ce0e44490b29c
-          test "$(git rev-parse "$BASE:crates/wang-aot/Cargo.toml")" = 7cabfeb7921a66821a51c1b5a0286628e1a7af92
-          test "$(git rev-parse "HEAD:crates/wang-aot/Cargo.toml")" = 7cabfeb7921a66821a51c1b5a0286628e1a7af92
+          test "$(git rev-parse "$BASE:crates/wang-aot/Cargo.toml")" = 6de65c9336e5fdc52f711b81c36836953b4ae7e0
+          test "$(git rev-parse "HEAD:crates/wang-aot/Cargo.toml")" = 6de65c9336e5fdc52f711b81c36836953b4ae7e0
           test "$(git rev-parse "$BASE:crates/wang-core/src/ast.rs")" = b4ec21b6400647b5f86e797d7062fd9b512ce34b
           test "$(git rev-parse "HEAD:crates/wang-core/src/ast.rs")" = b4ec21b6400647b5f86e797d7062fd9b512ce34b
           test "$(git rev-parse "$BASE:crates/wang-core/src/types.rs")" = 27439d2ec606d349ede3c9f306f0f8d506d1c976
           test "$(git rev-parse "HEAD:crates/wang-core/src/types.rs")" = 27439d2ec606d349ede3c9f306f0f8d506d1c976
+          test "$(git rev-parse "$BASE:crates/wang-core/src/ir.rs")" = 28072dda0e64db1e3d3df8a5381940958cafddc0
+          test "$(git rev-parse "HEAD:crates/wang-core/src/ir.rs")" = 28072dda0e64db1e3d3df8a5381940958cafddc0
       - name: Prepare exact locked Rust dependencies
         timeout-minutes: 5
         run: |
@@ -208,7 +210,7 @@ jobs:
                   if overflow or not (allow_diagnostic and 0<status<124):
                       raise RuntimeError(label+" failed or exceeded retained-output bound")
               return status,stdout,stderr
-          unit=["cargo","+1.97.0","test","--offline","--locked","--target","x86_64-unknown-linux-gnu","-p","wang-core","--lib","native_heap_scalar_short_circuit_is_strictly_pure","--","--test-threads=1","--nocapture"]
+          unit=["cargo","+1.97.0","test","--offline","--locked","--target","x86_64-unknown-linux-gnu","-p","wang-core","--lib","native_heap_scalar_short_circuit_is_strictly_pure","--","--test-threads=1"]
           unit_status,out,err=run("admission-unit",unit,repo,dict(os.environ),"20m",True)
           def unit_passed(status,output):
               if status!=0:return False
@@ -222,9 +224,6 @@ jobs:
           assert unit_passed(0,good)
           assert all(not unit_passed(status,data) for status,data in [(101,good),(-9,good),(0,good+b"running 2 tests\n"),(0,good+b"running 1 test\n"),(0,good+b"test foreign ... FAILED\n"),(0,good+b"test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 729 filtered out; finished in 0.00s\n"),(0,good.replace(b" ... ok",b" ... FAILED")),(0,good+b"\xff")])
           unit_ok=unit_passed(unit_status,out)
-          markers=[line for line in err.decode("utf8").splitlines() if line.startswith("RC_OWNER_DIAG ")]
-          assert len(markers)<=128 and all(len(line)<=1024 for line in markers)
-          for marker in markers: print(marker,flush=True)
           print("RC_CLASS_OWNER_ADMISSION_UNIT",unit_status,"pass" if unit_ok else "not-passed",flush=True)
           # A normal red unit must not suppress the independent actual CLI cases.
           cmd=["cargo","+1.97.0","build","--offline","--locked","--target","x86_64-unknown-linux-gnu","-p","wang-cli","--bin","wang"]
