@@ -89,3 +89,36 @@ Freeze/Collect, artifact, toolchain, Kiri, Windows, packaging, dispatch,
 installation, qualification or release was exercised. After the next
 versioned siblings are reviewed, run one actual owned package custody row
 through the genuine verifier before enabling operational handoffs.
+
+## Immutable source-object custody prerequisite
+
+`SourceProof.py` is a read-only prerequisite for the versioned Freeze and
+Collect siblings. It checks the exact committed SHA-1 source and tree,
+requires the reviewed versioned source policy and selected target subset,
+then hashes the required ordinary committed inputs and entire AOT provider
+subtree. The record distinguishes Git object identity from raw SHA-256 and
+binds the source-policy provider closure. It bounds metadata, blob count,
+per-file bytes, total unique bytes and Git process deadlines; it refuses
+redirected object alternates, nonordinary paths, missing inputs, duplicate
+JSON keys and nonfinite constants or exponent-overflowed floats. No network acquisition or checkout
+mutation is requested.
+
+Future `Freeze.STATIC` must include this exact helper and the reviewed
+versioned policy and sibling verifiers. Freeze must independently prove the
+actual build checkout, runtime/linker/SDK and host, run/attempt and Wasm
+identity; Collect must verify real payload custody. SourceProof alone is not
+a Freeze, package, handoff or qualification receipt. In particular, missing
+versioned Freeze, Collect, policy or package workflow is an intentional
+refusal; historical 1.1.0 verifiers may not substitute for those inputs.
+Historical signed materialization metadata is only immutable source input.
+
+Private local controls used Python's standard library and tiny synthetic Git
+objects on Mac: five initial unit cases passed, then only the two affected
+policy and local-object controls passed after narrowing nonfinite JSON and
+cleanup/self-file checks. No real repository source-proof invocation,
+package, actual target, CI dispatch, qualification or release was exercised.
+The final affected policy test additionally passed when checking both signed
+exponent overflows inside an otherwise valid policy and a finite control.
+The CLI self-file comparison is static-reviewed only at this stage. Its
+post-execution comparison is not a trust boundary: a future caller must
+pin and verify the trusted helper bytes before execution.
