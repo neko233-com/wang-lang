@@ -1,0 +1,229 @@
+{
+  "format": "wang-native-receiver-list-v2-linux-x64-source-profile/1",
+  "activation": "disabled",
+  "not_a_provider": true,
+  "target": "x86_64-unknown-linux-musl",
+  "private_runtime_abi": 2,
+  "baseline_source_commit": "8b3a2c38541ef8e2f229fa26ce20e3be27dcf154",
+  "baseline_source_manifest": {
+    "path": "crates/wang-aot/assets/runtime-x64-linux-musl.sources",
+    "bytes": 2638,
+    "git": "0f64a514d22012910b8f045739a3355dbb7bafa5",
+    "sha256": "3ed738bc5b8082353cef15ac7278b5da62ffbff7d0514a81cc80373cf63f013f"
+  },
+  "source_root": "crates/wang-aot/src",
+  "baseline_inputs": [
+    {
+      "name": "bytes_runtime.inc",
+      "bytes": 12881,
+      "git": "305bf298a537ce396a83706dc201257e91178ea2",
+      "sha256": "41a23341a88cb6427d21a2e32ad91a15ff9cf5f1a5997ce070bb607bcf049182"
+    },
+    {
+      "name": "clock_us.h",
+      "bytes": 1595,
+      "git": "79ea54a7b958294ceb439e058574fd6ab9b3046e",
+      "sha256": "54210eb737672b5c302f0217e482feed8855a15c161a6baf1c2ec20fa1feca5e"
+    },
+    {
+      "name": "compress_runtime.inc",
+      "bytes": 4888,
+      "git": "ab9f004007dca4186b1e03fd873e2e46850de165",
+      "sha256": "d5e5d4a7e563c1fd0d2840316dd4f53dede8d61a5c42474dc0daa2c01a670c4a"
+    },
+    {
+      "name": "deadline_queue.inc",
+      "bytes": 976,
+      "git": "2e6680fd57155a75392d3e8f99ad0a39b827a8a0",
+      "sha256": "d9e68faff2bde64f7744b1487f56d555e6ad2e58198f8bad4921251635f6d17e"
+    },
+    {
+      "name": "deadline_runtime_fs.inc",
+      "bytes": 15393,
+      "git": "552de1eb427890611a3101cc53f74b7acc120008",
+      "sha256": "57d2d507ef22c733a2d705db595d89a3ef0da9b21fac419abbca0565701d5f15"
+    },
+    {
+      "name": "dense_list_runtime.inc",
+      "bytes": 4096,
+      "git": "e6b6de5e40320085a2d2773aa70753b619b65144",
+      "sha256": "41a59b40502ebec31dcc2acc4d31c5c89b671b225aea73de5306a2029536dd20"
+    },
+    {
+      "name": "held_byte_writer.inc",
+      "bytes": 10372,
+      "git": "a1374fff092432c00bc988f9eb1fb5cb927f5fb2",
+      "sha256": "dc956ceae1ad26c99bbab49066fc8f9084642dd7a89ad3f03b31c1afc911941c"
+    },
+    {
+      "name": "json_parse.inc",
+      "bytes": 6750,
+      "git": "17ddc03c11110d445ba559335fe558bb5877c6b3",
+      "sha256": "2ec44775204ec8bb2a89a09b5e5d35f6823ed2a43e429bd4f5ba7c855f9578c9"
+    },
+    {
+      "name": "linux_stock_seal.c",
+      "bytes": 4267,
+      "git": "29c02a4c32bc5ff49ca86fe9ce9c2eab2eed48b1",
+      "sha256": "1280f99b8c462207299a7f1d3494d4d636335ae0e1546f2b76c29c0ca37ccd18"
+    },
+    {
+      "name": "linux_stock_slots.S",
+      "bytes": 246,
+      "git": "3d0a3614c57d2aede0030dd17f62ed2f3671aaca",
+      "sha256": "2b820dd3711d41e84e626d11d72b763574f0df07233533610aaca201d0153f25"
+    },
+    {
+      "name": "linux_stock_start.c",
+      "bytes": 278,
+      "git": "95c3842e5d62d06c62639701f45df7e24de77fd3",
+      "sha256": "24360c6414b0b7cbc388e1f49aaacf9641df8fef7a106143346d20f004c88b48"
+    },
+    {
+      "name": "local_io_fs.inc",
+      "bytes": 17992,
+      "git": "49a6fb00a151be63dc70bb965522ce50e5d7c012",
+      "sha256": "8e3bfed6035f98ac6c7f3b265372fa6b9e5ff944c3505675f9c4ca58ea657af9"
+    },
+    {
+      "name": "log_runtime.c",
+      "bytes": 24217,
+      "git": "4a09daf151b0290de2f16f8100a89def2cf1fb33",
+      "sha256": "6b8d8ff52d7212f63228db06ec3761d659b489f7d5f560723d300dd9b419ad87"
+    },
+    {
+      "name": "mac_cooperating_writer.inc",
+      "bytes": 9545,
+      "git": "3ef825a33da20110836f1cf8ba9823f98b655670",
+      "sha256": "d91484130e57209ff97503867eb26cfe7328faa1349f40000f680cb4212d914a"
+    },
+    {
+      "name": "ordinary_worker_retire_fs.inc",
+      "bytes": 7942,
+      "git": "e35df847e0eb765ea5ea0b5ae7f6ad5d1ffc237f",
+      "sha256": "f2fe404a656b764b0b45b8bcdce5c8019e9da8e480a2f6fce8215fe7e8309fd2"
+    },
+    {
+      "name": "ownership_runtime.inc",
+      "bytes": 17827,
+      "git": "a1841be52ae982d7929f2bf7747d977b8b0dd013",
+      "sha256": "8fb32fc65066ed792cf23a7a800f08e5fe377fb7860ab31d613f0102a0b0bae6"
+    },
+    {
+      "name": "plugin_windows.inc",
+      "bytes": 7311,
+      "git": "68e8d9f78891625baf28e8a941ba71a040d965a3",
+      "sha256": "d6e0dbe3340f444e234bc79d38bee7839da3da8d965c9a9ba39041665fd56f85"
+    },
+    {
+      "name": "posix_exec.inc",
+      "bytes": 4459,
+      "git": "356d314cf5100e7dc18315ee90fd0521651a7666",
+      "sha256": "32c5aa96816f67141e6a824fec022a94828eed0ebafd8553e629ff5afc8c4cb1"
+    },
+    {
+      "name": "posix_fs.inc",
+      "bytes": 45369,
+      "git": "fbe922f3ce30561e1a7bfac0e96b68e33df445a5",
+      "sha256": "04a0d35594db5aa17106ccb6b346e5ddf2d4f93d9a3ea5cfd9d570ee13753eba"
+    },
+    {
+      "name": "posix_net.inc",
+      "bytes": 31643,
+      "git": "9321cce7084ca93adfa89cfc868bce8ee3c3e0fe",
+      "sha256": "8696018bf38dec2d7ded051b1709b40f2b8ef36b4748dc5e53617590c5476e54"
+    },
+    {
+      "name": "posix_net_registry.inc",
+      "bytes": 7880,
+      "git": "7373f38aec29028f0bcb98a7056a9ef3766406ce",
+      "sha256": "996ab11877046fa6bc6aee61213bd8497f5b86b7b967bbc94715d7167e3d041f"
+    },
+    {
+      "name": "posix_os.inc",
+      "bytes": 13592,
+      "git": "3516862fa853760f6dee2c46ff9a9d94cb6f97d7",
+      "sha256": "90f9890e4da64f58dc61622cdae8ac7173ceb3845188a8813b483fd2418aa22a"
+    },
+    {
+      "name": "posix_ready_owner.inc",
+      "bytes": 16255,
+      "git": "f7de9d9bbf3c9c7636e3f123a9d773b8d7126f64",
+      "sha256": "ba4936b56b36ef71e4e321b1d16d3547278c0dfd4629194e727857383034b74b"
+    },
+    {
+      "name": "posix_server.inc",
+      "bytes": 6895,
+      "git": "7794d8689a8b8a19f3301216c9a0e3e4a131724e",
+      "sha256": "cdd803bb82c8f49f934a30fc7dca4731b5d763d71288ec7fbbdc198925bccf8b"
+    },
+    {
+      "name": "posix_sync.inc",
+      "bytes": 11064,
+      "git": "74f59a2ff02d14b334c9bfb096fed06dac57172a",
+      "sha256": "d0fc02e2f98185d7fb8e7cedec9c83aeffe49b78aa858a1190f204bc4836295c"
+    },
+    {
+      "name": "resume_worker_retire_fs.inc",
+      "bytes": 6751,
+      "git": "883051051738be4b4470b10dec6870bd49e34d3e",
+      "sha256": "b396831dfb395f3ec6e1a2caad064a03cc205aa2ec6eccc122cb8eb864454cc5"
+    },
+    {
+      "name": "runtime.c",
+      "bytes": 194688,
+      "git": "6fd6666e3dad2bdf929788f809b712001f3ef37c",
+      "sha256": "108b688d4e6849b64dc0b8d8f609ae3e9a828154ab9996e578a8f204c325956f"
+    },
+    {
+      "name": "runtime_types.c",
+      "bytes": 366790,
+      "git": "7a303697b2d2c3e258c9a43342fc355ea20ff39a",
+      "sha256": "50feddd748b0d88c07099f6e5138d0e320ee12b59cd3394f3b770249f8a61686"
+    },
+    {
+      "name": "server_runtime.inc",
+      "bytes": 7973,
+      "git": "7edc54dc9e335786c14e2834afc081f0ee374b3a",
+      "sha256": "7a82b24ce23f1563d0da9a3a5008c80af1f61a43d2929677bac72fb4028650fb"
+    },
+    {
+      "name": "sha_stream.inc",
+      "bytes": 4270,
+      "git": "3e2251bbea9db3177237aac288b6759b6ee78d75",
+      "sha256": "37dfd2817b822d71a92f7968780fad2eff4a8b92ee6d69bfee87e1b42f536147"
+    },
+    {
+      "name": "typed_deadline_custody_probe.inc",
+      "bytes": 12174,
+      "git": "1a876acdcced7540e50d520cf2f92775730a319c",
+      "sha256": "40ddf02a35d65bd779f3a6d7153ea26ed509332ac87876cc10c0e32432877fdb"
+    }
+  ],
+  "isolated_override": {
+    "source": "ownership_runtime_v2.inc",
+    "destination": "ownership_runtime.inc",
+    "bytes": 22469,
+    "git": "8368eac60255283b3563334f615ca83b2aa388d7",
+    "sha256": "212246a45fb4b3c4e8094d829b47309168a43123d507681775037824275b3231"
+  },
+  "private_imports": [
+    {
+      "name": "wang_ownership_class_new_v2",
+      "parameters": [
+        "i64",
+        "i64"
+      ],
+      "result": "i64"
+    },
+    {
+      "name": "wang_ownership_list_field_v2",
+      "parameters": [
+        "i64",
+        "i64"
+      ],
+      "result": "i64"
+    }
+  ],
+  "scope": "Source staging only. Initial already-approved singleton receiver List<ScalarPin> with one fresh Rc<int64> field; no Pool alias class, provider, executable, signature, capability, target-policy change, or WBC."
+}
