@@ -1,111 +1,405 @@
-name: Native provider validation
+name: Wang network Pending admission retirement witness
 on:
   workflow_dispatch:
     inputs:
       base:
-        description: Exact reviewed workflow/main commit
+        description: Exact reviewed main base
         required: true
         type: string
       candidate:
-        description: Exact reviewed candidate commit (sole child of base)
+        description: Exact data-only candidate commit
         required: true
         type: string
       tree:
-        description: Exact reviewed candidate tree
+        description: Exact data-only candidate tree
         required: true
         type: string
 permissions:
   contents: read
 concurrency:
-  group: native-provider-validation
+  group: wang-network-pending-admission-9b3a5bcd-r1
   cancel-in-progress: false
 jobs:
-  scoped:
+  witness:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     defaults:
       run:
         shell: bash
     env:
+      WITNESS_BASE: ${{ inputs.base }}
+      WITNESS_CANDIDATE: ${{ inputs.candidate }}
+      WITNESS_TREE: ${{ inputs.tree }}
       CWANG: '0'
-      CARGO_INCREMENTAL: '0'
-      CARGO_BUILD_JOBS: '2'
-      CARGO_PROFILE_DEV_DEBUG: '0'
-      CARGO_PROFILE_TEST_DEBUG: '0'
-      CARGO_TERM_COLOR: never
-      BASE: ${{ inputs.base }}
-      CANDIDATE: ${{ inputs.candidate }}
-      EXPECTED_TREE: ${{ inputs.tree }}
     steps:
-      - name: Verify dispatch authority before checkout
+      - name: Verify exact public manual validation authority
         run: |
           set -euo pipefail
-          test -n "$RUNNER_TEMP"
-          printf 'CARGO_TARGET_DIR=%s\n' "$RUNNER_TEMP/wang-native-provider-target" >> "$GITHUB_ENV"
-          test "$GITHUB_REF" = refs/heads/main
-          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ ]]
-          test "$GITHUB_SHA" = "$BASE"
-          test "$BASE" != "$CANDIDATE"
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-lang
+          test "$GITHUB_REPOSITORY_ID" = 1485867597
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REF" = refs/heads/validation-pending-admission-9b3a5bcd-r1
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
           test "$(uname -m)" = x86_64
-          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 10485760
-      - name: Checkout exact candidate without retained credentials
+          test "$WITNESS_BASE" = 9b3a5bcdc2f37338a0ce17b339b8fd65b166c957
+          test "$WITNESS_TREE" = dc6ad3380e00403cbd6659986d07c5dc8e0db260
+          [[ "$WITNESS_CANDIDATE" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$WITNESS_BASE" != "$WITNESS_CANDIDATE"
+          test "$WITNESS_CANDIDATE" != "$GITHUB_SHA"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 8388608
+      - name: Checkout exact temporary workflow child
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ inputs.candidate }}
-          fetch-depth: 2
+          ref: ${{ github.sha }}
+          fetch-depth: 3
           persist-credentials: false
           submodules: false
           lfs: false
-      - name: Verify exact commit, tree and scoped readset
+      - name: Verify source, locked official tools and five exact host-service guard cases
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$CANDIDATE"
-          test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
-          test "$(git rev-list --parents -n1 HEAD)" = "$CANDIDATE $BASE"
-          test -z "$(git status --porcelain)"
-          expected=$(printf '%s\n' \
-            crates/wang-aot/src/lib.rs \
-            crates/wang-core/src/lib.rs \
-            crates/wang-core/src/native_provider.rs \
-            crates/wang-core/src/native_provider/lease.rs \
-            crates/wang-core/src/native_provider/lease/tests.rs \
-            crates/wang-core/tests/native_provider_catalogue.rs)
-          test "$(git diff --name-only "$BASE" HEAD | LC_ALL=C sort)" = "$(printf '%s\n' "$expected" | LC_ALL=C sort)"
-          echo "base=$BASE candidate=$CANDIDATE tree=$EXPECTED_TREE"
-      - name: Install exact Rust and locked dependency graph
-        run: |
-          set -euo pipefail
-          rustup toolchain install 1.97.0 --profile minimal --no-self-update
-          rustc +1.97.0 --version --verbose
-          rustc +1.97.0 --version --verbose | grep -Fx 'host: x86_64-unknown-linux-gnu'
-          cargo +1.97.0 --version
-          timeout 5m cargo +1.97.0 fetch --locked --target x86_64-unknown-linux-gnu
-          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 8388608
-      - name: Native lease units (exact five)
-        run: |
-          set -euo pipefail
-          timeout 12m cargo +1.97.0 test --offline --locked --target x86_64-unknown-linux-gnu -p wang-core --lib native_provider::lease::tests:: -- --test-threads=1 | tee "$RUNNER_TEMP/lease.log"
-          grep -E '^test result: ok\. 5 passed; 0 failed; 0 ignored; 0 measured;' "$RUNNER_TEMP/lease.log"
-          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 4194304
-      - name: Catalogue parity (exact two)
-        run: |
-          set -euo pipefail
-          timeout 4m cargo +1.97.0 test --offline --locked --target x86_64-unknown-linux-gnu -p wang-core --test native_provider_catalogue -- --test-threads=1 | tee "$RUNNER_TEMP/catalogue.log"
-          grep -E '^test result: ok\. 2 passed; 0 failed; 0 ignored; 0 measured;' "$RUNNER_TEMP/catalogue.log"
-          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 4194304
-      - name: Check native AOT integration only
-        run: |
-          set -euo pipefail
-          timeout 10m cargo +1.97.0 check --offline --locked --target x86_64-unknown-linux-gnu -p wang-aot --lib
-          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 4194304
-          test -z "$(git status --porcelain)"
-      - name: Clean exact owned target directory
-        if: always()
-        run: |
-          set -euo pipefail
-          if [ -z "${CARGO_TARGET_DIR:-}" ]; then exit 0; fi
-          test -n "$RUNNER_TEMP"
-          test "$CARGO_TARGET_DIR" = "$RUNNER_TEMP/wang-native-provider-target"
-          test ! -L "$CARGO_TARGET_DIR"
-          test "$(realpath -m "$CARGO_TARGET_DIR")" = "$(realpath -m "$RUNNER_TEMP")/wang-native-provider-target"
-          if [ -d "$CARGO_TARGET_DIR" ]; then rm -rf -- "$CARGO_TARGET_DIR"; fi
+          /usr/bin/python3 -I -B - <<'WANG_PENDING_ADMISSION_PY'
+          #!/usr/bin/env python3
+          """One exact host-service queue Rust witness; no native provider build."""
+          import ctypes,hashlib,json,os,platform,re,shutil,signal,ssl,stat,subprocess,sys,tempfile,time,tomllib,urllib.request
+          from pathlib import Path
+          
+          BASE="9b3a5bcdc2f37338a0ce17b339b8fd65b166c957"
+          BASE_TREE="53ab9b7d214976c1ed081c6ffbfe55200773b6f7"
+          DATA_TREE="dc6ad3380e00403cbd6659986d07c5dc8e0db260"
+          BRANCH="refs/heads/validation-pending-admission-9b3a5bcd-r1"
+          WORKFLOW=".github/workflows/native-provider-validation.yml"
+          OLD_WORKFLOW_GIT="f3003fd4b4a1c2ec01295f5e2e7847273d93dad9"
+          TARGET="x86_64-unknown-linux-gnu"
+          RUST_VERSION="1.97.0"
+          RUST_COMMIT="2d8144b7880597b6e6d3dfd63a9a9efae3f533d3"
+          SOURCE_PINS={"crates/wang-core/src/service/pending.rs":{"old":{"bytes":2052,"git":"8d75aa33baddf8278e4252a40a5cddbedfeb9ed7","sha256":"732a797dc262770f9b7d414517d38756029e417daffe39a6185e24d0afec4f53"},"new":{"bytes":6011,"git":"2a182a53bcfb3cf12b15172939513c8a397ad8e6","sha256":"477da548cb0fb40ab71fd2d96fe6d1b514d9f06c63b754fa77d798bcdf7c9ebd"}},"crates/wang-core/src/service/tcp_http.rs":{"old":{"bytes":17436,"git":"95a9af955fadd46204ce259948f764cb9ac8dd61","sha256":"987dbe10705de170f42be264a8297d8b3850941bdd56c1b591c66e379083f230"},"new":{"bytes":17695,"git":"e083d38657dcecee8812b82b4690727f71c4d00e","sha256":"4b830484174706d2e7ad79fe792d6331d4629ebd63f3c0d8ab634223ffc6118e"}},"crates/wang-core/src/service/h3.rs":{"old":{"bytes":20917,"git":"3f77ba07f7daf89dc0726b3b9b341f573dc5bddd","sha256":"a78ae788fba8347bc0f69ffd27e1db05c817422670731a449bec2badab08e33d"},"new":{"bytes":21258,"git":"28a7a79487c6b4613fd706afa140df92719c130e","sha256":"45f53fa4bf5ad1c953277b626946b0158c0e05b89fd372ad5b68b4aa5c9ea893"}},"crates/wang-core/src/service/tcp_http_tests.rs":{"old":{"bytes":7819,"git":"e55ac526215301bd57c3acbc238181443e70497b","sha256":"0920d611e84a3e5e808467326396c0ca0662fb787e7746bb8db9dcc09cde8045"},"new":{"bytes":10573,"git":"c87eb45adf61b9c2f2f11ca58fc0e1296afc0fcd","sha256":"6e169ad5fc350af08ba97364d1807a8d253f78640a798bdc00845097769337d5"}}}
+          MANIFEST_PINS={".cargo/config.toml":{"bytes":644,"git":"91e7e944e65d2afa6e797bdcc514f8725d49fdab","sha256":"735eee15c431501b1173db194543b79ef0581b84ab6e3d50ede3018a88f38194"},"Cargo.toml":{"bytes":1393,"git":"27d0a1727ff3905327580135983b32732d64259a","sha256":"0e3fed97150bed44d9dd5fc7e1e719e2909e2095474871a2c197ca636eb87cb4"},"Cargo.lock":{"bytes":77450,"git":"f24c1c4650929f8521541e3dc273a9550eb8da67","sha256":"2e67552dfafc8f2d357ad808226eea91906820a095392fc0b40657242b72262d"},"crates/wang-core/Cargo.toml":{"bytes":3097,"git":"244085fd81eab8b8e1aecb8ab9baaf2f40093086","sha256":"72480ff79e5bbea674972c6d755b754892dc336c20613441be14420b2a99638c"},"rust-toolchain.toml":{"bytes":136,"git":"f74a3f3008c00049c757e878f81fa11090364710","sha256":"1e32a4b28a3fae2b86ba971a78ffcd210ab7e4265d709c3c388c8b18e82800e8"}}
+          RUST_MANIFEST="https://static.rust-lang.org/dist/channel-rust-1.97.0.toml"
+          RUST_META={
+           RUST_MANIFEST:("Manifest.toml",845916,"3804d2666f7c12ce64205baa69b6be52f910b45b158091013264beb7aa1de7f5"),
+           RUST_MANIFEST+".sha256":("Manifest.sha256",91,"4938d048060b3d0a9b7cef3a669b58afb0490e5b9586a1e52894297ac255fcce"),
+           RUST_MANIFEST+".asc":("Manifest.asc",801,"8b20487d482b80295e2ff92ef13d5e1883345b9294783fc3e2db76b4fd02eae5"),
+           "https://static.rust-lang.org/rust-key.gpg.ascii":("RustKey.asc",5326,"e54b09a439647e006b4831eec9785cbaaf3e07ab371c3a6ee6a68e1bdb9fbc6b"),
+          }
+          RUST_FP="108F66205EAEB0AAA8DD5E1C85AB96E6FA1BE5FE"
+          PENDING_NAMES=[
+           "service::pending::accept_and_retirement_race_is_exact_and_capacity_recovers",
+           "service::pending::bounded_fifo_and_close",
+           "service::pending::retirement_targets_exact_entry_and_close_disarms_outstanding_tickets",
+           "service::pending::unaccepted_retirement_recovers_capacity_and_preserves_fifo",
+          ]
+          H1_NAME="service::tcp_http::tests::tcp_unaccepted_timeout_releases_pending_admission"
+          
+          def need(ok,label):
+           if not ok:raise RuntimeError(label)
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def identity(b):return {"bytes":len(b),"git":hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b,usedforsecurity=False).hexdigest(),"sha256":sha(b)}
+          def file_info(p,limit):
+           need(p.is_file() and not p.is_symlink() and p.stat().st_size<=limit,"file-shape-or-limit")
+           h=hashlib.sha256();n=0
+           with p.open("rb") as f:
+            while True:
+             b=f.read(1<<20)
+             if not b:break
+             n+=len(b);need(n<=limit,"file-limit");h.update(b)
+           return {"bytes":n,"sha256":h.hexdigest()}
+          def owned(p,key=None):
+           s=p.lstat();return p.resolve(strict=True)==p and stat.S_ISDIR(s.st_mode) and s.st_uid==os.getuid() and stat.S_IMODE(s.st_mode)==0o700 and (key is None or (s.st_dev,s.st_ino)==key)
+          def mkdir(p):
+           p.mkdir(mode=0o700);return p
+          def tree_bytes(p):
+           total=0
+           for d,dirs,files in os.walk(p,followlinks=False):
+            for name in files:
+             q=Path(d)/name;s=q.lstat()
+             if stat.S_ISREG(s.st_mode):total+=s.st_size
+           return total
+          
+          need(sys.platform=="linux" and platform.machine()=="x86_64" and sys.flags.isolated and sys.flags.dont_write_bytecode,"native-isolated-python")
+          need(os.environ.get("GITHUB_REPOSITORY")=="neko233-com/wang-lang"
+           and os.environ.get("GITHUB_REPOSITORY_ID")=="1485867597"
+           and os.environ.get("GITHUB_REF")==BRANCH
+           and os.environ.get("GITHUB_EVENT_NAME")=="workflow_dispatch"
+           and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
+           and os.environ.get("RUNNER_OS")=="Linux" and os.environ.get("RUNNER_ARCH")=="X64","exact-public-runner")
+          # These labels are in addition to the externally reviewed exact free runner
+          # dispatch, not a cryptographic signer or a provider capability.
+          need(not any("proxy" in k.lower() for k in os.environ),"direct-route-proxy-present")
+          for key,value in (("RUSTUP_DIST_SERVER","https://static.rust-lang.org"),("RUSTUP_UPDATE_ROOT","https://static.rust-lang.org/rustup")):
+           need(os.environ.get(key,value)==value,"nonofficial-rustup-origin")
+          need(os.environ["WITNESS_BASE"]==BASE and os.environ["WITNESS_TREE"]==DATA_TREE,"input-base-tree")
+          candidate=os.environ["WITNESS_CANDIDATE"];child=os.environ["GITHUB_SHA"]
+          need(re.fullmatch("[0-9a-f]{40}",candidate) is not None and re.fullmatch("[0-9a-f]{40}",child) is not None and len({BASE,candidate,child})==3,"input-shas")
+          workspace=Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
+          parent=Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+          need(workspace.lstat().st_uid==os.getuid() and parent.lstat().st_uid==os.getuid()
+           and stat.S_IMODE(parent.lstat().st_mode)&0o022==0 and shutil.disk_usage(parent).free>=8*1024**3,"runner-scratch-preflight")
+          # Linux subreaper catches orphan descendants even across child-created sessions.
+          libc=ctypes.CDLL(None,use_errno=True)
+          flag=ctypes.c_int(0)
+          need(libc.prctl(36,1,0,0,0)==0 and libc.prctl(37,ctypes.byref(flag),0,0,0)==0 and flag.value==1,"owned-process-retirement-preflight")
+          root=Path(tempfile.mkdtemp(prefix="wang-network-pending-admission-r1-",dir=parent))
+          st=root.lstat();rootkey=(st.st_dev,st.st_ino);need(owned(root,rootkey),"scratch-root")
+          worker_deadline=time.monotonic()+1200
+          receipt={"format":"wang-network-pending-admission-witness/1","status":"Hold","base":BASE,"candidate":candidate,"tree":DATA_TREE,
+           "workflow_child":child,"scope":"host Rust core Pending four + numeric isolated loopback H1 one only; no native Wang provider, TLS/H2/H3/QUIC actual, external service or full suite",
+           "commands":[],"peak_scratch_bytes":0,"peak_target_bytes":0,"cleanup":False,"provider_artifacts":0,
+           "root_identity":{"dev":rootkey[0],"ino":rootkey[1],"uid":os.getuid(),"basename":root.name}}
+          cargo_home=mkdir(root/"cargo");rustup_home=mkdir(root/"rustup");target_dir=mkdir(root/"target")
+          logs=mkdir(root/"logs");home=mkdir(root/"home");temp=mkdir(root/"tmp");auth=mkdir(root/"rust-authority")
+          base_env={"PATH":"/usr/bin:/bin","HOME":str(home),"TMPDIR":str(temp),"LANG":"C.UTF-8","LC_ALL":"C.UTF-8","TZ":"UTC","CWANG":"0",
+           "RUSTUP_HOME":str(rustup_home),"CARGO_HOME":str(cargo_home),"CARGO_TARGET_DIR":str(target_dir),
+           "RUSTUP_DIST_SERVER":"https://static.rust-lang.org","RUSTUP_UPDATE_ROOT":"https://static.rust-lang.org/rustup",
+           "CARGO_REGISTRIES_CRATES_IO_PROTOCOL":"sparse","CARGO_BUILD_JOBS":"2","CARGO_INCREMENTAL":"0",
+           "CARGO_PROFILE_DEV_DEBUG":"0","CARGO_PROFILE_TEST_DEBUG":"0","CARGO_TERM_COLOR":"never","CARGO_NET_RETRY":"0","CARGO_HTTP_TIMEOUT":"60"}
+          def peak():
+           need(owned(root,rootkey),"scratch-root-drift")
+           n=tree_bytes(root);t=tree_bytes(target_dir)
+           receipt["peak_scratch_bytes"]=max(receipt["peak_scratch_bytes"],n);receipt["peak_target_bytes"]=max(receipt["peak_target_bytes"],t)
+           need(n<=9*1024**3//2 and t<=2*1024**3 and shutil.disk_usage(parent).free>=2*1024**3,"scratch-or-target-cap")
+          def retired():
+           # Direct child must already be waited. A live adopted descendant fails
+           # closed; never delete scratch or continue into another tool call.
+           while True:
+            try:
+             pid,_status=os.waitpid(-1,os.WNOHANG)
+            except ChildProcessError:return True
+            if pid==0:return False
+          def run(label,args,timeout,env=None,cwd=None,limit=8*1024*1024,output=True):
+           need(retired(),"prior-process-scope-live")
+           receipt["active_label"]=label
+           start=time.monotonic();next_peak=start
+           op=logs/(label+".out");ep=logs/(label+".err")
+           with op.open("xb") as out,ep.open("xb") as err:
+            proc=subprocess.Popen([str(x) for x in args],cwd=cwd or workspace,env=base_env if env is None else env,
+               stdin=subprocess.DEVNULL,stdout=out,stderr=err,start_new_session=True)
+            try:
+             while proc.poll() is None:
+              now=time.monotonic()
+              if now>=next_peak:peak();next_peak=now+1
+              need(now<=worker_deadline and now-start<=timeout and os.fstat(out.fileno()).st_size<=limit and os.fstat(err.fileno()).st_size<=2*1024*1024,"command-time-output-bound")
+              time.sleep(.05)
+            finally:
+             if proc.poll() is None:
+              try:pgid,sid=os.getpgid(proc.pid),os.getsid(proc.pid)
+              except ProcessLookupError:need(proc.poll() is not None,"child-scope-unknown")
+              else:
+               if proc.poll() is None:
+                need(pgid==sid==proc.pid,"child-scope-unknown")
+                try:os.killpg(proc.pid,signal.SIGKILL)
+                except ProcessLookupError:need(proc.poll() is not None,"child-scope-unknown")
+                proc.wait(timeout=3)
+           need(retired(),"owned-descendant-still-live")
+           a=file_info(op,limit);b=file_info(ep,2*1024*1024)
+           row={"label":label,"exit":proc.returncode,"stdout":a,"stderr":b,"elapsed_ms":int((time.monotonic()-start)*1000)}
+           if label.startswith(("pending-","h1-")):
+            row["stdout_text"]=op.read_text(errors="strict")
+           receipt["commands"].append(row);peak()
+           need(proc.returncode==0,"command-failed:"+label)
+           receipt.pop("active_label",None)
+           return op.read_bytes() if output else b""
+          def git(label,*args):
+           return run("git-"+label,["/usr/bin/git","--no-optional-locks","-C",workspace,*args],30)
+          def one(label,*args):return git(label,*args).decode().strip()
+          def require_pin(label,rev,path,pin):
+           need(identity(git(label,"show",rev+":"+path))==pin,"source-pin:"+label)
+          def absent_lstat(p,label):
+           try:p.lstat()
+           except FileNotFoundError:return
+           raise RuntimeError(label)
+          def cargo_config_guard():
+           # Cargo discovers config files relative to its invocation cwd and all
+           # ancestors, in addition to CARGO_HOME. Never read an external config.
+           local=workspace/".cargo"
+           need(stat.S_ISDIR(local.lstat().st_mode) and not local.is_symlink(),"workspace-cargo-directory")
+           absent_lstat(local/"config","workspace-alternate-cargo-config")
+           pin=local/"config.toml"
+           need(stat.S_ISREG(pin.lstat().st_mode) and identity(pin.read_bytes())==MANIFEST_PINS[".cargo/config.toml"],"workspace-cargo-config-pin")
+           for ancestor in workspace.parents:
+            directory=ancestor/".cargo"
+            try:info=directory.lstat()
+            except FileNotFoundError:continue
+            need(stat.S_ISDIR(info.st_mode),"ancestor-cargo-directory-shape")
+            for name in ("config","config.toml"):
+             absent_lstat(directory/name,"ancestor-cargo-config-present")
+           for name in ("config","config.toml","credentials","credentials.toml"):
+            absent_lstat(cargo_home/name,"cargo-home-unexpected-config")
+          def verify_worktree(stage):
+           need(one(stage+"-data-head","rev-parse","HEAD")==candidate and one(stage+"-data-tree","rev-parse","HEAD^{tree}")==DATA_TREE
+                and one(stage+"-data-clean","status","--porcelain")== "","data-checkout")
+           for path,v in SOURCE_PINS.items():need(identity((workspace/path).read_bytes())==v["new"],"working-source-pin")
+           cargo_config_guard()
+           for path,v in MANIFEST_PINS.items():need(identity((workspace/path).read_bytes())==v,"manifest-pin")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+           def redirect_request(self,*a,**k):raise RuntimeError("official-metadata-redirect")
+          def rust_metadata():
+           # Public signed release metadata only, not a private signer or provider.
+           opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+           meta={}
+           for url,(name,n,h) in RUST_META.items():
+            need(time.monotonic()<worker_deadline,"official-metadata-deadline")
+            with opener.open(urllib.request.Request(url,headers={"User-Agent":"Wang-queue-host-witness/1"}),timeout=30) as r:
+             need(r.status==200 and r.geturl()==url,"official-rust-metadata-origin")
+             data=r.read(n+1)
+            need(len(data)==n and sha(data)==h,"official-rust-metadata-pin")
+            with (auth/name).open("xb") as f:f.write(data)
+            meta[name]={"bytes":n,"sha256":h}
+           need((auth/"Manifest.sha256").read_text().split()[0]==meta["Manifest.toml"]["sha256"],"manifest-checksum")
+           need(identity((auth/"RustKey.asc").read_bytes())["git"]=="93e2282c7ad3cdab6812a51118103ceb85c29e5c","rust-key-identity")
+           gh=mkdir(auth/"gnupg");ring=auth/"RustKey.gpg"
+           gp=["/usr/bin/gpg","--no-options","--batch","--no-autostart","--homedir",gh,"--no-default-keyring","--no-auto-key-retrieve","--no-auto-check-trustdb"]
+           run("rust-public-key",gp+["--output",ring,"--dearmor",auth/"RustKey.asc"],30,cwd=auth)
+           need(file_info(ring,3860)=={"bytes":3860,"sha256":"97e694f136f8c106e8f94fdadf593d2fc10de3ff3f558536c41469aa5be7f635"},"dearmored-public-key")
+           status=run("rust-release-signature",gp+["--keyring",ring,"--status-fd","1","--verify",auth/"Manifest.asc",auth/"Manifest.toml"],30,cwd=auth).decode()
+           rows=[l.split() for l in status.splitlines() if l.startswith("[GNUPG:] VALIDSIG ")]
+           need(rows==[["[GNUPG:]","VALIDSIG",RUST_FP,"2026-07-09","1783598755","0","4","0","1","10","00",RUST_FP]]
+           and sum(l.startswith("[GNUPG:] GOODSIG ") for l in status.splitlines())==1
+           and not any(x in status for x in ("BADSIG ","ERRSIG ","REVKEYSIG ","EXPKEYSIG ","EXPSIG ","KEYEXPIRED ","NO_PUBKEY ")),"release-signature-primary")
+           m=tomllib.loads((auth/"Manifest.toml").read_text())
+           need(m["manifest-version"]=="2" and m["date"]=="2026-07-09"
+                and m["pkg"]["rustc"]["version"]=="1.97.0 (2d8144b78 2026-07-07)","release-manifest-version")
+           components={}
+           for name in ("rustc","cargo","rust-std"):
+            row=m["pkg"][name]["target"][TARGET]
+            expect="https://static.rust-lang.org/dist/2026-07-09/"+name+"-"+RUST_VERSION+"-"+TARGET+".tar.xz"
+            need(row["available"] is True and row["xz_url"]==expect and re.fullmatch("[0-9a-f]{64}",row["xz_hash"]),"signed-component-row")
+            components[name]={"xz_url":expect,"xz_hash":row["xz_hash"]}
+           need(components["rustc"]["xz_hash"]=="0a8787303c88b018af61b5c53a0c7024d516d175e623eeab35a35eab11dbcad0","signed-rustc-row")
+           receipt["official_release_metadata"]={"files":meta,"signer":RUST_FP,"components":components,
+             "scope":"public signed Rust release metadata and ordinary official rustup maintainer install; not provider signing or per-member tool custody"}
+          def locked_registry():
+           doc=tomllib.loads((workspace/"Cargo.lock").read_text())
+           pins={}
+           for p in doc["package"]:
+            if "source" not in p:continue
+            need(p["source"]=="registry+https://github.com/rust-lang/crates.io-index" and re.fullmatch("[0-9a-f]{64}",p["checksum"]),"locked-registry-source")
+            name=p["name"]+"-"+p["version"]+".crate"
+            need(name not in pins and re.fullmatch(r"[-A-Za-z0-9_.+]+\.crate",name),"locked-registry-name")
+            pins[name]=p["checksum"]
+           need(len(pins)==312,"locked-registry-count")
+           return pins
+          def verify_cache(pins):
+           rows={};total=0
+           cache=cargo_home/"registry"/"cache"
+           need(cache.is_dir() and not cache.is_symlink(),"owned-registry-cache")
+           for index in cache.iterdir():
+            need(index.is_dir() and not index.is_symlink() and index.name.startswith("index.crates.io-"),"registry-cache-index")
+            for p in index.iterdir():
+             need(p.name in pins and p.name not in rows,"registry-cache-unlocked")
+             row=file_info(p,64*1024**2);need(row["sha256"]==pins[p.name],"registry-archive-pin")
+             total+=row["bytes"];need(total<=256*1024**2,"registry-archive-budget");rows[p.name]=row
+           need(rows,"registry-cache-empty")
+           src=cargo_home/"registry"/"src"
+           need(not src.exists() or tree_bytes(src)<=2*1024**3,"registry-expanded-budget")
+           return {"archive_count":len(rows),"compressed_bytes":total,"archive_map_sha256":sha(json.dumps(rows,sort_keys=True,separators=(",",":")).encode())}
+          # Unprivileged user+network namespace; no host privilege change or host
+          # interface alteration. Fail if supported isolation cannot be established.
+          parent_ns=os.readlink("/proc/self/ns/net")
+          NS_CODE="""import os,subprocess,sys
+          expected=sys.argv[1]
+          if os.readlink('/proc/self/ns/net')==expected or set(os.listdir('/sys/class/net'))!={'lo'}:raise SystemExit('network isolation refused')
+          r=subprocess.run(['/usr/sbin/ip','link','set','lo','up'],stdin=subprocess.DEVNULL,capture_output=True,timeout=5)
+          if r.returncode or set(os.listdir('/sys/class/net'))!={'lo'}:raise SystemExit('loopback isolation refused')
+          os.execv(sys.argv[2],sys.argv[2:])
+          """
+          def ns(args):
+           return ["/usr/bin/unshare","--user","--map-root-user","--net","--","/usr/bin/python3","-I","-B","-c",NS_CODE,parent_ns,*map(str,args)]
+          try:
+           receipt["phase"]="freeze"
+           need(one("child-head","rev-parse","HEAD")==child
+             and one("child-parent","rev-list","--parents","-n1","HEAD")==child+" "+candidate
+             and one("data-parent","rev-list","--parents","-n1",candidate)==candidate+" "+BASE
+             and one("base-tree","rev-parse",BASE+"^{tree}")==BASE_TREE
+             and one("candidate-tree","rev-parse",candidate+"^{tree}")==DATA_TREE,"candidate-authority")
+           need(one("workflow-only","diff","--no-renames","--name-status",candidate,child)=="M\t"+WORKFLOW,"workflow-child-scope")
+           need(one("old-workflow-blob","rev-parse",BASE+":"+WORKFLOW)==OLD_WORKFLOW_GIT,"old-workflow-pin")
+           expected="\n".join("M\t"+p for p in sorted(SOURCE_PINS))
+           need(one("data-diff","diff","--no-renames","--name-status",BASE,candidate)==expected,"data-only-scope")
+           for i,(path,rows) in enumerate(SOURCE_PINS.items()):
+            require_pin("old-source-"+str(i),BASE,path,rows["old"]);require_pin("new-source-"+str(i),candidate,path,rows["new"])
+           for i,(path,pin) in enumerate(MANIFEST_PINS.items()):
+            require_pin("unchanged-old-"+str(i),BASE,path,pin);require_pin("unchanged-new-"+str(i),candidate,path,pin)
+           git("checkout-data","checkout","--detach",candidate);verify_worktree("pre")
+           receipt["phase"]="isolation-preflight"
+           need(Path("/usr/bin/unshare").is_file() and Path("/usr/sbin/ip").is_file(),"unprivileged-isolation-tools")
+           run("local-only-isolation-preflight",ns(["/usr/bin/true"]),15)
+           cargo_config_guard()
+           receipt["phase"]="official-rust-acquisition"
+           rust_metadata()
+           rustup=Path("/home/runner/.cargo/bin/rustup").resolve(strict=True)
+           need(rustup.is_file() and rustup.lstat().st_uid==os.getuid() and stat.S_IMODE(rustup.lstat().st_mode)&0o022==0,"runner-rustup-file")
+           receipt["runner_rustup"]=file_info(rustup,64*1024**2)
+           run("official-rust-install",[rustup,"toolchain","install",RUST_VERSION,"--profile","minimal","--no-self-update"],240)
+           bindir=rustup_home/"toolchains"/(RUST_VERSION+"-"+TARGET)/"bin"
+           rustc=bindir/"rustc";cargo=bindir/"cargo"
+           need(rustc.is_file() and cargo.is_file() and not rustc.is_symlink() and not cargo.is_symlink(),"exact-installed-toolchain")
+           env=dict(base_env,PATH=str(bindir)+":/usr/bin:/bin",RUSTC=str(rustc))
+           rv=run("rustc-version",[rustc,"--version","--verbose"],20,env=env).decode()
+           cv=run("cargo-version",[cargo,"--version"],20,env=env).decode()
+           need("release: 1.97.0" in rv.splitlines() and "commit-hash: "+RUST_COMMIT in rv.splitlines()
+                and "host: "+TARGET in rv.splitlines() and cv.startswith("cargo 1.97.0 "), "exact-rust-version")
+           installed_manifest=bindir.parent/"lib"/"rustlib"/"multirust-channel-manifest.toml"
+           installed=tomllib.loads(installed_manifest.read_text())
+           need(installed["date"]=="2026-07-09" and installed["pkg"]["rustc"]["version"]=="1.97.0 (2d8144b78 2026-07-07)","installed-channel-release")
+           for role,row in receipt["official_release_metadata"]["components"].items():
+            got=installed["pkg"][role]["target"][TARGET]
+            need(got["xz_url"]==row["xz_url"] and got["xz_hash"]==row["xz_hash"],"installed-channel-component-pin")
+           receipt["toolchain"]={"rustc":file_info(rustc,128*1024**2),"cargo":file_info(cargo,128*1024**2),"commit":RUST_COMMIT,"host":TARGET,
+            "installed_channel_manifest":file_info(installed_manifest,2*1024**2)}
+           receipt["phase"]="locked-registry-acquisition"
+           pins=locked_registry()
+           cargo_config_guard()
+           run("locked-cargo-fetch",[cargo,"fetch","--locked","--target",TARGET],300,env=env)
+           cargo_config_guard()
+           receipt["registry"]=verify_cache(pins)
+           offline=dict(env,CARGO_NET_OFFLINE="true")
+           receipt["phase"]="offline-metadata-and-build"
+           cargo_config_guard()
+           metadata=json.loads(run("offline-locked-metadata",ns([cargo,"metadata","--offline","--locked","--filter-platform",TARGET,"--format-version","1"]),90,env=offline))
+           cargo_config_guard()
+           pkg=[x["id"] for x in metadata["packages"] if x["name"]=="wang-core" and Path(x["manifest_path"])==workspace/"crates/wang-core/Cargo.toml"]
+           need(len(pkg)==1,"core-package-identity")
+           cargo_config_guard()
+           result=run("compile-core-lib-tests-once",ns([cargo,"test","--offline","--locked","--target",TARGET,"-p","wang-core","--lib","--no-run","--message-format=json"]),720,env=offline)
+           cargo_config_guard()
+           candidates=[]
+           for line in result.splitlines():
+            row=json.loads(line)
+            if row.get("reason")=="compiler-artifact" and row.get("package_id")==pkg[0] and row.get("target",{}).get("name")=="wang_core" and row.get("profile",{}).get("test") is True and row.get("executable"):candidates.append(Path(row["executable"]))
+           need(len(set(candidates))==1 and len(candidates)==1,"one-core-test-executable")
+           exe=candidates[0];need(exe.is_relative_to(target_dir) and exe.resolve(strict=True)==exe and exe.is_file() and not exe.is_symlink(),"owned-test-executable")
+           with exe.open("rb") as f:head=f.read(64)
+           need(len(head)==64 and head[:7]==b"\x7fELF\x02\x01\x01" and int.from_bytes(head[18:20],"little")==62 and int.from_bytes(head[16:18],"little") in (2,3),"native-x64-test-elf")
+           receipt["test_executable"]=file_info(exe,128*1024**2)
+           receipt["phase"]="exact-guard-tests"
+           cargo_config_guard()
+           out=run("pending-four-exact",ns([exe,"service::pending::","--test-threads=1"]),15,env=offline).decode()
+           cargo_config_guard()
+           names=sorted(re.findall(r"^test (\S+) \.\.\. ok$",out,re.M))
+           need(names==PENDING_NAMES and re.search(r"^test result: ok\. 4 passed; 0 failed; 0 ignored; 0 measured;",out,re.M),"pending-exact-four")
+           cargo_config_guard()
+           out=run("h1-one-exact",ns([exe,H1_NAME,"--exact","--test-threads=1"]),15,env=offline).decode()
+           cargo_config_guard()
+           need(re.findall(r"^test (\S+) \.\.\. ok$",out,re.M)==[H1_NAME] and re.search(r"^test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured;",out,re.M),"h1-exact-one")
+           receipt["selected"]={"pending":PENDING_NAMES,"h1":[H1_NAME],"external_network":"none in verified separate unprivileged lo-only namespaces"}
+           verify_worktree("post")
+           need(verify_cache(pins)==receipt["registry"],"locked-registry-post-drift")
+           need(file_info(exe,128*1024**2)==receipt["test_executable"],"test-executable-post-drift")
+           need(retired(),"full-process-retirement");peak();receipt["status"]="Passed"
+          except BaseException as exc:
+           receipt["failure"]=type(exc).__name__+":"+str(exc)
+          if receipt["status"]=="Passed":
+           try:
+            need(retired() and owned(root,rootkey) and shutil.rmtree.avoids_symlink_attacks,"owned-safe-retirement-cleanup")
+            shutil.rmtree(root);need(not root.exists() and not root.is_symlink(),"owned-root-cleanup")
+            receipt["cleanup"]=True
+           except BaseException as exc:
+            receipt["status"]="Hold";receipt["cleanup_failure"]=type(exc).__name__
+          # Failure/unknown leaves only the isolated runner's exact owned scratch for
+          # runner VM teardown. Never delete a possibly live process scope.
+          print("WANG_PENDING_ADMISSION_RECEIPT="+json.dumps(receipt,sort_keys=True,separators=(",",":")),flush=True)
+          sys.exit(0 if receipt["status"]=="Passed" and receipt["cleanup"] else 1)
+          WANG_PENDING_ADMISSION_PY
