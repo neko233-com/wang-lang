@@ -1,0 +1,680 @@
+{
+  "format": "wang-native-receiver-list-v2-linux-x64-tool-reference/1",
+  "activation": "disabled",
+  "not_a_provider": true,
+  "redistribution_authorized": false,
+  "target": "x86_64-unknown-linux-musl",
+  "host": "x86_64-unknown-linux-gnu",
+  "private_runtime_abi": 2,
+  "historical_receipt_sha256": "da67d888f397d06ec92d136aa1a453dfbae4e133522267bd06ba5621a9f99bde",
+  "helper_sources": [
+    {
+      "path": "scripts/maintainer-linux-http-stock-tool-custody.py",
+      "bytes": 48199,
+      "git": "d24384fcebd089dc2dc904f80f7b7d0427eb0ca2",
+      "sha256": "f528585ae7b1a1048b9e0edfe138b03338de8e38b00b4d8bb85da5fa73a5c3a6"
+    },
+    {
+      "path": "scripts/maintainer-arm64-authenticated-base214.py",
+      "bytes": 78673,
+      "git": "75d234f9ca1185c58a25525fbd571d18d3a59596",
+      "sha256": "fe383d4c06d3d3be4e629a96c5fc7ed66990d2d4342dd954600bc2aa414d12ed"
+    },
+    {
+      "path": "scripts/maintainer-arm64-authenticated-secure-archive.py",
+      "bytes": 105090,
+      "git": "841433f96d2d1b11f75e1fe4c43046e94d4a8a9d",
+      "sha256": "2ab54f9ef13f46037ec56e92900b0f7a298a752bbd74403ac29bc3d5f3311c26"
+    },
+    {
+      "path": "scripts/maintainer-arm64-provenance-probe.py",
+      "bytes": 18099,
+      "git": "a96769326a475aef887ba858c75a4f7e10e0a814",
+      "sha256": "9baf0a3af1dc559eebff8356c33961e9f17088bbde2e257e195e7953f1b5a158"
+    }
+  ],
+  "host_tools": {
+    "bash": {
+      "elf_sha256": "0bbd9ec85eb7475fbf5f6074be73058e1213accf74179c4a21466178806acf5a",
+      "file": {
+        "bytes": 1446024,
+        "sha256": "bc5945feb8bd26203ebfafea5ce1878bb2e32cb8fb50ab7ae395cfb1e1aaaef1"
+      },
+      "maps": {
+        "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2": {
+          "bytes": 236616,
+          "sha256": "5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f"
+        },
+        "/usr/lib/x86_64-linux-gnu/libc.so.6": {
+          "bytes": 2129424,
+          "sha256": "755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a"
+        },
+        "/usr/lib/x86_64-linux-gnu/libtinfo.so.6.4": {
+          "bytes": 208328,
+          "sha256": "e6089d7bb95eee5b545f3770dd69095b0bca47d26701cad145af429561d16306"
+        }
+      }
+    },
+    "cargo": {
+      "elf_sha256": "e729b2e3fc5a8d139479770e9fc02e1e4b930661d8f96114783ba9b662843fe9",
+      "file": {
+        "bytes": 42844376,
+        "sha256": "eff12bab37b9d9e01324db4583eaf55b2cd82ac3008a7e59876e4cd2e9a028f5"
+      },
+      "maps": {
+        "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2": {
+          "bytes": 236616,
+          "sha256": "5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f"
+        },
+        "/usr/lib/x86_64-linux-gnu/libc.so.6": {
+          "bytes": 2129424,
+          "sha256": "755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a"
+        },
+        "/usr/lib/x86_64-linux-gnu/libdl.so.2": {
+          "bytes": 14408,
+          "sha256": "4dbcca3c01ca84d092b5b7b2610f5835b55fc70a0288dd9d766b40ac9386e2d9"
+        },
+        "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1": {
+          "bytes": 183024,
+          "sha256": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb"
+        },
+        "/usr/lib/x86_64-linux-gnu/libm.so.6": {
+          "bytes": 952616,
+          "sha256": "5dcc4d25466e29ca390ed6fabb371c69b65dff6fa4e91c34561057a020d6994a"
+        },
+        "/usr/lib/x86_64-linux-gnu/libpthread.so.0": {
+          "bytes": 14408,
+          "sha256": "cd34f895c9d2aa669d5d2654bed6b71210fc9003c3a1e96bb5311a40feb86039"
+        },
+        "/usr/lib/x86_64-linux-gnu/librt.so.1": {
+          "bytes": 14624,
+          "sha256": "5a00236da5864e8d1123d74e616713110708d6e3e604188f4f256dab4c6941d4"
+        }
+      }
+    },
+    "dpkg": {
+      "elf_sha256": "07e6114205ecca536bcf98edf9327e858287adbd18f524dd598b04ac09c5ada4",
+      "file": {
+        "bytes": 318176,
+        "sha256": "567180a568ad6af680314fdcb4d963246985e682b28a9e8fafed8b09abbd50af"
+      },
+      "maps": {
+        "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2": {
+          "bytes": 236616,
+          "sha256": "5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f"
+        },
+        "/usr/lib/x86_64-linux-gnu/libc.so.6": {
+          "bytes": 2129424,
+          "sha256": "755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a"
+        },
+        "/usr/lib/x86_64-linux-gnu/libmd.so.0.1.0": {
+          "bytes": 55536,
+          "sha256": "423e18586b6ea740f4465afd64f7a9a4cb7264ed979c8e7256f9085af5345fef"
+        },
+        "/usr/lib/x86_64-linux-gnu/libpcre2-8.so.0.11.2": {
+          "bytes": 625344,
+          "sha256": "6075a70c30fd7216b9214ae50f2def0ce835092b034088ed9bd64c6a376c740f"
+        },
+        "/usr/lib/x86_64-linux-gnu/libselinux.so.1": {
+          "bytes": 174472,
+          "sha256": "0ec0843463f90e227b0e138e1f379774f50b5514bd7f5dbd4c8a87aca0aa6670"
+        }
+      }
+    },
+    "dpkg_deb": {
+      "elf_sha256": "bd2306bfe7b744f18492cb4481945d3eca3c40a8c41bab8266406963dd861f3c",
+      "file": {
+        "bytes": 146000,
+        "sha256": "fc9dde782ca8309b65ab92e61d13318bf463cd1aa71daa8967b87b81b48b63d2"
+      },
+      "maps": {
+        "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2": {
+          "bytes": 236616,
+          "sha256": "5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f"
+        },
+        "/usr/lib/x86_64-linux-gnu/libbz2.so.1.0.4": {
+          "bytes": 78944,
+          "sha256": "cc08c9f50a8009ffd6391e0116a100369b11ca9238fa52392c019e6645b122a1"
+        },
+        "/usr/lib/x86_64-linux-gnu/libc.so.6": {
+          "bytes": 2129424,
+          "sha256": "755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a"
+        },
+        "/usr/lib/x86_64-linux-gnu/liblzma.so.5.4.5": {
+          "bytes": 202904,
+          "sha256": "26b37d25f7ca2a2d348de8ecabacda12e921cd933b21fa069a179760db77219d"
+        },
+        "/usr/lib/x86_64-linux-gnu/libmd.so.0.1.0": {
+          "bytes": 55536,
+          "sha256": "423e18586b6ea740f4465afd64f7a9a4cb7264ed979c8e7256f9085af5345fef"
+        },
+        "/usr/lib/x86_64-linux-gnu/libz.so.1.3": {
+          "bytes": 113000,
+          "sha256": "f61677c7bdb7c2aa2a243ea781bfd16afcb361cede7b4ef76127a9d8eb9a5242"
+        },
+        "/usr/lib/x86_64-linux-gnu/libzstd.so.1.5.5": {
+          "bytes": 755864,
+          "sha256": "0a2128bc10841fb29e76d08d945864dfb0b6a66da5df6df5d8299197439e54bb"
+        }
+      }
+    },
+    "dpkg_query": {
+      "elf_sha256": "21cbcd9913d689a748d2ac1b852b227f69fc8e8ec97c05e6fe7608b8c15b44f6",
+      "file": {
+        "bytes": 137792,
+        "sha256": "cc2a19017c37132e4ad46c1fbddea6472262d0a62a0b8585c383706c20005ea1"
+      },
+      "maps": {
+        "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2": {
+          "bytes": 236616,
+          "sha256": "5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f"
+        },
+        "/usr/lib/x86_64-linux-gnu/libc.so.6": {
+          "bytes": 2129424,
+          "sha256": "755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a"
+        },
+        "/usr/lib/x86_64-linux-gnu/libmd.so.0.1.0": {
+          "bytes": 55536,
+          "sha256": "423e18586b6ea740f4465afd64f7a9a4cb7264ed979c8e7256f9085af5345fef"
+        }
+      }
+    },
+    "gpg": {
+      "elf_sha256": "7faa61b140082a3c936fac0265ee3cdc8635e7f96ff6094a30a18d234057cbdf",
+      "file": {
+        "bytes": 1147800,
+        "sha256": "403e04c779ad9fab3895c405f8c53d35ab59fa8e3b8bbe3437f61bc41f468dd4"
+      },
+      "maps": {
+        "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2": {
+          "bytes": 236616,
+          "sha256": "5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f"
+        },
+        "/usr/lib/x86_64-linux-gnu/libassuan.so.0.8.6": {
+          "bytes": 80176,
+          "sha256": "ae80d8e06d17cd95d654da3dd52f3a63ad241ea5fc001fa2f52ada5e640cfdd8"
+        },
+        "/usr/lib/x86_64-linux-gnu/libbz2.so.1.0.4": {
+          "bytes": 78944,
+          "sha256": "cc08c9f50a8009ffd6391e0116a100369b11ca9238fa52392c019e6645b122a1"
+        },
+        "/usr/lib/x86_64-linux-gnu/libc.so.6": {
+          "bytes": 2129424,
+          "sha256": "755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a"
+        },
+        "/usr/lib/x86_64-linux-gnu/libgcrypt.so.20.4.3": {
+          "bytes": 1345072,
+          "sha256": "6ad6d7007ee1ad8319eb18ba9a512cf09dda49396a303774c68b47477020bad4"
+        },
+        "/usr/lib/x86_64-linux-gnu/libgpg-error.so.0.34.0": {
+          "bytes": 149760,
+          "sha256": "6cb18a007bfcb623029f4528a36b46578fea7dc34c2b505b8e6e0d99e6348cd1"
+        },
+        "/usr/lib/x86_64-linux-gnu/libm.so.6": {
+          "bytes": 952616,
+          "sha256": "5dcc4d25466e29ca390ed6fabb371c69b65dff6fa4e91c34561057a020d6994a"
+        },
+        "/usr/lib/x86_64-linux-gnu/libnpth.so.0.1.2": {
+          "bytes": 23040,
+          "sha256": "d5d934c9382c733e43edecf6d9ed446d9b9985591ee1c638413f4879c7f57f6a"
+        },
+        "/usr/lib/x86_64-linux-gnu/libreadline.so.8.2": {
+          "bytes": 344096,
+          "sha256": "0a079f958147699f7bb5bf228406a5d878dc2387fe9cdc5cce6f3e35e20380fc"
+        },
+        "/usr/lib/x86_64-linux-gnu/libsqlite3.so.0.8.6": {
+          "bytes": 1468440,
+          "sha256": "cd3e4e63e95dad04bbfb8e4ad5cc632eda97a8ed61bef8ab7fb945a5bf3e722a"
+        },
+        "/usr/lib/x86_64-linux-gnu/libtinfo.so.6.4": {
+          "bytes": 208328,
+          "sha256": "e6089d7bb95eee5b545f3770dd69095b0bca47d26701cad145af429561d16306"
+        },
+        "/usr/lib/x86_64-linux-gnu/libz.so.1.3": {
+          "bytes": 113000,
+          "sha256": "f61677c7bdb7c2aa2a243ea781bfd16afcb361cede7b4ef76127a9d8eb9a5242"
+        }
+      }
+    },
+    "gpgv": {
+      "elf_sha256": "1704bc2304f9315c7acd129fb266e2fe22b81c49aa40050d01d0b14d26a4362b",
+      "file": {
+        "bytes": 310416,
+        "sha256": "f14d026b9eae172c432e015bce227483293b4966f2f3fdcfa582f71d3dbb2ae8"
+      },
+      "maps": {
+        "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2": {
+          "bytes": 236616,
+          "sha256": "5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f"
+        },
+        "/usr/lib/x86_64-linux-gnu/libassuan.so.0.8.6": {
+          "bytes": 80176,
+          "sha256": "ae80d8e06d17cd95d654da3dd52f3a63ad241ea5fc001fa2f52ada5e640cfdd8"
+        },
+        "/usr/lib/x86_64-linux-gnu/libbz2.so.1.0.4": {
+          "bytes": 78944,
+          "sha256": "cc08c9f50a8009ffd6391e0116a100369b11ca9238fa52392c019e6645b122a1"
+        },
+        "/usr/lib/x86_64-linux-gnu/libc.so.6": {
+          "bytes": 2129424,
+          "sha256": "755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a"
+        },
+        "/usr/lib/x86_64-linux-gnu/libgcrypt.so.20.4.3": {
+          "bytes": 1345072,
+          "sha256": "6ad6d7007ee1ad8319eb18ba9a512cf09dda49396a303774c68b47477020bad4"
+        },
+        "/usr/lib/x86_64-linux-gnu/libgpg-error.so.0.34.0": {
+          "bytes": 149760,
+          "sha256": "6cb18a007bfcb623029f4528a36b46578fea7dc34c2b505b8e6e0d99e6348cd1"
+        },
+        "/usr/lib/x86_64-linux-gnu/libnpth.so.0.1.2": {
+          "bytes": 23040,
+          "sha256": "d5d934c9382c733e43edecf6d9ed446d9b9985591ee1c638413f4879c7f57f6a"
+        },
+        "/usr/lib/x86_64-linux-gnu/libz.so.1.3": {
+          "bytes": 113000,
+          "sha256": "f61677c7bdb7c2aa2a243ea781bfd16afcb361cede7b4ef76127a9d8eb9a5242"
+        }
+      }
+    },
+    "lld": {
+      "elf_sha256": "d9f914ecd8ebfeb3bb2d37fcdcef760b4306f71ea870521b5f6b123f6496f737",
+      "file": {
+        "bytes": 11604312,
+        "sha256": "8e5130a02d8f3473ed4c4b971d43c301205c89854bb467257e64eafe4bf21ca8"
+      },
+      "maps": {
+        "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2": {
+          "bytes": 236616,
+          "sha256": "5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f"
+        },
+        "/usr/lib/x86_64-linux-gnu/libc.so.6": {
+          "bytes": 2129424,
+          "sha256": "755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a"
+        },
+        "/usr/lib/x86_64-linux-gnu/libdl.so.2": {
+          "bytes": 14408,
+          "sha256": "4dbcca3c01ca84d092b5b7b2610f5835b55fc70a0288dd9d766b40ac9386e2d9"
+        },
+        "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1": {
+          "bytes": 183024,
+          "sha256": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb"
+        },
+        "/usr/lib/x86_64-linux-gnu/libm.so.6": {
+          "bytes": 952616,
+          "sha256": "5dcc4d25466e29ca390ed6fabb371c69b65dff6fa4e91c34561057a020d6994a"
+        },
+        "/usr/lib/x86_64-linux-gnu/libpthread.so.0": {
+          "bytes": 14408,
+          "sha256": "cd34f895c9d2aa669d5d2654bed6b71210fc9003c3a1e96bb5311a40feb86039"
+        },
+        "/usr/lib/x86_64-linux-gnu/librt.so.1": {
+          "bytes": 14624,
+          "sha256": "5a00236da5864e8d1123d74e616713110708d6e3e604188f4f256dab4c6941d4"
+        },
+        "/usr/lib/x86_64-linux-gnu/libz.so.1.3": {
+          "bytes": 113000,
+          "sha256": "f61677c7bdb7c2aa2a243ea781bfd16afcb361cede7b4ef76127a9d8eb9a5242"
+        },
+        "tools/prefix/lib/libLLVM.so.22.1-rust-1.97.0-stable": {
+          "bytes": 199473872,
+          "sha256": "e0fb4933d61e8c27e45796a91a0774bcff8379d414b33f898b1a95b9a9c05fb2"
+        }
+      }
+    },
+    "loader": {
+      "elf_sha256": "d1dd892d1ad405f1dcec5d2e07cf08b9aa6af70f6f75537101e9c426c34e2289",
+      "file": {
+        "bytes": 236616,
+        "sha256": "5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f"
+      },
+      "maps": {}
+    },
+    "minisign": {
+      "elf_sha256": "5ecc0516538a3b4f9a18299c1b5d64df936259106ea695fc9dff8b48bc2e93aa",
+      "file": {
+        "bytes": 38936,
+        "sha256": "fd190d37f0305e02f55542f1882a4cb2482f904a804a351eda8e4c628bf1f6b6"
+      },
+      "maps": {
+        "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2": {
+          "bytes": 236616,
+          "sha256": "5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f"
+        },
+        "/usr/lib/x86_64-linux-gnu/libc.so.6": {
+          "bytes": 2129424,
+          "sha256": "755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a"
+        },
+        "/usr/lib/x86_64-linux-gnu/libsodium.so.23.3.0": {
+          "bytes": 355040,
+          "sha256": "fe00408090ea084504d7cb0130af56a22554fe299034b864551b65a64ca8a7b5"
+        }
+      }
+    },
+    "python": {
+      "elf_sha256": "024d974fb398f3e8cc8532846d7921e2ff236f899aba8e3af2de061a76706a41",
+      "file": {
+        "bytes": 8020928,
+        "sha256": "e50d468e8b0adfb05733f5b87b3cff34829c4a8c1aea50c865aa8bdfe4bb150f"
+      },
+      "maps": {
+        "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2": {
+          "bytes": 236616,
+          "sha256": "5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f"
+        },
+        "/usr/lib/x86_64-linux-gnu/libc.so.6": {
+          "bytes": 2129424,
+          "sha256": "755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a"
+        },
+        "/usr/lib/x86_64-linux-gnu/libexpat.so.1.9.1": {
+          "bytes": 190728,
+          "sha256": "072ae554df205fdea5da6491ad04d431253b6c311610a039a9293e8c3c50f717"
+        },
+        "/usr/lib/x86_64-linux-gnu/libm.so.6": {
+          "bytes": 952616,
+          "sha256": "5dcc4d25466e29ca390ed6fabb371c69b65dff6fa4e91c34561057a020d6994a"
+        },
+        "/usr/lib/x86_64-linux-gnu/libz.so.1.3": {
+          "bytes": 113000,
+          "sha256": "f61677c7bdb7c2aa2a243ea781bfd16afcb361cede7b4ef76127a9d8eb9a5242"
+        }
+      }
+    },
+    "readelf": {
+      "elf_sha256": "779d733c902183c34e345c032cac17cbed9d8e99863d92879d368c425633b104",
+      "file": {
+        "bytes": 789280,
+        "sha256": "b48f244581a13e9dc20f2a4760a3e4236e9752e251553b6b33e566809fd469c9"
+      },
+      "maps": {
+        "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2": {
+          "bytes": 236616,
+          "sha256": "5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f"
+        },
+        "/usr/lib/x86_64-linux-gnu/libc.so.6": {
+          "bytes": 2129424,
+          "sha256": "755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a"
+        },
+        "/usr/lib/x86_64-linux-gnu/libctf-nobfd.so.0.0.0": {
+          "bytes": 216096,
+          "sha256": "2d11be4bd24e751319d351b2f63cbe76a54db2114be6e1c76e6f3166a5664a50"
+        },
+        "/usr/lib/x86_64-linux-gnu/libsframe.so.1.0.0": {
+          "bytes": 35168,
+          "sha256": "04316913dd14232610b146aaf9c0c06508673448ad697a058f776ed8316a2360"
+        },
+        "/usr/lib/x86_64-linux-gnu/libz.so.1.3": {
+          "bytes": 113000,
+          "sha256": "f61677c7bdb7c2aa2a243ea781bfd16afcb361cede7b4ef76127a9d8eb9a5242"
+        },
+        "/usr/lib/x86_64-linux-gnu/libzstd.so.1.5.5": {
+          "bytes": 755864,
+          "sha256": "0a2128bc10841fb29e76d08d945864dfb0b6a66da5df6df5d8299197439e54bb"
+        }
+      }
+    },
+    "rustc": {
+      "elf_sha256": "2413e73b6801850a0468c4a05337f2ffcfcaf4f466140cb2210683b2e2d47b47",
+      "file": {
+        "bytes": 646344,
+        "sha256": "df13f58759c0662831983e3a6501c63c1fc12ea60ec4e1d1ac35e5fe43c500c0"
+      },
+      "maps": {
+        "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2": {
+          "bytes": 236616,
+          "sha256": "5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f"
+        },
+        "/usr/lib/x86_64-linux-gnu/libc.so.6": {
+          "bytes": 2129424,
+          "sha256": "755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a"
+        },
+        "/usr/lib/x86_64-linux-gnu/libdl.so.2": {
+          "bytes": 14408,
+          "sha256": "4dbcca3c01ca84d092b5b7b2610f5835b55fc70a0288dd9d766b40ac9386e2d9"
+        },
+        "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1": {
+          "bytes": 183024,
+          "sha256": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb"
+        },
+        "/usr/lib/x86_64-linux-gnu/libm.so.6": {
+          "bytes": 952616,
+          "sha256": "5dcc4d25466e29ca390ed6fabb371c69b65dff6fa4e91c34561057a020d6994a"
+        },
+        "/usr/lib/x86_64-linux-gnu/libpthread.so.0": {
+          "bytes": 14408,
+          "sha256": "cd34f895c9d2aa669d5d2654bed6b71210fc9003c3a1e96bb5311a40feb86039"
+        },
+        "/usr/lib/x86_64-linux-gnu/librt.so.1": {
+          "bytes": 14624,
+          "sha256": "5a00236da5864e8d1123d74e616713110708d6e3e604188f4f256dab4c6941d4"
+        },
+        "/usr/lib/x86_64-linux-gnu/libz.so.1.3": {
+          "bytes": 113000,
+          "sha256": "f61677c7bdb7c2aa2a243ea781bfd16afcb361cede7b4ef76127a9d8eb9a5242"
+        },
+        "tools/prefix/lib/libLLVM.so.22.1-rust-1.97.0-stable": {
+          "bytes": 199473872,
+          "sha256": "e0fb4933d61e8c27e45796a91a0774bcff8379d414b33f898b1a95b9a9c05fb2"
+        },
+        "tools/prefix/lib/librustc_driver-a39fc8bf9e61dbb9.so": {
+          "bytes": 157876992,
+          "sha256": "05db21ad99d7224822697fac743a53307a18fcdecc5f9241c7e4e3df0240cdfa"
+        }
+      }
+    },
+    "sh": {
+      "elf_sha256": "382e01d9f964aded590d21b781b9859e31e5788d35f499a357517d89b767f172",
+      "file": {
+        "bytes": 129784,
+        "sha256": "86d31f6fb799e91fa21bad341484564510ca287703a16e9e46c53338776f4f42"
+      },
+      "maps": {
+        "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2": {
+          "bytes": 236616,
+          "sha256": "5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f"
+        },
+        "/usr/lib/x86_64-linux-gnu/libc.so.6": {
+          "bytes": 2129424,
+          "sha256": "755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a"
+        }
+      }
+    },
+    "strace": {
+      "elf_sha256": "e89ffb31194f67175ccc5158a33784865efe5bcc5765f1ab86e48769133a67bb",
+      "file": {
+        "bytes": 2087432,
+        "sha256": "28f957c227012de0b18d1bd7fff2d396cb693ea60ed8013be68de071e84b5001"
+      },
+      "maps": {
+        "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2": {
+          "bytes": 236616,
+          "sha256": "5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f"
+        },
+        "/usr/lib/x86_64-linux-gnu/libc.so.6": {
+          "bytes": 2129424,
+          "sha256": "755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a"
+        },
+        "/usr/lib/x86_64-linux-gnu/liblzma.so.5.4.5": {
+          "bytes": 202904,
+          "sha256": "26b37d25f7ca2a2d348de8ecabacda12e921cd933b21fa069a179760db77219d"
+        },
+        "/usr/lib/x86_64-linux-gnu/libunwind-ptrace.so.0.0.0": {
+          "bytes": 18656,
+          "sha256": "ec993e45c024b66ea0f17085be1333001428dc714bd9f0520f44a0cde18b921b"
+        },
+        "/usr/lib/x86_64-linux-gnu/libunwind-x86_64.so.8.0.1": {
+          "bytes": 67672,
+          "sha256": "70a88c376a1aced719ca7bdcd5cdd6c5d3bdce44b99f5ab2037fdad096bbf03d"
+        },
+        "/usr/lib/x86_64-linux-gnu/libunwind.so.8.0.1": {
+          "bytes": 63776,
+          "sha256": "28e77a498f2f17f8cb883c91303f9901343ea0d8e34959d138dd462fcc9b201f"
+        }
+      }
+    },
+    "zig": {
+      "elf_sha256": "76ec08bd1ceeffc0914880b1e7749fb9ad20c52f8d0ec650501ec033146779d6",
+      "file": {
+        "bytes": 164675136,
+        "sha256": "9df4f1d2eaa7c6ee7649d0e13853ad40deed5d94e643e9ff2a2bab52ffd9feee"
+      },
+      "maps": {}
+    }
+  },
+  "host_libraries": {
+    "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2": {
+      "bytes": 236616,
+      "sha256": "5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f"
+    },
+    "/usr/lib/x86_64-linux-gnu/libassuan.so.0.8.6": {
+      "bytes": 80176,
+      "sha256": "ae80d8e06d17cd95d654da3dd52f3a63ad241ea5fc001fa2f52ada5e640cfdd8"
+    },
+    "/usr/lib/x86_64-linux-gnu/libbz2.so.1.0.4": {
+      "bytes": 78944,
+      "sha256": "cc08c9f50a8009ffd6391e0116a100369b11ca9238fa52392c019e6645b122a1"
+    },
+    "/usr/lib/x86_64-linux-gnu/libc.so.6": {
+      "bytes": 2129424,
+      "sha256": "755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a"
+    },
+    "/usr/lib/x86_64-linux-gnu/libctf-nobfd.so.0.0.0": {
+      "bytes": 216096,
+      "sha256": "2d11be4bd24e751319d351b2f63cbe76a54db2114be6e1c76e6f3166a5664a50"
+    },
+    "/usr/lib/x86_64-linux-gnu/libdl.so.2": {
+      "bytes": 14408,
+      "sha256": "4dbcca3c01ca84d092b5b7b2610f5835b55fc70a0288dd9d766b40ac9386e2d9"
+    },
+    "/usr/lib/x86_64-linux-gnu/libexpat.so.1.9.1": {
+      "bytes": 190728,
+      "sha256": "072ae554df205fdea5da6491ad04d431253b6c311610a039a9293e8c3c50f717"
+    },
+    "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1": {
+      "bytes": 183024,
+      "sha256": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb"
+    },
+    "/usr/lib/x86_64-linux-gnu/libgcrypt.so.20.4.3": {
+      "bytes": 1345072,
+      "sha256": "6ad6d7007ee1ad8319eb18ba9a512cf09dda49396a303774c68b47477020bad4"
+    },
+    "/usr/lib/x86_64-linux-gnu/libgpg-error.so.0.34.0": {
+      "bytes": 149760,
+      "sha256": "6cb18a007bfcb623029f4528a36b46578fea7dc34c2b505b8e6e0d99e6348cd1"
+    },
+    "/usr/lib/x86_64-linux-gnu/liblzma.so.5.4.5": {
+      "bytes": 202904,
+      "sha256": "26b37d25f7ca2a2d348de8ecabacda12e921cd933b21fa069a179760db77219d"
+    },
+    "/usr/lib/x86_64-linux-gnu/libm.so.6": {
+      "bytes": 952616,
+      "sha256": "5dcc4d25466e29ca390ed6fabb371c69b65dff6fa4e91c34561057a020d6994a"
+    },
+    "/usr/lib/x86_64-linux-gnu/libmd.so.0.1.0": {
+      "bytes": 55536,
+      "sha256": "423e18586b6ea740f4465afd64f7a9a4cb7264ed979c8e7256f9085af5345fef"
+    },
+    "/usr/lib/x86_64-linux-gnu/libnpth.so.0.1.2": {
+      "bytes": 23040,
+      "sha256": "d5d934c9382c733e43edecf6d9ed446d9b9985591ee1c638413f4879c7f57f6a"
+    },
+    "/usr/lib/x86_64-linux-gnu/libpcre2-8.so.0.11.2": {
+      "bytes": 625344,
+      "sha256": "6075a70c30fd7216b9214ae50f2def0ce835092b034088ed9bd64c6a376c740f"
+    },
+    "/usr/lib/x86_64-linux-gnu/libpthread.so.0": {
+      "bytes": 14408,
+      "sha256": "cd34f895c9d2aa669d5d2654bed6b71210fc9003c3a1e96bb5311a40feb86039"
+    },
+    "/usr/lib/x86_64-linux-gnu/libreadline.so.8.2": {
+      "bytes": 344096,
+      "sha256": "0a079f958147699f7bb5bf228406a5d878dc2387fe9cdc5cce6f3e35e20380fc"
+    },
+    "/usr/lib/x86_64-linux-gnu/librt.so.1": {
+      "bytes": 14624,
+      "sha256": "5a00236da5864e8d1123d74e616713110708d6e3e604188f4f256dab4c6941d4"
+    },
+    "/usr/lib/x86_64-linux-gnu/libselinux.so.1": {
+      "bytes": 174472,
+      "sha256": "0ec0843463f90e227b0e138e1f379774f50b5514bd7f5dbd4c8a87aca0aa6670"
+    },
+    "/usr/lib/x86_64-linux-gnu/libsframe.so.1.0.0": {
+      "bytes": 35168,
+      "sha256": "04316913dd14232610b146aaf9c0c06508673448ad697a058f776ed8316a2360"
+    },
+    "/usr/lib/x86_64-linux-gnu/libsodium.so.23.3.0": {
+      "bytes": 355040,
+      "sha256": "fe00408090ea084504d7cb0130af56a22554fe299034b864551b65a64ca8a7b5"
+    },
+    "/usr/lib/x86_64-linux-gnu/libsqlite3.so.0.8.6": {
+      "bytes": 1468440,
+      "sha256": "cd3e4e63e95dad04bbfb8e4ad5cc632eda97a8ed61bef8ab7fb945a5bf3e722a"
+    },
+    "/usr/lib/x86_64-linux-gnu/libtinfo.so.6.4": {
+      "bytes": 208328,
+      "sha256": "e6089d7bb95eee5b545f3770dd69095b0bca47d26701cad145af429561d16306"
+    },
+    "/usr/lib/x86_64-linux-gnu/libunwind-ptrace.so.0.0.0": {
+      "bytes": 18656,
+      "sha256": "ec993e45c024b66ea0f17085be1333001428dc714bd9f0520f44a0cde18b921b"
+    },
+    "/usr/lib/x86_64-linux-gnu/libunwind-x86_64.so.8.0.1": {
+      "bytes": 67672,
+      "sha256": "70a88c376a1aced719ca7bdcd5cdd6c5d3bdce44b99f5ab2037fdad096bbf03d"
+    },
+    "/usr/lib/x86_64-linux-gnu/libunwind.so.8.0.1": {
+      "bytes": 63776,
+      "sha256": "28e77a498f2f17f8cb883c91303f9901343ea0d8e34959d138dd462fcc9b201f"
+    },
+    "/usr/lib/x86_64-linux-gnu/libz.so.1.3": {
+      "bytes": 113000,
+      "sha256": "f61677c7bdb7c2aa2a243ea781bfd16afcb361cede7b4ef76127a9d8eb9a5242"
+    },
+    "/usr/lib/x86_64-linux-gnu/libzstd.so.1.5.5": {
+      "bytes": 755864,
+      "sha256": "0a2128bc10841fb29e76d08d945864dfb0b6a66da5df6df5d8299197439e54bb"
+    }
+  },
+  "runner_tool_custody": {
+    "signed-ubuntu-extraction": {
+      "inrelease": {
+        "bytes": 255850,
+        "sha256": "cdb2f31d809f589719a53c6ad15f255b27569c4059542ada282aaa21b8e164b0"
+      },
+      "keyring": {
+        "bytes": 3607,
+        "sha256": "80a36b0a6de2f69f49d2df75ef473ccde121e9e190b9ea01d20a4f63778d5c31"
+      },
+      "release": {
+        "bytes": 254968,
+        "sha256": "26758a13cecfaff9ff274d31ea9a4633674a999bd130c09f6ecd66a4b8071184"
+      },
+      "signer": "F6ECB3762474EDA9D21B7022871920D1991BC93C",
+      "tools": {
+        "minisign": {
+          "arch": "amd64",
+          "deb": {
+            "bytes": 18142,
+            "sha256": "854c5f9dddaa99a02915f8cacd41e03442cb6cda25f7bbc53c0a3d297bcd064f"
+          },
+          "executable": {
+            "bytes": 38936,
+            "sha256": "fd190d37f0305e02f55542f1882a4cb2482f904a804a351eda8e4c628bf1f6b6"
+          },
+          "index_sha256": "ba9057fa1b91438cc8a1d26808d00c85389fe101d0c1496254df97236405599a",
+          "signed_filename": "pool/universe/m/minisign/minisign_0.11-1_amd64.deb",
+          "version": "0.11-1"
+        }
+      }
+    },
+    "strace": {
+      "file": {
+        "bytes": 2087432,
+        "sha256": "28f957c227012de0b18d1bd7fff2d396cb693ea60ed8013be68de071e84b5001"
+      },
+      "kind": "installed-runner-package",
+      "package": "strace\t6.8-0ubuntu2"
+    }
+  },
+  "scope": "Historical exact public runner metadata only; requires fresh same-session native custody and no-producer modern repeat proof; never authorizes a provider, release or activation."
+}
