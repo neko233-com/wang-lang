@@ -87,10 +87,15 @@ struct Route {
     deadline: Duration,
 }
 
-struct Active(u64);
+struct Active {
+    id: u64,
+    admission: Option<super::pending::Admission>,
+}
 impl Drop for Active {
     fn drop(&mut self) {
-        ROUTES.lock().unwrap().remove(&self.0);
+        // Retire the route before removing its independently queued descriptor.
+        ROUTES.lock().unwrap().remove(&self.id);
+        drop(self.admission.take());
     }
 }
 
@@ -395,10 +400,11 @@ async fn serve(req: Request<Incoming>, peer: String, policy: Arc<Policy>) -> Res
         .lock()
         .unwrap()
         .insert(id, Route { commands, deadline });
-    let _active = Active(id);
-    if policy.pending.try_send((id, desc)).is_err() {
+    let mut _active = Active { id, admission: None };
+    let Ok(admission) = policy.pending.try_send((id, desc)) else {
         return empty(503);
-    }
+    };
+    _active.admission = Some(admission);
     let mut consumed = false;
     while let Ok(Some(cmd)) = timeout(deadline, rx.recv()).await {
         if cmd.op == "reply" {

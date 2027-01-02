@@ -4,9 +4,14 @@ use crate::httpc;
 use rcgen::{BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair, KeyUsagePurpose};
 use std::{
     fs,
+    io::{Read, Write},
+    net::{SocketAddr, TcpStream},
     path::{Path, PathBuf},
     thread,
 };
+
+// Both tests own the same process-local TCP listener and route registry.
+static TCP_HTTP_TEST_SERIAL: Mutex<()> = Mutex::new(());
 
 struct TestRoot(PathBuf);
 impl Drop for TestRoot {
@@ -67,6 +72,7 @@ fn fetch(
 
 #[test]
 fn tcp_loopback_tls_plain_streaming_and_shutdown() {
+    let _serial = TCP_HTTP_TEST_SERIAL.lock().unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../build")
         .join(format!(
@@ -204,4 +210,57 @@ fn tcp_loopback_tls_plain_streaming_and_shutdown() {
     assert_eq!(pending.join().unwrap().status, 413);
     assert!(!is_listening());
     assert!(ROUTES.lock().unwrap().is_empty());
+}
+
+// Use only a bounded raw numeric loopback H1 peer for this admission witness.
+fn local_h1_request(port: u16, path: &'static str) -> thread::JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let addr = SocketAddr::from(([127, 0, 0, 1], port));
+        let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3)).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        stream.set_write_timeout(Some(Duration::from_secs(3))).unwrap();
+        stream.write_all(format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
+        let mut raw = Vec::new();
+        stream.take(4096).read_to_end(&mut raw).unwrap();
+        assert!(raw.len() < 4096);
+        raw
+    })
+}
+
+fn local_h1_response_body(raw: &[u8], status: u16) -> &[u8] {
+    let line = raw.windows(2).position(|p| p == b"\r\n").unwrap();
+    assert!(raw[..line].starts_with(format!("HTTP/1.1 {status} ").as_bytes()));
+    let headers = raw.windows(4).position(|p| p == b"\r\n\r\n").unwrap();
+    &raw[headers + 4..]
+}
+
+struct CloseTcpFixture;
+impl Drop for CloseTcpFixture {
+    fn drop(&mut self) {
+        let _ = io("tcp_close", &V::Null);
+    }
+}
+
+#[test]
+fn tcp_unaccepted_timeout_releases_pending_admission() {
+    let _serial = TCP_HTTP_TEST_SERIAL.lock().unwrap();
+    let port = io("tcp_listen", &json!({"address":"127.0.0.1:0",
+        "maxConnections":2,"maxStreams":1,"timeoutMs":500})).unwrap().as_u64().unwrap() as u16;
+    let _fixture = CloseTcpFixture;
+    // No accept calls: wait for this unaccepted route to expire and receive 504.
+    let expired = local_h1_request(port, "/expired").join().unwrap();
+    assert!(local_h1_response_body(&expired, 504).is_empty());
+    let queue = LISTENER.lock().unwrap().as_ref().unwrap().queue.clone();
+    assert!(ROUTES.lock().unwrap().is_empty());
+    // Old behavior leaves this queue full despite every route being retired.
+    assert!(queue.is_empty_for_test());
+    let fresh = local_h1_request(port, "/fresh");
+    let desc = io("tcp_accept", &json!(2000)).unwrap();
+    assert_eq!(desc["path"], "/fresh");
+    assert_eq!(desc["protocol"], "HTTP/1.1");
+    assert_eq!(io("reply", &json!({"rid":desc["rid"],"status":201,"headers":{},"text":"ok"})).unwrap(), true);
+    assert_eq!(local_h1_response_body(&fresh.join().unwrap(), 201), b"ok");
+    assert!(queue.is_empty_for_test());
+    assert!(ROUTES.lock().unwrap().is_empty());
+    assert_eq!(io("tcp_close", &V::Null).unwrap(), true);
 }
